@@ -57,6 +57,26 @@ describe("validarLaCarga", () => {
   });
 });
 
+describe("validarLaCarga: renglones sin pedido y mensajes", () => {
+  it("un renglón sin pedido se marca en castellano y no cuenta como repetido", () => {
+    const e = validarLaCarga({
+      proveedorId: "p", fecha: "2026-11-18",
+      renglones: [r(""), r(""), r(1)],
+    });
+    expect(e.join(" ")).toMatch(/sin pedido/);
+    expect(e.join(" ")).not.toMatch(/dos veces/);
+  });
+
+  it("el mensaje por defecto del precio dice «del pedido», no «de el pedido»", () => {
+    const e = validarLaCarga({
+      proveedorId: "p", fecha: "2026-11-18",
+      renglones: [r(2, { precio_unitario: Number.NaN })],
+    });
+    expect(e[0]).toContain("del pedido 2");
+    expect(e[0]).not.toContain("de el");
+  });
+});
+
 describe("planillaDeCadaRenglon", () => {
   it("un renglón cuyo pedido ya tiene planilla va a la suya y no a la del encabezado", () => {
     const m = planillaDeCadaRenglon([r("a"), r("b")], "libro-X", { b: "libro-Y" });

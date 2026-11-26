@@ -39,26 +39,37 @@ export function validarLaCarga(args: {
   nombreDe?: (requerimientoId: string) => string;
 }): string[] {
   const { proveedorId, fecha, renglones } = args;
-  const nombre = args.nombreDe ?? ((id: string) => `el pedido ${id}`);
+  const nombre = args.nombreDe ?? ((id: string) => `pedido ${id}`);
   const problemas: string[] = [];
 
   if (!proveedorId) problemas.push("Hay que elegir el proveedor");
   if (!fecha) problemas.push("Hay que indicar la fecha de la respuesta");
   if (renglones.length === 0) problemas.push("Hay que cargar al menos un presupuesto");
 
+  const sinPedido = renglones.filter((r) => !r.requerimiento_id).length;
+  if (sinPedido > 0) {
+    problemas.push(
+      sinPedido === 1
+        ? "Hay un presupuesto sin pedido: falta elegir a qué pedido corresponde"
+        : `Hay ${sinPedido} presupuestos sin pedido: falta elegir a qué pedido corresponde cada uno`
+    );
+  }
+
   const vistos = new Set<string>();
   const repetidos = new Set<string>();
   for (const r of renglones) {
+    if (!r.requerimiento_id) continue;
     if (vistos.has(r.requerimiento_id)) repetidos.add(r.requerimiento_id);
     vistos.add(r.requerimiento_id);
   }
   for (const id of repetidos) {
-    problemas.push(`${nombre(id)} figura dos veces en la carga`);
+    problemas.push(`El ${nombre(id)} figura dos veces en la carga`);
   }
 
   for (const r of renglones) {
+    if (!r.requerimiento_id) continue;
     if (typeof r.precio_unitario !== "number" || !Number.isFinite(r.precio_unitario) || r.precio_unitario < 0) {
-      problemas.push(`Falta el precio unitario de ${nombre(r.requerimiento_id)}`);
+      problemas.push(`Falta el precio unitario del ${nombre(r.requerimiento_id)}`);
     }
   }
 
