@@ -7,7 +7,10 @@ import { leerLinksDeComparativa, claveProveedor } from "@/lib/compras/sheets";
 import { indicePorClave } from "@/lib/core/proveedores";
 import { archivosPorHacer, idDePlanilla } from "@/lib/compras/vincular";
 import { leerComparativa } from "@/lib/compras/drive";
-import { mapearEncabezados, filasParaEsteRi, parsearFila } from "@/lib/compras/comparativa";
+import {
+  mapearEncabezados, filasParaEsteRi, parsearFila, indiceDeLaColumnaDelId,
+} from "@/lib/compras/comparativa";
+import { esEcoAlReleer } from "@/lib/compras/ecoDelSistema";
 
 export const maxDuration = 300;
 
@@ -204,8 +207,24 @@ export async function POST(request: Request) {
       const { propias } = filasParaEsteRi(planilla.filas, mapeo.idx.nro_ri, ri.nro_ri);
       if (propias.length === 0) continue;
 
+      // Lo que cargó el sistema no se vuelve a traer como presupuesto de la
+      // planilla: ver `esEcoAlReleer`. Esta ruta ya sólo borra las de origen
+      // "drive", pero sin el salteo la copia entraría como una "drive" más.
+      const idxId = indiceDeLaColumnaDelId(planilla.encabezado);
+      const { data: delSistema } = await admin
+        .from("compras_cotizaciones")
+        .select("id, drive_fila")
+        .eq("requerimiento_id", ri.id)
+        .eq("origen", "app");
+      const idsDelSistema = new Set((delSistema ?? []).map((c) => String(c.id)));
+      const filasDelSistema = new Set(
+        (delSistema ?? []).filter((c) => c.drive_fila !== null).map((c) => c.drive_fila as number)
+      );
+
       const nuevas: Record<string, unknown>[] = [];
       for (const { fila, numeroFila } of propias) {
+        if (esEcoAlReleer(fila, idxId, idsDelSistema, numeroFila, filasDelSistema)) continue;
+
         const leida = parsearFila(fila, mapeo.idx);
         if (!leida) continue;
 
