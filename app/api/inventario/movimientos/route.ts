@@ -3,7 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { puedeEditarInventario } from "@/lib/inventario/auth";
 import { espejarMovimiento } from "@/lib/inventario/espejo";
-import { loQueFalta, cantidadDelMovimiento, sectorDelMovimiento, avisoDeStockNegativo, avisoDeStockBajo, type TipoMovimiento } from "@/lib/inventario/movimiento";
+import { loQueFalta, cantidadDelMovimiento, sectorDelMovimiento, avisoDeStockNegativo, avisoDeStockBajo, necesitaSaberSiEstaPedido, type TipoMovimiento } from "@/lib/inventario/movimiento";
 import {
   pedidosAbiertosPorCodigo, riAbiertoDe,
   type RequerimientoConCodigo, type RiAbierto,
@@ -290,16 +290,24 @@ export async function POST(request: Request) {
    * mismo que `stock_negativo`: el número que vale es el que devolvió el RPC
    * después de bloquear la fila, y el RI abierto el navegador no lo tiene.
    *
-   * Los cortes los decide `avisoDeStockBajo`, que es donde están medidos y
-   * probados. Lo de acá es sólo para no consultar los pedidos cuando ya se sabe
-   * que no va a haber aviso.
+   * Si hace falta preguntar por el pedido abierto lo contesta
+   * `necesitaSaberSiEstaPedido()`, **la misma función que después usa
+   * `avisoDeStockBajo` para sus cortes**. Escrito acá como un `if` propio
+   * funcionaba igual hoy, pero el día que la regla se afloje de un solo lado
+   * esta ruta dejaría de consultar y el cartel afirmaría «No tiene ningún
+   * pedido en curso» sobre un código que nadie preguntó.
    */
   const stockSeguridad = Number(articulo?.stock_seguridad ?? 0);
   const codigo = String(mov.codigo ?? "").trim();
+  const cortes = {
+    tipo: tipo as TipoMovimiento,
+    stockResultante: mov.stock_resultante,
+    stockSeguridad,
+  };
   let riAbierto: RiAbierto | null = null;
   let errorPedidos: string | null = null;
 
-  if (tipo !== "entrada" && stockSeguridad > 0 && mov.stock_resultante < stockSeguridad && codigo) {
+  if (codigo && necesitaSaberSiEstaPedido(cortes)) {
     // Un código, no cincuenta: sin `traerTodo()` y sin `.in()`, por lo mismo
     // que lo razona `app/api/inventario/articulos/route.ts`.
     const { data: ris, error: errorRis } = await supabase
@@ -347,13 +355,19 @@ export async function POST(request: Request) {
     // decir. Mismo criterio que `stock_negativo`: el número sale del RPC y no
     // del que el navegador tenía cargado, que puede ser de hace horas.
     stock_bajo: avisoDeStockBajo({
-      tipo: tipo as TipoMovimiento,
+      ...cortes,
       descripcion: articulo?.descripcion ?? null,
-      stockResultante: mov.stock_resultante,
-      stockSeguridad,
       riAbierto,
       errorPedidos,
     }),
+    // El mínimo con el que se decidió todo lo de arriba.
+    //
+    // Va de vuelta por lo mismo que `stock_resultante`: el pedido que la
+    // pantalla arma con «Pedirlo» toma de acá su cantidad y su detalle, y el
+    // `stock_seguridad` que el navegador tiene cargado puede ser de cuando se
+    // eligió el artículo. Sin esto, el cartel podía decir "con un mínimo de 10"
+    // y el formulario abrirse un cuadro después pidiendo 0 "de un mínimo de 0".
+    stock_seguridad: stockSeguridad,
     ...(auditoriaError ? { auditoria_error: auditoriaError } : {}),
   });
 }

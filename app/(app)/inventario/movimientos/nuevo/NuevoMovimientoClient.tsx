@@ -225,9 +225,23 @@ export default function NuevoMovimientoClient({
       negativo: body.stock_negativo ?? null,
       bajo: body.stock_bajo ?? null,
     });
-    // El artículo con el stock que quedó, que es el que tiene que ir al pedido:
-    // su detalle dice "Había N de un mínimo de M" y N es el de ahora.
-    const conElStockNuevo = { ...articulo, stock_actual: body.stock_resultante };
+    /*
+     * El artículo con los dos números que decidió el servidor, que son los que
+     * tienen que ir al pedido: su detalle dice "Había N de un mínimo de M".
+     *
+     * **El mínimo también viene de la ruta, no del que esta pestaña tenía
+     * cargado.** Es el mismo razonamiento que el stock: si alguien le subió el
+     * stock de seguridad al artículo después de que se eligió acá, el cartel
+     * diría "con un mínimo de 10" y el formulario abriría un cuadro después
+     * pidiendo 0 "de un mínimo de 0" — y un pedido de cero unidades se puede
+     * enviar. Dos números que se contradicen con un segundo de diferencia es
+     * lo que hace que la gente deje de creerle al cartel.
+     */
+    const conElStockNuevo = {
+      ...articulo,
+      stock_actual: body.stock_resultante,
+      stock_seguridad: body.stock_seguridad ?? articulo.stock_seguridad,
+    };
     setArticulo(conElStockNuevo);
     setCantidad("");
     // El equipo no se arrastra al movimiento siguiente: el artículo y la persona
@@ -267,10 +281,6 @@ export default function NuevoMovimientoClient({
           Se registra acá y se escribe en la planilla del almacén en el momento.
         </p>
       </div>
-
-      {pedido && (
-        <p className="rounded-lg bg-green-50 px-3 py-2 text-sm text-green-800">{pedido}</p>
-      )}
 
       <TraerDeLaPlanilla sync={sync} onListo={releerArticulo} />
 
@@ -548,6 +558,27 @@ export default function NuevoMovimientoClient({
             </Link>
           </div>
         </form>
+      )}
+
+      {/* Que el pedido se cargó.
+
+          Va acá abajo, pegado al formulario, y no arriba de todo como en
+          `/inventario/stock`: allá la lista se recarga y la fila pasa a decir
+          «Ya pedido», así que hay un segundo rastro; acá no hay ninguno. El
+          modal llama a `onSaved()` apenas el pedido existe, sin mostrar el N°
+          de RI, así que **esto es la única confirmación que queda** — y quien
+          acaba de apretar «Crear requerimiento» está parado al final del
+          formulario, no arriba. En un teléfono, un cartel fuera de pantalla se
+          lee como que no pasó nada, y lo natural ante eso es cargarlo de
+          nuevo: justo el pedido duplicado que este cambio existe para evitar.
+          Por eso además lleva `role="status"` y el enlace para ir a verlo. */}
+      {pedido && (
+        <p role="status" className="rounded-lg bg-green-50 px-3 py-2 text-sm text-green-800">
+          {pedido}{" "}
+          <Link href="/mis-pedidos" className="font-semibold underline">
+            Ver mis pedidos
+          </Link>
+        </p>
       )}
 
       {/* El mismo formulario de alta que montan el stock, el catálogo y los

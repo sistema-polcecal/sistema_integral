@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { loQueFalta, cantidadDelMovimiento, sectorDelMovimiento, stockQueQueda, avisoDeStockNegativo, avisoDeStockBajo } from "./movimiento";
+import { loQueFalta, cantidadDelMovimiento, sectorDelMovimiento, stockQueQueda, avisoDeStockNegativo, avisoDeStockBajo, necesitaSaberSiEstaPedido } from "./movimiento";
 
 const completo = {
   articuloId: "a-1",
@@ -318,5 +318,52 @@ describe("el aviso de que el stock quedo bajo el minimo", () => {
     const a = avisoDeStockBajo({ ...bajo, errorPedidos: "timeout" })!;
     expect(a.cartel).toBeNull();
     expect(a.texto).toContain("no se pudo comprobar");
+  });
+});
+
+/**
+ * El corte vive en un solo lugar.
+ *
+ * La ruta tiene que decidir si va a buscar el pedido abierto ANTES de llamar a
+ * `avisoDeStockBajo`, y hasta el 26/11/2026 repetia los tres cortes en un `if`
+ * propio. Mientras coincidan no pasa nada; el problema es la direccion en que
+ * se separan. Si alguien afloja la regla en la funcion pura —el `<=` contra el
+ * que el propio docstring argumenta— la ruta deja de consultar, `riAbierto`
+ * queda en null, y el cartel afirma "No tiene ningun pedido en curso" sobre un
+ * codigo que nadie pregunto. Eso es exactamente el fracaso que el spec nombra
+ * —que empiecen a entrar RI duplicados del panol— y no lo atrapa nada: los
+ * tests puros siguen pasando porque la funcion sigue teniendo razon, y las
+ * rutas no tienen tests en este repo.
+ */
+describe("si hace falta preguntar por el pedido antes de avisar", () => {
+  it("no hace falta en una entrada, ni sin minimo, ni si quedo en el minimo o arriba", () => {
+    expect(necesitaSaberSiEstaPedido({ ...bajo, tipo: "entrada" })).toBe(false);
+    expect(necesitaSaberSiEstaPedido({ ...bajo, stockSeguridad: 0 })).toBe(false);
+    expect(necesitaSaberSiEstaPedido({ ...bajo, stockResultante: 10 })).toBe(false);
+    expect(necesitaSaberSiEstaPedido({ ...bajo, stockResultante: 11 })).toBe(false);
+  });
+
+  it("hace falta cuando quedo abajo del minimo", () => {
+    expect(necesitaSaberSiEstaPedido(bajo)).toBe(true);
+    expect(necesitaSaberSiEstaPedido({ ...bajo, tipo: "ajuste" })).toBe(true);
+    expect(necesitaSaberSiEstaPedido({ ...bajo, stockResultante: -3 })).toBe(true);
+  });
+
+  /**
+   * La invariante que importa, y la que ata las dos puntas: el cartel afirma
+   * "No tiene ningun pedido en curso", y esa afirmacion solo es honesta si
+   * alguien fue a mirar.
+   */
+  it("nunca ofrece pedir sin que antes hubiera hecho falta preguntar", () => {
+    for (const tipo of ["entrada", "salida", "ajuste"] as const) {
+      for (const stockSeguridad of [0, 1, 10]) {
+        for (const stockResultante of [-3, 0, 2, 9, 10, 11]) {
+          const datos = { tipo, descripcion: "X", stockResultante, stockSeguridad, riAbierto: null };
+          if (avisoDeStockBajo(datos)?.cartel) {
+            expect(necesitaSaberSiEstaPedido(datos)).toBe(true);
+          }
+        }
+      }
+    }
   });
 });

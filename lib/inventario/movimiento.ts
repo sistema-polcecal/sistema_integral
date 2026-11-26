@@ -159,6 +159,44 @@ export interface AvisoDeStockBajo {
   cartel: AvisoDePedido | null;
 }
 
+/** Los tres cortes, que son lo único que hace falta para saber si hay aviso. */
+interface CortesDelAviso {
+  tipo: TipoMovimiento;
+  stockResultante: number;
+  stockSeguridad: number;
+}
+
+/**
+ * Si antes de avisar hace falta ir a buscar si ese código ya tiene un pedido
+ * en curso.
+ *
+ * **Existe para que el corte tenga un solo dueño.** La ruta tiene que decidir
+ * si consulta `compras_requerimientos` *antes* de llamar a
+ * `avisoDeStockBajo`, y hasta el 26/11/2026 repetía los tres cortes en un `if`
+ * propio. Mientras coincidan no pasa nada; el problema es **la dirección en
+ * que se separan**: si alguien afloja la regla de acá abajo —el `<=` contra el
+ * que esta misma función argumenta— la ruta deja de consultar, `riAbierto`
+ * queda en null, y el cartel termina afirmando «No tiene ningún pedido en
+ * curso» sobre un código que nadie preguntó. Eso es el segundo fracaso que el
+ * spec nombra, el silencioso: RI duplicados saliendo del pañol.
+ *
+ * Y no lo atraparía nada. Los tests puros seguirían pasando —la función
+ * seguiría teniendo razón—, `tsc` y el build también, y las rutas no tienen
+ * tests en este repo. Por eso `movimiento.test.ts` tiene la invariante escrita:
+ * si hay cartel, esto tenía que ser `true`.
+ */
+export function necesitaSaberSiEstaPedido(datos: CortesDelAviso): boolean {
+  // Una entrada no avisa: acaba de llegar material, y quien lo cargó lo sabe.
+  if (datos.tipo === "entrada") return false;
+  // Sin mínimo cargado no hay contra qué comparar. Son 395 de 1.213 artículos.
+  if (!(datos.stockSeguridad > 0)) return false;
+  // El corte estricto, que es exactamente `faltante > 0` —la columna generada
+  // de `inventario_articulos`—. Mira **dónde quedó**, no hacia dónde se movió:
+  // un ajuste que sube el stock y lo deja igual por debajo avisa lo mismo.
+  // Escrito así y no con `>=` negado para que un NaN no cuente como bajo.
+  return datos.stockResultante < datos.stockSeguridad;
+}
+
 /**
  * El aviso de que el stock quedó bajo el mínimo al terminar de cargar un
  * movimiento, con el camino al pedido. `null` si no hay nada que decir.
@@ -201,15 +239,12 @@ export function avisoDeStockBajo(datos: {
   /** Por qué no se pudo comprobar si ya está pedido. Si viene, no hay cartel. */
   errorPedidos?: string | null;
 }): AvisoDeStockBajo | null {
-  const { tipo, stockResultante, stockSeguridad, riAbierto } = datos;
+  const { stockResultante, stockSeguridad, riAbierto } = datos;
 
-  // Una entrada no avisa: acaba de llegar material, y quien lo cargó lo sabe.
-  if (tipo === "entrada") return null;
-  // Sin mínimo cargado no hay contra qué comparar. Son 395 de 1.213 artículos.
-  if (!(stockSeguridad > 0)) return null;
-  // El corte estricto. Mira **dónde quedó**, no hacia dónde se movió: un ajuste
-  // que sube el stock y lo deja igual por debajo del mínimo avisa lo mismo.
-  if (!(stockResultante < stockSeguridad)) return null;
+  // Los tres cortes viven en `necesitaSaberSiEstaPedido` y no acá: son los
+  // mismos que decidieron si se fue a buscar el pedido abierto, y dos copias
+  // de esto se separan en la dirección que hace mentir al cartel.
+  if (!necesitaSaberSiEstaPedido(datos)) return null;
 
   const estaBajo = `Está bajo el mínimo de ${stockSeguridad}.`;
 
