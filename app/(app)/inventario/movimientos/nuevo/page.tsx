@@ -24,7 +24,10 @@ export default async function NuevoMovimientoPage({
   // `sectores`: es la validación que la planilla tiene puesta en las columnas F
   // y J, e incluye contratistas y oficios que los catálogos del núcleo no
   // tienen ni deberían tener. Ver `lib/inventario/catalogos.ts`.
-  const [solicitantes, destinos, proveedores, equipos] = await Promise.all([
+  // Los tres últimos son los catálogos del alta de Compras, que el formulario
+  // necesita apenas alguien acepta pedir lo que quedó bajo el mínimo — lo mismo
+  // que ya hacen `/inventario/stock` y `/inventario/reponer`. Son chicos.
+  const [solicitantes, destinos, proveedores, equipos, areas, empresas, ubicaciones] = await Promise.all([
     traerTodo<{ id: string; nombre: string; destino_id: string | null }>((desde, hasta) =>
       supabase.from("inventario_solicitantes").select("id, nombre, destino_id")
         .eq("activo", true).order("nombre").range(desde, hasta)
@@ -43,7 +46,29 @@ export default async function NuevoMovimientoPage({
       supabase.from("inventario_equipos").select("id, nombre, destino_id")
         .eq("activo", true).order("nombre").range(desde, hasta)
     ),
+    supabase.from("compras_areas").select("id, nombre").eq("activo", true).order("orden"),
+    supabase.from("empresas").select("id, nombre").order("nombre"),
+    supabase.from("compras_ubicaciones").select("id, nombre").eq("activo", true).order("orden"),
   ]);
+
+  /*
+   * Con qué área y qué lugar nace el pedido que salga de acá.
+   *
+   * Un movimiento del pañol **es** una reposición del Almacén por
+   * construcción, lo cargue quien lo cargue, igual que un repuesto que falta
+   * para una OT es un pedido de Mantenimiento. Por eso acá se precarga y en
+   * `/inventario/stock` no: ahí alguien puede estar mirando el catálogo desde
+   * una oficina y pidiendo para su propia área, y precargar sería adivinar.
+   *
+   * Se resuelven por **igualdad exacta de nombre**, y si no aparecen va vacío y
+   * la persona los elige a mano. Es la regla de siempre —enlazar al que se le
+   * parece es peor que dejar en null— y acá además el campo es obligatorio en
+   * el formulario, así que un vacío se ve en el acto y no pasa de largo.
+   */
+  const areasDeCompras = areas.data ?? [];
+  const ubicacionesDeCompras = ubicaciones.data ?? [];
+  const areaAlmacenId = areasDeCompras.find((a) => a.nombre === "Almacén")?.id ?? "";
+  const ubicacionPanolId = ubicacionesDeCompras.find((u) => u.nombre === "Pañol")?.id ?? "";
 
   const params = await searchParams;
   const articuloId = typeof params.articulo === "string" ? params.articulo : null;
@@ -80,6 +105,11 @@ export default async function NuevoMovimientoPage({
       destinos={destinos}
       equipos={equipos.map((e) => ({ id: e.id, nombre: e.nombre, destinoId: e.destino_id }))}
       proveedores={proveedores}
+      areas={areasDeCompras}
+      empresas={empresas.data ?? []}
+      ubicaciones={ubicacionesDeCompras}
+      areaAlmacenId={areaAlmacenId}
+      ubicacionPanolId={ubicacionPanolId}
     />
   );
 }

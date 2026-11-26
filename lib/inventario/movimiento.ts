@@ -211,12 +211,12 @@ export function avisoDeStockBajo(datos: {
   // que sube el stock y lo deja igual por debajo del mínimo avisa lo mismo.
   if (!(stockResultante < stockSeguridad)) return null;
 
-  const quedoBajo = `Quedó bajo el mínimo de ${stockSeguridad}.`;
+  const estaBajo = `Está bajo el mínimo de ${stockSeguridad}.`;
 
   const error = String(datos.errorPedidos ?? "").trim();
   if (error) {
     return {
-      texto: `Quedó bajo el mínimo de ${stockSeguridad}, y no se pudo comprobar si ya está pedido: ${error}`,
+      texto: `Está bajo el mínimo de ${stockSeguridad}, y no se pudo comprobar si ya está pedido: ${error}`,
       cartel: null,
     };
   }
@@ -229,7 +229,7 @@ export function avisoDeStockBajo(datos: {
         ? ` (y hay ${riAbierto.cuantosAbiertos} abiertos en total)`
         : "";
     return {
-      texto: `${quedoBajo} Ya está pedido: RI ${riAbierto.nro_ri}, ${haceCuanto(riAbierto.diasDelRi)}${cuantos}.`,
+      texto: `${estaBajo} Ya está pedido: RI ${riAbierto.nro_ri}, ${haceCuanto(riAbierto.diasDelRi)}${cuantos}.`,
       cartel: null,
     };
   }
@@ -239,7 +239,7 @@ export function avisoDeStockBajo(datos: {
   const nombre = String(datos.descripcion ?? "").trim() || "El artículo";
 
   return {
-    texto: quedoBajo,
+    texto: estaBajo,
     cartel: {
       title: "Quedó bajo el mínimo",
       message:
