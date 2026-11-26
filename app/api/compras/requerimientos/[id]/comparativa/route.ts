@@ -9,7 +9,9 @@ import {
 import {
   mapearEncabezados, filasParaEsteRi, parsearFila, indiceDeLaColumnaDelId,
 } from "@/lib/compras/comparativa";
-import { esEcoAlReleer } from "@/lib/compras/ecoDelSistema";
+import {
+  esEcoAlReleer, ubicarLoDelSistema, type CotizacionDelSistema,
+} from "@/lib/compras/ecoDelSistema";
 import { claveProveedor } from "@/lib/compras/sheets";
 import { indicePorClave } from "@/lib/core/proveedores";
 
@@ -141,10 +143,32 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     .select("id, drive_fila")
     .eq("requerimiento_id", id)
     .eq("origen", "app");
-  const idsDelSistema = new Set((delSistema ?? []).map((c) => String(c.id)));
-  const filasDelSistema = new Set(
-    (delSistema ?? []).filter((c) => c.drive_fila !== null).map((c) => c.drive_fila as number)
+
+  const { idsDelSistema, filasSinId, correcciones } = ubicarLoDelSistema(
+    propias, idxId, (delSistema ?? []) as CotizacionDelSistema[]
   );
+
+  // Dónde está hoy cada copia, según la planilla.
+  //
+  // Antes esto no hacía falta: la fila 'app' se borraba y se reinsertaba en cada
+  // relectura, así que su `drive_fila` se corregía solo. Ahora sobrevive con el
+  // número que tenía el día que se escribió, y en estas planillas se insertan
+  // filas en el medio. Un número viejo vacía la fila de otro al borrar el
+  // presupuesto, así que la relectura es el momento de corregirlo.
+  for (const c of correcciones) {
+    const { error: errorDeFila } = await admin
+      .from("compras_cotizaciones")
+      .update({ drive_fila: c.drive_fila })
+      .eq("id", c.id);
+    // No se le dice a quien apretó: no hay nada que pueda hacer, y la próxima
+    // relectura lo vuelve a intentar con la planilla ya leída.
+    if (errorDeFila) {
+      console.error(
+        `No se pudo corregir la fila de la cotización ${c.id} a ${c.drive_fila}:`,
+        errorDeFila.message
+      );
+    }
+  }
 
   const nuevas: Record<string, unknown>[] = [];
   const proveedoresNuevos: string[] = [];
@@ -152,7 +176,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
   for (const { fila, numeroFila } of propias) {
     // Es la copia de algo que cargó el sistema: ya está, no se vuelve a traer.
-    if (esEcoAlReleer(fila, idxId, idsDelSistema, numeroFila, filasDelSistema)) continue;
+    if (esEcoAlReleer(fila, idxId, idsDelSistema, numeroFila, filasSinId)) continue;
 
     const leida = parsearFila(fila, mapeo.idx);
     if (!leida) { sinPrecio += 1; continue; }
