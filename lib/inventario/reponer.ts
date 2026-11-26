@@ -202,6 +202,23 @@ export function riAbiertoDe(pedido: PedidoAbierto): RiAbierto {
   };
 }
 
+/**
+ * Hace cuánto, dicho como lo diría una persona.
+ *
+ * Vive acá y no adentro del cartel desde el 26/11/2026, cuando el aviso de
+ * stock bajo del formulario de movimiento necesitó la misma frase para decir
+ * de cuándo es el pedido que ya está en curso. Son dos textos distintos que
+ * tienen que envejecer igual: escrita dos veces, basta que alguien arregle el
+ * singular en una para que digan cosas distintas sobre el mismo RI.
+ *
+ * El cero es "hoy" y no "hace 0 días", que es la diferencia entre sonar como
+ * alguien y sonar como un sistema.
+ */
+export function haceCuanto(dias: number): string {
+  if (dias === 0) return "hoy";
+  return `hace ${dias} día${dias === 1 ? "" : "s"}`;
+}
+
 /** Lo que muestra el cartel antes de pedir algo que ya tiene pedido. */
 export interface AvisoDePedido {
   title: string;
@@ -230,10 +247,7 @@ export interface AvisoDePedido {
  * acción con consecuencia.
  */
 export function avisoDePedidoAbierto(pedido: RiAbierto): AvisoDePedido {
-  const cuando =
-    pedido.diasDelRi === 0
-      ? "hoy"
-      : `hace ${pedido.diasDelRi} día${pedido.diasDelRi === 1 ? "" : "s"}`;
+  const cuando = haceCuanto(pedido.diasDelRi);
   // Con uno solo la cuenta no agrega nada; con tres cambia la decisión.
   const cuantos =
     pedido.cuantosAbiertos > 1 ? ` (y hay ${pedido.cuantosAbiertos} abiertos en total)` : "";
