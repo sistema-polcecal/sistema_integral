@@ -5,7 +5,7 @@ import Link from "next/link";
 import Select from "@/components/Select";
 import MultiSelect from "@/components/MultiSelect";
 import { PLAZOS_PAGO, DISPONIBILIDADES } from "@/lib/compras/comparativa";
-import { numeroDeCampo } from "@/lib/compras/numeroDeCampo";
+import { numerosDelRenglon } from "@/lib/compras/numeroDeCampo";
 
 export type PedidoOfrecido = {
   id: string;
@@ -46,9 +46,7 @@ const renglonVacio = (clave: number): Renglon => ({
   comentario: "", envio: "", precioHasta: "", divisa: "ARS", masCampos: false,
 });
 
-const num = numeroDeCampo;
-
-const CAMPO = "w-full rounded-lg border border-slate-300 px-3 py-2 text-sm";
+const CAMPO ="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm";
 
 /**
  * La respuesta de un proveedor, cargada de una vez.
@@ -59,10 +57,14 @@ const CAMPO = "w-full rounded-lg border border-slate-300 px-3 py-2 text-sm";
  *
  * **La ruta no es idempotente** —ya no hay `unique(requerimiento_id,
  * proveedor_id)`—, así que un segundo envío inserta todo de nuevo y escribe las
- * filas otra vez en la planilla. Esta pantalla es la única defensa: el botón
+ * filas otra vez en la planilla. Esta pantalla es la primera defensa: el botón
  * queda apagado mientras el POST está en vuelo y **no se vuelve a prender
  * después de un 201**. Tampoco después de un corte de red, porque ahí no se
  * sabe si el servidor llegó a guardar.
+ *
+ * Lo que la pantalla no puede cubrir —dos pestañas, o el «Ya los revisé»
+ * apretado sobre un 502 que sí había guardado— lo frena la ruta con un 409: ver
+ * `renglonesYaCargados`. Son dos defensas distintas y hacen falta las dos.
  */
 export default function PresupuestosClient({
   pedidos, proveedores, archivos, avisoDeDrive, hoy,
@@ -110,6 +112,33 @@ export default function PresupuestosClient({
 
   async function guardar() {
     if (enVuelo.current || resultado) return;
+
+    // Los números se leen ANTES de mandar nada, y un texto que no se pudo leer
+    // frena la carga en vez de viajar como cero.
+    //
+    // Es el mismo criterio que la ruta aplica al precio unitario, un piso más
+    // arriba: con `?? 0`, un «21%» tipeado en el campo IVA se guardaba como IVA
+    // 0 y la fórmula de la planilla daba un total 21% más bajo que el de los
+    // otros proveedores — en una comparativa donde gana el más barato, eso
+    // elige proveedor. El envío y la cantidad se perdían igual de callados.
+    const problemas: string[] = [];
+    const numerosPorClave = new Map<number, ReturnType<typeof numerosDelRenglon>["campos"]>();
+    renglones.forEach((r, i) => {
+      const pedido = pedidoPorId.get(r.requerimientoId);
+      const comoSeLlama = pedido ? `RI ${pedido.nro_ri}` : `Renglón ${i + 1}`;
+      const leido = numerosDelRenglon(
+        { precio: r.precio, cantidad: r.cantidad, descuento: r.descuento, iva: r.iva, envio: r.envio },
+        comoSeLlama
+      );
+      problemas.push(...leido.problemas);
+      numerosPorClave.set(r.clave, leido.campos);
+    });
+    if (problemas.length > 0) {
+      setErrores(problemas);
+      setInciertoDe(null);
+      return;
+    }
+
     enVuelo.current = true;
     setEnviando(true);
     setErrores([]);
@@ -136,15 +165,11 @@ export default function PresupuestosClient({
             requerimiento_id: r.requerimientoId,
             marca: r.marca.trim() || null,
             unidad_medida: r.unidad.trim() || null,
-            precio_unitario: num(r.precio),
-            cantidad: num(r.cantidad),
-            descuento: (num(r.descuento) ?? 0) / 100,
-            iva: (num(r.iva) ?? 0) / 100,
+            ...numerosPorClave.get(r.clave)!,
             plazos_pago_dias: r.plazos,
             condiciones_pago: r.condiciones.trim() || null,
             disponibilidad: r.disponibilidad || null,
             comentario: r.comentario.trim() || null,
-            costo_envio: num(r.envio),
             precio_hasta: r.precioHasta || null,
             moneda: r.divisa,
           })),
