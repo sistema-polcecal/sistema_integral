@@ -5,14 +5,20 @@
  * mal leído entra a la comparativa que define a quién se le compra, y la ruta
  * no lo frena porque 12,5 es un número válido.
  *
- * La regla, que sigue cómo escribe un precio en pesos una persona argentina:
+ * La regla:
  *
- * - **Con coma, la coma es el decimal y los puntos son miles**:
- *   `"12.500,50"` → 12500.5.
- * - **Sin coma, si el texto calza `^\d{1,3}(\.\d{3})+$`** (un punto seguido de
- *   exactamente tres dígitos, una o más veces), los puntos son miles:
- *   `"12.500"` → 12500 y `"1.234.567"` → 1234567.
- * - **Si no, el punto es decimal**: `"12.5"` → 12.5, `"12500.5"` → 12500.5.
+ * - **Cuando aparecen los dos separadores, el decimal es el que está más a la
+ *   derecha** y el otro es de miles: `"12.500,50"` → 12500.5 y `"1,234.56"`
+ *   (formato estadounidense, típico de copiar un precio en dólares) → 1234.56.
+ * - **Una coma sola es el decimal**: `"12500,50"` → 12500.5.
+ * - **Un punto solo es de miles si el texto calza `^[1-9]\d{0,2}(\.\d{3})+$`**
+ *   (un grupo inicial que no empieza en cero, y después uno o más puntos con
+ *   exactamente tres dígitos): `"12.500"` → 12500, `"1.234.567"` → 1234567. Si
+ *   no calza, es decimal: `"12.5"` → 12.5 y `"0.500"` → 0.5, porque un grupo
+ *   inicial en cero nunca es un separador de miles.
+ * - **Cualquier signo menos devuelve `null`**: un precio, una cantidad, un
+ *   descuento o un IVA negativos no existen, y `null` es mejor que un número de
+ *   magnitud equivocada (`"-12.500"` daba -12,5).
  * - Vacío o algo que no es un número → `null`.
  *
  * La ambigüedad que queda es `"1.500"` pensado como uno coma cinco: se lee como
@@ -26,17 +32,27 @@ export function numeroDeCampo(texto: string): number | null {
   const t = texto.trim();
   if (t === "") return null;
 
+  if (t.includes("-")) return null;
+
+  const ultimaComa = t.lastIndexOf(",");
+  const ultimoPunto = t.lastIndexOf(".");
+
   let normalizado: string;
-  if (t.includes(",")) {
-    normalizado = t.replace(/\./g, "").replace(",", ".");
-  } else if (/^\d{1,3}(\.\d{3})+$/.test(t)) {
+  if (ultimaComa >= 0 && ultimoPunto >= 0) {
+    // Los dos a la vez: el decimal es el de más a la derecha.
+    normalizado = ultimaComa > ultimoPunto
+      ? t.replace(/\./g, "").replace(",", ".")
+      : t.replace(/,/g, "");
+  } else if (ultimaComa >= 0) {
+    normalizado = t.replace(",", ".");
+  } else if (/^[1-9]\d{0,2}(\.\d{3})+$/.test(t)) {
     normalizado = t.replace(/\./g, "");
   } else {
     normalizado = t;
   }
 
   // `Number("")` es 0 y `Number("1e3")` es 1000: sólo pasa lo que parece un número.
-  if (!/^-?\d+(\.\d+)?$/.test(normalizado)) return null;
+  if (!/^\d+(\.\d+)?$/.test(normalizado)) return null;
   const n = Number(normalizado);
   return Number.isFinite(n) ? n : null;
 }

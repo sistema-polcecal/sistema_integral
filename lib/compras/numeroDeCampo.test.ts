@@ -11,6 +11,10 @@ describe("numeroDeCampo", () => {
     ["12500.5", 12500.5],
     ["  21 ", 21],
     ["0,5", 0.5],
+    ["0.500", 0.5],
+    ["0.125", 0.125],
+    ["0.750", 0.75],
+    ["1,234.56", 1234.56],
   ])("%s → %s", (texto, esperado) => {
     expect(numeroDeCampo(texto)).toBe(esperado);
   });
@@ -21,5 +25,7 @@ describe("numeroDeCampo", () => {
     expect(numeroDeCampo("abc")).toBeNull();
     expect(numeroDeCampo("12,3,4")).toBeNull();
     expect(numeroDeCampo("1e3")).toBeNull();
+    expect(numeroDeCampo("-12.500")).toBeNull();
+    expect(numeroDeCampo("-3,5")).toBeNull();
   });
 });
