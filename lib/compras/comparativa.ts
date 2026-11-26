@@ -42,7 +42,7 @@ export type ClaveColumna =
   | "nro_ri" | "fecha" | "area" | "descripcion" | "proveedor" | "marca"
   | "unidad_medida" | "precio_unitario" | "cantidad" | "envio" | "descuento"
   | "iva" | "precio_total" | "precio_hasta" | "plazos" | "condiciones_pago"
-  | "disponibilidad" | "comentario" | "eleccion";
+  | "disponibilidad" | "comentario" | "eleccion" | "id_sistema";
 
 /**
  * Cómo puede venir escrito cada encabezado. El primero es el nombre canónico.
@@ -74,6 +74,10 @@ const ALIAS: Record<ClaveColumna, string[]> = {
   disponibilidad: ["DISPONIBILIDAD", "ENTREGA"],
   comentario: ["COMENTARIO", "COMENTARIOS", "OBSERVACIONES"],
   eleccion: ["ELECCIÓN", "ELECCION", "ELEGIDO"],
+  // La escribe el sistema, una por fila que él mismo agrega, para distinguir
+  // sus filas de las que tipeó una persona. NO es imprescindible: las 200
+  // planillas todavía no la tienen y tienen que seguir leyéndose igual.
+  id_sistema: ["ID SISTEMA"],
 };
 
 /** Sin estas columnas la planilla no es una comparativa y no se toca. */
@@ -111,6 +115,41 @@ export function mapearEncabezados(encabezado: string[]): ResultadoMapeo {
   return faltan.length > 0
     ? { ok: false, faltan, encontrados: encabezado.filter((h) => String(h ?? "").trim() !== "") }
     : { ok: true, idx };
+}
+
+/**
+ * Dónde está la columna `ID SISTEMA` en este encabezado, o -1.
+ *
+ * Aparte de `mapearEncabezados` porque ésa devuelve `ok: false` sin índices
+ * cuando falta algo imprescindible, y la pregunta de dónde va el id no depende
+ * de eso.
+ */
+export function indiceDeLaColumnaDelId(encabezado: string[]): number {
+  const normalizado = encabezado.map(norm);
+  for (const nombre of ALIAS.id_sistema) {
+    const i = normalizado.indexOf(norm(nombre));
+    if (i >= 0) return i;
+  }
+  return -1;
+}
+
+/**
+ * Cuántas columnas usa de verdad una comparativa, contando de a una desde la A.
+ *
+ * Es la última columna con algo, en el encabezado o en cualquier fila. No es el
+ * ancho de la plantilla: medido el 26/11/2026 sobre 30 de las 200, los anchos
+ * son 16, 19 y 20, y REPUESTOS MÁQUINAS ya usa la T para EQUIPO con datos
+ * adentro. «La primera libre después de las 19» dejaría tres huecos en la de 16
+ * y pisaría el equipo en la de 20.
+ */
+export function anchoUsado(encabezado: string[], filas: string[][]): number {
+  let ancho = 0;
+  for (const fila of [encabezado, ...filas]) {
+    for (let i = fila.length - 1; i >= ancho; i--) {
+      if (String(fila[i] ?? "").trim() !== "") { ancho = i + 1; break; }
+    }
+  }
+  return ancho;
 }
 
 /** "NRO RI (o N° RI, NUMERO RI)", para que se pueda corregir la planilla. */

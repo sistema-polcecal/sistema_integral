@@ -17,7 +17,11 @@ import {
 import { letraDeColumna } from "@/lib/core/columnaDeSheets";
 // La regla de en qué fila escribir vive en el núcleo: la usan las cuatro
 // planillas y tenerla dos veces es cómo se corrige en una sola.
-import { filaSiguienteSegunLaColumna, estaCalculando, errorDeCalculo } from "@/lib/core/sheets";
+import {
+  filaSiguienteSegunLaColumna, estaCalculando, errorDeCalculo,
+  asegurarColumnas, textoParaLaCelda,
+} from "@/lib/core/sheets";
+import { anchoUsado, indiceDeLaColumnaDelId } from "@/lib/compras/comparativa";
 import { rangoDelBloque } from "@/lib/compras/bloqueDeFilas";
 export { filaSiguienteSegunLaColumna };
 export { urlDePlanilla } from "@/lib/compras/vincular";
@@ -253,6 +257,35 @@ export async function escribirCelda(
     body: JSON.stringify({ values: [[valor]] }),
   });
   if (!res.ok) throw new Error(mensajeDeGoogle(res.status, await res.text(), cuentaDeServicio()));
+}
+
+/**
+ * Devuelve el índice (0-based) de la columna `ID SISTEMA`, creándola si falta.
+ *
+ * Va **a continuación de lo último que se usa** y no en una letra fija: las
+ * comparativas miden 16, 19 y 20 columnas, y una ya usa la T para EQUIPO.
+ * Antes de escribir el encabezado se asegura que la pestaña tenga esa columna,
+ * porque escribir fuera de su ancho real hace que Google rechace el pedido
+ * entero con `exceeds grid limits` —el incidente de la `K` de carbonilla del
+ * 14/10/2026—.
+ *
+ * Devuelve el número en vez de dejar que quien llama vuelva a mapear: la
+ * columna pudo haberse creado en esta misma llamada, después de que se leyó el
+ * encabezado.
+ */
+export async function asegurarLaColumnaDelId(
+  fileId: string,
+  pestana: string,
+  encabezado: string[],
+  filas: string[][]
+): Promise<number> {
+  const existente = indiceDeLaColumnaDelId(encabezado);
+  if (existente >= 0) return existente;
+
+  const indice = anchoUsado(encabezado, filas); // 0-based de la primera libre
+  await asegurarColumnas(fileId, pestana, indice + 1);
+  await escribirCelda(fileId, pestana, indice, 1, textoParaLaCelda("ID SISTEMA"));
+  return indice;
 }
 
 /**

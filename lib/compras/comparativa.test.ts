@@ -5,7 +5,7 @@ import {
   datosDePagoDe, alCambiarDeProveedor,
   diferenciaPorcentual, detalleCotizacion, costosParaElPedido,
   totalEnPesos, faltaLaCotizacion, numero, plazosDePago,
-  casillaMarcada, eleccionDeLaPlanilla,
+  casillaMarcada, eleccionDeLaPlanilla, anchoUsado, indiceDeLaColumnaDelId,
 } from "./comparativa";
 import type { CotizacionLeida } from "./comparativa";
 
@@ -805,5 +805,35 @@ describe("la comparativa no deja entrar una formula de quien cotiza", () => {
   /* Y la formula del total la sigue armando esta funcion, sin escapar. */
   it("el total sigue siendo formula", () => {
     expect(armarCon(base, "Filtro de aceite")[12]).toBe("=H7*I7*(1+L7)-(H7*I7*K7)+J7");
+  });
+});
+
+describe("la columna ID SISTEMA", () => {
+  it("reconoce la columna del id cuando está", () => {
+    const mapa = mapearEncabezados([...COLUMNAS_COMPARATIVA, "ID SISTEMA"]);
+    expect(mapa.ok && mapa.idx.id_sistema).toBe(19);
+  });
+
+  // Las 200 planillas son clones derivados: una sin la columna se lee igual.
+  it("una planilla sin esa columna sigue siendo válida", () => {
+    const mapa = mapearEncabezados([...COLUMNAS_COMPARATIVA]);
+    expect(mapa.ok && mapa.idx.id_sistema).toBe(-1);
+  });
+
+  // Medido el 26/11/2026: los anchos reales son 16, 19 y 20, y REPUESTOS
+  // MÁQUINAS ya usa la T para EQUIPO. La letra fija pisaría datos.
+  it("el ancho usado sale del encabezado y de las filas, no de la plantilla", () => {
+    expect(anchoUsado(["A", "B"], [["x", "y", "z"]])).toBe(3);
+    expect(anchoUsado(["A", "B", "C"], [["x"]])).toBe(3);
+  });
+
+  it("las celdas vacías del final no cuentan como ancho usado", () => {
+    expect(anchoUsado(["A", "", ""], [["x", "", " "]])).toBe(1);
+    expect(anchoUsado([], [])).toBe(0);
+  });
+
+  it("indiceDeLaColumnaDelId la busca por nombre aunque la planilla no sea válida", () => {
+    expect(indiceDeLaColumnaDelId(["X", "id sistema"])).toBe(1);
+    expect(indiceDeLaColumnaDelId(["X", "Y"])).toBe(-1);
   });
 });
