@@ -6,6 +6,7 @@ import {
   diferenciaPorcentual, detalleCotizacion, costosParaElPedido,
   totalEnPesos, faltaLaCotizacion, numero, plazosDePago,
   casillaMarcada, eleccionDeLaPlanilla, anchoUsado, indiceDeLaColumnaDelId,
+  anchoDeLaFilaEscrita,
 } from "./comparativa";
 import type { CotizacionLeida } from "./comparativa";
 
@@ -286,6 +287,18 @@ describe("fila para escribir en la planilla", () => {
     });
     expect(sin).toHaveLength(COLUMNAS_COMPARATIVA.length);
     expect(conMenosUno).toHaveLength(COLUMNAS_COMPARATIVA.length);
+  });
+
+  // El DELETE de un presupuesto vacía la fila con este mismo ancho: si las dos
+  // cuentas se separan, el uuid queda colgado en la planilla.
+  it("el ancho de la fila escrita es el que dice anchoDeLaFilaEscrita", () => {
+    for (const idxId of [-1, 10, COLUMNAS_COMPARATIVA.length, 20]) {
+      const fila = filaParaPlanilla({
+        ...baseDeLaFila(), cotizacion: cotizacionDeLaFila,
+        idCotizacion: "abc-123", idxIdSistema: idxId,
+      });
+      expect(fila).toHaveLength(anchoDeLaFilaEscrita(idxId));
+    }
   });
 
   // USER_ENTERED convierte en fórmula lo que arranca con = + - @
@@ -882,4 +895,25 @@ describe("la columna ID SISTEMA", () => {
     expect(indiceDeLaColumnaDelId(["X", "id sistema"])).toBe(1);
     expect(indiceDeLaColumnaDelId(["X", "Y"])).toBe(-1);
   });
+
+  // Vaciar la fila con `COLUMNAS_COMPARATIVA.length` dejaba el uuid colgado en
+  // una planilla de 19 o 20 columnas —donde el id cae en la 19 o la 20— y lo
+  // limpiaba en una de 16: el borrado terminaba dependiendo del ancho de la
+  // planilla, que es justo lo que la columna por nombre existe para no hacer.
+  it("el ancho de la fila escrita llega hasta la columna del id", () => {
+    expect(anchoDeLaFilaEscrita(19)).toBe(20);
+    expect(anchoDeLaFilaEscrita(20)).toBe(21);
+  });
+
+  it("sin columna de id, el ancho es el de la plantilla", () => {
+    expect(anchoDeLaFilaEscrita(-1)).toBe(COLUMNAS_COMPARATIVA.length);
+    expect(anchoDeLaFilaEscrita(undefined)).toBe(COLUMNAS_COMPARATIVA.length);
+  });
+
+  // La planilla de 16 columnas: el id cae adentro de las 19 de la plantilla y
+  // el ancho no se achica, que es como se venía escribiendo.
+  it("un id anterior a la última columna de la plantilla no agranda la fila", () => {
+    expect(anchoDeLaFilaEscrita(10)).toBe(COLUMNAS_COMPARATIVA.length);
+  });
+
 });

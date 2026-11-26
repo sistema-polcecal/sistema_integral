@@ -152,6 +152,25 @@ export function anchoUsado(encabezado: string[], filas: string[][]): number {
   return ancho;
 }
 
+/**
+ * Cuántas columnas ocupa la fila que el sistema escribe en una comparativa.
+ *
+ * Es la cuenta de `filaParaPlanilla` sacada afuera, **para que el borrado use el
+ * mismo ancho que la escritura y no una constante**. Con
+ * `COLUMNAS_COMPARATIVA.length` fijo, vaciar la fila de un presupuesto 'app'
+ * dejaba el uuid colgado sobre una fila por lo demás vacía en las planillas
+ * donde `ID SISTEMA` cae en el índice 19 o 20 —las de 19 y 20 columnas, que son
+ * dos de los tres anchos medidos— y lo limpiaba en las de 16: el resultado
+ * dependía del ancho de la planilla, que es lo que ubicar la columna por nombre
+ * existe para evitar.
+ *
+ * `idxIdSistema` es el índice 0-based que devuelve `asegurarLaColumnaDelId` o
+ * `indiceDeLaColumnaDelId`; -1 o ausente es una planilla sin esa columna.
+ */
+export function anchoDeLaFilaEscrita(idxIdSistema?: number): number {
+  return Math.max(COLUMNAS_COMPARATIVA.length, (idxIdSistema ?? -1) + 1);
+}
+
 /** "NRO RI (o N° RI, NUMERO RI)", para que se pueda corregir la planilla. */
 function nombreConVariantes(clave: ClaveColumna): string {
   const [canonico, ...resto] = ALIAS[clave];
@@ -559,8 +578,9 @@ export function filaParaPlanilla(args: {
   const { idx, numeroFila: n, nroRi, cotizacion: c } = args;
   const idxId = args.idxIdSistema ?? -1;
   // El ancho que haga falta: la columna del id puede estar más allá de las 19.
-  const ancho = Math.max(COLUMNAS_COMPARATIVA.length, idxId + 1);
-  const fila: string[] = new Array(ancho).fill("");
+  // Sale de `anchoDeLaFilaEscrita` y no de una cuenta propia porque el DELETE de
+  // un presupuesto vacía la fila con ese mismo número.
+  const fila: string[] = new Array(anchoDeLaFilaEscrita(idxId)).fill("");
 
   const poner = (clave: ClaveColumna, valor: string) => {
     if (idx[clave] >= 0) fila[idx[clave]] = valor;
