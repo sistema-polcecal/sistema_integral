@@ -215,8 +215,8 @@ renglones serían siete lecturas y siete escrituras, que es exactamente lo que e
 26/11 agotó la ventana de 60.
 
 Hace falta una hermana, `agregarFilas()`, que **busque la fila libre una vez** y
-escriba el bloque entero en un rango contiguo (`A{n}:S{n+k}`). Queda **1 lectura
-+ 1 escritura** para toda la respuesta.
+escriba el bloque entero en un rango contiguo (`A{n}:S{n+k}`). **Esa función**
+queda en 1 lectura + 1 escritura para toda la respuesta.
 
 Dos cosas que no se deducen de la firma y que hay que conservar de `agregarFila`:
 
@@ -226,10 +226,28 @@ Dos cosas que no se deducen de la firma y que hay que conservar de `agregarFila`
   con uno calculado aparte. Ya pasó: la fórmula del total del RI 1865 quedó
   apuntando a la fila 1001 mientras el presupuesto se escribía en la 1003.
 
-**El presupuesto es «1 lectura + 1 escritura por planilla», no por respuesta.**
-Como un RI que ya tiene planilla vinculada gana sobre la del encabezado, una
-carga puede tener que escribir en dos. Son el 4% de los casos, pero el costo se
-cuenta así.
+**El costo se cuenta por planilla y no por respuesta.** Como un RI que ya tiene
+planilla vinculada gana sobre la del encabezado, una carga puede tener que
+escribir en dos. Son el 4% de los casos, pero el costo se cuenta así.
+
+**Y el costo de una planilla no es «1 lectura + 1 escritura»: son 3 o 4 lecturas
+y de 1 a 3 escrituras.** Esto decía lo primero, y subestimarlo ~4× vuelve
+inútil el número justo para lo que existe —razonar contra las **60 lecturas por
+minuto** que comparten los siete módulos—. La cuenta real, medida contra el
+código:
+
+| | Lecturas | Escrituras |
+|---|---|---|
+| `leerComparativa` (cabecera + valores) | 2 | — |
+| `asegurarLaColumnaDelId` → `asegurarColumnas` | 1 | 0 o 1 (ensanchar la hoja) |
+| `asegurarLaColumnaDelId` → `escribirCelda` | — | 0 o 1 (el encabezado) |
+| `agregarFilas` (columna A + el bloque) | 1 | 1 |
+
+O sea **4 y 3** la primera vez que se escribe en una planilla, y **3 y 1** de
+ahí en adelante, porque `asegurarColumnas` lee siempre aunque no tenga nada que
+ensanchar. Lo que sí se cumple, y es lo que el diseño perseguía, es que **nada
+de eso es por renglón**: siete renglones en una planilla cuestan lo mismo que
+uno.
 
 ### El pedido que todavía no tiene planilla
 
