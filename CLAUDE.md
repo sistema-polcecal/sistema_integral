@@ -871,9 +871,16 @@ primero que hay que mirar cuando un dato se pierde. Eran cinco; desde que los
 avisos tienen su cola (29/10/2026) fueron dos, y **desde el 26/11/2026 son tres**: las notas de una OT, el libro
 de comparativa de un RI y `compras/presupuestos` —que escribe el respaldo en un libro de comparativa sin columna de pendiente—,
 las tres con su porqué medido. Sale 1 si hay algún
-ROMPE, hoy da **ROMPE 0 · MIRAR 0**, y **todavía no está en el CI** por lo
+ROMPE, y hoy da **ROMPE 1 · MIRAR 0**: el ROMPE es
+[lib/mantenimiento/altaDeOS.ts](lib/mantenimiento/altaDeOS.ts), que escribe en
+una planilla y todavía nadie declaró con cuál de las cinco estrategias se
+protege. **Está así desde antes de la rama de los presupuestos y es ajeno a
+ella** — se anota acá para que el próximo que corra el script no crea que lo
+rompió él, y porque un número escrito que no coincide con la corrida es lo que
+hace que se deje de mirar la salida. Y **todavía no está en el CI** por lo
 mismo que `revisar-responsive`: primero conviene que el registro aguante unas
-semanas de cambios.
+semanas de cambios. Mientras tanto, un ROMPE **nuevo** se distingue del viejo
+por el nombre del archivo y no por el número.
 
 **Las tres colas no son iguales, y la de los avisos es la rara.** Las OT y las
 OS rearman el registro entero desde la fila; los avisos guardan además **qué

@@ -23,8 +23,14 @@ distinga el eco del sistema de una fila cargada a mano.
 
 - Todo en **castellano**: nombres, comentarios, mensajes de pantalla y de commit.
 - Cuota de Sheets: `ReadRequestsPerMinutePerUser` = **60**, compartida por los
-  siete módulos. El presupuesto es **1 lectura + 1 escritura por planilla**, no
-  por renglón.
+  siete módulos. El costo se cuenta **por planilla y nunca por renglón**: siete
+  renglones en una planilla cuestan lo mismo que uno. Lo que cuesta una planilla
+  —corregido el 26/11/2026, acá decía «1 lectura + 1 escritura»— son **3 o 4
+  lecturas y de 1 a 3 escrituras**: `leerComparativa` gasta dos (cabecera y
+  valores), `asegurarColumnas` una más siempre, y `agregarFilas` la columna A y
+  el bloque; las escrituras de más son el encabezado `ID SISTEMA` y el
+  ensanchado de la hoja, sólo la primera vez. Subestimarlo ~4× vuelve inútil el
+  número justo para lo que existe: razonar contra el tope de 60.
 - Escrituras con `USER_ENTERED`: números como número, fechas como serial
   (`serialDelDia`), prosa con `textoParaLaCelda()`.
 - Una planilla que está calculando no se lee ni se escribe (`estaCalculando`).
