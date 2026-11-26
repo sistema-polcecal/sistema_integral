@@ -3,7 +3,12 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { puedeEditarInventario } from "@/lib/inventario/auth";
 import { espejarMovimiento } from "@/lib/inventario/espejo";
-import { loQueFalta, cantidadDelMovimiento, sectorDelMovimiento, avisoDeStockNegativo, type TipoMovimiento } from "@/lib/inventario/movimiento";
+import { loQueFalta, cantidadDelMovimiento, sectorDelMovimiento, avisoDeStockNegativo, avisoDeStockBajo, type TipoMovimiento } from "@/lib/inventario/movimiento";
+import {
+  pedidosAbiertosPorCodigo, riAbiertoDe,
+  type RequerimientoConCodigo, type RiAbierto,
+} from "@/lib/inventario/reponer";
+import { hoyEnArgentina } from "@/lib/core/fechas";
 import { auditar, nombreParaAuditoria } from "@/lib/core/auditoria";
 
 /**
@@ -185,10 +190,12 @@ export async function POST(request: Request) {
 
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });
 
-  // Lo que la planilla necesita en texto: nombres, no ids.
+  // Lo que la planilla necesita en texto: nombres, no ids. Y `stock_seguridad`,
+  // que es contra lo que se compara para saber si quedó bajo el mínimo: va en
+  // este mismo `select` y no en una consulta aparte.
   const { data: articulo } = await admin
     .from("inventario_articulos")
-    .select("descripcion")
+    .select("descripcion, stock_seguridad")
     .eq("id", articulo_id)
     .single();
 
@@ -278,6 +285,45 @@ export async function POST(request: Request) {
     if (!registro.ok) auditoriaError = registro.error ?? "no se pudo registrar en la auditoría";
   }
 
+  /*
+   * ¿Quedó bajo el mínimo? Se contesta **acá y no en la pantalla**, por lo
+   * mismo que `stock_negativo`: el número que vale es el que devolvió el RPC
+   * después de bloquear la fila, y el RI abierto el navegador no lo tiene.
+   *
+   * Los cortes los decide `avisoDeStockBajo`, que es donde están medidos y
+   * probados. Lo de acá es sólo para no consultar los pedidos cuando ya se sabe
+   * que no va a haber aviso.
+   */
+  const stockSeguridad = Number(articulo?.stock_seguridad ?? 0);
+  const codigo = String(mov.codigo ?? "").trim();
+  let riAbierto: RiAbierto | null = null;
+  let errorPedidos: string | null = null;
+
+  if (tipo !== "entrada" && stockSeguridad > 0 && mov.stock_resultante < stockSeguridad && codigo) {
+    // Un código, no cincuenta: sin `traerTodo()` y sin `.in()`, por lo mismo
+    // que lo razona `app/api/inventario/articulos/route.ts`.
+    const { data: ris, error: errorRis } = await supabase
+      .from("compras_requerimientos")
+      .select("id, nro_ri, codigo, fecha, estado_aprobacion, estado_compra")
+      .eq("codigo", codigo);
+
+    if (errorRis) {
+      // No voltea nada: el movimiento ya quedó registrado. Lo que no se hace es
+      // tragárselo callado — "no hay pedido" y "no se pudo saber" son dos cosas
+      // distintas, y por eso `avisoDeStockBajo` no ofrece pedir con esto puesto.
+      errorPedidos = errorRis.message;
+    } else {
+      // La misma definición de "abierto" que usan el stock y el catálogo, no una
+      // nueva: dos definiciones de esto se separan sin que nadie lo note.
+      const abiertos = pedidosAbiertosPorCodigo(
+        (ris ?? []) as RequerimientoConCodigo[],
+        hoyEnArgentina()
+      );
+      const pedido = abiertos.get(codigo);
+      riAbierto = pedido ? riAbiertoDe(pedido) : null;
+    }
+  }
+
   return NextResponse.json({
     data: { ...mov, sheets_fila: espejo.ok ? espejo.fila : null },
     stock_resultante: mov.stock_resultante,
@@ -295,6 +341,19 @@ export async function POST(request: Request) {
     // comprobación no existía de este lado. Una pestaña abierta desde ayer, o
     // un POST a mano, dejaban el stock negativo sin que nadie se enterara.
     stock_negativo: avisoDeStockNegativo(mov.stock_resultante),
+    // El stock quedó bajo el mínimo, y qué hacer con eso: un cartel que ofrece
+    // pedirlo, o sólo un texto cuando ya está pedido —que es más de la mitad de
+    // los casos— o cuando no se pudo comprobar. `null` es que no hay nada que
+    // decir. Mismo criterio que `stock_negativo`: el número sale del RPC y no
+    // del que el navegador tenía cargado, que puede ser de hace horas.
+    stock_bajo: avisoDeStockBajo({
+      tipo: tipo as TipoMovimiento,
+      descripcion: articulo?.descripcion ?? null,
+      stockResultante: mov.stock_resultante,
+      stockSeguridad,
+      riAbierto,
+      errorPedidos,
+    }),
     ...(auditoriaError ? { auditoria_error: auditoriaError } : {}),
   });
 }
