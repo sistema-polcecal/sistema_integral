@@ -18,6 +18,7 @@ import { letraDeColumna } from "@/lib/core/columnaDeSheets";
 // La regla de en qué fila escribir vive en el núcleo: la usan las cuatro
 // planillas y tenerla dos veces es cómo se corrige en una sola.
 import { filaSiguienteSegunLaColumna, estaCalculando, errorDeCalculo } from "@/lib/core/sheets";
+import { rangoDelBloque } from "@/lib/compras/bloqueDeFilas";
 export { filaSiguienteSegunLaColumna };
 export { urlDePlanilla } from "@/lib/compras/vincular";
 
@@ -187,6 +188,49 @@ export async function agregarFila(
   if (!res.ok) throw new Error(mensajeDeGoogle(res.status, await res.text(), cuentaDeServicio()));
 
   return fila;
+}
+
+/**
+ * Agrega un bloque de filas de una sola vez y devuelve la primera que escribió.
+ *
+ * Existe por la cuota: la de lecturas de Google es de 60 por minuto y la
+ * comparten todos los módulos. Siete renglones con `agregarFila()` son siete
+ * lecturas de la columna A y siete escrituras, y eso fue lo que se agotó el
+ * 26/11/2026 y dejó un requerimiento exportado a medias. Acá es una lectura y
+ * una escritura sin importar cuántas filas sean.
+ *
+ * Conserva las dos reglas de `agregarFila()`: la fila se busca por la columna A
+ * con `proximaFilaLibre` —que corta si la planilla está calculando, así que no
+ * se escribe sobre una lectura que no eran datos— y se escribe en un rango
+ * explícito, nunca con `append`.
+ *
+ * **La cantidad de filas sale de lo que devuelve `armarValores` y de ningún
+ * otro lado.** Con un `cantidad` aparte habría dos fuentes para el mismo número,
+ * que es cómo la fórmula del RI 1865 apuntó a la fila 1001 mientras el
+ * presupuesto iba a la 1003.
+ */
+export async function agregarFilas(
+  fileId: string,
+  pestana: string,
+  armarValores: (filaInicial: number) => string[][]
+): Promise<number> {
+  const token = await obtenerToken([SCOPE_SHEETS]);
+  const filaInicial = await proximaFilaLibre(token, fileId, pestana);
+  const valores = armarValores(filaInicial);
+
+  const rango = rangoDelBloque(pestana, filaInicial, valores);
+  const url =
+    `https://sheets.googleapis.com/v4/spreadsheets/${fileId}` +
+    `/values/${encodeURIComponent(rango)}?valueInputOption=USER_ENTERED`;
+
+  const res = await fetch(url, {
+    method: "PUT",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ values: valores }),
+  });
+  if (!res.ok) throw new Error(mensajeDeGoogle(res.status, await res.text(), cuentaDeServicio()));
+
+  return filaInicial;
 }
 
 /** Escribe un valor en una celda de una planilla de la carpeta. */
