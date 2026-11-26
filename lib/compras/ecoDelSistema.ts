@@ -24,7 +24,9 @@ export function esEcoDelSistema(
  * TRANSICIÓN, cláusula (b): las cotizaciones 'app' anteriores a la columna
  * `ID SISTEMA` viven en planillas que no la tenían, así que su fila no trae id y
  * el número de fila es el único vínculo que hay —el mismo que ya usaba el código
- * viejo—. Sólo vale cuando la fila NO trae id: si trae uno que el sistema no
+ * viejo—. OJO al borrarla: el número de fila puede quedar desactualizado si
+ * alguien inserta filas en la planilla, así que verificá que esas cotizaciones
+ * ya tengan id antes de sacarla. Sólo vale cuando la fila NO trae id: si trae uno que el sistema no
  * conoce, alguien la escribió afuera y entra aunque el número coincida. Se puede
  * borrar el día que esas cotizaciones tengan id.
  */

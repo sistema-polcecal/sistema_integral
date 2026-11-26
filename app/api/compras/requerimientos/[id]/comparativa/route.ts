@@ -122,18 +122,28 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     .eq("requerimiento_id", id)
     .not("drive_fila", "is", null);
 
+  // La herencia sale sólo de las de origen "drive", que son las que se borran
+  // y se reinsertan. Una "app" sobrevive con su propia marca: heredarla a una
+  // fila nueva sería elegir dos presupuestos para la misma compra.
   const filasElegidas = new Set(
-    (previas ?? []).filter((p) => p.elegida).map((p) => p.drive_fila as number)
+    (previas ?? [])
+      .filter((p) => p.elegida && p.origen === "drive")
+      .map((p) => p.drive_fila as number)
   );
 
   // Lo que el sistema escribió él mismo: su id y su fila. Las filas de la
   // planilla que lo repiten no son presupuestos nuevos: ver `esEcoAlReleer`.
   const idxId = indiceDeLaColumnaDelId(planilla.encabezado);
-  const idsDelSistema = new Set(
-    (previas ?? []).filter((p) => p.origen === "app").map((p) => String(p.id))
-  );
+  // Los ids salen de TODAS las 'app' del RI, tengan o no `drive_fila`: una
+  // cuya copia ya está en la planilla pero quedó sin fila anotada también es eco.
+  const { data: delSistema } = await admin
+    .from("compras_cotizaciones")
+    .select("id, drive_fila")
+    .eq("requerimiento_id", id)
+    .eq("origen", "app");
+  const idsDelSistema = new Set((delSistema ?? []).map((c) => String(c.id)));
   const filasDelSistema = new Set(
-    (previas ?? []).filter((p) => p.origen === "app").map((p) => p.drive_fila as number)
+    (delSistema ?? []).filter((c) => c.drive_fila !== null).map((c) => c.drive_fila as number)
   );
 
   const nuevas: Record<string, unknown>[] = [];
