@@ -1,0 +1,318 @@
+import { NextResponse, after } from "next/server";
+import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { puedeEditarCompras } from "@/lib/compras/auth";
+import { cuerpoJson } from "@/lib/core/cuerpo";
+import { hoyEnArgentina } from "@/lib/core/fechas";
+import { exportarRequerimiento, nuevoCacheSheets } from "@/lib/compras/sheets";
+import { leerComparativa, agregarFilas, asegurarLaColumnaDelId } from "@/lib/compras/drive";
+import { cotizacionDeHoy } from "@/lib/compras/dolar";
+import { mapearEncabezados, filaParaPlanilla } from "@/lib/compras/comparativa";
+import { comparativaCongelada, tienePresupuestoElegido } from "@/lib/compras/congelada";
+import {
+  validarLaCarga, planillaDeCadaRenglon, type Renglon,
+} from "@/lib/compras/cargaDePresupuestos";
+
+/** Escribir una planilla por renglón y drenar el master cuesta tiempo. */
+export const maxDuration = 120;
+
+/** Un `.in()` con muchos ids arma una URL que PostgREST rechaza con un 400. */
+const MAXIMO_DE_RENGLONES = 100;
+
+/** Lo que se copia del renglón a `compras_cotizaciones`, si vino. */
+const CAMPOS = [
+  "marca", "unidad_medida", "precio_unitario", "cantidad", "costo_envio",
+  "descuento", "iva", "precio_hasta", "plazos_pago_dias", "condiciones_pago",
+  "disponibilidad", "comentario", "moneda",
+] as const;
+
+const FECHA_ISO = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Carga de una vez la respuesta de un proveedor, que suele cubrir varios
+ * pedidos del mismo artículo.
+ *
+ * El orden es la decisión: **se valida todo antes de escribir nada** —si un
+ * pedido está congelado o sin aprobar no se guarda ninguno— y recién entonces se
+ * inserta, se escribe la planilla de cada artículo con **un solo**
+ * `agregarFilas` por planilla (la cuota de lectura de Google es de 60 por minuto
+ * y la comparten todos los módulos), y se vincula la planilla al pedido que no
+ * tenía.
+ *
+ * Si Drive falla, lo que se cargó **queda guardado** y el fallo vuelve en
+ * `aviso_drive` con lo que dijo Google, sin traducir. No se anota ningún
+ * pendiente porque no hay dónde: `compras_cotizaciones` no tiene columna de
+ * pendiente y el `sheets_pendiente` del pedido es del master.
+ *
+ * El avance de estado (`SIN_INICIAR` a `EN_COMPARATIVA`) sí se refleja en el
+ * master, por la cola de `exportarRequerimiento`, y **en una sola pasada para
+ * toda la carga** dentro de `after()`: una pasada por renglón es lo que agotó la
+ * cuota de lectura el 26/11/2026.
+ */
+export async function POST(request: Request) {
+  const supabase = await createClient();
+
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
+  if (!(await puedeEditarCompras(supabase, user.id))) {
+    return NextResponse.json({ error: "No tenés permiso para gestionar la compra" }, { status: 403 });
+  }
+
+  const body = await cuerpoJson<{
+    proveedor_id?: string | null;
+    fecha_respuesta?: string | null;
+    comparativa_drive_id?: string | null;
+    renglones?: Array<Record<string, unknown>>;
+  }>(request);
+
+  const proveedorId = body.proveedor_id || null;
+  const fecha = typeof body.fecha_respuesta === "string" && FECHA_ISO.test(body.fecha_respuesta)
+    ? body.fecha_respuesta
+    : null;
+  const planillaDelEncabezado = body.comparativa_drive_id || null;
+  const crudos = Array.isArray(body.renglones) ? body.renglones : [];
+
+  if (crudos.length > MAXIMO_DE_RENGLONES) {
+    return NextResponse.json(
+      { error: `Una carga admite hasta ${MAXIMO_DE_RENGLONES} presupuestos` },
+      { status: 400 }
+    );
+  }
+
+  const renglones = crudos.map((c) => ({
+    ...c,
+    requerimiento_id: String(c.requerimiento_id ?? ""),
+    // Un campo vacío no es un cero: llega como NaN y la validación lo nombra.
+    precio_unitario: c.precio_unitario === null || c.precio_unitario === undefined || c.precio_unitario === ""
+      ? Number.NaN
+      : Number(c.precio_unitario),
+  })) as unknown as Renglon[];
+
+  const admin = createAdminClient();
+  const ids = [...new Set(renglones.map((r) => r.requerimiento_id).filter(Boolean))];
+
+  // ── 1. Validar todo, antes de escribir nada ───────────────────────────────
+  const { data: pedidos } = ids.length > 0
+    ? await admin
+        .from("compras_requerimientos")
+        // El select va en un solo literal: partido en dos, Supabase no lo puede analizar.
+        .select("id, nro_ri, descripcion, estado_compra, estado_aprobacion, comparativa_drive_id, proveedor_id, compras_areas(nombre)")
+        .in("id", ids)
+    : { data: [] };
+  const pedidoPorId = new Map((pedidos ?? []).map((p) => [p.id as string, p]));
+
+  const nombreDe = (id: string) => {
+    const p = pedidoPorId.get(id);
+    return p ? `RI ${p.nro_ri}` : `el pedido ${id}`;
+  };
+
+  const problemas = validarLaCarga({ proveedorId, fecha, renglones, nombreDe });
+  if (problemas.length > 0) {
+    return NextResponse.json({ error: problemas.join(". "), errores: problemas }, { status: 400 });
+  }
+
+  const delPedido: string[] = [];
+  for (const id of ids) {
+    const p = pedidoPorId.get(id);
+    if (!p) {
+      delPedido.push(`El pedido ${id} no existe`);
+      continue;
+    }
+    if (p.estado_aprobacion !== "APROBADA") {
+      delPedido.push(`${nombreDe(id)} tiene que estar aprobado antes de cargar presupuestos`);
+      continue;
+    }
+    const congelada = comparativaCongelada({
+      estadoCompra: p.estado_compra as string,
+      proveedorId: (p.proveedor_id ?? null) as string | null,
+      hayPresupuestoElegido: await tienePresupuestoElegido(admin, id),
+    });
+    if (congelada) delPedido.push(`${nombreDe(id)}: la comparativa quedó congelada al aprobarse la compra`);
+  }
+  if (delPedido.length > 0) {
+    return NextResponse.json(
+      { error: delPedido.join(". ") + ". No se cargó ninguno.", errores: delPedido },
+      { status: 409 }
+    );
+  }
+
+  // ── 2. Guardar: una fila por renglón ──────────────────────────────────────
+  const filas = renglones.map((r) => {
+    const registro: Record<string, unknown> = {
+      requerimiento_id: r.requerimiento_id,
+      proveedor_id: proveedorId,
+      origen: "app",
+      created_by: user.id,
+      fecha_respuesta: fecha,
+    };
+    const crudo = r as unknown as Record<string, unknown>;
+    for (const campo of CAMPOS) {
+      // Lo que no vino no se manda: los defaults de la base (IVA 21%) son los
+      // que mandan, no un cero inventado acá.
+      if (crudo[campo] !== undefined) registro[campo] = crudo[campo] === "" ? null : crudo[campo];
+    }
+    return registro;
+  });
+
+  const { data: guardadas, error } = await admin
+    .from("compras_cotizaciones")
+    .insert(filas)
+    .select("*, proveedores(nombre)");
+
+  if (error || !guardadas) {
+    return NextResponse.json({ error: error?.message ?? "No se pudo guardar la carga" }, { status: 400 });
+  }
+  const cotizacionDe = new Map(guardadas.map((c) => [c.requerimiento_id as string, c]));
+
+  // ── 3. El avance de estado: cargar el primer presupuesto pone el pedido en
+  //       comparativa, que es el trabajo que ese estado describe.
+  const avanzados = ids.filter((id) => pedidoPorId.get(id)?.estado_compra === "SIN_INICIAR");
+  if (avanzados.length > 0) {
+    await admin
+      .from("compras_requerimientos")
+      .update({ estado_compra: "EN_COMPARATIVA" })
+      .in("id", avanzados);
+
+    // Una sola pasada para toda la carga, con un solo caché: es lo que cuida la
+    // cuota de lectura. Un fallo queda en el `sheets_pendiente` de cada pedido,
+    // que es donde lo reintenta la sincronización.
+    after(async () => {
+      const cache = nuevoCacheSheets();
+      for (const id of avanzados) {
+        try {
+          await exportarRequerimiento(id, cache);
+        } catch (e) {
+          console.error(`No se pudo escribir el RI ${id} en la planilla:`, e instanceof Error ? e.message : e);
+        }
+      }
+    });
+  }
+
+  // ── 4. La planilla de cada artículo: un agregarFilas por planilla ─────────
+  const planillaPorRi: Record<string, string | null> = {};
+  for (const id of ids) planillaPorRi[id] = (pedidoPorId.get(id)?.comparativa_drive_id ?? null) as string | null;
+  const destinos = planillaDeCadaRenglon(renglones, planillaDelEncabezado, planillaPorRi);
+
+  const avisos: string[] = [];
+  const sinPlanilla = ids.filter((id) => !planillaPorRi[id] && !planillaDelEncabezado);
+  if (sinPlanilla.length > 0) {
+    avisos.push(
+      `${sinPlanilla.map(nombreDe).join(", ")}: no tiene una comparativa vinculada, ` +
+      "así que no se escribió en ninguna planilla."
+    );
+  }
+
+  // El dólar se pide una sola vez, y sólo si algún renglón lo necesita.
+  let dolarDelDia: number | null = null;
+  const hayDolares = guardadas.some((c) => c.moneda === "USD" && !c.cotizacion);
+  if (hayDolares) {
+    try {
+      dolarDelDia = (await cotizacionDeHoy())?.venta ?? null;
+      if (dolarDelDia === null) {
+        avisos.push("No hay cotización del dólar, así que los presupuestos en dólares no se escribieron en la planilla.");
+      }
+    } catch (e) {
+      avisos.push(
+        "No se pudo obtener el dólar del día, así que los presupuestos en dólares no se escribieron en la planilla: " +
+        (e instanceof Error ? e.message : String(e))
+      );
+    }
+  }
+
+  for (const [planillaId, idsDeLaPlanilla] of destinos) {
+    try {
+      const planilla = await leerComparativa(planillaId);
+      const mapeo = mapearEncabezados(planilla.encabezado);
+      if (!mapeo.ok) {
+        avisos.push(
+          "La planilla no tiene la forma esperada " +
+          `(faltan ${mapeo.faltan.join(", ")}): no se escribió ahí.`
+        );
+        continue;
+      }
+
+      // La columna del id tiene que existir ANTES de escribir las filas.
+      const idxIdSistema = await asegurarLaColumnaDelId(
+        planillaId, planilla.pestana, planilla.encabezado, planilla.filas
+      );
+
+      const escritas = idsDeLaPlanilla.filter((id) => {
+        const c = cotizacionDe.get(id);
+        // Un dólar sin cotización no se escribe: un número en la moneda
+        // equivocada es peor que no escribirlo.
+        return !(c?.moneda === "USD" && !c.cotizacion && dolarDelDia === null);
+      });
+      if (escritas.length === 0) continue;
+
+      // La fila inicial la decide `agregarFilas` y las fórmulas del total se
+      // arman con ese mismo número.
+      const primera = await agregarFilas(planillaId, planilla.pestana, (filaInicial) =>
+        escritas.map((id, i) => {
+          const c = cotizacionDe.get(id)!;
+          const p = pedidoPorId.get(id)!;
+          const area = p.compras_areas as unknown as { nombre: string } | null;
+          return filaParaPlanilla({
+            idx: mapeo.idx,
+            numeroFila: filaInicial + i,
+            nroRi: p.nro_ri as number,
+            // La fecha de la respuesta del proveedor, nunca la del pedido.
+            fecha: (c.fecha_respuesta as string | null) ?? hoyEnArgentina(),
+            // Tal cual, sin adornos: al releer, `esEcoDelSistema` lo compara
+            // contra `String(cotizacion.id)` y si no coincide se duplica.
+            idCotizacion: String(c.id),
+            idxIdSistema,
+            area: area?.nombre ?? null,
+            descripcion: p.descripcion as string | null,
+            moneda: c.moneda,
+            dolar: c.moneda === "USD" ? (c.cotizacion ?? dolarDelDia) : null,
+            cotizacion: {
+              proveedor_nombre: c.proveedores?.nombre ?? "",
+              marca: c.marca,
+              unidad_medida: c.unidad_medida,
+              precio_unitario: c.precio_unitario,
+              cantidad: c.cantidad,
+              costo_envio: c.costo_envio,
+              descuento: c.descuento,
+              iva: c.iva,
+              precio_hasta: c.precio_hasta,
+              plazos_pago_dias: c.plazos_pago_dias ?? [],
+              condiciones_pago: c.condiciones_pago,
+              disponibilidad: c.disponibilidad,
+              comentario: c.comentario,
+            },
+          });
+        })
+      );
+
+      // Dónde quedó cada fila, y la planilla vinculada al pedido que no tenía.
+      await Promise.all(escritas.map(async (id, i) => {
+        await admin
+          .from("compras_cotizaciones")
+          .update({ drive_fila: primera + i })
+          .eq("id", cotizacionDe.get(id)!.id);
+        if (!planillaPorRi[id]) {
+          await admin
+            .from("compras_requerimientos")
+            .update({ comparativa_drive_id: planillaId })
+            .eq("id", id)
+            .is("comparativa_drive_id", null);
+        }
+      }));
+    } catch (e) {
+      avisos.push(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  const avisoDrive = avisos.length > 0
+    ? "La carga se guardó, pero no se pudo escribir en la planilla: " + avisos.join(" · ")
+    : null;
+
+  return NextResponse.json(
+    {
+      cargadas: guardadas.length,
+      cotizaciones: guardadas,
+      ...(avisoDrive ? { aviso_drive: avisoDrive } : {}),
+    },
+    { status: 201 }
+  );
+}
