@@ -528,10 +528,23 @@ export function filaParaPlanilla(args: {
   idx: Indice;
   numeroFila: number;
   nroRi: number;
+  /** La fecha en que contestó el proveedor; NO la del pedido. */
   fecha: string | null;
   area: string | null;
   descripcion: string | null;
   cotizacion: CotizacionLeida;
+  /**
+   * Id de la cotización, para que el sistema reconozca su propio eco al
+   * releer. Va tal cual —sin `textoParaLaCelda`—: `esEcoDelSistema` lo compara
+   * contra `String(cotizacion.id)`.
+   */
+  idCotizacion?: string | null;
+  /**
+   * Índice 0-based de `ID SISTEMA` que devolvió `asegurarLaColumnaDelId`;
+   * -1 o ausente es una planilla sin esa columna. No sale de `idx` porque la
+   * columna puede haberse creado en esta misma llamada.
+   */
+  idxIdSistema?: number;
   /**
    * En qué moneda se cargó el presupuesto y con qué dólar convertirlo.
    *
@@ -544,7 +557,10 @@ export function filaParaPlanilla(args: {
   dolar?: number | null;
 }): string[] {
   const { idx, numeroFila: n, nroRi, cotizacion: c } = args;
-  const fila: string[] = new Array(COLUMNAS_COMPARATIVA.length).fill("");
+  const idxId = args.idxIdSistema ?? -1;
+  // El ancho que haga falta: la columna del id puede estar más allá de las 19.
+  const ancho = Math.max(COLUMNAS_COMPARATIVA.length, idxId + 1);
+  const fila: string[] = new Array(ancho).fill("");
 
   const poner = (clave: ClaveColumna, valor: string) => {
     if (idx[clave] >= 0) fila[idx[clave]] = valor;
@@ -579,6 +595,7 @@ export function filaParaPlanilla(args: {
   poner("disponibilidad", textoParaLaCelda(c.disponibilidad));
   poner("comentario", textoParaLaCelda(c.comentario));
   poner("eleccion", "FALSE");
+  if (idxId >= 0 && args.idCotizacion) fila[idxId] = String(args.idCotizacion);
 
   // Sin unitario en la celda no se escribe fórmula ninguna.
   //

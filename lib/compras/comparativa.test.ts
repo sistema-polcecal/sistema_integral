@@ -251,6 +251,52 @@ describe("fila para escribir en la planilla", () => {
   });
 
   /** Los mismos datos de arriba, para variar de a un campo por caso. */
+  const baseDeLaFila = () => {
+    const r = mapearEncabezados(ENCABEZADO);
+    if (!r.ok) throw new Error("encabezado inválido");
+    return {
+      idx: r.idx, numeroFila: 7, nroRi: 1850, fecha: "2026-08-21",
+      area: "Mantenimiento", descripcion: "Filtro de aceite",
+    };
+  };
+  const cotizacionDeLaFila: CotizacionLeida = {
+    proveedor_nombre: "Repuestos SA", marca: "XCMG", unidad_medida: "unidad",
+    precio_unitario: 1500.5, cantidad: 4, costo_envio: 800,
+    descuento: 0.1, iva: 0.21, precio_hasta: "2026-08-31",
+    plazos_pago_dias: [30], condiciones_pago: "Transferencia",
+    disponibilidad: "4-7 días", comentario: "",
+  };
+
+  it("escribe el id de la cotización tal cual en la columna del sistema", () => {
+    const fila = filaParaPlanilla({
+      ...baseDeLaFila(), cotizacion: cotizacionDeLaFila,
+      idCotizacion: "abc-123", idxIdSistema: COLUMNAS_COMPARATIVA.length,
+    });
+    // Sin prefijo ni apóstrofo: el eco se reconoce comparando contra
+    // String(cotizacion.id).
+    expect(fila[COLUMNAS_COMPARATIVA.length]).toBe("abc-123");
+  });
+
+  it("sin columna del sistema la fila no crece", () => {
+    const sin = filaParaPlanilla({
+      ...baseDeLaFila(), cotizacion: cotizacionDeLaFila, idCotizacion: "abc-123",
+    });
+    const conMenosUno = filaParaPlanilla({
+      ...baseDeLaFila(), cotizacion: cotizacionDeLaFila, idCotizacion: "abc-123", idxIdSistema: -1,
+    });
+    expect(sin).toHaveLength(COLUMNAS_COMPARATIVA.length);
+    expect(conMenosUno).toHaveLength(COLUMNAS_COMPARATIVA.length);
+  });
+
+  // USER_ENTERED convierte en fórmula lo que arranca con = + - @
+  it("un comentario que arranca con = va como texto", () => {
+    const b = baseDeLaFila();
+    const fila = filaParaPlanilla({
+      ...b, cotizacion: { ...cotizacionDeLaFila, comentario: "=A1+1" },
+    });
+    expect(fila[b.idx.comentario]).toBe("'=A1+1");
+  });
+
   const cotizacionBase: CotizacionLeida = {
     proveedor_nombre: "Repuestos SA", marca: "XCMG", unidad_medida: "unidad",
     precio_unitario: 1500.5, cantidad: 4, costo_envio: 800,
