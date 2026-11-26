@@ -76,6 +76,66 @@ export function validarLaCarga(args: {
   return problemas;
 }
 
+/** Cuánto tiempo atrás se mira para decidir que una carga es la misma. */
+export const MINUTOS_DEL_FRENO = 2;
+
+/** Lo que hace falta de una cotización recién insertada para compararla. */
+export interface CotizacionReciente {
+  requerimiento_id: string;
+  /** `numeric` puede volver como texto según el cliente de PostgREST. */
+  precio_unitario: number | string | null;
+}
+
+/**
+ * Qué renglones de esta carga son idénticos a uno insertado recién.
+ *
+ * **El freno contra el doble envío, del lado del servidor.** La pantalla cubre
+ * el doble click, la recarga, el botón atrás y el 201, pero no cubre dos
+ * pestañas abiertas —o la misma carga hecha en el teléfono y en la
+ * computadora—, ni el «Ya los revisé» apretado sobre un 502 que en realidad
+ * había guardado. Los dos insertan todo de nuevo y reescriben las filas en
+ * Drive, y la comparativa pasa a compararse contra sí misma: el anti-objetivo
+ * escrito en el spec.
+ *
+ * **No es un `unique`, a propósito.** La migración 026 sacó
+ * `unique(requerimiento_id, proveedor_id)` porque el mismo proveedor puede
+ * cotizar dos marcas para el mismo pedido —hay 7 pares repetidos en la base—, y
+ * esos dos presupuestos tienen precios distintos. Por eso la comparación lleva
+ * el precio adentro: el caso legítimo no se parece a un reenvío.
+ *
+ * `recientes` ya viene filtrado por proveedor, fecha de respuesta y ventana de
+ * tiempo; acá se cruza lo que queda.
+ */
+export function renglonesYaCargados(args: {
+  renglones: Renglon[];
+  recientes: CotizacionReciente[];
+  nombreDe?: (requerimientoId: string) => string;
+}): string[] {
+  const nombre = args.nombreDe ?? ((id: string) => `pedido ${id}`);
+
+  const yaEstan = new Map<string, Set<number>>();
+  for (const c of args.recientes) {
+    if (c.precio_unitario === null) continue;
+    const precio = Number(c.precio_unitario);
+    if (!Number.isFinite(precio)) continue;
+    const precios = yaEstan.get(c.requerimiento_id) ?? new Set<number>();
+    precios.add(precio);
+    yaEstan.set(c.requerimiento_id, precios);
+  }
+
+  const problemas: string[] = [];
+  for (const r of args.renglones) {
+    if (!r.requerimiento_id) continue;
+    if (!yaEstan.get(r.requerimiento_id)?.has(Number(r.precio_unitario))) continue;
+    problemas.push(
+      `${nombre(r.requerimiento_id)}: ya hay un presupuesto de este proveedor con el mismo ` +
+      `precio (${r.precio_unitario}) y la misma fecha, cargado hace menos de ` +
+      `${MINUTOS_DEL_FRENO} minutos`
+    );
+  }
+  return problemas;
+}
+
 /**
  * Agrupa los pedidos por la planilla de comparativa donde va su fila.
  *

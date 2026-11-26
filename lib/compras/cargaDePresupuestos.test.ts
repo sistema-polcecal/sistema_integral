@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { validarLaCarga, planillaDeCadaRenglon, type Renglon } from "./cargaDePresupuestos";
+import {
+  validarLaCarga, planillaDeCadaRenglon, renglonesYaCargados, type Renglon,
+} from "./cargaDePresupuestos";
 
 /** Un renglón válido para el pedido `id`; lo demás da igual para estas pruebas. */
 function r(id: string | number, cambios: Partial<Renglon> = {}): Renglon {
@@ -88,5 +90,64 @@ describe("planillaDeCadaRenglon", () => {
   it("sin planilla propia ni de encabezado, el renglón no va a ninguna", () => {
     const m = planillaDeCadaRenglon([r("a")], null, {});
     expect(m.size).toBe(0);
+  });
+});
+
+describe("renglonesYaCargados", () => {
+  const nombreDe = (id: string) => `RI ${id}`;
+
+  it("un renglón idéntico a uno recién insertado se nombra", () => {
+    const problemas = renglonesYaCargados({
+      renglones: [r("2301", { precio_unitario: 12500 })],
+      recientes: [{ requerimiento_id: "2301", precio_unitario: 12500 }],
+      nombreDe,
+    });
+    expect(problemas).toHaveLength(1);
+    expect(problemas[0]).toContain("RI 2301");
+  });
+
+  // El caso legítimo que la migración 026 permite a propósito: dos marcas del
+  // mismo proveedor para el mismo pedido. Tienen precios distintos.
+  it("dos marcas del mismo proveedor no se frenan: el precio difiere", () => {
+    const problemas = renglonesYaCargados({
+      renglones: [r("2301", { precio_unitario: 13100 })],
+      recientes: [{ requerimiento_id: "2301", precio_unitario: 12500 }],
+      nombreDe,
+    });
+    expect(problemas).toEqual([]);
+  });
+
+  it("el mismo precio en otro pedido no frena nada", () => {
+    const problemas = renglonesYaCargados({
+      renglones: [r("2307", { precio_unitario: 12500 })],
+      recientes: [{ requerimiento_id: "2301", precio_unitario: 12500 }],
+      nombreDe,
+    });
+    expect(problemas).toEqual([]);
+  });
+
+  // PostgREST devuelve `numeric` como string según el cliente: comparar con ===
+  // dejaba pasar el duplicado entero.
+  it("un precio que vuelve como texto se compara igual", () => {
+    const problemas = renglonesYaCargados({
+      renglones: [r("2301", { precio_unitario: 12500 })],
+      recientes: [{ requerimiento_id: "2301", precio_unitario: "12500.00" }],
+      nombreDe,
+    });
+    expect(problemas).toHaveLength(1);
+  });
+
+  it("sin nada reciente no hay problemas", () => {
+    expect(renglonesYaCargados({ renglones: [r("2301")], recientes: [], nombreDe })).toEqual([]);
+  });
+
+  it("una carga de varios renglones nombra sólo los repetidos", () => {
+    const problemas = renglonesYaCargados({
+      renglones: [r("2301", { precio_unitario: 12500 }), r("2307", { precio_unitario: 31200 })],
+      recientes: [{ requerimiento_id: "2307", precio_unitario: 31200 }],
+      nombreDe,
+    });
+    expect(problemas).toHaveLength(1);
+    expect(problemas[0]).toContain("RI 2307");
   });
 });

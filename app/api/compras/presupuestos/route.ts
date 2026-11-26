@@ -10,7 +10,8 @@ import { cotizacionDeHoy } from "@/lib/compras/dolar";
 import { mapearEncabezados, filaParaPlanilla } from "@/lib/compras/comparativa";
 import { comparativaCongelada, tienePresupuestoElegido } from "@/lib/compras/congelada";
 import {
-  validarLaCarga, planillaDeCadaRenglon, type Renglon,
+  validarLaCarga, planillaDeCadaRenglon, renglonesYaCargados, MINUTOS_DEL_FRENO,
+  type Renglon,
 } from "@/lib/compras/cargaDePresupuestos";
 
 /** Escribir una planilla por renglón y drenar el master cuesta tiempo. */
@@ -44,6 +45,17 @@ const FECHA_ISO = /^\d{4}-\d{2}-\d{2}$/;
  * `agregarFilas` por planilla (la cuota de lectura de Google es de 60 por minuto
  * y la comparten todos los módulos), y se vincula la planilla al pedido que no
  * tenía.
+ *
+ * **Lo que cuesta de verdad cada planilla, para poder razonar contra esa cuota:
+ * 3 o 4 lecturas y de 1 a 3 escrituras.** Las lecturas son la cabecera y los
+ * valores de `leerComparativa`, la columna A de `proximaFilaLibre`, y una cuarta
+ * de `asegurarColumnas` la primera vez que se escribe en esa planilla. Las
+ * escrituras son el bloque de filas, más el encabezado `ID SISTEMA` y el
+ * ensanchado de la hoja si la columna no existía. Lo que sí se cumple, y es lo
+ * que importa, es que **nada de eso es por renglón**: siete renglones en una
+ * planilla cuestan lo mismo que uno.
+ *
+ * Antes de insertar hay un freno contra el reenvío: ver el paso «1 bis».
  *
  * Si Drive falla, lo que se cargó **queda guardado** y el fallo vuelve en
  * `aviso_drive` con lo que dijo Google, sin traducir. No se anota ningún
@@ -148,6 +160,46 @@ export async function POST(request: Request) {
       { error: delPedido.join(". ") + ". No se cargó ninguno.", errores: delPedido },
       { status: 409 }
     );
+  }
+
+  // ── 1 bis. El freno contra el doble envío ─────────────────────────────────
+  //
+  // La pantalla cubre el doble click, la recarga, el botón atrás y el 201. Lo
+  // que no cubre son **dos pestañas** —o la misma carga en el teléfono y en la
+  // computadora— y el «Ya los revisé» apretado sobre un 502 que sí había
+  // guardado. Los dos insertan todo de nuevo y reescriben las filas en Drive, y
+  // la comparativa pasa a compararse contra sí misma.
+  //
+  // No es un `unique`: la migración 026 permite a propósito dos marcas del mismo
+  // proveedor para el mismo pedido y ya hay 7 pares repetidos en la base. Por
+  // eso el freno lleva el precio adentro — el caso legítimo no se parece a un
+  // reenvío — y una ventana corta. Si la consulta falla no se frena nada: no se
+  // rechaza una carga por no poder comprobar que no es un duplicado.
+  const desde = new Date(Date.now() - MINUTOS_DEL_FRENO * 60_000).toISOString();
+  const { data: recientes, error: errorDeRecientes } = ids.length > 0
+    ? await admin
+        .from("compras_cotizaciones")
+        .select("requerimiento_id, precio_unitario")
+        .in("requerimiento_id", ids)
+        .eq("proveedor_id", proveedorId)
+        .eq("fecha_respuesta", fecha)
+        .gte("created_at", desde)
+    : { data: [], error: null };
+
+  if (errorDeRecientes) {
+    console.error("No se pudo comprobar si la carga es un reenvío:", errorDeRecientes.message);
+  } else {
+    const repetidos = renglonesYaCargados({ renglones, recientes: recientes ?? [], nombreDe });
+    if (repetidos.length > 0) {
+      const queHacer =
+        "Parece la misma carga mandada dos veces, así que no se cargó ninguno. " +
+        "Si de verdad es otra cotización del mismo proveedor —otra marca, por ejemplo—, " +
+        `esperá ${MINUTOS_DEL_FRENO} minutos y volvé a mandarla, o cargala desde la ficha del pedido.`;
+      return NextResponse.json(
+        { error: repetidos.join(". ") + ". " + queHacer, errores: [...repetidos, queHacer] },
+        { status: 409 }
+      );
+    }
   }
 
   // ── 2. Guardar: una fila por renglón ──────────────────────────────────────
