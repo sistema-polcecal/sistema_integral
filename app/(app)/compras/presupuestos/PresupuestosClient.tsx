@@ -5,6 +5,7 @@ import Link from "next/link";
 import Select from "@/components/Select";
 import MultiSelect from "@/components/MultiSelect";
 import { PLAZOS_PAGO, DISPONIBILIDADES } from "@/lib/compras/comparativa";
+import { numeroDeCampo } from "@/lib/compras/numeroDeCampo";
 
 export type PedidoOfrecido = {
   id: string;
@@ -36,7 +37,8 @@ type Renglon = {
   masCampos: boolean;
 };
 
-type Resultado = { cargadas: number; avisoDrive: string | null };
+/** `cargadas` null: el 201 llegó pero no se pudo leer el detalle. */
+type Resultado = { cargadas: number | null; avisoDrive: string | null };
 
 const renglonVacio = (clave: number): Renglon => ({
   clave, requerimientoId: "", marca: "", unidad: "", precio: "", cantidad: "",
@@ -44,8 +46,7 @@ const renglonVacio = (clave: number): Renglon => ({
   comentario: "", envio: "", precioHasta: "", divisa: "ARS", masCampos: false,
 });
 
-/** «12.500,50» y «12500.5» son el mismo número para quien tipea. */
-const num = (v: string) => (v.trim() === "" ? null : Number(v.replace(",", ".")));
+const num = numeroDeCampo;
 
 const CAMPO = "w-full rounded-lg border border-slate-300 px-3 py-2 text-sm";
 
@@ -73,6 +74,9 @@ export default function PresupuestosClient({
   hoy: string;
 }) {
   const [proveedorId, setProveedorId] = useState("");
+  // Precargada con hoy A PROPÓSITO: la respuesta se baja ni bien llega por
+  // WhatsApp, así que hoy es la fecha correcta en la mayoría de las cargas.
+  // Vaciarla agregaría un paso a todas para evitar el error de unas pocas.
   const [fechaRespuesta, setFechaRespuesta] = useState(hoy);
   const [planillaId, setPlanillaId] = useState("");
   const [renglones, setRenglones] = useState<Renglon[]>([renglonVacio(1)]);
@@ -81,7 +85,11 @@ export default function PresupuestosClient({
   const [enviando, setEnviando] = useState(false);
   const [resultado, setResultado] = useState<Resultado | null>(null);
   const [errores, setErrores] = useState<string[]>([]);
-  const [incierto, setIncierto] = useState(false);
+  // Los pedidos de una carga que quizá se guardó: con ellos se arma el aviso y
+  // los enlaces a sus fichas. `yaRevise` es la decisión explícita de quien los miró.
+  const [inciertoDe, setInciertoDe] = useState<string[] | null>(null);
+  const [yaRevise, setYaRevise] = useState(false);
+  const incierto = inciertoDe !== null && !yaRevise;
   // El freno de verdad: el estado se actualiza al próximo render, y dos clicks
   // seguidos pueden entrar antes.
   const enVuelo = useRef(false);
@@ -105,7 +113,15 @@ export default function PresupuestosClient({
     enVuelo.current = true;
     setEnviando(true);
     setErrores([]);
-    setIncierto(false);
+    setInciertoDe(null);
+    setYaRevise(false);
+
+    // Sin respuesta de nuestra ruta no se sabe si el servidor guardó: no se
+    // rehabilita solo, porque reenviar duplica los presupuestos y las filas.
+    const quedoIncierto = () => {
+      setInciertoDe([...elegidos]);
+      setEnviando(false);
+    };
 
     let res: Response;
     try {
@@ -135,33 +151,39 @@ export default function PresupuestosClient({
         }),
       });
     } catch {
-      // Sin respuesta no se sabe si el servidor guardó: no se rehabilita solo.
-      setIncierto(true);
-      setErrores([
-        "Se cortó la conexión y no sabemos si la carga llegó a guardarse. " +
-        "Antes de volver a enviar, revisá en Seguimiento si los presupuestos ya están: " +
-        "enviarla dos veces los duplica.",
-      ]);
+      quedoIncierto();
+      return;
+    }
+
+    // `null` es un cuerpo que no se pudo leer: un 502/504/524 de la plataforma
+    // (la ruta tiene `maxDuration` de 120 s y después del insert hay mucho
+    // trabajo) o una respuesta cortada.
+    const body: Record<string, unknown> | null = await res.json().catch(() => null);
+
+    if (res.status === 201) {
+      // `enVuelo` queda en true y `resultado` lo confirma: no hay vuelta atrás.
+      setResultado({
+        cargadas: body && typeof body.cargadas === "number" ? body.cargadas : null,
+        avisoDrive: body && typeof body.aviso_drive === "string" ? body.aviso_drive : null,
+      });
       setEnviando(false);
       return;
     }
 
-    const body = await res.json().catch(() => ({}));
-
-    if (res.status === 201) {
-      // `enVuelo` queda en true y `resultado` lo confirma: no hay vuelta atrás.
-      setResultado({ cargadas: body.cargadas ?? 0, avisoDrive: body.aviso_drive ?? null });
-      setEnviando(false);
+    // Sólo es «no se guardó» una respuesta de error de NUESTRA ruta: cuerpo
+    // JSON con su campo `error`, que sale antes de escribir. Cualquier otra cosa
+    // —cuerpo ilegible, un timeout de la plataforma— es incierta.
+    if (!body || typeof body.error !== "string") {
+      quedoIncierto();
       return;
     }
 
     // Todos los problemas juntos: la ruta los junta a propósito, y mostrar sólo
     // `error` tira la mitad de lo que supo decir.
     const lista: string[] = Array.isArray(body.errores) && body.errores.length > 0
-      ? body.errores
-      : [body.error ?? "No se pudo guardar la carga."];
+      ? (body.errores as string[])
+      : [body.error];
     setErrores(lista);
-    // Todo lo que no es 201 pasó antes de escribir: se puede corregir y reenviar.
     enVuelo.current = false;
     setEnviando(false);
   }
@@ -170,8 +192,14 @@ export default function PresupuestosClient({
     return (
       <div className="mx-auto max-w-3xl space-y-4">
         <div className="rounded-xl border border-green-200 bg-green-50 p-4 text-sm text-green-900">
-          Se cargaron <strong>{resultado.cargadas}</strong>{" "}
-          {resultado.cargadas === 1 ? "presupuesto" : "presupuestos"}.
+          {resultado.cargadas === null ? (
+            "La carga se guardó, pero no se pudo leer el detalle de la respuesta, así que no sabemos si quedó algo sin hacer en la planilla. Revisá la ficha de cada pedido."
+          ) : (
+            <>
+              Se cargaron <strong>{resultado.cargadas}</strong>{" "}
+              {resultado.cargadas === 1 ? "presupuesto" : "presupuestos"}.
+            </>
+          )}
         </div>
         {resultado.avisoDrive && (
           <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
@@ -206,13 +234,39 @@ export default function PresupuestosClient({
               {errores.map((e, i) => <li key={i}>{e}</li>)}
             </ul>
           )}
-          {incierto && (
+        </div>
+      )}
+
+      {inciertoDe && (
+        <div className="space-y-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+          <p>
+            No recibimos respuesta del servidor y no sabemos si la carga llegó a guardarse.
+            Antes de volver a enviar, abrí la ficha de cada pedido y fijate si ya tiene el
+            presupuesto de este proveedor: enviarla dos veces los duplica. Las fichas abren en otra
+            pestaña, así no se pierde lo que cargaste.
+          </p>
+          <ul className="list-disc pl-5">
+            {inciertoDe.map((id) => (
+              <li key={id}>
+                <a
+                  href={`/compras/requerimientos/${id}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-semibold underline"
+                >
+                  RI {pedidoPorId.get(id)?.nro_ri ?? id}
+                </a>
+              </li>
+            ))}
+          </ul>
+          {!yaRevise && (
             <button
               type="button"
-              onClick={() => { enVuelo.current = false; setIncierto(false); setErrores([]); }}
-              className="mt-2 text-xs font-semibold underline"
+              // La advertencia queda a la vista: sólo se rehabilita el envío.
+              onClick={() => { enVuelo.current = false; setYaRevise(true); }}
+              className="text-xs font-semibold underline"
             >
-              Ya lo revisé: volver a habilitar el envío
+              Ya los revisé: volver a habilitar el envío
             </button>
           )}
         </div>
