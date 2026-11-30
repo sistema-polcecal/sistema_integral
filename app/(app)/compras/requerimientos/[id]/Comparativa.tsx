@@ -55,6 +55,8 @@ export default function Comparativa({
   const [eligiendo, setEligiendo] = useState<string | null>(null);
   const [trayendo, setTrayendo] = useState(false);
   const [subiendo, setSubiendo] = useState(false);
+  /** El presupuesto que se está corrigiendo, si hay alguno. */
+  const [corrigiendo, setCorrigiendo] = useState<Cotizacion | null>(null);
 
   /*
    * Congelada = hay una decisión que proteger, no que el estado diga que sí. La
@@ -125,6 +127,7 @@ export default function Comparativa({
     setAviso(mensaje);
     setSelector(false);
     setCargando(false);
+    setCorrigiendo(null);
     router.refresh();
   }
 
@@ -372,6 +375,28 @@ export default function Comparativa({
           />
         )}
 
+        {/*
+          Corregir usa el MISMO formulario, precargado. Se monta con `key` para
+          que React lo rearme al pasar de un presupuesto a otro: sin eso, el
+          estado inicial —que sale de la cotización— se calcula una sola vez y
+          el segundo que se abriera mostraría los datos del primero.
+        */}
+        {corrigiendo && (
+          <PresupuestoForm
+            key={corrigiendo.id}
+            cotizacion={corrigiendo}
+            dolar={dolar}
+            requerimientoId={r.id}
+            proveedores={proveedores}
+            empresas={empresas}
+            empresaDelPedido={r.empresa_id}
+            pedidoPagaAmbas={r.paga_ambas}
+            cantidadSugerida={r.cantidad}
+            onListo={(a) => refrescar(a)}
+            onCancelar={() => setCorrigiendo(null)}
+          />
+        )}
+
         {ordenadas.length === 0 ? (
           <p className="text-sm text-slate-400">Todavía no hay presupuestos cargados.</p>
         ) : puedeElegir ? (
@@ -389,6 +414,7 @@ export default function Comparativa({
             minimo={minimo}
             puedeBorrar={puedeCargar}
             onBorrar={borrar}
+            onCorregir={(c) => { setCargando(false); setCorrigiendo(c); }}
           />
         )}
 
