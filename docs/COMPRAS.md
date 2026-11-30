@@ -292,6 +292,54 @@ Se ejercita contra los datos reales con
 consulta y las mismas funciones que la pantalla. La pantalla en sí **no se abrió
 en un navegador**: está detrás del login, como casi todo el sistema.
 
+## Corregir un presupuesto ya cargado (30/11/2026)
+
+Hasta el 30/11/2026 **un presupuesto cargado no se podía corregir**. El `PATCH`
+de `compras/cotizaciones/[id]` existía, pero **ninguna pantalla lo llamaba** —la
+tabla de la comparativa sólo ofrecía elegir y borrar—, no aceptaba ni el
+proveedor ni la moneda, y terminaba avisando «la fila de la planilla no se
+reescribió: si hace falta, corregila ahí». La única salida era borrar el
+presupuesto y cargarlo de nuevo.
+
+Lo pidió un caso real: el presupuesto de CP GOMA para el RI 2379 estaba cargado
+en **pesos** y era en **dólares** —22,63 contra los 9,64 y 9,44 de los otros dos
+del mismo pedido—, así que ganaba la comparativa por ser cien veces más barato
+que el resto.
+
+Ahora cada fila de la comparativa tiene **«Corregir»**, que abre **el mismo
+formulario de carga, precargado**. Es el mismo a propósito: los campos, el total
+que se calcula mientras se escribe y el alta de un proveedor que no está en la
+lista son los mismos, y dos copias terminan con una que se queda atrás —es lo que
+ya pasó con `comparativaCongelada`, que estaba escrita cinco veces y la copia
+vieja mostraba un botón que la ruta rechazaba—.
+
+Cuatro cosas que no se deducen del código:
+
+- **La fila se ubica por el id y no por el número guardado.** `drive_fila`
+  envejece —en estas planillas se insertan filas en el medio—, así que el número
+  del día que se escribió puede estar señalando hoy el presupuesto de otro
+  proveedor; reescribir ahí deja una fila coherente con los datos equivocados,
+  que es lo que no se nota nunca. Hay filas así medidas: el `drive_fila` de tres
+  cotizaciones apunta a celdas que tipeó una persona, sin `ID SISTEMA` ni N° de
+  RI. Lo decide `dondeReescribir()` de
+  [lib/compras/edicionDeCotizacion.ts](../lib/compras/edicionDeCotizacion.ts), y
+  **si el id no aparece en ninguna fila no se escribe nada** y se dice por qué.
+  De paso, cuando el id aparece en otra fila, el número guardado se corrige: sin
+  eso, el borrado de ese presupuesto vaciaría la fila de otro.
+- **Sólo se corrigen los presupuestos cargados acá** (`origen = 'app'`). Sobre
+  una fila que vino de la planilla manda la planilla: la escribió una persona,
+  con sus columnas y su criterio, y rearmarla entera con `filaParaPlanilla` le
+  pisaría lo que el sistema no sabe leer. Por eso el botón no aparece en esas
+  filas, y si alguien llama a la ruta igual, el cambio se guarda y se avisa que
+  la próxima relectura lo va a perder.
+- **`cotizacion` y `elegida` no se pueden corregir por ahí.** La primera es el
+  dólar que se congela al elegir el presupuesto, y para entonces la comparativa
+  ya está congelada; la segunda tiene su propia ruta, porque elegir **es**
+  aprobar la compra y pide otros permisos.
+- **Corregir no se puede sobre una comparativa congelada**, igual que cargar y
+  que borrar. Desde que hay una compra decidida, la comparativa es el respaldo
+  de por qué se eligió ese precio.
+
 ## Un número va a la celda como número (30/11/2026)
 
 **Las 127 planillas de comparativa que se pudieron leer están en locale

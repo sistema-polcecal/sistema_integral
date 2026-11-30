@@ -89,7 +89,14 @@ import { fileURLToPath, pathToFileURL } from "node:url";
  * No están `crearPestana`, `formatearColumnas`, `protegerPestana` ni
  * `borrarPestana`: no escriben un dato que un importador pueda volver a leer.
  */
-const PRIMITIVAS = ["escribirCeldas", "agregarFila", "agregarFilas", "escribirBloque", "reemplazarPestana"];
+const PRIMITIVAS = [
+  "escribirCeldas", "agregarFila", "agregarFilas", "escribirBloque", "reemplazarPestana",
+  // `escribirFila` se sumó el 30/11/2026, con la corrección de un presupuesto
+  // ya cargado: es la gemela de `agregarFila` para reescribir una fila que ya
+  // existe, y sin ella acá un archivo podría escribir en una planilla sin que
+  // este script lo viera — que es justo lo que no tiene que poder pasar.
+  "escribirFila",
+];
 
 /**
  * Qué protege a cada archivo que escribe una planilla.
@@ -289,6 +296,17 @@ export const REGISTRO = {
       "por pedido y no un espejo que un cron relea —de ahí sólo se importa cuando " +
       "una persona aprieta vincular—. El master sí va por la cola, con " +
       "`exportarRequerimiento`.",
+  },
+  "app/api/compras/cotizaciones/[id]/route.ts": {
+    estrategia: "pantalla",
+    porque:
+      "Corregir un presupuesto ya cargado reescribe su fila en el libro de comparativa " +
+      "del artículo, que nadie relee solo, y `compras_cotizaciones` no tiene columna de " +
+      "pendiente —el `sheets_pendiente` que existe es del pedido y pertenece al master—. " +
+      "El cambio queda guardado y el fallo vuelve en `aviso_drive` con lo que dijo Google, " +
+      "sin traducir: declarar `cola` sería prometer una cola que no existe. Lo que lo hace " +
+      "sostenible es que **volver a apretar Corregir reescribe la misma fila**, porque " +
+      "`dondeReescribir` la ubica por el id de `ID SISTEMA` y no por el número guardado.",
   },
   "app/api/compras/requerimientos/[id]/comparativa/subir/route.ts": {
     estrategia: "pantalla",
