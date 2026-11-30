@@ -56,9 +56,19 @@ interface CeldaConVarios {
   total: number;
 }
 
+/** Un grupo que alguien ya declaró empresas distintas, para poder deshacerlo. */
+interface Descartado {
+  clave: string;
+  ids: string[];
+  nombres: string[];
+}
+
 interface Respuesta {
   grupos: Grupo[];
   celdasConVarios: CeldaConVarios[];
+  descartados: Descartado[];
+  /** `false` mientras la migración 20261130094440 no esté aplicada. */
+  sePuedeDescartar: boolean;
   padron: number;
   planillaLeida: boolean;
   porQueNoSeLeyoLaPlanilla: string | null;
@@ -81,6 +91,7 @@ export default function DuplicadosClient() {
   const [fusionando, setFusionando] = useState<string | null>(null);
   const [hechos, setHechos] = useState<string[]>([]);
   const [soloListos, setSoloListos] = useState(false);
+  const [descartando, setDescartando] = useState<string | null>(null);
 
   const recargar = useCargar(async (vigente) => {
     setCargando(true);
@@ -140,6 +151,61 @@ export default function DuplicadosClient() {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setFusionando(null);
+    }
+  }
+
+  /*
+   * Declarar que no son la misma empresa. No borra nada: saca el grupo de la
+   * lista para que la pantalla pueda llegar a cero. El botón de deshacer está
+   * abajo, en la misma pantalla.
+   */
+  async function noSonElMismo(grupo: Grupo) {
+    const ok = await confirm({
+      title: "No son la misma empresa",
+      message:
+        `${grupo.filas.map((f) => `«${f.nombre}»`).join(" y ")} dejan de proponerse como duplicados.
+
+` +
+        "No se borra ni se cambia ninguna ficha, y se puede volver atrás desde «Marcados como distintos», " +
+        "abajo de todo.",
+      confirmText: "No son el mismo",
+    });
+    if (!ok) return;
+
+    setDescartando(grupo.clave);
+    setError("");
+    try {
+      const res = await fetch("/api/compras/proveedores/duplicados/descartar", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids: grupo.filas.map((f) => f.id) }),
+      });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error ?? "No se pudo marcar el grupo.");
+      recargar();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setDescartando(null);
+    }
+  }
+
+  async function volverAMostrar(d: Descartado) {
+    setDescartando(d.clave);
+    setError("");
+    try {
+      const res = await fetch("/api/compras/proveedores/duplicados/descartar", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids: d.ids }),
+      });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error ?? "No se pudo volver a mostrar el grupo.");
+      recargar();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setDescartando(null);
     }
   }
 
@@ -319,10 +385,19 @@ export default function DuplicadosClient() {
               ))}
             </div>
 
-            <div className="flex justify-end">
+            <div className="flex flex-col justify-end gap-2 sm:flex-row">
+              {datos?.sePuedeDescartar && (
+                <button
+                  onClick={() => noSonElMismo(grupo)}
+                  disabled={fusionando !== null || descartando !== null}
+                  className="btn-secondary"
+                >
+                  {descartando === grupo.clave ? "Marcando…" : "No son el mismo"}
+                </button>
+              )}
               <button
                 onClick={() => fusionar(grupo)}
-                disabled={fusionando !== null || !laQueQueda}
+                disabled={fusionando !== null || descartando !== null || !laQueQueda}
                 className="btn-danger"
               >
                 {fusionando === grupo.clave
@@ -333,6 +408,34 @@ export default function DuplicadosClient() {
           </div>
         );
       })}
+
+      {/* Lo que se descartó, con su deshacer: una decisión que no se puede
+          revertir desde donde se tomó es una trampa. */}
+      {(datos?.descartados?.length ?? 0) > 0 && (
+        <div className="card">
+          <h2 className="text-sm font-semibold text-slate-900">
+            Marcados como distintos ({datos!.descartados.length})
+          </h2>
+          <p className="mt-1 text-sm text-slate-600">
+            Ya se miraron y son empresas distintas, así que no se proponen más. Si entra una ficha
+            nueva parecida, el grupo vuelve a aparecer solo.
+          </p>
+          <ul className="mt-3 space-y-1.5">
+            {datos!.descartados.map((d) => (
+              <li key={d.clave} className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+                <span className="text-slate-700">{d.nombres.join("  ·  ")}</span>
+                <button
+                  onClick={() => volverAMostrar(d)}
+                  disabled={descartando !== null}
+                  className="btn-ghost"
+                >
+                  {descartando === d.clave ? "Volviendo…" : "Volver a mostrarlo"}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }

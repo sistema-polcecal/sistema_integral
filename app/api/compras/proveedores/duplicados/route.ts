@@ -5,7 +5,12 @@ import { es_admin_check } from "@/lib/core/route-utils";
 import { traerTodo } from "@/lib/core/paginado";
 import { leerVariosRangos, listarPestanas, letraDeColumna } from "@/lib/core/sheets";
 import { esPestanaDeArea, indexarColumnas } from "@/lib/compras/sheets";
-import { fichasCompuestas, gruposDeDuplicados } from "@/lib/core/duplicadosDeProveedor";
+import {
+  fichasCompuestas,
+  gruposDeDuplicados,
+  sinLosDescartados,
+  type ParDescartado,
+} from "@/lib/core/duplicadosDeProveedor";
 import { TABLAS_QUE_APUNTAN } from "@/lib/core/fusionDeProveedores";
 import {
   contarNombresDeLaPlanilla,
@@ -127,7 +132,29 @@ export async function GET() {
     admin.from("proveedores").select("id, nombre, cuit, razon_social, activo").range(desde, hasta)
   );
 
-  const grupos = gruposDeDuplicados(proveedores);
+  /*
+   * Los pares que alguien ya miró y declaró empresas distintas.
+   *
+   * Se lee «si se puede», igual que la planilla, y por un motivo concreto: el
+   * deploy de Vercel es automático con el push y la migración la corre una
+   * persona después. Entre esos dos momentos la tabla no existe, y nombrarla
+   * sin red rompería una pantalla que hoy anda. Sin tabla se sigue como antes
+   * —no hay descartes— y la pantalla lo dice en vez de ofrecer un botón que
+   * va a fallar.
+   */
+  let descartados: ParDescartado[] = [];
+  let sePuedeDescartar = true;
+  {
+    const { data, error } = await admin
+      .from("proveedores_no_son_el_mismo")
+      .select("proveedor_a, proveedor_b");
+    if (error) sePuedeDescartar = false;
+    else descartados = data ?? [];
+  }
+
+  const todosLosGrupos = gruposDeDuplicados(proveedores);
+  const grupos = sinLosDescartados(todosLosGrupos, descartados);
+  const ocultos = todosLosGrupos.filter((g) => !grupos.includes(g));
   /*
    * Las celdas con varios proveedores adentro van aparte y no como un grupo:
    * no son duplicados de nadie y fusionarlas no las saca, porque la planilla
@@ -212,9 +239,23 @@ export async function GET() {
     return { ...f, cuelgan, total };
   });
 
+  /*
+   * Los ocultos van con el nombre y nada más: no se les cuentan filas ni se
+   * les pregunta a la planilla, porque nadie los está por fusionar. Van para
+   * que la pantalla pueda deshacer el descarte — una decisión que no se puede
+   * revertir desde donde se tomó es una trampa.
+   */
+  const descartadosParaMostrar = ocultos.map((g) => ({
+    clave: g.clave,
+    ids: g.ids,
+    nombres: g.ids.map((id) => porId.get(id)?.nombre ?? "(ya no está)"),
+  }));
+
   return NextResponse.json({
     grupos: salida,
     celdasConVarios,
+    descartados: descartadosParaMostrar,
+    sePuedeDescartar,
     padron: proveedores.length,
     planillaLeida: planilla !== null,
     porQueNoSeLeyoLaPlanilla: porQueNoSeLeyo,

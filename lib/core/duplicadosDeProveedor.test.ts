@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fichasCompuestas, gruposDeDuplicados } from "./duplicadosDeProveedor";
+import { fichasCompuestas, gruposDeDuplicados, sinLosDescartados, paresDelGrupo } from "./duplicadosDeProveedor";
 
 const NAVARRO = "30710597363";
 const MARFRA = "30714412333";
@@ -198,5 +198,67 @@ describe("la celda con varios proveedores adentro", () => {
     expect(grupos.flatMap((g) => g.ids)).not.toContain("guion");
     expect(grupos).toHaveLength(1);
     expect(grupos[0].ids.sort()).toEqual(["platino", "platino2"]);
+  });
+});
+
+describe("sinLosDescartados", () => {
+  const grupo = (clave: string, ids: string[]) =>
+    ({ motivo: "nombre parecido", clave, ids }) as const;
+
+  it("sin descartes, devuelve todo", () => {
+    const g = [grupo("PAGANO", ["a", "b"])];
+    expect(sinLosDescartados(g, [])).toHaveLength(1);
+  });
+
+  it("el par descartado saca al grupo de dos", () => {
+    const g = [grupo("PAGANO", ["a", "b"])];
+    expect(sinLosDescartados(g, [{ proveedor_a: "a", proveedor_b: "b" }])).toHaveLength(0);
+  });
+
+  /*
+   * El par es no ordenado: (b,a) descarta lo mismo que (a,b). La tabla lo
+   * guarda ordenado, pero la función no se apoya en eso.
+   */
+  it("da igual en qué orden esté guardado el par", () => {
+    const g = [grupo("PAGANO", ["a", "b"])];
+    expect(sinLosDescartados(g, [{ proveedor_a: "b", proveedor_b: "a" }])).toHaveLength(0);
+  });
+
+  /*
+   * Ésta es la regla que justifica guardar pares y no grupos. Si alcanzara
+   * con un par, el tercero que entra a un grupo ya silenciado no se vería
+   * nunca — y es justo cuando hay algo nuevo que decidir.
+   */
+  it("con un miembro nuevo el grupo vuelve, aunque el par viejo siga descartado", () => {
+    const dos = [grupo("PAGANO", ["a", "b"])];
+    expect(sinLosDescartados(dos, [{ proveedor_a: "a", proveedor_b: "b" }])).toHaveLength(0);
+
+    const tres = [grupo("PAGANO", ["a", "b", "c"])];
+    expect(sinLosDescartados(tres, [{ proveedor_a: "a", proveedor_b: "b" }])).toHaveLength(1);
+  });
+
+  it("con los tres pares descartados, el grupo de tres también se va", () => {
+    const tres = [grupo("PAGANO", ["a", "b", "c"])];
+    const todos = [
+      { proveedor_a: "a", proveedor_b: "b" },
+      { proveedor_a: "a", proveedor_b: "c" },
+      { proveedor_a: "b", proveedor_b: "c" },
+    ];
+    expect(sinLosDescartados(tres, todos)).toHaveLength(0);
+  });
+
+  it("un descarte de otras fichas no toca a este grupo", () => {
+    const g = [grupo("PAGANO", ["a", "b"])];
+    expect(sinLosDescartados(g, [{ proveedor_a: "x", proveedor_b: "y" }])).toHaveLength(1);
+  });
+});
+
+describe("paresDelGrupo", () => {
+  it("son todos los pares sin repetir", () => {
+    expect(paresDelGrupo(["a", "b", "c"]).sort()).toEqual(["a|b", "a|c", "b|c"]);
+  });
+
+  it("siempre con el id menor primero, entre en el orden que entre", () => {
+    expect(paresDelGrupo(["c", "a"])).toEqual(["a|c"]);
   });
 });

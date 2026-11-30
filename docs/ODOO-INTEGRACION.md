@@ -703,8 +703,56 @@ nombrar sin cruzar dos campos.
 ### Lo que el archivo no cambia nunca
 
 **El `nombre`.** Volvió con 18 nombres cambiados y 77 pasados a mayúscula por
-Excel, y `nombre` es con lo que la sincronización de Compras reconoce al
-proveedor. Se informan y no se escriben.
+Excel. Se informan y no se escriben.
+
+El motivo que decía este renglón —«`nombre` es con lo que la sincronización de
+Compras reconoce al proveedor»— **es media verdad y conviene tenerla entera**,
+porque así escrita frena cosas que sí se pueden hacer. Lo que la sincronización
+usa no es el nombre sino `claveProveedor(nombre)`, que pasa a mayúscula, saca
+tildes, puntos y comillas y saca los sufijos societarios. El peligro no es
+renombrar: es renombrar de una forma que **mueva la clave**. Los 18 nombres
+cambiados la mueven y por eso no se escriben; los 77 pasados a mayúscula no la
+mueven, y de hecho el 30/11/2026 se pasaron **201 fichas a MAYÚSCULA** sin tocar
+una sola celda de la planilla y sin que la sincronización creara ninguna
+(`scripts/proveedores-en-mayuscula.mts`, que igual lo verifica fila por fila y
+corta si alguna clave cambia).
+
+### Cuando la respuesta es «no son la misma empresa»
+
+El parecido de nombre es una sospecha, y a veces la respuesta es que no. Al
+30/11/2026, terminada la limpieza que llevó el padrón de 484 a 331 fichas, los
+**nueve** grupos que quedaban en pantalla no eran duplicados: cinco son
+empresas distintas con dos CUIT —«PAGANO» (Pagano Biassi Victor) contra
+«PAGANO Y KOPAITICH SRL», «EXPRESO 7400 SRL» contra «LOGISTICA VW SA»—, uno son
+dos cuentas de Mercado Libre y tres son celdas que nombraban a varios
+proveedores para un mismo pedido.
+
+Una pantalla que no puede llegar a cero deja de leerse, y entonces el duplicado
+de verdad que aparezca el mes que viene va a quedar abajo de los mismos nueve.
+Por eso el botón **«No son el mismo»**, que guarda el par en
+`proveedores_no_son_el_mismo` (migración `20261130094440`) y lo saca de la
+lista. No borra ni cambia ninguna ficha, y se deshace desde «Marcados como
+distintos», al pie de la misma pantalla.
+
+Tres cosas que no se deducen del código:
+
+- **Se guarda el par y no «el grupo»**, porque el grupo no es estable:
+  `nombresParecidos()` lo arma encadenando desde un ancla, así que una ficha
+  nueva puede partirlo en dos o fundirlo con otro, y una clave construida sobre
+  el grupo dejaría de encontrar lo que se descartó.
+- **Un grupo se oculta sólo si TODOS sus pares están descartados**, que es la
+  consecuencia que se busca: si mañana entra un tercero parecido, el grupo
+  vuelve a aparecer —nadie juzgó los pares nuevos— en vez de quedar tapado para
+  siempre por una decisión tomada sobre otras dos fichas.
+- **No se audita, a propósito.** `auditoria` es para lo que no se deshace, y
+  esto se deshace con un botón que está en la misma pantalla. Quién y cuándo
+  quedan igual, en las columnas de la tabla.
+
+Y una de despliegue: el `GET` lee esa tabla **«si se puede»**, igual que la
+planilla. El deploy de Vercel sale con el push y la migración la corre una
+persona después; entre esos dos momentos la tabla no existe y el `select`
+devuelve `PGRST205` en vez de tirar. Sin tabla la pantalla anda como antes y no
+muestra el botón, en vez de ofrecer uno que va a fallar.
 
 ## Qué hay hoy (spike)
 
