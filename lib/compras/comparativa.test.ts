@@ -240,10 +240,12 @@ describe("fila para escribir en la planilla", () => {
     });
 
     expect(fila).toHaveLength(19);
-    expect(fila[0]).toBe("1850");
+    expect(fila[0]).toBe(1850);
     expect(fila[4]).toBe("Repuestos SA");
-    expect(fila[10]).toBe("10%");
-    expect(fila[11]).toBe("21%");
+    // Fracciones y no "10%": un "10.5%" con punto, en una planilla es_ES, es
+    // texto y rompe el total. Ver `montoParaLaPlanilla`.
+    expect(fila[10]).toBe(0.1);
+    expect(fila[11]).toBe(0.21);
     // El neto se nombra dos veces: el IVA multiplica y el descuento se resta
     // aparte, sin IVA encima. Las letras salen del encabezado: en esta version
     // K es DESCUENTO, L es IVA y J es ENVIO.
@@ -299,6 +301,33 @@ describe("fila para escribir en la planilla", () => {
       });
       expect(fila).toHaveLength(anchoDeLaFilaEscrita(idxId));
     }
+  });
+
+  /**
+   * La planilla CORREAS esta en locale es_ES. Un "1500.5" de texto no es un
+   * numero valido ahi, asi que Google lo guarda como texto y la formula del
+   * total devuelve #VALUE! — las tres filas que el sistema habia escrito ahi
+   * estaban asi el 30/11/2026. Lo que lo evita es el TIPO de la celda.
+   */
+  it("los montos, la cantidad y los porcentajes van como número, no como texto", () => {
+    const b = baseDeLaFila();
+    const fila = filaParaPlanilla({ ...b, cotizacion: cotizacionDeLaFila });
+    for (const clave of ["precio_unitario", "cantidad", "envio", "descuento", "iva"] as const) {
+      expect(typeof fila[b.idx[clave]]).toBe("number");
+    }
+    expect(fila[b.idx.precio_unitario]).toBe(1500.5);
+    expect(fila[b.idx.cantidad]).toBe(4);
+  });
+
+  it("lo que no vino deja la celda vacía y no un cero", () => {
+    const b = baseDeLaFila();
+    const fila = filaParaPlanilla({
+      ...b,
+      cotizacion: { ...cotizacionDeLaFila, cantidad: null, costo_envio: null, descuento: null },
+    });
+    expect(fila[b.idx.cantidad]).toBe("");
+    expect(fila[b.idx.envio]).toBe("");
+    expect(fila[b.idx.descuento]).toBe("");
   });
 
   // USER_ENTERED convierte en fórmula lo que arranca con = + - @
@@ -376,8 +405,8 @@ describe("fila para escribir en la planilla", () => {
   it("en dólares con cotización escribe todo, ya convertido a pesos", () => {
     const fila = armar({ ...cotizacionBase, precio_unitario: 100, cantidad: 2, costo_envio: 10 }, { moneda: "USD", dolar: 1500 });
 
-    expect(fila[7]).toBe("150000");
-    expect(fila[9]).toBe("15000");
+    expect(fila[7]).toBe(150000);
+    expect(fila[9]).toBe(15000);
     expect(fila[12]).toBe("=H7*I7*(1+L7)-(H7*I7*K7)+J7");
   });
 });

@@ -212,6 +212,46 @@ trabajo es comparar. En el teléfono esa vista se convierte en tarjetas apiladas
 **Al aprobarse la compra, la comparativa se congela.** Desde ahí es el respaldo
 de por qué se eligió ese precio: no se agrega, no se edita y no se borra.
 
+## Un número va a la celda como número (30/11/2026)
+
+**Las 127 planillas de comparativa que se pudieron leer están en locale
+`es_ES`, donde el punto separa los miles.** Las escrituras usan `USER_ENTERED`,
+así que un `"14477.68"` mandado como texto no es un número válido ahí: Google lo
+guarda **como texto**, y la fórmula del total —que multiplica esa celda—
+devuelve `#VALUE!`.
+
+Lo que lo volvió difícil de ver es que **depende del decimal, no de la fila**:
+un `"290"` sin separador se parsea bien, así que el error aparecía sólo en
+algunos presupuestos y parecía un problema de ese proveedor. Medido el
+30/11/2026, de las filas que llevan `ID SISTEMA` —las que escribió el SdG—
+**estaban rotas todas las que tenían decimales**.
+
+Y conviene saber qué **no** es prueba de que esto anduviera: hay filas con
+`drive_fila` apuntando a celdas que se ven bien y tienen el precio como número.
+No son del sistema: no llevan `ID SISTEMA` ni número de RI, las tipeó una
+persona —y lo que tipea una persona lo parsea Google con el locale de la
+planilla, así que entra bien— y lo que está mal ahí es el `drive_fila` guardado,
+que envejeció. Es la misma vejez que ya resuelve `ubicarLoDelSistema` al releer.
+
+La regla ya estaba escrita en CLAUDE.md —«al escribir, nada va como texto… los
+números como número»— y se cumplía para la fecha, que viaja como serial. Lo que
+faltaba era el otro lado: `montoParaLaPlanilla` devolvía `String(...)`. Ahora
+**el tipo es la defensa**: `filaParaPlanilla` devuelve `CeldaDeComparativa[]`
+(`string | number`) y van como número el precio unitario, el envío, la cantidad,
+el descuento, el IVA y el N° de RI.
+
+Dos cosas que no se deducen del código:
+
+- **El descuento y el IVA pasaron a ser la fracción** (`0.21`) y no `"21%"`. El
+  string funcionaba, pero no sobrevive al decimal: el IVA del **10,5%** sale
+  `"10.5%"`, con punto, y vuelve a ser texto. La celda está formateada como
+  porcentaje —lo prueba que un 0,21 guardado se vea «21,00%»—, así que se sigue
+  leyendo igual.
+- **La cadena vacía sigue siendo cadena vacía**, y es lo único que no es número:
+  es lo que deja la celda sin tocar cuando el dato no está, y lo que
+  `filaParaPlanilla` mira para no escribir la fórmula del total sobre un
+  presupuesto sin precio.
+
 ## Subir a la planilla lo que quedó sólo en el sistema (27/11/2026)
 
 **Las dos rutas que cargan un presupuesto escriben sólo la fila que están
