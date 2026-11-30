@@ -21,6 +21,7 @@ import { norm } from "@/lib/compras/texto";
 import { ubicacionesNuevas } from "@/lib/compras/ubicaciones";
 import { esFilaPlantilla } from "@/lib/compras/constants";
 import { linkDeCelda, planillasPorRi } from "@/lib/compras/vincular";
+import { esUnaDireccion, peticionDelLink } from "@/lib/compras/celdaDeComparativa";
 import { equiposPorRi, resolverElEquipo } from "@/lib/compras/equipoDelFormulario";
 import {
   lasQuePasaronAPedido,
@@ -130,6 +131,14 @@ export interface CacheSheets {
    * lectura por cada celda.
    */
   protecciones?: Map<string, ProteccionDeSheets[]>;
+  /**
+   * El id numérico de cada pestaña, por título.
+   *
+   * Lo pide `updateCells` —que es por dónde va el link de la comparativa— y no
+   * sale de un rango A1. Se lee una vez por corrida: son once pestañas y la
+   * cuota de lectura es de 60 por minuto para los siete módulos juntos.
+   */
+  idsDePestanas?: Map<string, number>;
 }
 
 export function nuevoCacheSheets(): CacheSheets {
@@ -206,6 +215,43 @@ async function leerVariasPestanas(pestanas: readonly string[]): Promise<string[]
   if (!res.ok) throw new Error(`Sheets API ${res.status}: ${await res.text()}`);
   const json = (await res.json()) as { valueRanges?: { values?: string[][] }[] };
   return repartirRangos(pestanas, json.valueRanges ?? []);
+}
+
+/**
+ * El id numérico de una pestaña, que es lo único que `updateCells` entiende.
+ *
+ * Devuelve null si esa pestaña no está —y eso no se trata como un detalle: el
+ * llamador lo anota como rechazo en vez de caer en escribir la URL como texto,
+ * que es justamente lo que esto vino a arreglar. Un arreglo que se desactiva
+ * solo y en silencio no es un arreglo.
+ */
+async function idDePestana(
+  token: string,
+  titulo: string,
+  cache?: CacheSheets
+): Promise<number | null> {
+  let mapa = cache?.idsDePestanas;
+
+  if (!mapa) {
+    const url =
+      `https://sheets.googleapis.com/v4/spreadsheets/${idPlanilla()}` +
+      `?fields=${encodeURIComponent("sheets(properties(sheetId,title))")}`;
+    const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+    if (!res.ok) throw new Error(`Sheets API ${res.status}: ${await res.text()}`);
+
+    const json = (await res.json()) as {
+      sheets?: { properties?: { sheetId?: number; title?: string } }[];
+    };
+
+    mapa = new Map<string, number>();
+    for (const hoja of json.sheets ?? []) {
+      const { sheetId, title } = hoja.properties ?? {};
+      if (title && typeof sheetId === "number") mapa.set(title, sheetId);
+    }
+    if (cache) cache.idsDePestanas = mapa;
+  }
+
+  return mapa.get(titulo) ?? null;
 }
 
 async function listarPestanas(): Promise<string[]> {
@@ -635,10 +681,17 @@ export async function importarDesdeSheets(
     //
     // Lo que se guarda es el `comparativa_drive_id` y NUNCA `comparativa_url`,
     // porque esa columna **se exporta a la celda de la planilla**: llenarla con
-    // el link que la planilla ya tiene haría que la próxima exportación
-    // reemplace el "LINK" de la celda por una URL de cien caracteres, en 1.473
-    // filas, sin que nadie lo haya pedido. La columna es lo que decidió la app;
-    // el vínculo que trajo la planilla es el id, y el link se deriva de él.
+    // el link que la planilla ya tiene mandaría a reescribir 1.473 celdas con
+    // lo que esas mismas celdas dictaron, sin que nadie lo haya pedido. La
+    // columna es lo que decidió la app; el vínculo que trajo la planilla es el
+    // id, y el link se deriva de él.
+    //
+    // (Hasta el 30/11/2026 el argumento era peor y por eso queda dicho: la
+    // exportación escribía la URL **como texto**, así que esas 1.473 celdas
+    // habrían pasado de decir "LINK" a mostrar una dirección de cien
+    // caracteres. Eso ya no pasa —ver `celdaDeComparativa.ts`—, pero la
+    // decisión no cambia: reescribir lo que la planilla dictó sigue sin tener
+    // sentido.)
     //
     // (El trigger de `editado_en_app` no es problema acá: desde la 027 no marca
     // cuando la escritura actualiza `sheets_sincronizado_en`, que es lo que hace
@@ -1576,15 +1629,11 @@ async function filaEnMaster(nroRi: number, cache?: CacheSheets): Promise<number 
 const espera = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
- * Escribe una celda. Devuelve null si salió bien, o el motivo si no.
+ * Escribe una celda como valor. Devuelve null si salió bien, o el motivo si no.
  *
- * Ante un 429 espera y reintenta, porque un 429 no es un rechazo: es "no
- * ahora". Tratarlo como rechazo dejaba doce RI anotados con "error 429" y hacía
- * pensar que la planilla no los quería, cuando en realidad no se había llegado
- * a intentar.
- *
- * La cuota de Sheets se cuenta por minuto, así que las esperas son de segundos
- * y no de milisegundos: reintentar rápido sólo gasta el intento.
+ * Va con `USER_ENTERED`, así que la planilla interpreta lo que llega según su
+ * locale: un número entra como número y no como su texto. El reintento y el
+ * diagnóstico están en `escribirEnGoogle`, que comparte con el otro escritor.
  */
 async function escribirCelda(
   token: string,
@@ -1596,13 +1645,72 @@ async function escribirCelda(
     `https://sheets.googleapis.com/v4/spreadsheets/${idPlanilla()}` +
     `/values/${encodeURIComponent(rango)}?valueInputOption=USER_ENTERED`;
 
+  return escribirEnGoogle(token, rango, { url, metodo: "PUT", cuerpo: { values: [[valor]] } }, cache);
+}
+
+/**
+ * Deja la celda de comparativa diciendo "LINK" con el vínculo detrás.
+ *
+ * Es la **única** escritura del módulo que no pasa por `escribirCelda`, y el
+ * porqué —medido sobre las 10.991 celdas de esa columna— está entero en
+ * `lib/compras/celdaDeComparativa.ts`. En dos líneas: un hipervínculo de celda
+ * no se puede poner con la API de valores, así que va por `batchUpdate`.
+ *
+ * Comparte el reintento y el diagnóstico con `escribirCelda`: el rango en A1 que
+ * recibe no se usa para escribir —`updateCells` va por índices— sino para
+ * explicar un rechazo por protección y para el `console.error`, que es lo que
+ * después se lee cuando algo no entró.
+ */
+async function escribirElLinkDeLaComparativa(
+  token: string,
+  rango: string,
+  destino: { hoja: string; fila: number; columna: number; url: string },
+  cache?: CacheSheets
+): Promise<string | null> {
+  let sheetId: number | null;
+  try {
+    sheetId = await idDePestana(token, destino.hoja, cache);
+  } catch (e) {
+    return `no se pudo leer la planilla para ubicar "${destino.hoja}" — ` +
+           (e instanceof Error ? e.message : String(e));
+  }
+  if (sheetId === null) return `la planilla ya no tiene la pestaña "${destino.hoja}"`;
+
+  const url = `https://sheets.googleapis.com/v4/spreadsheets/${idPlanilla()}:batchUpdate`;
+  const cuerpo = peticionDelLink({ ...destino, sheetId });
+
+  return escribirEnGoogle(token, rango, { url, metodo: "POST", cuerpo }, cache);
+}
+
+/**
+ * El viaje a Google con su reintento y su diagnóstico, para las dos escrituras.
+ *
+ * Estaba adentro de `escribirCelda` y salió acá cuando la comparativa dejó de
+ * escribirse como texto: son dos endpoints distintos y **un solo** criterio de
+ * qué es un rechazo, qué es un 429 y qué se le cuenta a la persona. Tenerlo dos
+ * veces es tenerlo mal una de las dos.
+ *
+ * Ante un 429 espera y reintenta, porque un 429 no es un rechazo: es "no
+ * ahora". Tratarlo como rechazo dejaba doce RI anotados con "error 429" y hacía
+ * pensar que la planilla no los quería, cuando en realidad no se había llegado
+ * a intentar.
+ *
+ * La cuota de Sheets se cuenta por minuto, así que las esperas son de segundos
+ * y no de milisegundos: reintentar rápido sólo gasta el intento.
+ */
+async function escribirEnGoogle(
+  token: string,
+  rango: string,
+  peticion: { url: string; metodo: "PUT" | "POST"; cuerpo: unknown },
+  cache?: CacheSheets
+): Promise<string | null> {
   const DEMORAS = [2000, 6000];
 
   for (let intento = 0; ; intento++) {
-    const res = await fetch(url, {
-      method: "PUT",
+    const res = await fetch(peticion.url, {
+      method: peticion.metodo,
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ values: [[valor]] }),
+      body: JSON.stringify(peticion.cuerpo),
     });
     if (res.ok) return null;
 
@@ -2088,6 +2196,9 @@ export async function exportarRequerimiento(
         // borraba el link de la comparativa: el sistema no lo tenía, y la
         // planilla dejaba de tenerlo también. La planilla manda sobre esa celda
         // mientras la app no tenga nada mejor que poner.
+        //
+        // Cuando sí tiene algo que poner, lo pone **como link sobre "LINK"** y
+        // no como texto: ver el `for` de abajo.
         comparativa: (r.comparativa_url as string) ?? null,
         proveedor: (r.proveedores as { nombre: string } | null)?.nombre ?? "",
         estado: estadoTexto,
@@ -2099,12 +2210,32 @@ export async function exportarRequerimiento(
         if (idx[clave] < 0) continue;
         const valor = valores[clave];
         if (valor === null) continue;   // no corresponde escribir esta celda
-        const motivo = await escribirCelda(
-          token,
-          `${r.hoja_origen}!${letraDeColumna(idx[clave])}${r.sheets_fila}`,
-          valor,
-          cache
-        );
+
+        const fila = r.sheets_fila as number;
+        const rango = `${r.hoja_origen}!${letraDeColumna(idx[clave])}${fila}`;
+
+        // La comparativa es la única que no se escribe como texto.
+        //
+        // La celda tiene que quedar diciendo "LINK" con el vínculo detrás, que
+        // es como está en las 1.732 celdas enlazadas de esa columna; escribir
+        // la URL cruda dejaba una dirección de cien caracteres a la vista, en
+        // la única columna que alguien lee de un vistazo entre otras diez. El
+        // porqué medido y la forma de la petición están en
+        // `lib/compras/celdaDeComparativa.ts`.
+        //
+        // Lo que no sea una dirección sigue yendo como texto: es lo que alguien
+        // tipeó a mano, y esconderlo detrás de "LINK" sería prometer que lleva
+        // a alguna parte.
+        const motivo =
+          clave === "comparativa" && esUnaDireccion(valor)
+            ? await escribirElLinkDeLaComparativa(token, rango, {
+                hoja: r.hoja_origen as string,
+                fila,
+                columna: idx[clave],
+                url: valor,
+              }, cache)
+            : await escribirCelda(token, rango, valor, cache);
+
         if (motivo) bloqueadas.push(`${clave} (${motivo})`);
         else escritas.push(clave);
       }
