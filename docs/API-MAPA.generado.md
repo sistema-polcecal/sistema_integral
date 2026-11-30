@@ -4,7 +4,7 @@
 > Lo escrito a mano —para qué sirve cada módulo, cómo está armada una ruta y
 > las trampas— está en [API.md](API.md). Acá sólo hay lo que sale del código.
 
-Al 2026-11-27: **329 rutas** y **510 handlers** en 25 carpetas.
+Al 2026-11-30: **331 rutas** y **513 handlers** en 25 carpetas.
 
 ## Cómo leer la columna «guarda»
 
@@ -42,7 +42,7 @@ de PostgREST en 1000 filas; `zod` es que valida el cuerpo con el helper.
 | secreto del cron | 21 |
 | secreto propio | 3 |
 | token contra la base | 1 |
-| permiso de módulo | 216 |
+| permiso de módulo | 218 |
 | sesión | 32 |
 | el proxy | 56 |
 | **ABIERTA** | 0 |
@@ -124,14 +124,14 @@ de PostgREST en 1000 filas; `zod` es que valida el cuerpo con el helper.
 | `/api/cantera/voladuras` | POST | permiso de módulo · `puedeEditarCantera` | `cantera_voladuras` | — |
 | `/api/cantera/yacimientos` | GET, POST, PATCH | permiso de módulo · `tieneAccesoCantera` | `cantera_yacimientos` | — |
 
-## compras (34)
+## compras (36)
 
 | Ruta | Métodos | Guarda | Tablas | Marcas |
 |---|---|---|---|---|
 | `/api/compras/ajustes` | PATCH | permiso de módulo · `esAdminCompras` | `compras_ajustes` | zod |
 | `/api/compras/aprobadores-os` | POST, DELETE | permiso de módulo · `esAdminCompras` | `os_aprobadores` | admin |
 | `/api/compras/aprobadores` | POST, PUT, DELETE | permiso de módulo · `esAdminCompras` | `compras_aprobadores` | admin |
-| `/api/compras/comparativas` | GET | permiso de módulo · `puedeEditarCompras` | — | — |
+| `/api/compras/comparativas` | GET | permiso de módulo · `puedeEditarCompras` | `compras_requerimientos` | admin |
 | `/api/compras/comparativas/vincular` | POST | permiso de módulo · `puedeEditarCompras` | `compras_cotizaciones`, `compras_requerimientos`, `proveedores` | admin · 300s |
 | `/api/compras/consultados` | POST, DELETE | permiso de módulo · `esAdminCompras` | `compras_consultados` | admin |
 | `/api/compras/consultas` | GET, POST | permiso de módulo · `tieneAccesoCompras` | `ordenes_trabajo`, `ordenes_trabajo_notas`, `ordenes_trabajo_repuestos` | admin · paginado |
@@ -142,11 +142,13 @@ de PostgREST en 1000 filas; `zod` es que valida el cuerpo con el helper.
 | `/api/compras/presupuestos` | POST | permiso de módulo · `puedeEditarCompras` | `compras_cotizaciones`, `compras_requerimientos` | admin · 120s |
 | `/api/compras/proveedores/[id]` | PATCH | permiso de módulo · `puedeEditarCompras` | `proveedores` | admin |
 | `/api/compras/proveedores/con-odoo` | POST | permiso de módulo · `puedeEditarCompras` | `compras_requerimientos`, `empresas`, `proveedores`, `proveedores_odoo` | admin · 60s |
-| `/api/compras/proveedores/duplicados` | GET | permiso de módulo · `es_admin_check` | `proveedores` | admin · 60s |
+| `/api/compras/proveedores/duplicados/descartar` | POST, DELETE | permiso de módulo · `es_admin_check` | `proveedores_no_son_el_mismo` | admin · zod |
+| `/api/compras/proveedores/duplicados` | GET | permiso de módulo · `es_admin_check` | `proveedores`, `proveedores_no_son_el_mismo` | admin · 60s |
 | `/api/compras/proveedores/fusionar` | POST | permiso de módulo · `es_admin_check` | `proveedores`, `usuarios` | admin · audita · 120s |
 | `/api/compras/proveedores/importar` | POST | permiso de módulo · `esAdminCompras` | `proveedores` | admin · 300s |
 | `/api/compras/proveedores` | POST | permiso de módulo · `puedeEditarCompras` | `proveedores` | admin |
 | `/api/compras/requerimientos/[id]/comparativa` | POST | permiso de módulo · `puedeEditarCompras` | `compras_cotizaciones`, `compras_requerimientos`, `proveedores` | admin |
+| `/api/compras/requerimientos/[id]/comparativa/subir` | POST | permiso de módulo · `puedeEditarCompras` | `compras_cotizaciones`, `compras_requerimientos` | admin · 120s |
 | `/api/compras/requerimientos/[id]/cotizaciones` | POST | permiso de módulo · `puedeEditarCompras` | `compras_cotizaciones`, `compras_requerimientos` | admin · planilla |
 | `/api/compras/requerimientos/[id]/odoo/estado` | GET, POST | permiso de módulo · `tieneAccesoCompras` | `compras_odoo_ordenes`, `compras_requerimientos` | admin · 60s |
 | `/api/compras/requerimientos/[id]/odoo/pdf` | GET | permiso de módulo · `tieneAccesoCompras` | `compras_odoo_ordenes` | admin · 60s |
@@ -558,22 +560,24 @@ tabla puede tocar seis a través de un módulo compartido.
 | `/api/compras/ajustes` | `lib/compras/ajustes`, `lib/compras/auth`, `lib/core/cuerpo`, `lib/core/validar`, `lib/supabase/server` |
 | `/api/compras/aprobadores-os` | `lib/compras/auth`, `lib/mantenimiento/aprobacion`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/compras/aprobadores` | `lib/compras/auth`, `lib/compras/bandeja`, `lib/supabase/admin`, `lib/supabase/server` |
-| `/api/compras/comparativas` | `lib/compras/auth`, `lib/compras/drive`, `lib/supabase/server` |
+| `/api/compras/comparativas` | `lib/compras/auth`, `lib/compras/drive`, `lib/compras/sugerirComparativa`, `lib/core/paginado`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/compras/comparativas/vincular` | `lib/compras/auth`, `lib/compras/comparativa`, `lib/compras/drive`, `lib/compras/ecoDelSistema`, `lib/compras/sheets`, `lib/compras/vincular`, `lib/core/paginado`, `lib/core/proveedores`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/compras/consultados` | `lib/compras/auth`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/compras/consultas` | `lib/compras/auth`, `lib/compras/consultas`, `lib/core/avisoAUnaPersona`, `lib/core/avisoAlInstante`, `lib/core/paginado`, `lib/mantenimiento/consultaDeRepuesto`, `lib/mantenimiento/notas`, `lib/mantenimiento/planillaDeOT`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/compras/cotizaciones/[id]/elegir` | `lib/compras/aprobarCompra`, `lib/compras/auth`, `lib/compras/comparativa`, `lib/compras/dolar`, `lib/compras/drive`, `lib/compras/sheets`, `lib/supabase/admin`, `lib/supabase/server` |
-| `/api/compras/cotizaciones/[id]` | `lib/compras/auth`, `lib/compras/comparativa`, `lib/compras/congelada`, `lib/compras/drive`, `lib/supabase/admin`, `lib/supabase/server` |
+| `/api/compras/cotizaciones/[id]` | `lib/compras/auth`, `lib/compras/comparativa`, `lib/compras/congelada`, `lib/compras/dolar`, `lib/compras/drive`, `lib/compras/edicionDeCotizacion`, `lib/core/fechas`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/compras/mi-area` | `lib/supabase/server` |
 | `/api/compras/odoo/pendientes` | `lib/compras/auth`, `lib/compras/pendientesDeOdoo`, `lib/core/paginado`, `lib/odoo/client`, `lib/odoo/pushOrden`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/compras/presupuestos` | `lib/compras/auth`, `lib/compras/cargaDePresupuestos`, `lib/compras/comparativa`, `lib/compras/congelada`, `lib/compras/dolar`, `lib/compras/drive`, `lib/compras/sheets`, `lib/core/cuerpo`, `lib/core/fechas`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/compras/proveedores/[id]` | `lib/compras/altaDeProveedor`, `lib/compras/auth`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/compras/proveedores/con-odoo` | `lib/compras/altaDeProveedor`, `lib/compras/auth`, `lib/core/cuit`, `lib/core/paginado`, `lib/odoo/client`, `lib/odoo/partnerDeProveedor`, `lib/odoo/proveedores`, `lib/supabase/admin`, `lib/supabase/server` |
+| `/api/compras/proveedores/duplicados/descartar` | `lib/core/duplicadosDeProveedor`, `lib/core/route-utils`, `lib/core/validar`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/compras/proveedores/duplicados` | `lib/compras/proveedoresDeLaPlanilla`, `lib/compras/sheets`, `lib/core/duplicadosDeProveedor`, `lib/core/fusionDeProveedores`, `lib/core/paginado`, `lib/core/route-utils`, `lib/core/sheets`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/compras/proveedores/fusionar` | `lib/core/auditoria`, `lib/core/fusionDeProveedores`, `lib/core/route-utils`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/compras/proveedores/importar` | `lib/compras/auth`, `lib/compras/importarProveedores`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/compras/proveedores` | `lib/compras/altaDeProveedor`, `lib/compras/auth`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/compras/requerimientos/[id]/comparativa` | `lib/compras/auth`, `lib/compras/comparativa`, `lib/compras/congelada`, `lib/compras/drive`, `lib/compras/ecoDelSistema`, `lib/compras/sheets`, `lib/core/proveedores`, `lib/supabase/admin`, `lib/supabase/server` |
+| `/api/compras/requerimientos/[id]/comparativa/subir` | `lib/compras/auth`, `lib/compras/comparativa`, `lib/compras/congelada`, `lib/compras/dolar`, `lib/compras/drive`, `lib/compras/ecoDelSistema`, `lib/compras/subirALaPlanilla`, `lib/core/fechas`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/compras/requerimientos/[id]/cotizaciones` | `lib/compras/auth`, `lib/compras/comparativa`, `lib/compras/congelada`, `lib/compras/dolar`, `lib/compras/drive`, `lib/compras/sheets`, `lib/core/fechas`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/compras/requerimientos/[id]/odoo/estado` | `lib/compras/auth`, `lib/compras/divergenciaDeOrden`, `lib/odoo/client`, `lib/odoo/estadoDeOrden`, `lib/odoo/ordenEnOdoo`, `lib/odoo/pdfDeOrden`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/compras/requerimientos/[id]/odoo/pdf` | `lib/compras/auth`, `lib/core/descarga`, `lib/odoo/client`, `lib/odoo/pdfDeOrden`, `lib/supabase/admin`, `lib/supabase/server` |

@@ -151,9 +151,19 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         // La planilla es toda en pesos: si el presupuesto se cargó en dólares
         // hay que convertirlo, o la fórmula del total lo suma con los que están
         // en pesos y el más barato pasa a ser el que está en otra moneda.
+        //
+        // `.venta` y no el objeto entero. `cotizacionDeHoy()` devuelve un
+        // `CotizacionDolar`, y pasarlo tal cual no rompe nada visible: `enPesos`
+        // lo evalúa con `dolar > 0`, un objeto nunca es mayor que cero, así que
+        // devuelve null y `montoParaLaPlanilla` deja la celda vacía. O sea que
+        // el presupuesto se escribía **sin precio y sin total**, como si el
+        // proveedor no hubiera cotizado. `cotizacion` sale de un `select("*")`,
+        // que no tiene tipo, y por eso tsc no lo podía ver. Medido en las
+        // planillas el 30/11/2026: tres filas así, dos del RI 2379 y una del
+        // 2367.
         const dolar =
           cotizacion.moneda === "USD"
-            ? cotizacion.cotizacion ?? (await cotizacionDeHoy())
+            ? cotizacion.cotizacion ?? (await cotizacionDeHoy())?.venta ?? null
             : null;
 
         // La fila la decide quien escribe, y la fórmula del total se arma con

@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { usuarioActual } from "@/lib/core/sesion";
 import { traerTodo } from "@/lib/core/paginado";
 import { hoyEnArgentina } from "@/lib/core/fechas";
@@ -61,8 +62,17 @@ export default async function ClientesPage({
     traerTodo((desde, hasta) =>
       supabase.from("ventas_actividades").select("cliente_id, fecha").range(desde, hasta)
     ),
+    // El padrón para el desplegable de vendedor, **con el cliente admin**. Con
+    // la sesión devuelve una sola persona —`usuarios_select_self` sólo deja ver
+    // la fila propia a quien no es `admin_sistema`— y nadie podría asignarle un
+    // cliente a otro, sin un solo error. Es el mismo defecto que el 30/11/2026
+    // dejó al admin de Seguridad e Higiene sin poder asignar ninguna de sus 44
+    // condiciones; acá no se vio porque este módulo todavía no se abrió.
+    //
+    // El permiso lo pone esta página, que ya redirigió a quien no tenga Ventas.
+    // Se traen cuatro columnas y el `email` del padrón no es una de ellas.
     traerTodo((desde, hasta) =>
-      supabase
+      createAdminClient()
         .from("usuarios")
         .select("id, nombre, apellido, activo")
         .order("apellido")

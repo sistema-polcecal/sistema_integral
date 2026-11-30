@@ -135,9 +135,15 @@ const UNIFICAR: Record<string, string> = {
    * es que la ficha queda llamándose «FUNDICIONES NAVARRO», en plural y en
    * mayúsculas, en vez de «Fundición Navarro»; la razón social buena
    * —FUNDICION ELECTRICA NAVARRO S.A.— la hereda igual, y es la que importa
-   * del lado de Odoo. El nombre de la ficha **tiene** que ser el que escribe
-   * la planilla: renombrarla después para que se vea linda la desconecta de
-   * la celda y la sincronización crea una tercera.
+   * del lado de Odoo. Lo que la ficha no puede hacer es cambiar de **clave**:
+   * la sincronización la busca por `claveProveedor(nombre)`, así que
+   * renombrarla de una forma que mueva esa clave la desconecta de la celda y
+   * crea una tercera. Pasar a MAYÚSCULA o sacarle una tilde, en cambio, no la
+   * mueve —la clave ya está en mayúscula y sin tildes— y por eso
+   * `scripts/proveedores-en-mayuscula.mts` pudo renombrar 201 fichas sin
+   * tocar una sola celda. Este renglón decía antes que el nombre «tiene que
+   * ser el que escribe la planilla», a secas, y eso habría frenado esa
+   * corrida por una razón que no existe.
    *
    *   HIERROS GONZALEZ     49 celdas → ficha con CUIT y Odoo, 21 RI
    *   HIERRO GONZALEZ       8 celdas → ficha sin CUIT, 0 RI
@@ -146,9 +152,13 @@ const UNIFICAR: Record<string, string> = {
    * que sopesar. Las 3 celdas que dicen «HIERROS GONZÁLEZ» con tilde no entran
    * y no hace falta que entren: `claveProveedor()` ya las une.
    */
-  // Aplicada el 27/11/2026: 17 de 17 celdas. Se vacía la tabla, como las dos
-  // anteriores — dejar los pares de una corrida hecha hace que el script no
-  // cambie nada y parezca roto.
+  // Aplicada el 27/11/2026: 17 de 17 celdas.
+  //
+  // Cuarta tanda, 30/11/2026. «BULL VIAL» y «BULL-VIAL» son la misma empresa
+  // —ninguna tiene CUIT y entre las dos suman 2 RI— y el guión alcanza para
+  // que `claveProveedor()` las vea distintas, así que la planilla escribía
+  // las dos y fusionarlas sin tocarla recreaba la que se borrara.
+  // Aplicada el 30/11/2026: 2 de 2 celdas. Se vacía, como las anteriores.
 };
 
 console.log(aplicar ? "APLICANDO sobre la planilla de PRODUCCIÓN\n" : "ENSAYO — no escribe nada. Con --aplicar, sí.\n");

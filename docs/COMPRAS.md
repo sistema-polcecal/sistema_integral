@@ -143,6 +143,36 @@ La lista vigente se ve en `/compras/configuracion`, para compararla con la de la
 planilla. Las dos se mantienen a mano: no hay forma de leer los editores de una
 protección de Google desde afuera de ella.
 
+**Y quién lee esa lista no es un detalle: hasta el 27/11/2026 estuvo rota para
+todos menos para los `admin_sistema`, en silencio.** Las tres listas de
+Configuración —aprobadores de compra, aprobadores de OS y consultados— y el
+desplegable «A quien le toca aprobarla» del diálogo «Comparativa lista» salen de
+funciones que traen a la gente **embebiendo `usuarios(...)`** desde su tabla de
+pertenencia. La tabla de pertenencia es abierta, pero `usuarios` está cerrada con
+`usuarios_select_self` (migración 002): `using (id = auth.uid() or es_admin())`,
+nunca ensanchada, y desde la `20260910091647` `es_admin()` es **sólo
+`admin_sistema`**. O sea que a cualquier otro el embed le devolvía
+`usuarios: null` en todas las filas menos la suya —**sin error**— y el `.filter()`
+de cada función las descartaba como si esas personas no existieran.
+
+Lo que eso producía, medido: **Facundo Ortiz, el encargado de compras, es
+`encargado` y no `admin_sistema`**, así que al declarar una comparativa lista el
+desplegable le ofrecía **una sola opción, él mismo**, y no podía asignarle la
+compra ni a Maxi ni a Nico. En Configuración veía las tres listas con una sola
+persona, y «sumar aprobador» le ofrecía un solo nombre. Nico y Bernardo son
+`admin_sistema` y veían las cuatro: por eso pasó meses sin que nadie lo notara.
+Lo reportó quien lo sufría, como un pedido de función —«que igualmente pueda
+decidir si aprueba maxi o nico»— y no como un error, que es exactamente lo que
+hace un fallo que no da error.
+
+Hoy **las tres funciones leen con el cliente admin y ya no reciben un cliente**.
+Dejarles el parámetro era dejar abierta la puerta por la que entró: quien escriba
+la próxima pantalla pasaría la sesión, que es lo natural, y la lista volvería a
+venir corta y callada. El permiso lo pone la pantalla. Vale notar que **las rutas
+que agregan y sacan gente de esas listas ya usaban el cliente admin**: el agujero
+estaba sólo en la lectura que las dibuja, que es el tipo de asimetría que no se
+ve revisando una ruta sola.
+
 **El alta es la excepción**: la puede hacer cualquier usuario activo del
 sistema, tenga o no el módulo, desde `/mis-pedidos`. Son nueve áreas las que
 piden materiales y exigirles un permiso convertiría a Compras en un cuello de
@@ -261,6 +291,151 @@ Se ejercita contra los datos reales con
 `npx tsx scripts/probar-buscador-de-comparativas.mts`, que corre la misma
 consulta y las mismas funciones que la pantalla. La pantalla en sí **no se abrió
 en un navegador**: está detrás del login, como casi todo el sistema.
+
+## Corregir un presupuesto ya cargado (30/11/2026)
+
+Hasta el 30/11/2026 **un presupuesto cargado no se podía corregir**. El `PATCH`
+de `compras/cotizaciones/[id]` existía, pero **ninguna pantalla lo llamaba** —la
+tabla de la comparativa sólo ofrecía elegir y borrar—, no aceptaba ni el
+proveedor ni la moneda, y terminaba avisando «la fila de la planilla no se
+reescribió: si hace falta, corregila ahí». La única salida era borrar el
+presupuesto y cargarlo de nuevo.
+
+Lo pidió un caso real: el presupuesto de CP GOMA para el RI 2379 estaba cargado
+en **pesos** y era en **dólares** —22,63 contra los 9,64 y 9,44 de los otros dos
+del mismo pedido—, así que ganaba la comparativa por ser cien veces más barato
+que el resto.
+
+Ahora cada fila de la comparativa tiene **«Corregir»**, que abre **el mismo
+formulario de carga, precargado**. Es el mismo a propósito: los campos, el total
+que se calcula mientras se escribe y el alta de un proveedor que no está en la
+lista son los mismos, y dos copias terminan con una que se queda atrás —es lo que
+ya pasó con `comparativaCongelada`, que estaba escrita cinco veces y la copia
+vieja mostraba un botón que la ruta rechazaba—.
+
+Cuatro cosas que no se deducen del código:
+
+- **La fila se ubica por el id y no por el número guardado.** `drive_fila`
+  envejece —en estas planillas se insertan filas en el medio—, así que el número
+  del día que se escribió puede estar señalando hoy el presupuesto de otro
+  proveedor; reescribir ahí deja una fila coherente con los datos equivocados,
+  que es lo que no se nota nunca. Hay filas así medidas: el `drive_fila` de tres
+  cotizaciones apunta a celdas que tipeó una persona, sin `ID SISTEMA` ni N° de
+  RI. Lo decide `dondeReescribir()` de
+  [lib/compras/edicionDeCotizacion.ts](../lib/compras/edicionDeCotizacion.ts), y
+  **si el id no aparece en ninguna fila no se escribe nada** y se dice por qué.
+  De paso, cuando el id aparece en otra fila, el número guardado se corrige: sin
+  eso, el borrado de ese presupuesto vaciaría la fila de otro.
+- **Sólo se corrigen los presupuestos cargados acá** (`origen = 'app'`). Sobre
+  una fila que vino de la planilla manda la planilla: la escribió una persona,
+  con sus columnas y su criterio, y rearmarla entera con `filaParaPlanilla` le
+  pisaría lo que el sistema no sabe leer. Por eso el botón no aparece en esas
+  filas, y si alguien llama a la ruta igual, el cambio se guarda y se avisa que
+  la próxima relectura lo va a perder.
+- **`cotizacion` y `elegida` no se pueden corregir por ahí.** La primera es el
+  dólar que se congela al elegir el presupuesto, y para entonces la comparativa
+  ya está congelada; la segunda tiene su propia ruta, porque elegir **es**
+  aprobar la compra y pide otros permisos.
+- **Corregir no se puede sobre una comparativa congelada**, igual que cargar y
+  que borrar. Desde que hay una compra decidida, la comparativa es el respaldo
+  de por qué se eligió ese precio.
+
+## Un número va a la celda como número (30/11/2026)
+
+**Las 127 planillas de comparativa que se pudieron leer están en locale
+`es_ES`, donde el punto separa los miles.** Las escrituras usan `USER_ENTERED`,
+así que un `"14477.68"` mandado como texto no es un número válido ahí: Google lo
+guarda **como texto**, y la fórmula del total —que multiplica esa celda—
+devuelve `#VALUE!`.
+
+Lo que lo volvió difícil de ver es que **depende del decimal, no de la fila**:
+un `"290"` sin separador se parsea bien, así que el error aparecía sólo en
+algunos presupuestos y parecía un problema de ese proveedor. Medido el
+30/11/2026, de las filas que llevan `ID SISTEMA` —las que escribió el SdG—
+**estaban rotas todas las que tenían decimales**.
+
+Y conviene saber qué **no** es prueba de que esto anduviera: hay filas con
+`drive_fila` apuntando a celdas que se ven bien y tienen el precio como número.
+No son del sistema: no llevan `ID SISTEMA` ni número de RI, las tipeó una
+persona —y lo que tipea una persona lo parsea Google con el locale de la
+planilla, así que entra bien— y lo que está mal ahí es el `drive_fila` guardado,
+que envejeció. Es la misma vejez que ya resuelve `ubicarLoDelSistema` al releer.
+
+La regla ya estaba escrita en CLAUDE.md —«al escribir, nada va como texto… los
+números como número»— y se cumplía para la fecha, que viaja como serial. Lo que
+faltaba era el otro lado: `montoParaLaPlanilla` devolvía `String(...)`. Ahora
+**el tipo es la defensa**: `filaParaPlanilla` devuelve `CeldaDeComparativa[]`
+(`string | number`) y van como número el precio unitario, el envío, la cantidad,
+el descuento, el IVA y el N° de RI.
+
+Dos cosas que no se deducen del código:
+
+- **El descuento y el IVA pasaron a ser la fracción** (`0.21`) y no `"21%"`. El
+  string funcionaba, pero no sobrevive al decimal: el IVA del **10,5%** sale
+  `"10.5%"`, con punto, y vuelve a ser texto. La celda está formateada como
+  porcentaje —lo prueba que un 0,21 guardado se vea «21,00%»—, así que se sigue
+  leyendo igual.
+- **La cadena vacía sigue siendo cadena vacía**, y es lo único que no es número:
+  es lo que deja la celda sin tocar cuando el dato no está, y lo que
+  `filaParaPlanilla` mira para no escribir la fórmula del total sobre un
+  presupuesto sin precio.
+
+## Subir a la planilla lo que quedó sólo en el sistema (27/11/2026)
+
+**Las dos rutas que cargan un presupuesto escriben sólo la fila que están
+creando en ese momento.** Si justo entonces el pedido no tenía comparativa
+vinculada, el presupuesto se guarda igual, el cartel lo dice —«no tiene una
+comparativa vinculada, así que no se escribió en ninguna planilla»— y hasta el
+27/11/2026 no volvía nadie por él: quedaba con `drive_fila` en null para
+siempre.
+
+**Vincular la planilla después tampoco lo subía, y eso es lo que no se deduce
+leyendo el código.** Las dos puertas que vinculan —«Elegir comparativa de
+Drive» en la ficha y el botón de `/compras/configuracion`— **leen** la planilla
+hacia la base; ninguna empuja en la otra dirección. La única salida era borrar
+el presupuesto y volver a cargarlo.
+
+El caso no es raro, y por eso hay un botón y no una corrección a mano: **el
+vínculo con la planilla suele llegar por la sincronización**, que lo lee del
+hipervínculo escondido detrás del "LINK" del master, y eso puede pasar
+**después** de que alguien cargó la respuesta del proveedor. Medido el
+27/11/2026: de 13 presupuestos cargados por la app había uno así —el RI 2367,
+CORREA B-58, con la planilla CORREAS ya vinculada—.
+
+El botón **«Subir a la planilla (n)»** aparece en la ficha sólo si hay algo que
+subir, y la cuenta sale de `loQueFaltaSubir()` de
+[lib/compras/subirALaPlanilla.ts](../lib/compras/subirALaPlanilla.ts), la misma
+función que usa la ruta: la pantalla no puede ofrecer algo distinto de lo que la
+ruta va a hacer.
+
+Tres cosas que no se deducen del código:
+
+- **Sólo sube las de origen `app`.** Una `drive` nació de una fila de la
+  planilla, así que escribirla sería devolverle a la planilla lo que ella misma
+  dictó: un duplicado del presupuesto de otro proveedor, en la comparativa que
+  después alguien usa para elegir a quién comprar. Si una `drive` tiene
+  `drive_fila` nulo, lo que hay es un dato roto y subirla lo empeora.
+- **Apretar de nuevo no duplica.** Antes de escribir nada, la ruta cruza los ids
+  contra la columna `ID SISTEMA` con `ubicarLoDelSistema()` —el mismo cruce que
+  hace la relectura—. Lo que ya aparece allá no se reescribe: se le anota el
+  número de fila. Eso cubre los dos casos en que la fila existe y la base no lo
+  sabe: el doble envío y la carga que escribió la fila pero no pudo guardar su
+  número, que es un aviso que la ruta de carga ya contempla. Lo que **no** cubre
+  son dos llamadas de verdad simultáneas, donde la segunda lee la planilla antes
+  de que la primera escriba; la pantalla deshabilita el botón mientras corre,
+  que es la misma defensa que tiene la carga desde la ficha.
+- **Un presupuesto en dólares sin cotización no se escribe.** La planilla es toda
+  en pesos: un unitario en dólares escrito tal cual se suma con los que están en
+  pesos y el más barato pasa a ser el que está en otra moneda. Acá la regla sirve
+  para **no escribir la fila entera**, y no sólo para dejar el precio vacío como
+  hace `filaParaPlanilla`: una fila sin precio en una comparativa parece un
+  presupuesto que el proveedor no coticó.
+
+Como las dos rutas de carga, es `pantalla` en `revisar-exportaciones`:
+`compras_cotizaciones` no tiene columna de pendiente —el `sheets_pendiente` del
+pedido es del master—, así que un fallo de Google vuelve en el cuerpo, sin
+traducir. La diferencia con las otras dos es que acá **reintentar es el camino
+previsto**, y el botón sigue ahí mientras quede algo sin subir.
 
 ## Cargar la respuesta de un proveedor (26/11/2026)
 
@@ -477,6 +652,65 @@ adelante en el circuito.
 
 Se ejercita contra los datos reales, sin escribir nada, con
 `npx tsx scripts/probar-pase-a-comparativa.mts`.
+
+## El sistema sugiere qué comparativa enlazar (27/11/2026)
+
+Al abrir «Elegir comparativa» en la ficha de un pedido, arriba de la carpeta
+aparecen **hasta tres planillas sugeridas**, cada una con el motivo, y abajo
+la carpeta entera como antes.
+
+Hasta esta fecha el componente decía en su propio docstring que esto «no se
+puede adivinar: lo elige la persona». Con **1.717 pedidos ya enlazados a mano**
+eso se podía medir en vez de suponer, y medido resultó ser mitad cierto: no se
+puede adivinar siempre, pero sí se puede sugerir. Simulando hacia adelante
+—cada pedido adivinado usando sólo los que lo precedieron— la primera
+sugerencia acierta el **76,4%** y la correcta está entre las tres el **87,7%**.
+
+Cinco cosas que no se deducen del código:
+
+**Sugiere y no elige, y la cuenta es la de siempre.** Una de cada cuatro veces
+la primera no es la buena, y enlazar la planilla equivocada **importa a este
+pedido los presupuestos de otro** — un error que no se nota hasta que alguien
+mira la comparativa y no reconoce ninguna fila. Es la misma decisión que ya
+había tomado `historicoDelArticulo` al no marcar nada solo: «un aviso que se
+equivoca una de cada cinco veces enseña a ignorar los avisos».
+
+**Hay dos clases de sugerencia y la pantalla las distingue.** La fuerte —el
+mismo artículo ya se enlazó antes— acierta el **95,9%**, pero sólo puede
+contestar en el **23,2%** de los pedidos, porque la mayoría son de un artículo
+que nunca se pidió. Lleva un ✓ y dice cuántos pedidos iguales fueron a esa
+planilla. Sin esa marca pesaría igual que una del 68% y dejaría de servir para
+ahorrarse la revisión.
+
+**La señal del nombre del archivo es la única que puede contestar por una
+planilla que nunca se usó**, y eso importa más de lo que parece: el **12,8%**
+de los enlaces estrenan un archivo, y ése es el techo duro de cualquier método
+que sólo mire el pasado. En esos 175 estrenos el nombre solo acierta el
+**68,6%**, porque las planillas se llaman como el artículo en plural —CORREAS,
+MECHAS, CAÑOS, FICHAS, MANGUERAS, RODAMIENTOS—. Por eso el comparador unifica
+singular y plural, y por eso la regla elegida saca «ES» y si no la «S»: está
+medida contra la de sacar sólo la «S» —**73,3% contra 70,7%**— y los
+TERMINALES pesan más que los CABLES, que es lo que esa regla rompe.
+
+**El área del pedido se probó y se descartó**: acierta el 18,5%, peor que
+tirar una moneda entre dos, y sumarla no movía el total.
+
+**No hay nada que entrenar ni que mantener.** Lo que «aprende» es el historial
+de `comparativa_drive_id`, que ya se escribía: no hay tabla nueva, no hay
+migración y no hay modelo. Cada enlace que una persona hace mejora la
+sugerencia siguiente, y un artículo enlazado dos veces a la misma planilla pasa
+a la señal del 95,9%. Una corrección también se aplica sola: si alguien enlaza
+distinto, el próximo pedido igual sigue al nuevo.
+
+Dos detalles que se ven sólo mirando los datos de verdad: **sólo se sugiere lo
+que está hoy en la carpeta** —7 de los 228 archivos del historial ya no están
+en Drive, y ofrecerlos sería mandar a un callejón—, y **si las sugerencias
+fallan la pantalla queda como estaba**: la ruta las envuelve en un `try` y
+devuelve la carpeta igual, porque no poder sugerir no es motivo para no poder
+elegir.
+
+Se mide con `npx tsx scripts/medir-sugerencia-de-comparativa.mts`, que corre la
+misma función contra los enlaces reales sin escribir nada.
 
 ## El semáforo de pedidos y el reclamo (12/11/2026)
 

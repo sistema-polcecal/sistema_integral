@@ -22,6 +22,7 @@ import {
   asegurarColumnas, textoParaLaCelda,
 } from "@/lib/core/sheets";
 import { anchoUsado, indiceDeLaColumnaDelId } from "@/lib/compras/comparativa";
+import type { CeldaDeComparativa } from "@/lib/compras/comparativa";
 import { rangoDelBloque } from "@/lib/compras/bloqueDeFilas";
 export { filaSiguienteSegunLaColumna };
 export { urlDePlanilla } from "@/lib/compras/vincular";
@@ -213,7 +214,7 @@ export async function agregarFila(
   // del total del RI 1865 quedó apuntando a la fila 1001 mientras el
   // presupuesto se escribía en la 1003. Pasando la función, es imposible que
   // difieran.
-  armarValores: (fila: number) => string[]
+  armarValores: (fila: number) => CeldaDeComparativa[]
 ): Promise<number> {
   const token = await obtenerToken([SCOPE_SHEETS]);
   const fila = await proximaFilaLibre(token, fileId, pestana);
@@ -266,7 +267,7 @@ export async function agregarFila(
 export async function agregarFilas(
   fileId: string,
   pestana: string,
-  armarValores: (filaInicial: number) => string[][]
+  armarValores: (filaInicial: number) => CeldaDeComparativa[][]
 ): Promise<number> {
   const token = await obtenerToken([SCOPE_SHEETS]);
   const filaInicial = await proximaFilaLibre(token, fileId, pestana);
@@ -336,6 +337,43 @@ export async function asegurarLaColumnaDelId(
   await asegurarColumnas(fileId, pestana, indice + 1);
   await escribirCelda(fileId, pestana, indice, 1, textoParaLaCelda("ID SISTEMA"));
   return indice;
+}
+
+/**
+ * Reescribe una fila que ya existe, en el número que se le diga.
+ *
+ * Es la gemela de `agregarFila` para corregir en vez de agregar: aquélla
+ * **elige** dónde escribir —la primera libre— y ésta escribe donde se le dice,
+ * porque el presupuesto ya tiene su lugar en la planilla y moverlo rompería el
+ * `drive_fila` de los demás.
+ *
+ * Quién decide ese número es la parte delicada y no vive acá: lo resuelve
+ * `dondeReescribir()` de `lib/compras/edicionDeCotizacion.ts`, que ubica la
+ * fila por el id escrito en `ID SISTEMA` y no por el número guardado, que
+ * envejece. Esta función confía en el número que recibe.
+ *
+ * El rango abarca todas las columnas que se mandan: si se da uno más chico,
+ * Google rechaza la escritura entera.
+ */
+export async function escribirFila(
+  fileId: string,
+  pestana: string,
+  numeroFila: number,
+  valores: CeldaDeComparativa[]
+): Promise<void> {
+  const token = await obtenerToken([SCOPE_SHEETS]);
+  const rango =
+    `${pestana}!A${numeroFila}:${letraDeColumna(valores.length - 1)}${numeroFila}`;
+  const url =
+    `https://sheets.googleapis.com/v4/spreadsheets/${fileId}` +
+    `/values/${encodeURIComponent(rango)}?valueInputOption=USER_ENTERED`;
+
+  const res = await fetch(url, {
+    method: "PUT",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ values: [valores] }),
+  });
+  if (!res.ok) throw new Error(mensajeDeGoogle(res.status, await res.text(), cuentaDeServicio()));
 }
 
 /**

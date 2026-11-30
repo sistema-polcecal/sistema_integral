@@ -347,7 +347,18 @@ for (const grupo of paresArg >= 0 ? [] : grupos) {
    */
   const unaSolaClave = new Set(filas.map((f) => claveDeProveedor(f.nombre))).size === 1;
 
-  if (conCuit.length === 0 && !unaSolaClave) {
+  /*
+   * Lo declaró una persona nombrando el par entero en la línea de comandos.
+   * Se calcula acá arriba porque levanta los DOS controles automáticos —el
+   * del CUIT y el de contención— y no sólo el segundo: los dos existen para
+   * decidir sin nadie mirando, y cuando alguien miró ya no tienen qué
+   * aportar. Lo que `--confirmado` NO levanta es el control de la planilla,
+   * que no es un juicio sobre si son la misma empresa sino un hecho sobre
+   * qué va a hacer la sincronización mañana.
+   */
+  const confirmadoAMano = unaSolaClave || (nombres.length > 0 && nombres.every((n) => confirmados.has(n)));
+
+  if (conCuit.length === 0 && !confirmadoAMano) {
     frenados.push({ clave: grupo.clave, nombres, motivo: "ninguna tiene CUIT válido: fusionar no conecta nada" });
     continue;
   }
@@ -386,7 +397,6 @@ for (const grupo of paresArg >= 0 ? [] : grupos) {
    * comandos y queda escrito en el `motivo` de la auditoría, en vez de
    * aflojar el control para todos.
    */
-  const confirmadoAMano = unaSolaClave || nombres.every((n) => confirmados.has(n));
   const cruzados = confirmadoAMano ? [] : filas.flatMap((a, i) =>
     filas.slice(i + 1).map((b) => {
       // La misma pregunta que se hace el detector, y con la misma función:
@@ -461,8 +471,10 @@ for (const grupo of paresArg >= 0 ? [] : grupos) {
     });
     continue;
   }
-  const porQue = unaSolaClave && !conCuit.length
-    ? "misma escritura (sólo cambian mayúsculas, acentos o comillas); queda la que tiene más filas"
+  const porQue = !conCuit.length
+    ? unaSolaClave
+      ? "misma escritura (sólo cambian mayúsculas, acentos o comillas); queda la que tiene más filas"
+      : "el par lo confirmó una persona (--confirmado); queda la que tiene más filas"
     : dice.porFila[queda.id]?.laNombra
     ? "tiene el CUIT y es la que nombra la planilla"
     : "tiene el CUIT, y la planilla no nombra a ninguna";

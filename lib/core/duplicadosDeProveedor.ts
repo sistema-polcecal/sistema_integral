@@ -185,3 +185,51 @@ export function gruposDeDuplicados(
 
   return grupos;
 }
+
+/** Un par de fichas que alguien miró y declaró empresas distintas. */
+export interface ParDescartado {
+  proveedor_a: string;
+  proveedor_b: string;
+}
+
+/**
+ * La clave de un par, siempre con el id menor primero.
+ *
+ * El par es no ordenado —(A,B) y (B,A) son el mismo hecho— y ordenarlo acá es
+ * lo que hace que una sola comparación alcance. La tabla guarda el mismo orden
+ * con un `check (proveedor_a < proveedor_b)`, así que las dos puntas dicen lo
+ * mismo sin tener que acordarse.
+ */
+export const clavePar = (a: string, b: string): string => (a < b ? `${a}|${b}` : `${b}|${a}`);
+
+/** Todos los pares de un grupo, sin repetir y sin el par de una ficha consigo misma. */
+export const paresDelGrupo = (ids: readonly string[]): string[] =>
+  ids.flatMap((a, i) => ids.slice(i + 1).map((b) => clavePar(a, b)));
+
+/**
+ * Los grupos que todavía hay que mirar, sacando los que ya se declararon
+ * empresas distintas.
+ *
+ * **Un grupo se oculta sólo si TODOS sus pares están descartados**, y ésa es
+ * la regla que importa. `nombresParecidos()` arma los grupos encadenando desde
+ * un ancla, así que agregar una ficha al padrón puede meter a un tercero en un
+ * grupo de dos. Si bastara con un par descartado, ese tercero entraría a un
+ * grupo ya silenciado y nadie lo vería nunca — y es justo el caso en que hay
+ * algo nuevo que decidir. Pidiendo todos los pares, el grupo reaparece con el
+ * miembro nuevo y los dos descartes viejos siguen valiendo para cuando se lo
+ * vuelva a descartar.
+ */
+export function sinLosDescartados(
+  grupos: readonly GrupoDeDuplicados[],
+  descartados: readonly ParDescartado[]
+): GrupoDeDuplicados[] {
+  if (descartados.length === 0) return [...grupos];
+  const ya = new Set(descartados.map((d) => clavePar(d.proveedor_a, d.proveedor_b)));
+  return grupos.filter((g) => {
+    const pares = paresDelGrupo(g.ids);
+    // Un grupo sin pares no existe —siempre tiene dos o más—, pero si llegara
+    // uno, `every` sobre vacío da true y lo escondería sin que nadie lo haya
+    // mirado. Se queda.
+    return pares.length === 0 || !pares.every((p) => ya.has(p));
+  });
+}
