@@ -852,13 +852,20 @@ vacaciones. Una licencia se descarta por dos caminos para que nadie salga dos
 veces —por `ausencia_id`, y por legajo más fechas contra una ausencia de tipo
 `VACACIONES`—, y una `TARDANZA` no entra porque la persona viene.
 
-**El día que esos 20 períodos huérfanos se conviertan en ausencias, el correo
-de ese día NO va a listar veinte.** Esas ausencias nacerían con el `created_at`
+**El día que esos períodos huérfanos se conviertan en ausencias, el correo de
+ese día NO va a listarlos a todos.** Esas ausencias nacerían con el `created_at`
 de ese día y entrarían como movimientos, pero el filtro de «lo que ya terminó
-no se informa» deja **2**: son las únicas dos con `fecha_hasta` de hoy en
-adelante (medido el 26/11/2026). Y las dos ya salen hoy por la segunda puerta,
-así que el correo de ese día no va a decir nada nuevo sobre ellas. Está escrito
-acá porque quien planee ese relleno va a querer saber a quién le llega el ruido.
+no se informa» deja sólo las que tienen `fecha_hasta` de hoy en adelante: eran
+**2 de 20** medido el 26/11/2026, y son **3 de 23** medido el 30/11/2026. Y
+ésas ya salen hoy por la segunda puerta, así que el correo de ese día no va a
+decir nada nuevo sobre ellas. Está escrito acá porque quien planee ese relleno
+va a querer saber a quién le llega el ruido.
+
+**Los dos números suben solos mientras el arreglo no esté desplegado**, porque
+la puerta que no crea la ausencia sigue abierta en producción: los tres que se
+sumaron entre una medición y la otra se cargaron el 26 y el 27/11. Volver a
+medirlos antes de avisar a los encargados es parte del paso, no una
+formalidad — la cuenta de arriba es de la fecha que dice y de ninguna otra.
 
 **Lo que se cargó hoy pero ya terminó no se informa.** El corte es
 `fecha_hasta >= el día`. Se lleva 23 de 38 ausencias cargadas en esos 46 días y
@@ -943,12 +950,23 @@ Ahora el `POST` pasa por `altaDeAusencia()`. **El arreglo vive en la ruta y no
 en la pantalla a propósito**: así lo heredan las dos que postean ahí y cualquier
 tercera que aparezca mañana.
 
-**Los 20 viejos TODAVÍA NO SE CONVIRTIERON.** El script
+**Los viejos TODAVÍA NO SE CONVIRTIERON, y ya no son 20 sino 23.** El script
 `scripts/vacaciones-huerfanas-a-ausencias.mts` está escrito y corrido en seco
-—convertiría 20 de 20, saltearía 0—, pero no se aplicó: eso va después de
-desplegar y de que alguien avise a los doce encargados, porque el correo diario
-de novedades de las 18:50 UTC va a listar las veinte de golpe. Quien lo corra,
-que escriba acá la fecha.
+—al 30/11/2026 convertiría 23 de 23, saltearía 0—, pero no se aplicó: eso va
+después de desplegar y de que alguien avise a los doce encargados, porque el
+correo diario de novedades de las 18:50 UTC va a listarlos de golpe. Quien lo
+corra, que escriba acá la fecha.
+
+**Que el número haya crecido es el dato, no un detalle de actualización.** Este
+arreglo quedó escrito el 16/11/2026 y sin desplegar, y la puerta vieja siguió
+abierta: el 26 y el 27/11 se cargaron **tres períodos más** por Balance por
+empleado, y los tres son huérfanos. Medido el 30/11/2026 con la misma lectura
+que usa la pantalla: de **44 períodos, 23 sin ausencia**, y **tres estaban en
+curso ese mismo día** —dos del 24 al 30/11 y uno que arrancaba el 30/11—, o sea
+tres personas de vacaciones que `/disponibilidad` mostraba como presentes
+mientras la única ausencia del día era otra. Mientras esto no esté en
+producción, el relleno envejece solo: hay que desplegar primero y recién después
+correrlo.
 
 ### Lo que no se deduce del código
 

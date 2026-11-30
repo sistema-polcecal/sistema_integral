@@ -34,7 +34,7 @@ import {
  * qué la entidad es `vacaciones` y no `ausencias`.
  *
  * Un período **sin** `ausencia_id` se sigue tratando como antes y sin registro:
- * no es una ausencia y nunca lo fue. Después del relleno de los 20 huérfanos no
+ * no es una ausencia y nunca lo fue. Después del relleno de los huérfanos no
  * debería quedar ninguno, pero una fila escrita a mano en la base no tiene por
  * qué romper la edición.
  *
