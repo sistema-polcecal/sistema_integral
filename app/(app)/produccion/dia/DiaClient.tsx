@@ -98,7 +98,7 @@ export default function DiaClient({ fecha, renglonesDePapel, turnos, delDia, pue
       </div>
 
       {/* ── Selector de fecha ─────────────────────────────────── */}
-      <div className="flex items-center justify-between gap-3 card p-3">
+      <div className="card flex flex-wrap items-center justify-between gap-3 p-3">
         <Link
           href={`/produccion/dia?fecha=${sumarDias(fecha, -1)}`}
           aria-label="Día anterior"
@@ -108,11 +108,26 @@ export default function DiaClient({ fecha, renglonesDePapel, turnos, delDia, pue
         </Link>
         <div className="text-center">
           <div className="text-base font-semibold text-slate-900">{fechaLegible(fecha)}</div>
-          {fecha !== hoy && (
-            <Link href="/produccion/dia" className="text-xs font-medium text-[var(--primary)] hover:underline">
-              Ir a hoy
-            </Link>
-          )}
+          {/*
+           * El calendario es el mismo que el de `/produccion/molinos`, a
+           * propósito: un día lejano quedaba a un clic por día desde hoy.
+           * El ancho va suelto y **sin la clase `.input`**, que declara
+           * `width: 100%` fuera de capa y se comería el renglón entero.
+           */}
+          <div className="mt-1 flex flex-wrap items-center justify-center gap-3">
+            <input
+              type="date"
+              aria-label="Ir a un día"
+              className="rounded border border-slate-300 px-2 py-1 text-xs"
+              value={fecha}
+              onChange={(e) => e.target.value && router.push(`/produccion/dia?fecha=${e.target.value}`)}
+            />
+            {fecha !== hoy && (
+              <Link href="/produccion/dia" className="text-xs font-medium text-[var(--primary)] hover:underline">
+                Ir a hoy
+              </Link>
+            )}
+          </div>
         </div>
         <Link
           href={`/produccion/dia?fecha=${sumarDias(fecha, 1)}`}
