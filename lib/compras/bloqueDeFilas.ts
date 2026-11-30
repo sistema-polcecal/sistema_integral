@@ -7,7 +7,13 @@ import { letraDeColumna } from "@/lib/core/columnaDeSheets";
  * corto que lo que se manda, Google rechaza la escritura entera.
  * `letraDeColumna` es 0-based (el 0 es la A), de ahí el `ancho - 1`.
  */
-export function rangoDelBloque(pestana: string, filaInicial: number, filas: string[][]): string {
+export function rangoDelBloque(
+  pestana: string,
+  filaInicial: number,
+  // Las celdas pueden ser números: un monto va como número para que el locale
+  // de la planilla no lo lea como texto. Acá sólo se cuenta el ancho.
+  filas: readonly (readonly (string | number)[])[]
+): string {
   if (filas.length === 0) throw new Error("No hay filas que escribir");
   const ancho = Math.max(...filas.map((f) => f.length));
   if (ancho === 0) throw new Error("Las filas a escribir no tienen columnas");

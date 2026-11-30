@@ -167,6 +167,15 @@ export function anchoUsado(encabezado: string[], filas: string[][]): number {
  * `idxIdSistema` es el índice 0-based que devuelve `asegurarLaColumnaDelId` o
  * `indiceDeLaColumnaDelId`; -1 o ausente es una planilla sin esa columna.
  */
+/**
+ * Lo que puede ir en una celda que escribe el sistema.
+ *
+ * Un número va como número **a propósito**: `USER_ENTERED` interpreta los
+ * strings según el locale de la planilla, y las comparativas son `es_ES`. Ver
+ * `montoParaLaPlanilla`.
+ */
+export type CeldaDeComparativa = string | number;
+
 export function anchoDeLaFilaEscrita(idxIdSistema?: number): number {
   return Math.max(COLUMNAS_COMPARATIVA.length, (idxIdSistema ?? -1) + 1);
 }
@@ -424,11 +433,30 @@ export function enPesos(moneda: string | null | undefined, dolar: number | null 
   return dolar && dolar > 0 ? dolar : null;
 }
 
-/** Un monto convertido, listo para la celda. Vacío si no se puede convertir. */
-export function montoParaLaPlanilla(monto: number | null, aPesos: number | null): string {
+/**
+ * Un monto convertido, listo para la celda. Vacío si no se puede convertir.
+ *
+ * **Devuelve un número y no su texto, y eso no es cosmético.** Las escrituras
+ * usan `USER_ENTERED`, así que un string lo interpreta la planilla según su
+ * locale — y las comparativas están en `es_ES`, donde el punto es el separador
+ * de miles: `"14477.68"` no es un número válido y Google lo guarda como
+ * **texto**. La fórmula del total multiplica esa celda y devuelve `#VALUE!`.
+ *
+ * Medido en la planilla CORREAS el 30/11/2026: las **tres** filas que había
+ * escrito el sistema tenían el unitario como texto —`"22.63"`, `"15267.5"`,
+ * `"14477.68"`— y las tres mostraban `#VALUE!` en PRECIO TOTAL. Los enteros
+ * pasaban desapercibidos porque un `"290"` sin separador sí se parsea: lo que
+ * rompe es el decimal, así que el error aparecía sólo en algunos presupuestos
+ * y parecía un problema de esa fila.
+ *
+ * Un número en el JSON no se interpreta, y por eso es la forma correcta. Es la
+ * misma regla que ya obligó a mandar la fecha como serial con `serialDelDia()`,
+ * escrita en CLAUDE.md: «al escribir, nada va como texto».
+ */
+export function montoParaLaPlanilla(monto: number | null, aPesos: number | null): number | "" {
   if (monto === null || monto === undefined) return "";
   if (aPesos === null) return "";
-  return String(Math.round(monto * aPesos * 100) / 100);
+  return Math.round(monto * aPesos * 100) / 100;
 }
 
 /**
@@ -525,8 +553,22 @@ export function parsearFila(fila: string[], idx: Indice): CotizacionLeida | null
   };
 }
 
-const porcentaje = (v: number | null | undefined) =>
-  v === null || v === undefined ? "" : `${Math.round(v * 10000) / 100}%`;
+/**
+ * El descuento y el IVA, como la fracción que son.
+ *
+ * Iba como `"21%"`, que `USER_ENTERED` parsea bien y deja 0,21 en la celda. Lo
+ * que no sobrevive es el decimal: el IVA del 10,5% —que existe y es el de
+ * varios insumos— sale `"10.5%"`, con el punto, y en una planilla `es_ES` eso
+ * es texto. Entonces la misma celda que venía funcionando rompe el total, y
+ * rompe sólo para algunas alícuotas.
+ *
+ * La fracción va como número por la misma razón que el monto. La celda está
+ * formateada como porcentaje —lo prueba que un 0,21 guardado se vea «21,00%»—,
+ * así que se sigue leyendo igual; y donde no lo estuviera, un 0,21 visible es
+ * un número correcto, mientras que un `"10.5%"` de texto es una fórmula rota.
+ */
+const porcentaje = (v: number | null | undefined): number | "" =>
+  v === null || v === undefined ? "" : Math.round(v * 10000) / 10000;
 
 /**
  * Arma la fila para escribirla en la planilla.
@@ -574,21 +616,24 @@ export function filaParaPlanilla(args: {
    */
   moneda?: string | null;
   dolar?: number | null;
-}): string[] {
+}): CeldaDeComparativa[] {
   const { idx, numeroFila: n, nroRi, cotizacion: c } = args;
   const idxId = args.idxIdSistema ?? -1;
   // El ancho que haga falta: la columna del id puede estar más allá de las 19.
   // Sale de `anchoDeLaFilaEscrita` y no de una cuenta propia porque el DELETE de
   // un presupuesto vacía la fila con ese mismo número.
-  const fila: string[] = new Array(anchoDeLaFilaEscrita(idxId)).fill("");
+  const fila: CeldaDeComparativa[] = new Array(anchoDeLaFilaEscrita(idxId)).fill("");
 
-  const poner = (clave: ClaveColumna, valor: string) => {
+  const poner = (clave: ClaveColumna, valor: CeldaDeComparativa) => {
     if (idx[clave] >= 0) fila[idx[clave]] = valor;
   };
 
   const col = (clave: ClaveColumna) => letraDeColumna(idx[clave]);
 
-  poner("nro_ri", String(nroRi));
+  // Todo lo que es número va como número: ver `CeldaDeComparativa`. El N° de
+  // RI es entero y se parseaba igual, pero dejarlo como texto invita a copiar
+  // el patrón que rompió el unitario.
+  poner("nro_ri", nroRi);
   // La planilla la lee gente, no un parser: "24/08/2026" y no
   // "2026-08-24T00:00:00+00:00", que es lo que venía guardado.
   poner("fecha", fechaCorta(args.fecha));
@@ -600,7 +645,9 @@ export function filaParaPlanilla(args: {
   const aPesos = enPesos(args.moneda, args.dolar);
   const unitarioEnLaCelda = montoParaLaPlanilla(c.precio_unitario, aPesos);
   poner("precio_unitario", unitarioEnLaCelda);
-  poner("cantidad", c.cantidad === null ? "" : String(c.cantidad));
+  // Número, no su texto: una cantidad fraccionada —"2.5" metros de correa— es
+  // la misma trampa del locale que el monto, y además multiplica en la fórmula.
+  poner("cantidad", c.cantidad === null || c.cantidad === undefined ? "" : c.cantidad);
   poner("envio", montoParaLaPlanilla(c.costo_envio, aPesos));
   poner("descuento", porcentaje(c.descuento));
   poner("iva", porcentaje(c.iva));

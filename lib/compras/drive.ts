@@ -22,6 +22,7 @@ import {
   asegurarColumnas, textoParaLaCelda,
 } from "@/lib/core/sheets";
 import { anchoUsado, indiceDeLaColumnaDelId } from "@/lib/compras/comparativa";
+import type { CeldaDeComparativa } from "@/lib/compras/comparativa";
 import { rangoDelBloque } from "@/lib/compras/bloqueDeFilas";
 export { filaSiguienteSegunLaColumna };
 export { urlDePlanilla } from "@/lib/compras/vincular";
@@ -213,7 +214,7 @@ export async function agregarFila(
   // del total del RI 1865 quedó apuntando a la fila 1001 mientras el
   // presupuesto se escribía en la 1003. Pasando la función, es imposible que
   // difieran.
-  armarValores: (fila: number) => string[]
+  armarValores: (fila: number) => CeldaDeComparativa[]
 ): Promise<number> {
   const token = await obtenerToken([SCOPE_SHEETS]);
   const fila = await proximaFilaLibre(token, fileId, pestana);
@@ -266,7 +267,7 @@ export async function agregarFila(
 export async function agregarFilas(
   fileId: string,
   pestana: string,
-  armarValores: (filaInicial: number) => string[][]
+  armarValores: (filaInicial: number) => CeldaDeComparativa[][]
 ): Promise<number> {
   const token = await obtenerToken([SCOPE_SHEETS]);
   const filaInicial = await proximaFilaLibre(token, fileId, pestana);
