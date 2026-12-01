@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { cabeceraDeDescarga, nombreAscii } from "./descarga";
+import { cabeceraDeDescarga, nombreAscii, nombreDeLaCabecera } from "./descarga";
 
 describe("el nombre reducido a ASCII", () => {
   it("translitera los acentos en vez de borrarlos", () => {
@@ -45,5 +45,32 @@ describe("la cabecera de descarga", () => {
     // rechaza la respuesta entera y la descarga falla con un 500 opaco.
     const c = cabeceraDeDescarga("Órdenes ñandú «raras» - P1.pdf");
     expect([...c].every((ch) => ch.charCodeAt(0) < 256)).toBe(true);
+  });
+});
+
+describe("el nombre leído de la cabecera", () => {
+  it("lee el filename* percent-encoded, que es el que trae los acentos", () => {
+    expect(
+      nombreDeLaCabecera(
+        `attachment; filename="Orden de compra - P02619.pdf"; filename*=UTF-8''Orden%20de%20compra%20-%20P02619.pdf`
+      )
+    ).toBe("Orden de compra - P02619.pdf");
+  });
+
+  it("devuelve los acentos que el filename= de respaldo perdió", () => {
+    // Ida y vuelta contra la función que escribe la cabecera: el `filename=`
+    // está transliterado a propósito, así que leer ése primero perdería la ó.
+    expect(nombreDeLaCabecera(cabeceraDeDescarga("Solicitud de cotización - P02429.pdf"))).toBe(
+      "Solicitud de cotización - P02429.pdf"
+    );
+  });
+
+  it("cae al filename= común cuando no hay filename*", () => {
+    expect(nombreDeLaCabecera(`attachment; filename="orden.pdf"`)).toBe("orden.pdf");
+  });
+
+  it("null cuando no hay cabecera o no hay nombre adentro", () => {
+    expect(nombreDeLaCabecera(null)).toBeNull();
+    expect(nombreDeLaCabecera("attachment")).toBeNull();
   });
 });
