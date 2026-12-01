@@ -14,7 +14,8 @@
 //
 // Mira sólo órdenes abiertas: una cerrada no se convierte en repetida, y
 // listarla acá haría parecer que la regla la agarra. Lo esperado el 01/12/2026
-// son dos —la OT 3071 (2 al 5/12, 4 apariciones) y la 3081 (3 y 4/12, 2)—.
+// son tres —la OT 3071 (2 al 5/12, 4 apariciones), la 3081 (3 y 4/12, 2) y la
+// 3208 (30/11 al 2/12, 3)—.
 // **El número no es la señal**: lo que distingue un bug es el invariante que se
 // imprime al final. Toda orden listada tiene que estar abierta, tener
 // `fecha_fin` posterior a su inicio efectivo y una ventana de 90 días o menos.
@@ -99,9 +100,11 @@ for (const f of filas) {
     noCreibles.push(`OT ${o.ot_number}: ${v.desde} al ${v.hasta}, ${v.dias} días`);
     continue;
   }
+  // `repite_hasta` es `v.hasta` —lo que la sincronización guarda— y no la última
+  // aparición: difieren cuando `fecha_fin` cae domingo. Se imprime también ésa.
   const dias = diasDeAparicion(v.desde, v.hasta);
   seRepetirian.push(
-    `OT ${o.ot_number}: ${v.desde} al ${v.hasta}, ${v.apariciones} apariciones, repite_hasta = ${dias[dias.length - 1]}`
+    `OT ${o.ot_number}: ${v.desde} al ${v.hasta}, ${v.apariciones} apariciones (última: ${dias[dias.length - 1]}), repite_hasta = ${v.hasta}`
   );
   // El invariante, con cuentas propias y no con la de la ventana: abierta, fin
   // posterior al inicio efectivo y a no más de 90 días.

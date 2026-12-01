@@ -838,15 +838,19 @@ una regla `RRULE:FREQ=DAILY;BYDAY=MO,TU,WE,TH,FR,SA;COUNT=n`, el mismo rato todo
 menos el domingo. La columna nueva es `agenda_eventos.repite_hasta` (`date`, nullable):
 `null` es «no se repite» y un valor es **el último día en que el evento aparece**.
 
-Medido el 30/11/2026: de 2.583 OT, **148** tienen `fecha_fin`; 139 con el mismo día del
-inicio —«duró un día», no les cambia nada— y **nueve con ventana de verdad** (1, 1, 2, 3, 3,
-5, 7, 7 y 21 días). Cinco ya tenían evento y lo mostraban sólo el primer día —1988, 2963,
-3071, 3081 y 3176—, y **tres de las cinco son de órdenes cerradas**, así que de esas nueve
-**sólo cambian las abiertas que ya tienen evento**. El 01/12/2026, con
+**Las órdenes con ventana son diez, medido el 01/12/2026, y no nueve como dice el spec**: de
+152 OT con `fecha_fin`, diez la tienen posterior a su inicio —1988, 2963, 3071, 3081, 3108,
+3136, 3137, 3157, 3176 y 3208—. **El nueve del spec fue un error de censo**: la 3208 se creó
+el 27/11, antes de esa medición, y ya estaba abierta y con su ventana; no es una orden
+nueva. El spec no se corrige y esto no cuadra con él a propósito: es mejor que un
+documento diga qué midió que dos que se contradicen en silencio. Del resto, 139 tienen el
+mismo día de inicio y fin —«duró un día», no les cambia nada—. De las diez, **seis ya tienen
+evento y lo muestran sólo el primer día**, y tres de esas seis son de órdenes cerradas, así
+que **sólo cambian las abiertas que ya tienen evento**. El 01/12/2026, con
 `scripts/que-eventos-se-repetirian.mts`, son **tres**: la **3071** (2 al 5/12, 4
-apariciones), la **3081** (3 y 4/12, 2) y la **3208** (30/11 al 2/12, 3), que el 30/11 no
-estaba entre las abiertas con ventana. **El número no es la señal y cambia solo**: lo que
-distingue un bug es el invariante que el script imprime al final.
+apariciones), la **3081** (3 y 4/12, 2) y la **3208** (30/11 al 2/12, 3). **El número no es
+la señal y cambia solo**: lo que distingue un bug es el invariante que el script imprime al
+final.
 
 ### Lo que no se deduce del código
 
@@ -869,8 +873,8 @@ distingue un bug es el invariante que el script imprime al final.
   las 08:00 es arbitrario pero **estable**, y una fila ya asentada no se mueve. Si no hay
   hueco libre en todos los días antes de las 20:00 se topea y se anota `AVISO_DE_TOPE`.
 - **El recordatorio propio de Google se apaga sólo en los repetidos, pero se manda siempre.**
-  Una serie dispara el recordatorio una vez por día y por calendario —la 3108 serían 22 × 5
-  = 110 golpes en el teléfono donde hoy hay 5—, y `sendUpdates=none` **no** lo apaga. En
+  Una serie dispara el recordatorio una vez por día y por calendario —la 3108, con sus 19
+  apariciones, serían 19 × 5 = 95 golpes en el teléfono donde hoy hay 5—, y `sendUpdates=none` **no** lo apaga. En
   todo evento de OT viaja explícito (`useDefault: false` si se repite, `true` si no), porque
   mandar sólo el `false` dejaría sin recordatorio, para siempre y sin que nada lo revele, a
   una OT que deja de repetirse. El costo aceptado: `useDefault: true` descarta los
@@ -921,9 +925,11 @@ distingue un bug es el invariante que el script imprime al final.
 **Antes del push, y no antes del merge: correr `20261201083602_agenda_evento_repite_hasta.sql`.**
 Medido el 01/12/2026, **no está aplicada**: un `select` de esa columna contesta `42703`. Y
 ahora hay `select`s que la nombran —la sincronización de OT, `traerEventos`, la vigilancia
-de canales—, así que con el código desplegado y sin la columna la sincronización OT→Agenda
-**se detiene entera**. Degrada seguro y no corrompe nada, pero no corre, y el deploy es
-automático al pushear. (`ordenes_trabajo.fecha_fin` sí existe en producción.)
+de canales—, así que con el código desplegado y sin la columna **la sincronización
+OT→Agenda se detiene entera y `/agenda` —que es transversal y la ven los catorce— muestra
+su cartel de error con cero eventos**, porque el `or` de `traerEventos` también contesta
+`42703`; y mandar una OT al calendario deja de funcionar. Degrada seguro y no corrompe
+nada, pero no corre, y el deploy es automático al pushear. (`ordenes_trabajo.fecha_fin` sí existe en producción.)
 
 **Qué va a pasar la primera corrida, y cómo se ve antes de que pase:**
 `npx tsx scripts/que-eventos-se-repetirian.mts` es de sólo lectura y **no lee `repite_hasta`
@@ -931,8 +937,11 @@ a propósito**, para poder correrlo antes de aplicar la migración. Lista las ó
 abiertas con ventana que ya tienen evento —el 01/12/2026, las tres de arriba—, y cuenta
 aparte las cerradas (tres) y las ventanas no creíbles (cero). Su invariante: toda orden
 listada está abierta, tiene `fecha_fin` posterior a su inicio efectivo y una ventana de 90
-días o menos. De los 107 eventos de OT que hay en producción, la primera corrida **re-horaría
-6 en el lugar** y **0 en grupos de dos o más** (el ensayo en seco de la construcción). Después
+días o menos. **Lo que el script no dice**: de los 107 eventos de OT que hay en producción, la primera
+corrida **re-horaría 6 en el lugar** y **0 en grupos de dos o más**. Ese número salió de una
+consulta a producción hecha a mano durante la construcción (la tarea 4) y **no lo imprime
+ningún script**; el ensayo en seco `mandar-las-ot-futuras.mts` proyecta eventos nuevos y no
+re-horaría una fila existente. Después
 de esa corrida, volver a correr el script no cambia nada y la sincronización siguiente tiene
 que dar «no tocar»: dos corridas seguidas que escriben lo mismo querrían decir que la
 idempotencia —`repite_hasta` guardado contra el calculado— no agarró.
