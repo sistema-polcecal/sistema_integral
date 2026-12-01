@@ -108,14 +108,32 @@ está bloqueado (`list_db` apagado) y en ese estado `db_exist` contesta `false`
 para cualquier nombre, incluido el correcto. Diez nombres dieron `false` sin que
 eso probara nada.
 
-`authenticate` en cambio distingue tres estados, y el primero lo contesta
-PostgreSQL, así que no se puede confundir:
+`authenticate` en cambio distingue cuatro estados, y los dos primeros los
+contesta PostgreSQL, así que no se pueden confundir:
 
 | Respuesta | Qué significa |
 |---|---|
 | `database "X" does not exist` | La base no es ésa |
-| `"result": false` | **La base existe**, las credenciales están mal |
+| `permission denied for database "X"` · `User does not have CONNECT privilege` | **La base existe pero es de otro build**: le estás pidiendo a una instancia la base de otra |
+| `"result": false` | **La base existe y es de esta instancia**, las credenciales están mal |
 | `"result": <número>` | Base y credenciales bien; ese número es el `uid` |
+
+**El segundo estado es el que delata el error más probable al mudarse**, y se
+agregó el 01/12/2026 porque pasó: se cambió `ODOO_URL` a producción y `ODOO_DB`
+quedó con el nombre del build de staging. El síntoma en la app es un
+`psycopg2.OperationalError` que habla de `192.168.1.1` y de privilegios de
+Postgres —parece un problema de red o de permisos del servidor, y es un nombre
+mal pegado—. Se distingue de «no existe» por una sola palabra, y la diferencia
+importa: *does not exist* es «probá otro nombre», *permission denied* es «el
+nombre es de una instancia real, pero no de ésta».
+
+Comprobar un candidato **no necesita la API key**, porque los dos primeros
+estados los contesta Postgres antes de mirar credenciales. Por eso hay un
+script que lo pregunta con un usuario inventado:
+
+```bash
+npx tsx scripts/probar-base-de-odoo.mts polcecal-production-12345678
+```
 
 ```bash
 curl -s -X POST 'https://polcecal.odoo.com/jsonrpc' -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","method":"call","params":{"service":"common","method":"authenticate","args":["NOMBRE","EMAIL","API_KEY",{}]},"id":1}'
