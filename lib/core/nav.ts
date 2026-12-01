@@ -125,6 +125,9 @@ export const NAV: NavItem[] = [
       { label: "Tablero", href: "/mantenimiento", modulo: "mantenimiento" },
       { label: "Equipos", href: "/mantenimiento/equipos", modulo: "mantenimiento" },
       { label: "MTBF", href: "/mantenimiento/mtbf", modulo: "mantenimiento" },
+      // Al lado de MTBF porque son el par: cada cuánto falla una máquina y
+      // cuánto cuesta. Las dos se miran por equipo y se leen juntas.
+      { label: "Costos", href: "/mantenimiento/costos", modulo: "mantenimiento" },
       { label: "Avisos", href: "/mantenimiento/avisos", modulo: "mantenimiento" },
       { label: "Órdenes de trabajo", href: "/mantenimiento/ordenes", modulo: "mantenimiento" },
       /*
