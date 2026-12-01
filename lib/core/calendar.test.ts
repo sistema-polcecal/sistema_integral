@@ -109,6 +109,7 @@ describe("crearEvento", () => {
         { email: "ana@polcecal.com", respuesta: "accepted" },
         { email: "luis@polcecal.com", respuesta: "needsAction" },
       ],
+      repeticion: [],
     });
   });
 });
@@ -275,6 +276,21 @@ describe("repetición y recordatorio en el cuerpo", () => {
     await actualizarEvento("ana@polcecal.com", "e1", { titulo: "x" }, "none");
     expect(pedido().cuerpo).not.toHaveProperty("recurrence");
     expect(pedido().cuerpo).not.toHaveProperty("reminders");
+  });
+
+  it("el PUT de restaurarEvento lleva `recurrence` y `reminders` en el cuerpo real", async () => {
+    // El empalme: un PUT que omite `recurrence` la borra, así que tiene que viajar de verdad.
+    fetchMock.mockResolvedValue(json(200, { id: "e1", status: "confirmed" }));
+    await restaurarEvento("ana@polcecal.com", "e1", { ...EVENTO, repeticion: REGLA, recordatorioPropio: false }, "none");
+    const { metodo, cuerpo } = pedido();
+    expect(metodo).toBe("PUT");
+    expect(cuerpo.recurrence).toEqual(REGLA);
+    expect(cuerpo.reminders).toEqual({ useDefault: false });
+  });
+
+  it("leerEvento trae la repetición que Google ya tiene", async () => {
+    fetchMock.mockResolvedValue(json(200, { id: "e1", status: "confirmed", recurrence: REGLA }));
+    expect((await leerEvento("ana@polcecal.com", "e1"))?.repeticion).toEqual(REGLA);
   });
 
   it("`recordatorioPropio: true` devuelve los recordatorios por omisión del calendario", async () => {

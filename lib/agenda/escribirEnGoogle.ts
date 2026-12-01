@@ -30,10 +30,16 @@ export interface FilaParaGoogle {
   /**
    * El último día de la ventana de una OT, o `null` si es de un solo día.
    * **Opcional a propósito, y `undefined` no es `null`**: `null` es «no se
-   * repite» y se manda como tal; `undefined` es «esta fila no trae el dato» y no
-   * se toca la repetición, porque mandar «no se repite» sobre un evento que ya
-   * repite se la borraría. Hasta que la sincronización la pida en su `select`
-   * ninguna fila la trae y esto no cambia nada.
+   * repite» y se manda como tal (`recurrence: []`, que borra); `undefined` es
+   * «esta fila no trae el dato».
+   *
+   * **Y `undefined` no es igual de seguro en los dos verbos.** En un `PATCH` es
+   * «no la toques»; en un `PUT` sería «no hay» y le sacaría la repetición a un
+   * evento que la tiene. Por eso `restaurar` —por donde pasan todos los `PUT`—
+   * **relee la repetición de Google** cuando la fila no trae ventana, igual que
+   * con los invitados. Cuando sí la trae, la de la fila es la verdad y le gana a
+   * la de Google. Un evento sin `ot_id` nunca recibe una ventana: conserva la que
+   * tenga.
    */
   repite_hasta?: string | null;
 }
@@ -54,23 +60,28 @@ export interface FilaParaGoogle {
  *   de `mantenimiento@`); se acepta a cambio de no dejar un silencio pegado que
  *   nadie puede diagnosticar. Los recordatorios de los otros invitados son suyos
  *   y este campo no los toca.
- * - **Un evento sin `ot_id`** —el que carga una persona— no recibe el campo
- *   nunca: conserva lo que tenga.
+ * - **Un evento sin `ot_id`** —el que carga una persona— no recibe ninguno de los
+ *   dos campos nunca: conserva la repetición y el recordatorio que tenga.
  *
  * **Va dentro de `escribirEnGoogle` y no en cada llamador** porque por acá pasan
  * los tres caminos al `PUT`, y ahí omitir es «no hay»: ver la asimetría de
  * `invitados` en `lib/core/calendar.ts`.
  */
 function conLaVentana(fila: FilaParaGoogle, evento: EventoParaGoogle): EventoParaGoogle {
-  if (fila.repite_hasta === undefined) return evento;
-  const desde = aHoraDePared(evento.inicio)?.slice(0, 10);
-  const apariciones = fila.repite_hasta && desde ? diasDeAparicion(desde, fila.repite_hasta).length : 1;
+  // Sin dato de ventana, o un evento de persona: ni la regla ni el recordatorio
+  // viajan. `recurrence: []` borraría la repetición que alguien le puso a su
+  // propio evento desde Google, y la divergencia sólo mira borrado y movido.
+  if (fila.repite_hasta === undefined || fila.ot_id === null) return evento;
+  let apariciones = 1;
+  if (fila.repite_hasta !== null) {
+    const desde = aHoraDePared(evento.inicio)?.slice(0, 10);
+    // Un inicio ilegible no es «dura un día»: caería en `recurrence: []` y borraría
+    // la repetición. Se deja sin tocar; si el inicio es inválido, Google lo rechaza.
+    if (!desde) return evento;
+    apariciones = diasDeAparicion(desde, fila.repite_hasta).length;
+  }
   const repeticion = reglaDeRepeticion(apariciones);
-  return {
-    ...evento,
-    repeticion,
-    ...(fila.ot_id !== null ? { recordatorioPropio: repeticion === null } : {}),
-  };
+  return { ...evento, repeticion, recordatorioPropio: repeticion === null };
 }
 
 /**
@@ -238,6 +249,11 @@ export async function escribirEnGoogle(
  * olvida repetir: con `invitados` en `undefined`, se leen los de Google y se
  * reusan antes de escribir.
  *
+ * **La repetición va por la misma guarda**: un `PUT` sin `recurrence` la borra, así
+ * que si la fila no trae ventana (`repite_hasta` ausente, o un evento de persona)
+ * se reusa la que Google ya tiene, leída en el mismo viaje que los invitados. Si la
+ * fila trae ventana, la suya gana.
+ *
  * - Si Google **no conoce** el evento (`null`), no hay nada que perder y se sigue.
  * - Si la lectura **falla**, no se escribe a ciegas: queda pendiente con lo que
  *   dijo Google, y el reintento vuelve a leer. Es la misma garantía que
@@ -250,7 +266,7 @@ async function restaurar(
   evento: EventoParaGoogle,
   avisar: AvisoAInvitados
 ): Promise<ResultadoDeEscritura> {
-  if (evento.invitados === undefined) {
+  if (evento.invitados === undefined || evento.repeticion === undefined) {
     try {
       const enGoogle = await leerEvento(casilla, id);
       // **Por `invitadosLimpios`**: Google devuelve al organizador entre los
@@ -259,14 +275,20 @@ async function restaurar(
       // organizadora es la casilla en cuyo calendario se escribe. Además
       // normaliza: minúscula, sin espacios y sin repetidos.
       if (enGoogle) {
-        evento = { ...evento, invitados: invitadosLimpios(enGoogle.invitados.map((i) => i.email), casilla) };
+        evento = {
+          ...evento,
+          invitados: evento.invitados ?? invitadosLimpios(enGoogle.invitados.map((i) => i.email), casilla),
+          // Lo mismo con la repetición: un `PUT` sin `recurrence` la borra. Si la fila
+          // traía ventana, `evento.repeticion` ya está y la de Google no pisa nada.
+          repeticion: evento.repeticion ?? enGoogle.repeticion,
+        };
       }
     } catch (e) {
       return {
         google_event_id: id,
         pendiente:
-          `No se pudieron leer los invitados que el evento ya tiene en Google, y escribirlo sin ellos los ` +
-          `borraría y les mandaría la cancelación: ${textoDelFallo(e) || SIN_MENSAJE}`,
+          `No se pudieron leer los invitados ni la repetición que el evento ya tiene en Google, y escribirlo sin ` +
+          `ellos los borraría (a los invitados les mandaría la cancelación): ${textoDelFallo(e) || SIN_MENSAJE}`,
       };
     }
   }

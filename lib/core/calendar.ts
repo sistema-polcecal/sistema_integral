@@ -135,6 +135,12 @@ export interface EventoEnGoogle {
   titulo?: string;
   invitados: { email: string; respuesta?: string }[];
   /**
+   * Las líneas de `recurrence` que el evento tiene en Google (`[]` si no se
+   * repite). Existe para que un `PUT` pueda reusarlas: ver la asimetría de
+   * `invitados` en `EventoParaGoogle`.
+   */
+  repeticion?: string[];
+  /**
    * Sólo lo pone `crearEvento`, y sólo en su rama del 409: ese id ya existía, así
    * que lo que vuelve **es el evento que había y no el que se pidió**. Sin esto
    * una alta nueva y un «ya estaba» son indistinguibles desde afuera, y quien
@@ -189,6 +195,7 @@ interface EventoCrudo {
   start?: { dateTime?: string; date?: string };
   end?: { dateTime?: string; date?: string };
   attendees?: { email: string; responseStatus?: string }[];
+  recurrence?: string[];
 }
 
 /**
@@ -203,6 +210,7 @@ function recortar(crudo: EventoCrudo): EventoEnGoogle {
     cancelado: crudo.status === "cancelled",
     titulo: crudo.summary,
     invitados: (crudo.attendees ?? []).map((a) => ({ email: a.email, respuesta: a.responseStatus })),
+    repeticion: crudo.recurrence ?? [],
   };
 }
 

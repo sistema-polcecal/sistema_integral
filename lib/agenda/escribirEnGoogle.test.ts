@@ -153,9 +153,14 @@ describe("la ventana de una OT: Google repite el evento y calla el recordatorio"
     vi.mocked(crearEvento).mockResolvedValue(ENGOOGLE);
     await escribirEnGoogle("crear", { ...FILA, repite_hasta: "2026-11-06" }, EVENTO);
     expect(enviado(vi.mocked(crearEvento), 1).recordatorioPropio).toBeUndefined();
+    expect(enviado(vi.mocked(crearEvento), 1).repeticion).toBeUndefined();
     vi.mocked(crearEvento).mockClear();
+    // `repite_hasta: null` es lo que traerá toda fila de persona cuando el select lo pida: ni
+    // la regla ni el recordatorio viajan, porque `recurrence: []` borraría la repetición que
+    // alguien le puso a su propio evento desde Google.
     await escribirEnGoogle("crear", { ...FILA, repite_hasta: null }, EVENTO);
     expect(enviado(vi.mocked(crearEvento), 1).recordatorioPropio).toBeUndefined();
+    expect(enviado(vi.mocked(crearEvento), 1).repeticion).toBeUndefined();
   });
 
   it("sin dato de ventana no se toca la repetición: no se borra la que ya tiene", async () => {
@@ -181,6 +186,15 @@ describe("la ventana de una OT: Google repite el evento y calla el recordatorio"
     const e = enviado(vi.mocked(restaurarEvento), 2);
     expect(e.repeticion).toEqual(REGLA);
     expect(e.recordatorioPropio).toBe(false);
+  });
+
+  it("un inicio ilegible no se lee como «dura un día»: la repetición no se toca", async () => {
+    // `recurrence: []` borraría la repetición; no poder leer el inicio no es «no se repite».
+    vi.mocked(actualizarEvento).mockResolvedValue(ENGOOGLE);
+    await escribirEnGoogle("actualizar", conId, { ...EVENTO, inicio: "no es una fecha" });
+    const e = enviado(vi.mocked(actualizarEvento), 2);
+    expect(e.repeticion).toBeUndefined();
+    expect(e.recordatorioPropio).toBeUndefined();
   });
 
   it("mover el día de arranque recalcula la cuenta sobre el inicio nuevo", async () => {
@@ -713,11 +727,11 @@ describe("escribirEnGoogle — un PUT sin invitados conocidos los lee de Google 
     expect(r.pendiente).toMatch(/borraría/);
   });
 
-  it("con invitados conocidos, aun una lista vacía, no lee nada: ya se sabe quiénes son", async () => {
+  it("con invitados y repetición conocidos, aun una lista vacía, no lee nada: ya se sabe todo", async () => {
     vi.mocked(restaurarEvento).mockResolvedValue(ENGOOGLE);
 
-    await escribirEnGoogle("restaurar", conId, EVENTO);
-    await escribirEnGoogle("restaurar", conId, { ...EVENTO, invitados: [] });
+    await escribirEnGoogle("restaurar", conId, { ...EVENTO, repeticion: null });
+    await escribirEnGoogle("restaurar", conId, { ...EVENTO, invitados: [], repeticion: null });
 
     expect(leerEvento).not.toHaveBeenCalled();
   });
@@ -743,5 +757,50 @@ describe("columnasDeUnBorradoFallido", () => {
   it("el par del pendiente va entero: las dos columnas en null, nunca una sola", () => {
     const c = columnasDeUnBorradoFallido("x", "2026-11-03T05:00:00.000Z");
     expect(Object.keys(c).sort()).toEqual(["aviso", "google_pendiente", "google_pendiente_el"]);
+  });
+});
+
+describe("escribirEnGoogle — un PUT sin ventana en la fila conserva la repetición que Google ya tiene", () => {
+  // En un PATCH omitir `recurrence` es «no la toques»; en un PUT es «no hay», y la
+  // saca. Por eso, como con los invitados, el PUT la lee de Google antes de escribir.
+  const REGLA_DE_GOOGLE = ["RRULE:FREQ=DAILY;BYDAY=MO,TU,WE,TH,FR,SA;COUNT=9"];
+  const enGoogleQueRepite = { ...ENGOOGLE, repeticion: REGLA_DE_GOOGLE };
+  const sinVentana = { ...FILA_DE_OT, google_event_id: EVENTO.id };
+
+  it("restaurar sin ventana reusa la repetición de Google", async () => {
+    vi.mocked(leerEvento).mockResolvedValue(enGoogleQueRepite);
+    vi.mocked(restaurarEvento).mockResolvedValue(ENGOOGLE);
+    await escribirEnGoogle("restaurar", sinVentana, EVENTO);
+    expect(vi.mocked(restaurarEvento).mock.calls[0][2].repeticion).toEqual(REGLA_DE_GOOGLE);
+  });
+
+  it("también la de una persona, que nunca trae ventana", async () => {
+    vi.mocked(leerEvento).mockResolvedValue(enGoogleQueRepite);
+    vi.mocked(restaurarEvento).mockResolvedValue(ENGOOGLE);
+    await escribirEnGoogle("restaurar", { ...FILA, google_event_id: EVENTO.id }, EVENTO);
+    expect(vi.mocked(restaurarEvento).mock.calls[0][2].repeticion).toEqual(REGLA_DE_GOOGLE);
+  });
+
+  it("crear sobre un id que ya estaba (termina en PUT) también la reusa", async () => {
+    vi.mocked(crearEvento).mockResolvedValue({ ...ENGOOGLE, yaEstaba: true });
+    vi.mocked(leerEvento).mockResolvedValue(enGoogleQueRepite);
+    vi.mocked(restaurarEvento).mockResolvedValue(ENGOOGLE);
+    await escribirEnGoogle("crear", FILA_DE_OT, EVENTO);
+    expect(vi.mocked(restaurarEvento).mock.calls[0][2].repeticion).toEqual(REGLA_DE_GOOGLE);
+  });
+
+  it("si la fila trae ventana, la de la fila le gana a la de Google y no hace falta leer", async () => {
+    vi.mocked(restaurarEvento).mockResolvedValue(ENGOOGLE);
+    await escribirEnGoogle("restaurar", { ...sinVentana, repite_hasta: "2026-11-06" }, EVENTO);
+    expect(vi.mocked(restaurarEvento).mock.calls[0][2].repeticion).toEqual([
+      "RRULE:FREQ=DAILY;BYDAY=MO,TU,WE,TH,FR,SA;COUNT=4",
+    ]);
+    expect(leerEvento).not.toHaveBeenCalled();
+  });
+
+  it("un PATCH sin ventana no lee: ahí omitirla es «no la toques»", async () => {
+    vi.mocked(actualizarEvento).mockResolvedValue(ENGOOGLE);
+    await escribirEnGoogle("actualizar", sinVentana, EVENTO);
+    expect(leerEvento).not.toHaveBeenCalled();
   });
 });
