@@ -12,9 +12,13 @@ import {
   APROBACION_LABELS, COMPRA_LABELS, etiquetaPrioridad, fecha,
 } from "@/lib/compras/constants";
 import {
-  DIAS_VERDE, DIAS_AMARILLO, rangoDeColor, colorDelPedido, diasEsperando,
-  esReclamable, textoDeEspera, ESPERAN_A_COMPRAS, type ColorDelPedido,
+  DIAS_VERDE, DIAS_AMARILLO, colorDelPedido, diasEsperando,
+  esReclamable, textoDeEspera, type ColorDelPedido,
 } from "@/lib/compras/semaforo";
+import {
+  conAlcanceYBusqueda, conColor, conElRecorte, conLoQueEspera,
+  type Filtrable, type RecorteDeMisPedidos,
+} from "@/lib/compras/filtroDeMisPedidos";
 import {
   llegadasPorRequerimiento, textoDeLaLlegada, elEstadoNoLoDice,
   type LlegadaAlPanol,
@@ -24,24 +28,6 @@ import type { RequerimientoConRelaciones } from "@/lib/compras/types";
 type Opcion = { id: string; nombre: string };
 
 const POR_PAGINA = 50;
-
-/**
- * Lo que una consulta de Supabase tiene que saber hacer para que los filtros
- * de abajo la puedan encadenar. Tipado estructural: evita importar
- * `PostgrestFilterBuilder`, que es un interno de la librería y cambia de firma
- * entre versiones.
- */
-interface Filtrable {
-  in(columna: string, valores: readonly (string | number)[]): Filtrable;
-  eq(columna: string, valor: string | number): Filtrable;
-  neq(columna: string, valor: string | number): Filtrable;
-  or(filtro: string): Filtrable;
-  gte(columna: string, valor: string): Filtrable;
-  lt(columna: string, valor: string): Filtrable;
-  order(columna: string, o: { ascending: boolean }): Filtrable;
-  range(desde: number, hasta: number): PromiseLike<{ data: unknown; count: number | null; error: { message: string } | null }>;
-  then: PromiseLike<{ count: number | null }>["then"];
-}
 
 /**
  * Los pedidos de mi área, y los de todos.
@@ -199,51 +185,18 @@ export default function MisPedidosClient({
   }
 
   /*
-   * Los dos filtros que comparten la lista y los conteos de la franja.
+   * El recorte que está mirando esta pantalla, en un solo objeto.
    *
-   * Viven acá y no copiados en cada consulta: son cuatro consultas sobre el
-   * mismo conjunto —una lista y tres conteos— y si el filtro se escribe cuatro
+   * Los filtros que lo aplican viven en `lib/compras/filtroDeMisPedidos.ts` y
+   * no acá: son **ocho** consultas sobre el mismo conjunto —la lista, siete
+   * conteos y la ruta que baja el reporte— y si el filtro se escribe ocho
    * veces, tarde o temprano una se queda vieja y la franja empieza a contar
-   * algo que la lista no muestra.
-   *
-   * El tipo es estructural a propósito: pide los métodos que se usan y nada
-   * más, así que el constructor de consultas de Supabase lo cumple sin tener
-   * que importar `PostgrestFilterBuilder`, que es un interno de la librería.
+   * algo que la lista no muestra. La octava corre en el servidor, así que ni
+   * siquiera podría compartir una función local.
    */
-  function conAlcanceYBusqueda(q: Filtrable): Filtrable {
-    let r = q;
-    // Un `.in()` de nueve áreas como mucho: no es el `.in()` de mil ids que
-    // arma una URL que PostgREST rechaza.
-    if (alcance === "mios") r = r.in("area_id", misAreas);
-
-    if (busquedaAplicada) {
-      // Un número suelto se busca como N° de RI, que es como lo pide la gente.
-      const comoNumero = Number(busquedaAplicada);
-      if (Number.isInteger(comoNumero) && comoNumero > 0) {
-        r = r.eq("nro_ri", comoNumero);
-      } else {
-        const t = `%${busquedaAplicada.replace(/[%,()]/g, " ")}%`;
-        r = r.or(`descripcion.ilike.${t},codigo.ilike.${t},solicitante_nombre.ilike.${t}`);
-      }
-    }
-    return r;
-  }
-
-  /**
-   * El conjunto reclamable de un color: los cuatro estados que esperan a Compras.
-   *
-   * El borde de arriba va con `.lt()` y no con `.lte()`. `fecha` es un
-   * `timestamptz` —los RI cargados en la app llevan hora— y un `.lte` contra
-   * una fecha sin hora compara contra las 00:00 de ese día: un pedido de ese
-   * mismo día a las 13:00 se caía de los tres colores a la vez.
-   */
-  function conColor(q: Filtrable, c: ColorDelPedido): Filtrable {
-    const { desde, hastaExclusivo } = rangoDeColor(c, new Date());
-    let r = q.in("estado_compra", ESPERAN_A_COMPRAS).neq("estado_aprobacion", "DENEGADA");
-    if (desde) r = r.gte("fecha", desde);
-    if (hastaExclusivo) r = r.lt("fecha", hastaExclusivo);
-    return r;
-  }
+  const recorte: RecorteDeMisPedidos = {
+    alcance, misAreas, busqueda: busquedaAplicada, color, estado: null,
+  };
 
   // `useCargar` y no un efecto que llama y listo: descarta la respuesta que
   // llega tarde. Ver `lib/core/useCargar.ts`.
@@ -259,17 +212,17 @@ export default function MisPedidosClient({
      * lista y los tres conteos compartan el mismo filtro en vez de escribirlo
      * cuatro veces.
      */
-    let q = conAlcanceYBusqueda(
+    const q = conElRecorte(
       supabase
         .from("compras_requerimientos")
         // `!empresa_id`: `compras_odoo_ordenes` abre un segundo camino hasta `empresas` (PGRST201).
         .select(
           "*, compras_areas(nombre), empresas!empresa_id(nombre), proveedores!proveedor_id(nombre)",
           { count: "exact" }
-        ) as unknown as Filtrable
+        ) as unknown as Filtrable,
+      recorte,
+      new Date()
     );
-
-    if (color) q = conColor(q, color);
 
     const desde = pagina * POR_PAGINA;
     /*
@@ -323,12 +276,17 @@ export default function MisPedidosClient({
     const cuentas = await Promise.all(
       colores.map(async (c) => {
         const { count, error: err } = (await conColor(
-          conAlcanceYBusqueda(
-            supabase
-              .from("compras_requerimientos")
-              .select("id", { count: "exact", head: true }) as unknown as Filtrable
+          conLoQueEspera(
+            conAlcanceYBusqueda(
+              supabase
+                .from("compras_requerimientos")
+                .select("id", { count: "exact", head: true }) as unknown as Filtrable,
+              recorte
+            ),
+            recorte.estado
           ),
-          c
+          c,
+          new Date()
         )) as { count: number | null; error: unknown };
         // Un conteo que falló no es cero. «0 · más de 90 días» se lee como
         // «no hay nada que reclamar», que es lo contrario de lo que pasó.
