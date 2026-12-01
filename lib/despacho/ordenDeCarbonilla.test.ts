@@ -3,6 +3,7 @@ import {
   PRECIO_SIMBOLICO,
   valoresDeLaOrdenDeRecepcion,
   origenDeLaRecepcion,
+  momentoDeLaOrden,
 } from "./ordenDeCarbonilla";
 
 const datos = {
@@ -86,5 +87,38 @@ describe("origenDeLaRecepcion", () => {
   it("dice la fecha y el pesaje que dio esa cantidad", () => {
     expect(origenDeLaRecepcion({ fecha: "2026-09-11", brutoKg: 32400, taraKg: 12610 }))
       .toBe("Recepción SdG 11/9/2026 · bruto 32400 kg − tara 12610 kg");
+  });
+});
+
+describe("la hora que lleva la orden", () => {
+  it("es la del pesaje, pasada a UTC, que es como la quiere Odoo", () => {
+    // El camión del 01/12/2026: se registró 11:06:53 UTC = 08:06:53 de
+    // Argentina. Hasta el 01/12/2026 acá iba un mediodía fijo, y el papel
+    // salía diciendo una hora que no era la de ningún camión.
+    expect(momentoDeLaOrden("2026-12-01", "2026-12-01T11:06:53.643796+00:00")).toBe(
+      "2026-12-01 11:06:53"
+    );
+  });
+
+  it("sin instante guardado, el mediodía de esa fecha", () => {
+    expect(momentoDeLaOrden("2026-12-01", null)).toBe("2026-12-01 12:00:00");
+  });
+
+  it("si la recepción quedó fechada otro día, manda la fecha y no el instante", () => {
+    // Alguien puede cargar una recepción con fecha de otro día. Usar el
+    // instante ahí mandaría la orden al día equivocado, que es peor que una
+    // hora redonda: la fecha es lo que se concilia contra la planilla.
+    expect(momentoDeLaOrden("2026-11-28", "2026-12-01T11:06:53.000Z")).toBe(
+      "2026-11-28 12:00:00"
+    );
+  });
+
+  it("un camión de las 22:30 de Argentina sigue siendo de ese día", () => {
+    // 2026-12-02T01:30Z son las 22:30 del 01/12 en Argentina. Comparar en UTC
+    // lo haría "otro día" y lo mandaría al mediodía, perdiendo la hora real de
+    // todos los camiones de la noche.
+    expect(momentoDeLaOrden("2026-12-01", "2026-12-02T01:30:00.000Z")).toBe(
+      "2026-12-02 01:30:00"
+    );
   });
 });

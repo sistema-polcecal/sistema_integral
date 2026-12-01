@@ -296,6 +296,37 @@ histórico de órdenes). Lo que hay que saber antes de tocarlo vive en
   además no se puede hacer nada, y una ilegible es como no haber puesto
   ninguna. El `?fecha=` acepta d/m además de ISO, nunca m/d.
 
+### La hora del papel: dos cosas distintas, las dos arregladas el 01/12/2026
+
+Se vio en la primera recepción real (`P02620`): el PDF decía
+*Fecha de la orden 05:07:09* y *Fecha de solicitud 06:00:00*, y el camión se
+había pesado a las **08:07 de Argentina**. Eran dos causas sumadas y conviene
+no volver a confundirlas:
+
+- **El usuario de integración de Odoo tenía zona horaria `America/Mexico_City`.**
+  El PDF lo renderiza Odoo **como ese usuario** —por el compositor de correo de
+  `lib/odoo/pdfDeOrden.ts`—, así que todo lo que lleva hora salía **3 horas
+  atrasado**. No era sólo de Despacho: **el mismo PDF lo genera Compras para
+  las órdenes que se le mandan a los proveedores**. De 12 usuarios activos, 9
+  estaban en Buenos Aires; éste era uno de los 2 en México, herencia del armado
+  inicial. Se cambió a `America/Argentina/Buenos_Aires` y el papel pasó a decir
+  08:07:09. **Esto no está en el repo**: es configuración de Odoo, y si alguien
+  clona el usuario de integración vuelve a pasar.
+- **El SdG mandaba un mediodía fijo.** `fechaParaOdoo()` escribía `12:00:00`
+  con el argumento de que «la recepción es de un día, no de un instante». Medido
+  contra las ocho órdenes anteriores: **las ocho** llevan el minuto real en que
+  alguien las cargó, y la única con hora redonda era la del SdG. Ahora lo decide
+  `momentoDeLaOrden()` a partir de `cargado_en`, que es cuándo entró el camión a
+  la balanza.
+
+Lo que no se deduce del código de ese segundo arreglo: **la fecha manda sobre el
+instante**. Una recepción se puede cargar con fecha de otro día, y ahí usar el
+instante mandaría la orden al día equivocado —que es peor que una hora redonda,
+porque la fecha es contra lo que se concilia la planilla—. Por eso el instante
+se usa sólo si cae en esa misma fecha **mirada desde Argentina**: un camión de
+las 22:30 ya es del día siguiente en UTC, y comparar en UTC le haría perder la
+hora real a todos los camiones de la noche. Ese caso está fijado con un test.
+
 ## Cómo está armado
 
 | | |
