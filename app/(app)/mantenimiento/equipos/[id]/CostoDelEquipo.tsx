@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import type { CostoDelEquipo as Costo } from "@/lib/mantenimiento/costoEquipo";
+import { CUENTAS_DE_MANTENIMIENTO } from "@/lib/mantenimiento/costoPorMaquina";
 import { comoSeLee } from "@/lib/core/fechas";
 
 /** Un requerimiento, con lo justo para listarlo. */
@@ -37,6 +38,15 @@ export default function CostoDelEquipo({
 }: CostoDelEquipoProps) {
   const { huecos } = costo;
   const sinNada = costo.anios.length === 0;
+  const lectura = costo.lecturaDeMateriales;
+  /*
+   * Cuando los materiales no se leyeron, el acumulado NO es cero: es un piso.
+   * Imprimir `$ 0` ahí es la misma confusión que esta pantalla existe para
+   * evitar, y encima en la celda que más se mira.
+   */
+  const hayMateriales = lectura.estado === "leido";
+  const porCuenta = lectura.estado === "leido" ? lectura.porCuenta : {};
+  const cuentasConPlata = CUENTAS_DE_MANTENIMIENTO.filter((c) => (porCuenta[c.codigo] ?? 0) !== 0);
 
   return (
     <section>
@@ -92,14 +102,46 @@ export default function CostoDelEquipo({
                 <tfoot className="border-t border-slate-200 bg-slate-50">
                   <tr>
                     <td className="px-4 py-2 text-slate-500">Acumulado</td>
-                    <td className="px-4 py-2 text-right text-slate-600">{pesos(costo.materiales)}</td>
+                    <td className="px-4 py-2 text-right text-slate-600">
+                      {hayMateriales ? pesos(costo.materiales) : "s/d"}
+                    </td>
                     <td className="px-4 py-2 text-right text-slate-600">{pesos(costo.terceros)}</td>
                     <td className="px-4 py-2 text-right text-slate-600">{pesos(costo.manoDeObra)}</td>
-                    <td className="px-4 py-2 text-right font-bold text-slate-900">{pesos(costo.total)}</td>
+                    <td className="px-4 py-2 text-right font-bold text-slate-900">
+                      {hayMateriales ? pesos(costo.total) : `≥ ${pesos(costo.total)}`}
+                    </td>
                   </tr>
                 </tfoot>
               </table>
             </div>
+
+            {/*
+              * «Discriminando repuestos, podés usar la cuenta contable para
+              * diferenciar» fue el pedido textual. La grilla de
+              * /mantenimiento/costos lo tenía por fila desde el principio y a
+              * la ficha no había llegado: acá «Materiales» era un solo número
+              * y no se podía saber cuánto de eso era combustible.
+              *
+              * Sólo las cuentas con algo. Seis filas en cero no son
+              * información, y lo normal es que una máquina toque dos o tres.
+              */}
+            {cuentasConPlata.length > 0 && (
+              <div className="border-t border-slate-100 px-4 py-3">
+                <p className="text-xs uppercase tracking-wide text-slate-400 mb-1.5">
+                  Materiales por cuenta
+                </p>
+                <ul className="space-y-1">
+                  {cuentasConPlata.map((c) => (
+                    <li key={c.codigo} className="flex items-baseline justify-between gap-3 text-sm">
+                      <span className="text-slate-600 min-w-0">{c.nombre}</span>
+                      <span className="text-slate-800 tabular-nums shrink-0">
+                        {pesos(porCuenta[c.codigo] ?? 0)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
 
             {ultimos.length > 0 && (
               <div className="border-t border-slate-100 divide-y divide-slate-100">
@@ -178,15 +220,30 @@ export default function CostoDelEquipo({
           </li>
         )}
 
-        {huecos.odooNoContesto && (
-          <li>
+        {/*
+          * Tres estados y tres mensajes distintos. "No se pudo leer la
+          * contabilidad" mandaba a mirar la conexión a los 28 equipos cuyo
+          * problema es que no se los puede señalar en el catálogo de analíticas
+          * de Odoo — y ninguno de esos 28 tenía un problema de conexión.
+          */}
+        {lectura.estado === "no-se-pudo-leer" && (
+          <li className="text-amber-600">
             <strong>No se pudo leer la contabilidad</strong>, así que los materiales
             no están contados. No es que no se le haya comprado nada: es que no se
-            sabe.
+            sabe, y el total de arriba es un piso.
           </li>
         )}
 
-        {!huecos.odooNoContesto && (
+        {lectura.estado === "sin-identificar" && (
+          <li className="text-amber-600">
+            <strong>Esta máquina no se puede señalar en la contabilidad</strong>, así
+            que no se sabe cuánto se le compró y el total de arriba es un piso.{" "}
+            {lectura.motivo} Se arregla en Odoo, nombrando la cuenta analítica con el
+            código del equipo — no es un problema de conexión.
+          </li>
+        )}
+
+        {lectura.estado === "leido" && (
           <li>
             Los materiales salen de la contabilidad de Odoo y van{" "}
             <strong>sin IVA</strong>, desde {costo.materialesDesde}: antes de ese año

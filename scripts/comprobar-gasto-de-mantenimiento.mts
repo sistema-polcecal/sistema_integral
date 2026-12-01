@@ -132,6 +132,14 @@ for (const e of lectura.noMedibles.slice(0, 30)) {
 }
 if (lectura.noMedibles.length > 30) console.log(`    … y ${lectura.noMedibles.length - 30} más`);
 
+const enPocosMeses = grilla.filas.filter(
+  (f) => Object.values(f.porMes).filter((m) => m !== 0).length <= 2
+).length;
+console.log(`\n  máquinas que aparecen en uno o dos meses: ${enPocosMeses} de ${grilla.filas.length}`);
+
 console.log(`\n--- el control ---`);
-console.log(`  esperado el 01/12/2026 sobre doce meses: ~$419.056.097 en 117 máquinas.`);
-console.log(`  si dice 66 máquinas y ~$465,7 M, el emparejamiento volvió a la regla suelta.`);
+console.log(`  medido el 01/12/2026 sobre doce meses: ~$416,4 M en 116 máquinas.`);
+console.log(`  la ventana es móvil, así que el monto se corre solo; la cuenta de máquinas no.`);
+console.log(`  si dice 66 máquinas y ~$465,7 M, el emparejamiento volvió a la regla suelta:`);
+console.log(`  un código que es prefijo-con-guión de otro se tragó a los suyos.`);
+console.log(`  si dice 119, volvió "la exacta gana" y C1, C2 y C3 están midiendo la cantera.`);

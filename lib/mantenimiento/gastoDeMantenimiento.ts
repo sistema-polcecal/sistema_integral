@@ -16,9 +16,11 @@
  *
  * **Un equipo que no resuelve a una analítica no vale $0.** Sale en
  * `noMedibles` con el motivo. Medido el 01/12/2026: de 269 equipos activos,
- * 244 resuelven, **10 quedan ambiguos** —son códigos que son prefijo-con-guión
- * de otro, y `PO-A1` matchea las 46 analíticas de sus propias `PO-A1-NN`— y
- * **15 no tienen ninguna analítica**.
+ * 241 resuelven, **13 quedan ambiguos** y **15 no tienen ninguna analítica**.
+ * Diez de los trece son códigos que son prefijo-con-guión de otro —`PO-A1`
+ * matchea las 46 analíticas de sus propias `PO-A1-NN`— y los otros tres son
+ * C1, C2 y C3, donde el mismo texto nombra una analítica de la cantera y un
+ * compresor: ver el docstring de `analiticaDelEquipo()`.
  *
  * **El mes lo decide `date`**, la fecha contable, y nunca `invoice_date`: una
  * factura del 28 posteada el 3 cae en una columna distinta según cuál se use, y
@@ -27,11 +29,15 @@
  * ## Qué tiene que dar
  *
  * Comprobado contra la copia de producción el 01/12/2026, ventana
- * 2025-11-27 → 2026-11-27: **$419.056.097 repartidos en 117 máquinas**, 25
- * equipos en `noMedibles` y `cuentasQueFaltan` vacío. Si da **66 máquinas y
- * $465,7 M**, el emparejamiento volvió a una regla suelta y las plantas se
- * están llevando el gasto de sus propias máquinas — ver el docstring de
- * `analiticaDelEquipo()`.
+ * 2025-12-01 → 2026-12-01: **$416,4 M repartidos en 116 máquinas**, 28 equipos
+ * en `noMedibles` y `cuentasQueFaltan` vacío. La ventana es móvil, así que el
+ * monto se corre solo; la cuenta de máquinas no. Dos números que son bugs
+ * conocidos: **66 máquinas y $465,7 M** quiere decir que el emparejamiento
+ * volvió a una regla suelta y las plantas se están llevando el gasto de sus
+ * propias máquinas, y **119** quiere decir que volvió «la exacta gana» y C1,
+ * C2 y C3 están midiendo la cantera. Las dos están explicadas en el docstring
+ * de `analiticaDelEquipo()`, y `scripts/comprobar-gasto-de-mantenimiento.mts`
+ * lo dice al final de cada corrida.
  */
 
 import { buscarLeerTodo, empresasDeOdoo, idDeRelacion, type Many2One } from "@/lib/odoo/client";
@@ -72,8 +78,25 @@ interface LineaCruda {
   move_id: Many2One;
 }
 
-/** Sólo lo efectivamente contabilizado — un borrador no es un gasto real. */
-function dominioDeLineas(desde: string, hasta: string, cuentas: number[]): unknown[] {
+/**
+ * Sólo lo efectivamente contabilizado — un borrador no es un gasto real.
+ *
+ * `analiticas` vacío quiere decir **no filtres**, y es lo que pide la grilla:
+ * la conciliación necesita las líneas sin imputar para poder decir cuánto quedó
+ * afuera. Con analíticas, Odoo devuelve sólo las de esas máquinas, que es lo
+ * que pide la ficha de un equipo.
+ *
+ * El `in` sobre `analytic_distribution` **sí** alcanza a las claves con coma
+ * —`"859,302"`, la línea que toca dos planes—: comprobado el 01/12/2026 contra
+ * la copia de producción, cinco máquinas dan el mismo peso con filtro y sin
+ * filtro, tres de ellas con su analítica dentro de una clave así.
+ */
+export function dominioDeLineas(
+  desde: string,
+  hasta: string,
+  cuentas: number[],
+  analiticas: number[]
+): unknown[] {
   return [
     ["move_id.move_type", "in", ["in_invoice", "in_refund"]],
     ["display_type", "=", "product"],
@@ -81,13 +104,31 @@ function dominioDeLineas(desde: string, hasta: string, cuentas: number[]): unkno
     ["date", ">=", desde],
     ["date", "<=", hasta],
     ["account_id", "in", cuentas],
+    ...(analiticas.length ? [["analytic_distribution", "in", analiticas]] : []),
   ];
+}
+
+export interface OpcionesDeLectura {
+  /**
+   * Traer sólo las líneas imputadas a estas máquinas, en vez de todas las de
+   * las seis cuentas.
+   *
+   * Lo pide la ficha de un equipo, que quiere una sola máquina: sin esto traía
+   * **6.404 líneas para quedarse con 34**, y la ventana arranca en 2025 y crece
+   * para siempre, en cada apertura de cada ficha.
+   *
+   * La grilla **no** lo usa y no puede: su bloque de conciliación tiene que
+   * contar lo que quedó sin imputar, y eso son justamente las líneas que este
+   * filtro saca.
+   */
+  soloLasDeEstasMaquinas?: boolean;
 }
 
 export async function leerGastoDeMantenimiento(
   equipos: EquipoAMedir[],
   desde: string,
-  hasta: string
+  hasta: string,
+  opciones: OpcionesDeLectura = {}
 ): Promise<LecturaDeMantenimiento> {
   const codigosDeCuenta = CUENTAS_DE_MANTENIMIENTO.map((c) => c.codigo);
   const empresas = await empresasDeOdoo();
@@ -157,9 +198,19 @@ export async function leerGastoDeMantenimiento(
     }
   }
 
+  /*
+   * Con el filtro puesto y ninguna analítica resuelta no hay nada que traer, y
+   * hay que no traerlo: pedir `in []` devolvería cero líneas igual, pero por un
+   * camino que no se distingue de "no se le compró nada".
+   */
+  const aFiltrar = opciones.soloLasDeEstasMaquinas ? [...codigoPorAnalyticId.keys()] : [];
+  if (opciones.soloLasDeEstasMaquinas && !aFiltrar.length) {
+    return { lineas: [], codigoPorAnalyticId, noMedibles, cuentasQueFaltan };
+  }
+
   const crudas = await buscarLeerTodo<LineaCruda>(
     "account.move.line",
-    dominioDeLineas(desde, hasta, idsDeCuenta),
+    dominioDeLineas(desde, hasta, idsDeCuenta, aFiltrar),
     ["price_subtotal", "analytic_distribution", "date", "account_id", "move_id"]
   );
 

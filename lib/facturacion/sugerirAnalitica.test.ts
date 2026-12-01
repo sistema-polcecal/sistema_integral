@@ -82,24 +82,40 @@ describe("la analítica que le corresponde a un equipo", () => {
 });
 
 /*
- * Medido el 01/12/2026 contra la copia de producción: con la regla de prefijo
- * sola, 241 de los 269 equipos activos resuelven, 13 quedan ambiguos y 15 sin
- * ninguna analítica. Haciendo ganar a la exacta, los medibles pasan a 244 —
- * entran C1, C2 y C3, que tienen una analítica a secas en CANTERA además de la
- * de COMPRESORES—. Los otros diez ambiguos no se arreglan así y no tienen que
- * arreglarse: son códigos que son prefijo-con-guión de otro.
+ * Medido el 01/12/2026 contra la copia de producción: **241 de los 269 equipos
+ * activos resuelven, 13 quedan ambiguos y 15 no tienen ninguna analítica**.
+ *
+ * Los tres de este bloque son por qué «la exacta gana» no sirve como desempate,
+ * y costó un ida y vuelta: parece el caso para el que se inventaría esa regla y
+ * es justo donde da el resultado equivocado. En Odoo hay un `C1` a secas en el
+ * plan CANTERA y un `C1 - COMPRESOR 1` en COMPRESORES; el equipo `C1` del SdG
+ * se llama **«Compresor 1»**, así que la suya es la segunda. Elegir la exacta
+ * le acreditaba al compresor $1.470.010 de gasto de la cantera, y la máquina
+ * que de verdad quería medirse tiene $0 en esas seis cuentas.
+ *
+ * Que las dos sean candidatas es la verdad: el mismo texto nombra dos cosas
+ * distintas, y «enlazar al que se le parece es peor que dejar en null».
  */
-describe("la coincidencia exacta le gana a la de prefijo", () => {
-  const c1Cantera: AnaliticaDeOdoo = { id: 99, nombre: "C1", empresa: 1 };
-  const c1Compresor: AnaliticaDeOdoo = { id: 161, nombre: "C1 - COMPRESOR 1", empresa: 1 };
+describe("un código que nombra dos cosas distintas no se desempata solo", () => {
+  // Las cuatro que Odoo tiene de verdad para C1, con sus ids reales.
+  const C1: AnaliticaDeOdoo[] = [
+    { id: 251, nombre: "C1", empresa: 1 },
+    { id: 99, nombre: "C1", empresa: 2 },
+    { id: 313, nombre: "C1 - COMPRESOR 1", empresa: 1 },
+    { id: 161, nombre: "C1 - COMPRESOR 1", empresa: 2 },
+  ];
 
-  it("elige la que se llama exactamente como el código", () => {
-    const r = analiticaDelEquipo("C1", [c1Cantera, c1Compresor], 1);
-    expect(r.analitica?.id).toBe(99);
-    expect(r.motivo).toBeNull();
+  it("no elige el C1 de la cantera para el equipo que es el compresor", () => {
+    const r = analiticaDelEquipo("C1", C1, 1);
+    expect(r.analitica).toBeNull();
+    expect(r.motivo).toContain("2 cuentas analíticas");
   });
 
-  it("PO-A1 sigue ambiguo: ninguna se llama exactamente así", () => {
+  it("tampoco en la otra empresa", () => {
+    expect(analiticaDelEquipo("C1", C1, 2).analitica).toBeNull();
+  });
+
+  it("PO-A1 sigue ambiguo, por la otra razón: se traga a sus hijas", () => {
     const hijas: AnaliticaDeOdoo[] = [
       { id: 361, nombre: "PO-A1-02 - ROMPEDORA DE MANDIBULAS", empresa: 1 },
       { id: 359, nombre: "PO-A1-03 - CINTA TRANSPORTADORA 0", empresa: 1 },
@@ -109,11 +125,6 @@ describe("la coincidencia exacta le gana a la de prefijo", () => {
     // que no eligió, así que hay que estrechar antes de mirarla.
     if (r.analitica !== null) throw new Error("esperaba que no eligiera ninguna");
     expect(r.candidatas).toHaveLength(2);
-  });
-
-  it("dos exactas en la misma empresa siguen siendo ambiguas", () => {
-    const r = analiticaDelEquipo("C1", [c1Cantera, { id: 251, nombre: "C1", empresa: 1 }], 1);
-    expect(r.analitica).toBeNull();
   });
 
   it("EM1 no se lleva a EM10", () => {

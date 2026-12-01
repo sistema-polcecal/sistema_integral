@@ -11,13 +11,13 @@ import { rankingDeFallas, type OtConFalla } from "@/lib/mantenimiento/fallas";
 import {
   costoDelEquipo,
   MATERIALES_DESDE,
-  type MaterialesPorAnio,
+  type MaterialesDeOdoo,
   type OrdenDeServicio,
   type OrdenDeTrabajo,
   type TarifaHora,
 } from "@/lib/mantenimiento/costoEquipo";
 import { leerGastoDeMantenimiento } from "@/lib/mantenimiento/gastoDeMantenimiento";
-import { materialesPorAnioDe } from "@/lib/mantenimiento/costoPorMaquina";
+import { materialesPorAnioDe, materialesPorCuentaDe } from "@/lib/mantenimiento/costoPorMaquina";
 import { hayCredencialesOdoo } from "@/lib/odoo/client";
 import type { RequerimientoDelEquipo } from "./CostoDelEquipo";
 
@@ -168,11 +168,11 @@ async function costoDeLaMaquina(
    *
    * `requerimientos` sigue leyéndose, para la lista de «sus compras».
    */
-  const materialesPorAnio = await materialesDeOdoo(codigoDelEquipo, nombreDelEquipo);
+  const materiales = await materialesDeOdoo(codigoDelEquipo, nombreDelEquipo);
 
   return {
     costo: costoDelEquipo(
-      materialesPorAnio,
+      materiales,
       (ordenesServicio ?? []) as OrdenDeServicio[],
       (ordenesTrabajo ?? []) as OrdenDeTrabajo[],
       tarifasCargadas
@@ -200,30 +200,54 @@ async function sectorTieneCompras(
 }
 
 /**
- * Lo que Odoo le facturó a esta máquina, por año, desde `MATERIALES_DESDE`.
+ * Lo que Odoo le facturó a esta máquina, por año y por cuenta, desde
+ * `MATERIALES_DESDE`.
  *
- * Devuelve `null` si no se pudo leer —sin credenciales, Odoo caído, el equipo
- * sin código—, y la pantalla lo dice en vez de mostrar $0: un cero y un «no sé»
- * se ven igual y significan lo opuesto.
+ * Los tres estados de `MaterialesDeOdoo` son la razón de ser de esta función, y
+ * distinguirlos es todo el trabajo: los tres terminan mostrando $0 en pantalla
+ * y dicen cosas distintas. **Que la máquina no se pueda señalar en la
+ * contabilidad no es que Odoo no conteste** — medido el 01/12/2026, de los 28
+ * equipos que no se pueden medir, ninguno era un problema de conexión: veinte
+ * no tienen analítica y ocho tienen más de una candidata.
+ *
+ * `soloLasDeEstasMaquinas` no es una optimización cosmética: sin él esto traía
+ * las **6.404** líneas de las seis cuentas desde 2025 para quedarse con unas
+ * treinta, en cada apertura de cada ficha, y esa ventana crece para siempre.
  */
 async function materialesDeOdoo(
   codigo: string | null,
   nombre: string | null
-): Promise<MaterialesPorAnio> {
-  if (!String(codigo ?? "").trim()) return null;
-  if (!hayCredencialesOdoo()) return null;
+): Promise<MaterialesDeOdoo> {
+  const suCodigo = String(codigo ?? "").trim();
+  if (!suCodigo) {
+    return { estado: "sin-identificar", motivo: "Este equipo no tiene código cargado." };
+  }
+  if (!hayCredencialesOdoo()) return { estado: "no-se-pudo-leer" };
 
   try {
     const lectura = await leerGastoDeMantenimiento(
-      [{ codigo: String(codigo).trim(), nombre: String(nombre ?? codigo).trim() }],
+      [{ codigo: suCodigo, nombre: String(nombre ?? codigo).trim() }],
       `${MATERIALES_DESDE}-01-01`,
-      hoyEnArgentina()
+      hoyEnArgentina(),
+      { soloLasDeEstasMaquinas: true }
     );
-    if (lectura.noMedibles.length) return null;
-    return materialesPorAnioDe(lectura.lineas, lectura.codigoPorAnalyticId, String(codigo).trim());
-  } catch {
-    // Lo que dijo Odoo ya quedó en el log del servidor; acá lo que importa es
-    // no confundir "no se pudo leer" con "no hay nada".
-    return null;
+    const noMedible = lectura.noMedibles[0];
+    if (noMedible) return { estado: "sin-identificar", motivo: noMedible.motivo };
+
+    return {
+      estado: "leido",
+      porAnio: materialesPorAnioDe(lectura.lineas, lectura.codigoPorAnalyticId, suCodigo),
+      porCuenta: materialesPorCuentaDe(lectura.lineas, lectura.codigoPorAnalyticId, suCodigo),
+    };
+  } catch (error: unknown) {
+    /*
+     * Se traga el error a propósito —la ficha entera no se cae porque Odoo no
+     * conteste— pero **no en silencio**: lo que dijo Odoo va al log sin
+     * traducir, que es la regla del repo para los fallos de un servicio de
+     * afuera. El `catch` pelado que había antes decía en un comentario que el
+     * error "ya quedó en el log", y no era cierto: nadie lo escribía.
+     */
+    console.error(`No se pudo leer el gasto de Odoo del equipo ${suCodigo}`, error);
+    return { estado: "no-se-pudo-leer" };
   }
 }

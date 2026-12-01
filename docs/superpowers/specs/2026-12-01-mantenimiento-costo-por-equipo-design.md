@@ -72,7 +72,7 @@ crédito** (ver más abajo), ventana 27/11/2025 → 27/11/2026:
 | `601608000000` | Mantenimiento y reparaciones | $38,0 M | $20,3 M — 53 % |
 | `5.1.1.01.011` | Fletes y Acarreos | $1.833,1 M | $7,0 M — 0 % |
 | `606010100000` | Herramientas | $4,6 M | $0,5 M — 10 % |
-| | **Total** | **$2.783,8 M** | **$419,1 M — 15 %** |
+| | **Total** | **$2.732,3 M** | **$416,4 M — 15 %** |
 
 Cuatro cosas medidas que no se deducen de la tabla:
 
@@ -115,8 +115,8 @@ Al abrir una fila, el **desglose por las seis cuentas**. Es la discriminación
 que se pidió: Repuestos es una línea propia, no un subconjunto escondido adentro
 de un total.
 
-Densidad medida con las seis cuentas y la regla final: **117 máquinas, 403 de
-1.521 celdas con plata (26 %)**, y **68 de las 117 aparecen en uno o dos meses**.
+Densidad medida con las seis cuentas y la regla final: **116 máquinas, 396 de
+1.508 celdas con plata (26 %)**, y **68 de las 116 aparecen en uno o dos meses**.
 La grilla va a tener muchos huecos y eso es el dato, no una falla.
 
 ### El bloque de conciliación
@@ -163,22 +163,33 @@ medir — y hay que decirlo, no mostrarles $0.
 
 Esto ya mordió durante la medición: una primera pasada con una regla suelta le
 acreditó a cada planta la suma de sus propias máquinas **y además** contó cada
-máquina aparte. Daba 66 máquinas y $465,7 M. La regla estricta da **117 máquinas
-y $419,1 M**. Si alguien vuelve a medir esto y le dan 66, es este bug.
+máquina aparte. Daba 66 máquinas y $465,7 M. La regla estricta da **116 máquinas
+y ~$416,4 M**. Si alguien vuelve a medir esto y le dan 66, es este bug.
 
-**2. La coincidencia exacta gana.** Si existe una analítica cuyo nombre **es**
-el código, se elige ésa aunque haya otras que empiecen igual. Rescata `C1`, `C2`
-y `C3` —que el docstring actual da por ambiguos—, porque existe `C1` a secas en
-el plan CANTERA además de `C1 - COMPRESOR 1` en COMPRESORES. Medido: pasa de
-**241 a 244 equipos medibles**, y suma $1,5 M.
+**2. La coincidencia exacta NO gana.** Esto se diseñó al revés y se corrigió el
+mismo día; queda escrito porque es la trampa, no el descarte.
 
-Quedan **10 ambiguos** (los diez de arriba) y **15 sin ninguna analítica**.
-Los 25 van en una lista aparte, «no se pueden medir», con el motivo.
+El diseño decía: si existe una analítica cuyo nombre **es** el código, elegir
+ésa aunque haya otras que empiecen igual, y con eso rescatar `C1`, `C2` y `C3`
+—241 → 244 equipos medibles, +$1,5 M—. **Está mal.** El equipo `C1` del SdG se
+llama **«Compresor 1»**: su analítica es `C1 - COMPRESOR 1`, del plan
+COMPRESORES, y el `C1` a secas es del plan CANTERA, que es otra cosa. La regla
+elige el de la cantera y le acredita al compresor **$1.470.010** que no son
+suyos, mientras la máquina que se quería medir tiene **$0** en las seis cuentas.
+El «+$1,5 M» que parecía la ganancia **era** el error.
 
-> El docstring de `analiticaDelEquipo.ts` dice hoy «236 de 239 resuelven,
-> ninguno se queda sin analítica, 3 ambiguos». Eso quedó viejo: hoy son **269
-> equipos activos, 244 resuelven, 10 ambiguos y 15 sin analítica**. Se corrige
-> con este cambio.
+Es «enlazar al que se le parece es peor que dejar en null» disfrazado de
+desempate exacto: el mismo texto nombra dos cosas distintas, y el código solo no
+alcanza para saber cuál. Desempatarlo pide un enlace explícito guardado
+—equipo → `analytic_account_id`—, que es otra tarea.
+
+Quedan **13 ambiguos** —los diez prefijos de arriba, más C1, C2 y C3— y **15 sin
+ninguna analítica**. Los 28 van en una lista aparte, «no se pueden medir», con
+el motivo.
+
+> El docstring de `analiticaDelEquipo.ts` decía «236 de 239 resuelven, ninguno
+> se queda sin analítica, 3 ambiguos». Eso quedó viejo: hoy son **269 equipos
+> activos, 241 resuelven, 13 ambiguos y 15 sin analítica**.
 
 **3. Una clave con coma puede nombrar dos máquinas.** En Odoo 17 la clave de
 `analytic_distribution` es `"148"` o `"148,302"` cuando la línea toca dos planes.
@@ -200,7 +211,7 @@ líneas de nota de crédito** en las seis cuentas, y Odoo las guarda con
 imputados a una máquina**.
 
 Sumarlas en vez de restarlas no infla el costo en $22,4 M sino en **$44,8 M**
-—el doble, porque la factura original también está— sobre una base de $419 M:
+—el doble, porque la factura original también está— sobre una base de $416 M:
 cerca del **10 %**.
 
 `dominioBase()` de
@@ -301,8 +312,8 @@ puras, con vitest:
   nombra dos máquinas** — el esperado es mitad y mitad;
 - que una línea de `in_refund` **reste**;
 - la suma de las dos empresas para un mismo código de equipo;
-- que la coincidencia exacta le gane a la de prefijo (`C1` contra
-  `C1 - COMPRESOR 1`);
+- que `C1` **no** se resuelva solo: tiene una analítica en CANTERA y otra en
+  COMPRESORES, y el equipo es el compresor;
 - que `PO-A1` **no** se lleve las analíticas de `PO-A1-07`;
 - el corte por mes;
 - que un equipo sin analítica, o ambiguo, **no** devuelva 0 sino el motivo.

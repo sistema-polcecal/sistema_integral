@@ -2677,10 +2677,10 @@ Lo que se le paga a un tercero cae en `5.3.1.01.080 Servicios Contratados`, que
 **no** es una de las seis cuentas elegidas, así que no hay solapamiento con
 `terceros`.
 
-### Seis cosas que no se deducen del código
+### Siete cosas que no se deducen del código
 
 **1. Sólo el 15 % de lo facturado en esas seis cuentas llega a una máquina**
-($419,1 M de $2.783,8 M). Por eso la pantalla lleva un bloque de conciliación:
+($416,4 M de $2.732,3 M). Por eso la pantalla lleva un bloque de conciliación:
 sin él, quien conozca el total de Combustibles concluye que el número miente.
 
 **2. Fletes y Acarreos es una columna de ceros, a propósito.** $1.833,1 M
@@ -2693,7 +2693,7 @@ Eso se arregla imputando distinto en Odoo, no desde el SdG.
 
 **4. Una nota de crédito viene con `price_subtotal` positivo.** 59 líneas y
 $22,4 M imputados a máquinas en doce meses; como la factura original también
-está, sumarlas en vez de restarlas infla el costo en **$44,8 M sobre $419 M,
+está, sumarlas en vez de restarlas infla el costo en **$44,8 M sobre $416 M,
 cerca del 10 %**. Eso estaba vivo en el $/h de Destape hasta el 01/12/2026.
 
 **5. Un código corto se traga a los largos.** `PO-A1` matchea las **46**
@@ -2701,11 +2701,23 @@ analíticas de sus propias `PO-A1-NN`, y **diez códigos de equipo son
 prefijo-con-guión de otro**. `analiticaDelEquipo()` no enlaza mal —ante varias
 candidatas se niega—, así que el riesgo no es un número equivocado sino diez
 máquinas que no se pueden medir, y eso se dice en vez de mostrar $0. Si alguien
-remide esto y le dan **66 máquinas y $465,7 M** en vez de **117 y $419,1 M**, el
+remide esto y le dan **66 máquinas y $465,7 M** en vez de **116 y ~$416,4 M**, el
 emparejamiento volvió a una regla suelta: ahí cada planta se lleva el gasto de
 sus máquinas **y además** cada máquina se cuenta aparte.
 
-**6. Odoo no cubre todos los años.** Su primera línea con analítica en esas seis
+**6. «La que se llama exactamente como el código» no sirve de desempate, y se
+probó.** Es la regla que uno escribiría para los otros tres ambiguos —`C1`, `C2`
+y `C3`—, y da el resultado equivocado. Odoo tiene un `C1` a secas en el plan
+CANTERA y un `C1 - COMPRESOR 1` en COMPRESORES; el equipo `C1` del SdG se llama
+**«Compresor 1»**, así que la suya es la segunda. La regla elige la primera y le
+acredita al compresor **$1.470.010** de gasto de la cantera, cuando esa máquina
+tiene **$0** en las seis cuentas. Se escribió el 01/12/2026, se midió y se sacó
+el mismo día: es «enlazar al que se le parece» con otro nombre. Que las dos sean
+candidatas es la verdad —el mismo texto nombra dos cosas distintas— y
+desempatarlo pide un enlace explícito guardado, equipo → `analytic_account_id`,
+que es otra tarea. Si la cuenta de máquinas da **119**, volvió esta regla.
+
+**7. Odoo no cubre todos los años.** Su primera línea con analítica en esas seis
 cuentas es del **02/01/2025**; 2024 tiene cinco líneas por $18.975, que es ruido.
 Los años anteriores no muestran materiales en vez de mostrar cero. Rellenarlos
 con el número viejo habría puesto dos unidades —aquél era con IVA— y dos

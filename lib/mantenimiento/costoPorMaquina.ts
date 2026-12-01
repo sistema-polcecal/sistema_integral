@@ -11,8 +11,8 @@
  *
  * ## Por qué hay un bloque de conciliación y no es un adorno
  *
- * Medido el 01/12/2026 sobre doce meses: de los $2.783,8 M facturados en estas
- * seis cuentas, sólo **$419,1 M (15 %)** cae en la analítica de una máquina. El
+ * Medido el 01/12/2026 sobre doce meses: de los $2.732,3 M facturados en estas
+ * seis cuentas, sólo **$416,4 M (15 %)** cae en la analítica de una máquina. El
  * resto está imputado a un sector —`PAÑOL`, `TALLER ELÉCTRICO`, `GRAL FILLER
  * 1`— o a nada. Sin decir eso, quien conozca el total de Combustibles mira la
  * pantalla y concluye que miente.
@@ -29,8 +29,8 @@
  *
  * ## La grilla tiene muchos huecos y eso es el dato
  *
- * Medido: **117 máquinas** con gasto en doce meses y **403 de 1.521 celdas con
- * plata (26 %)**, con **68 de las 117 apareciendo en uno o dos meses**. Una
+ * Medido: **116 máquinas** con gasto en doce meses y **396 de 1.508 celdas con
+ * plata (26 %)**, con **68 de las 116 apareciendo en uno o dos meses**. Una
  * máquina que no aparece un mes no es un error de lectura: es una máquina a la
  * que ese mes no se le compró nada.
  */
@@ -156,6 +156,35 @@ export function materialesPorAnioDe(
   }
 
   return porAnio;
+}
+
+/**
+ * Lo facturado a **una** máquina, agrupado por cuenta contable.
+ *
+ * Es el desglose que se pidió con todas las letras —«discriminando repuestos,
+ * podés usar la cuenta contable para diferenciar»— y que la grilla ya tenía por
+ * fila. La ficha del equipo lo mostraba como un solo «Materiales», así que
+ * desde ahí no se podía saber cuánto de ese número era combustible.
+ *
+ * Una cuenta sin nada **no** aparece: una fila en cero y una cuenta que no
+ * participa se leen distinto, y acá la que no participa es lo normal —las seis
+ * juntas sólo aparecen en las máquinas grandes—.
+ */
+export function materialesPorCuentaDe(
+  lineas: LineaConCuentaYFecha[],
+  codigoPorAnalyticId: Map<number, string>,
+  codigoDeEquipo: string
+): Record<string, number> {
+  const porCuenta: Record<string, number> = {};
+
+  for (const linea of lineas) {
+    for (const { codigo, monto } of repartirEntreMaquinas(linea, codigoPorAnalyticId)) {
+      if (codigo !== codigoDeEquipo) continue;
+      porCuenta[linea.codigoDeCuenta] = (porCuenta[linea.codigoDeCuenta] ?? 0) + monto;
+    }
+  }
+
+  return porCuenta;
 }
 
 export function armarGrilla(

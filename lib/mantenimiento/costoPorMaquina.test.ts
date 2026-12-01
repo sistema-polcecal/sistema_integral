@@ -3,6 +3,7 @@ import {
   armarGrilla,
   mesesDelPeriodo,
   materialesPorAnioDe,
+  materialesPorCuentaDe,
   CUENTAS_DE_MANTENIMIENTO,
   type LineaConCuentaYFecha,
 } from "./costoPorMaquina";
@@ -213,5 +214,44 @@ describe("lo facturado a una máquina, por año", () => {
 
   it("sin nada devuelve un objeto vacío, que no es lo mismo que null", () => {
     expect(materialesPorAnioDe([], mapa, "EM3")).toEqual({});
+  });
+});
+
+/*
+ * Lo que el usuario pidio con todas las letras —«discriminando repuestos»— y
+ * que la grilla ya tenia: la ficha de un equipo lo mostraba como un solo
+ * «Materiales», asi que no se podia saber cuanto de eso era combustible.
+ */
+describe("lo facturado a una máquina, por cuenta contable", () => {
+  it("separa las seis cuentas", () => {
+    const g = materialesPorCuentaDe(
+      [linea("2026-09", 1000, REPUESTOS), linea("2026-02", 400, COMBUSTIBLE)],
+      mapa,
+      "EM3"
+    );
+    expect(g).toEqual({ [REPUESTOS]: 1000, [COMBUSTIBLE]: 400 });
+  });
+
+  it("no cuenta lo de otra máquina", () => {
+    const g = materialesPorCuentaDe(
+      [linea("2026-09", 1000), linea("2026-09", 900, REPUESTOS, { "500": 100 })],
+      mapa,
+      "EM3"
+    );
+    expect(g).toEqual({ [REPUESTOS]: 1000 });
+  });
+
+  it("una nota de crédito resta de su cuenta", () => {
+    const g = materialesPorCuentaDe(
+      [linea("2026-09", 1000), linea("2026-02", 300, REPUESTOS, { "148": 100 }, "in_refund")],
+      mapa,
+      "EM3"
+    );
+    expect(g).toEqual({ [REPUESTOS]: 700 });
+  });
+
+  /* Una cuenta sin nada no es una fila en cero: no aparece. */
+  it("sin nada devuelve un objeto vacío", () => {
+    expect(materialesPorCuentaDe([], mapa, "EM3")).toEqual({});
   });
 });

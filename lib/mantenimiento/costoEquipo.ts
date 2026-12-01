@@ -51,13 +51,32 @@ export interface OrdenDeTrabajo {
 export const MATERIALES_DESDE = "2025";
 
 /**
- * Lo facturado a esta máquina por año, ya neto y ya resuelto desde Odoo.
+ * Lo facturado a esta máquina, ya neto y ya resuelto desde Odoo — o por qué no.
  *
- * **`null` quiere decir «Odoo no contestó», y no es lo mismo que `{}`**, que es
- * «Odoo contestó y no hay nada». Los dos terminan mostrando $0 y significan lo
- * opuesto, así que el que los recibe tiene que poder distinguirlos.
+ * Son **tres** estados y no dos, y confundirlos es el bug que esta pantalla
+ * existe para no cometer: los tres terminan mostrando $0 y dicen cosas
+ * distintas.
+ *
+ * - `leido` con `porAnio` vacío: **no se le compró nada**. Es un cero de verdad.
+ * - `sin-identificar`: la máquina no se puede señalar en la contabilidad —no
+ *   tiene analítica, o tiene más de una candidata—. Hay gasto o no lo hay, no
+ *   se sabe, y lo que falta es el catálogo de Odoo, no la conexión. De los 28
+ *   equipos así el 01/12/2026, **ninguno** era un problema de red.
+ * - `no-se-pudo-leer`: Odoo no contestó. Lo que falta es la conexión.
+ *
+ * Decir «no se pudo leer la contabilidad» en el segundo caso manda a quien lo
+ * lea a mirar el lugar equivocado, que es peor que no decir nada.
  */
-export type MaterialesPorAnio = Record<string, number> | null;
+export type MaterialesDeOdoo =
+  | {
+      estado: "leido";
+      /** `"2026"` → monto. */
+      porAnio: Record<string, number>;
+      /** Código de cuenta contable → monto, para el desglose que se pidió. */
+      porCuenta: Record<string, number>;
+    }
+  | { estado: "sin-identificar"; motivo: string }
+  | { estado: "no-se-pudo-leer" };
 
 export interface CostoDeUnAnio {
   anio: string;
@@ -76,10 +95,14 @@ export interface CostoDelEquipo {
   manoDeObra: number;
   /** Desde qué año hay `materiales`. Antes de eso no hay dato, no hay cero. */
   materialesDesde: string;
+  /**
+   * Qué pasó al leer Odoo, tal cual llegó. La pantalla lo necesita entero: con
+   * un booleano no podía distinguir «no contestó» de «no se pudo identificar la
+   * máquina», y le decía lo primero a los 28 equipos que son lo segundo.
+   */
+  lecturaDeMateriales: MaterialesDeOdoo;
   /** Lo que no se pudo costear, para poder decirlo en vez de sumar cero. */
   huecos: {
-    /** Odoo no contestó: `materiales` no es 0, es desconocido. */
-    odooNoContesto: boolean;
     osSinCosto: number;
     otSinHoras: number;
     /** Horas de trabajos que hizo un contratista: no hay con qué costearlas. */
@@ -162,14 +185,13 @@ export function tarifaVigente(tarifas: TarifaHora[], fecha: string | null): numb
 }
 
 export function costoDelEquipo(
-  materialesPorAnio: MaterialesPorAnio,
+  materiales: MaterialesDeOdoo,
   ordenesServicio: OrdenDeServicio[],
   ordenesTrabajo: OrdenDeTrabajo[],
   tarifas: TarifaHora[]
 ): CostoDelEquipo {
   const porAnio = new Map<string, CostoDeUnAnio>();
   const huecos = {
-    odooNoContesto: materialesPorAnio === null,
     osSinCosto: 0,
     otSinHoras: 0,
     horasDeContratista: 0,
@@ -190,7 +212,9 @@ export function costoDelEquipo(
    * coberturas —9,5 % contra 85 %— en una misma columna: dos años seguidos que
    * se leen como comparables y difieren por un factor de nueve.
    */
-  for (const [anio, monto] of Object.entries(materialesPorAnio ?? {})) {
+  for (const [anio, monto] of Object.entries(
+    materiales.estado === "leido" ? materiales.porAnio : {}
+  )) {
     if (anio < MATERIALES_DESDE) continue;
     fila(anio).materiales += numero(monto) ?? 0;
   }
@@ -243,6 +267,7 @@ export function costoDelEquipo(
     terceros: anios.reduce((a, y) => a + y.terceros, 0),
     manoDeObra: anios.reduce((a, y) => a + y.manoDeObra, 0),
     materialesDesde: MATERIALES_DESDE,
+    lecturaDeMateriales: materiales,
     huecos,
     horasHombre,
   };
