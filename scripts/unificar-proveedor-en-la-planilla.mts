@@ -158,7 +158,15 @@ const UNIFICAR: Record<string, string> = {
   // —ninguna tiene CUIT y entre las dos suman 2 RI— y el guión alcanza para
   // que `claveProveedor()` las vea distintas, así que la planilla escribía
   // las dos y fusionarlas sin tocarla recreaba la que se borrara.
-  // Aplicada el 30/11/2026: 2 de 2 celdas. Se vacía, como las anteriores.
+  // Aplicada el 30/11/2026: 2 de 2 celdas.
+  //
+  // Quinta tanda, 01/12/2026, y de una sola celda. La ficha «MERCADO LIBRE
+  // (ALTERNATIVO)» se fusionó con «MERCADO LIBRE», pero la planilla seguía
+  // escribiendo el nombre viejo en una celda: `claveProveedor()` no saca los
+  // paréntesis, así que para la sincronización son dos proveedores distintos
+  // y la próxima corrida la iba a recrear vacía. Era el único nombre de los
+  // 193 que la planilla escribe sin ficha detrás.
+  // Aplicada el 01/12/2026: 1 de 1. Se vacía, como las anteriores.
 };
 
 console.log(aplicar ? "APLICANDO sobre la planilla de PRODUCCIÓN\n" : "ENSAYO — no escribe nada. Con --aplicar, sí.\n");
