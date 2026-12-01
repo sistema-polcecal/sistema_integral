@@ -16,8 +16,8 @@ import {
   esReclamable, textoDeEspera, type ColorDelPedido,
 } from "@/lib/compras/semaforo";
 import {
-  conAlcanceYBusqueda, conColor, conElRecorte, conLoQueEspera,
-  type Filtrable, type RecorteDeMisPedidos,
+  ESTADOS_QUE_ESPERAN, conAlcanceYBusqueda, conColor, conElRecorte, conLoQueEspera,
+  type EstadoQueEspera, type Filtrable, type RecorteDeMisPedidos,
 } from "@/lib/compras/filtroDeMisPedidos";
 import {
   llegadasPorRequerimiento, textoDeLaLlegada, elEstadoNoLoDice,
@@ -139,8 +139,20 @@ export default function MisPedidosClient({
   const [pagina, setPagina] = useState(0);
   /** El color por el que está filtrando la franja, o null si no hay filtro. */
   const [color, setColor] = useState<ColorDelPedido | null>(null);
-  /** Cuántos pedidos esperan a Compras en cada color, del conjunto filtrado entero. */
-  const [conteos, setConteos] = useState<Record<ColorDelPedido, number> | null>(null);
+  /** En qué anda el pedido, de los cuatro que esperan a Compras. Null = los cuatro. */
+  const [estado, setEstado] = useState<EstadoQueEspera | null>(null);
+  /**
+   * Cuántos pedidos esperan a Compras en cada color y en cada estado, del
+   * conjunto filtrado entero.
+   *
+   * Los dos grupos cuentan **cruzado**: los de color cuentan dentro del estado
+   * elegido y los de estado dentro del color. Ninguno se aplica a sí mismo, así
+   * que cada número contesta «si además toco éste, cuántos quedan».
+   */
+  const [conteos, setConteos] = useState<{
+    porColor: Record<ColorDelPedido, number>;
+    porEstado: Record<EstadoQueEspera, number>;
+  } | null>(null);
   /** Cuándo fue el último mensaje de cada pedido en pantalla, por id. */
   const [ultimoMensaje, setUltimoMensaje] = useState<Record<string, string>>({});
   /** Qué pedidos de la página ya entraron al pañol, por id. */
@@ -172,15 +184,23 @@ export default function MisPedidosClient({
     // puesto deja la franja diciendo «15 en rojo» mientras la lista ya muestra
     // otra cosa, que es la forma más rápida de que nadie vuelva a creerle.
     setColor(null);
+    // El **estado** no se suelta, y la diferencia no es un olvido. Un color es
+    // una propiedad del conjunto —«los 15 más viejos de mi área»— y al cambiar
+    // de conjunto queda viejo. «En comparativa» es una propiedad del pedido:
+    // sigue queriendo decir lo mismo en mi área, en todas y con otra búsqueda,
+    // y soltarlo obligaría a volver a elegirlo cada vez que se busca algo.
     // Por lo mismo se vacían los números: mientras los nuevos no lleguen, la
     // franja no dice nada en vez de decir los de antes.
     setConteos(null);
   }
 
-  // El color sí resetea la página, pero no al revés.
-  const [colorPrevio, setColorPrevio] = useState(color);
-  if (color !== colorPrevio) {
-    setColorPrevio(color);
+  // El color y el estado sí resetean la página, pero no al revés. Van juntos
+  // porque el reseteo es el mismo: el conjunto cambió de tamaño y la página 7
+  // del anterior puede no existir en el nuevo.
+  const delSemaforo = `${color ?? ""}|${estado ?? ""}`;
+  const [semaforoPrevio, setSemaforoPrevio] = useState(delSemaforo);
+  if (delSemaforo !== semaforoPrevio) {
+    setSemaforoPrevio(delSemaforo);
     setPagina(0);
   }
 
@@ -195,7 +215,7 @@ export default function MisPedidosClient({
    * siquiera podría compartir una función local.
    */
   const recorte: RecorteDeMisPedidos = {
-    alcance, misAreas, busqueda: busquedaAplicada, color, estado: null,
+    alcance, misAreas, busqueda: busquedaAplicada, color, estado,
   };
 
   // `useCargar` y no un efecto que llama y listo: descarta la respuesta que
@@ -226,8 +246,13 @@ export default function MisPedidosClient({
 
     const desde = pagina * POR_PAGINA;
     /*
-     * Con un color elegido la lista se ordena por antigüedad, del más dormido
-     * al más nuevo; sin filtro sigue por N° de RI como siempre.
+     * Con un color **o un estado** elegido la lista se ordena por antigüedad,
+     * del más dormido al más nuevo; sin filtro sigue por N° de RI como siempre.
+     *
+     * El estado entra a la misma regla porque se elige por lo mismo: quien
+     * toca «En comparativa» está mirando lo trabado, y ahí lo primero que
+     * quiere ver es lo que lleva más tiempo — no el RI más alto, que es el más
+     * nuevo y el que menos urge.
      *
      * No es cosmético. Medido el 12/11/2026 para Mantenimiento —1.125 pedidos,
      * 23 páginas— los 11 rojos caían en las páginas 5, 6, 7, 11, 12 y 15, y
@@ -245,7 +270,7 @@ export default function MisPedidosClient({
      * pierde es justo uno que el área ya no puede reclamar desde el filtro.
      */
     const { data, count, error: err } = await (
-      color
+      color || estado
         ? q.order("fecha", { ascending: true }).order("nro_ri", { ascending: false })
         : q.order("nro_ri", { ascending: false })
     ).range(desde, desde + POR_PAGINA - 1);
@@ -255,49 +280,71 @@ export default function MisPedidosClient({
     if (!vigente()) return;
     setPedidos((data ?? []) as RequerimientoConRelaciones[]);
     setTotal(count ?? 0);
-  }, [alcance, busquedaAplicada, pagina, misAreas, color]);
+  }, [alcance, busquedaAplicada, pagina, misAreas, color, estado]);
 
   /*
-   * Los tres conteos de la franja.
+   * Los siete conteos de la franja: tres de color y cuatro de estado.
    *
    * Son del **conjunto filtrado entero** y no de la página: lo que el área
    * quiere saber es cuántos tiene, no cuántos entraron en esta pantalla. Van
-   * con `head: true`, así que no traen ni una fila — tres consultas que
+   * con `head: true`, así que no traen ni una fila — siete consultas que
    * devuelven sólo el número.
    *
+   * **Cuentan cruzado, y ninguno se aplica a sí mismo.** Con «En comparativa»
+   * puesto, los tres de color dicen cuántos de los en-comparativa son viejos; y
+   * con «más de 90 días» puesto, los cuatro de estado dicen en qué andan esos
+   * rojos. Si cada grupo se contara a sí mismo, el chip activo diría su propio
+   * total y los otros tres dirían cero, que no le sirve a nadie.
+   *
    * No dependen de `pagina` a propósito: pasar de página no cambia el conjunto
-   * y volver a contarlo serían tres consultas por cada clic.
+   * y volver a contarlo serían siete consultas por cada clic.
    */
   const contar = useCargar(async (vigente) => {
     const supabase = createClient();
     const colores: ColorDelPedido[] = ["verde", "amarillo", "rojo"];
+    const hoy = new Date();
     setConteos(null);
 
-    const cuentas = await Promise.all(
-      colores.map(async (c) => {
-        const { count, error: err } = (await conColor(
-          conLoQueEspera(
-            conAlcanceYBusqueda(
-              supabase
-                .from("compras_requerimientos")
-                .select("id", { count: "exact", head: true }) as unknown as Filtrable,
-              recorte
-            ),
-            recorte.estado
-          ),
-          c,
-          new Date()
-        )) as { count: number | null; error: unknown };
-        // Un conteo que falló no es cero. «0 · más de 90 días» se lee como
-        // «no hay nada que reclamar», que es lo contrario de lo que pasó.
-        if (err) throw err;
-        return count ?? 0;
-      })
-    );
+    /** El conjunto con el alcance y la búsqueda puestos, listo para acotar. */
+    const base = () =>
+      conAlcanceYBusqueda(
+        supabase
+          .from("compras_requerimientos")
+          .select("id", { count: "exact", head: true }) as unknown as Filtrable,
+        recorte
+      );
+
+    // Un conteo que falló no es cero. «0 · más de 90 días» se lee como «no hay
+    // nada que reclamar», que es lo contrario de lo que pasó, y vale igual para
+    // los cuatro nuevos: «0 · En comparativa» mandaría a mirar a otro lado.
+    const contarlos = async (q: Filtrable) => {
+      const { count, error: err } = (await q) as { count: number | null; error: unknown };
+      if (err) throw err;
+      return count ?? 0;
+    };
+
+    const [porColor, porEstado] = await Promise.all([
+      // Los de color, con el estado elegido aplicado.
+      Promise.all(
+        colores.map((c) => contarlos(conColor(conLoQueEspera(base(), estado), c, hoy)))
+      ),
+      // Los de estado, con el color elegido aplicado.
+      Promise.all(
+        ESTADOS_QUE_ESPERAN.map((e) => {
+          const q = conLoQueEspera(base(), e);
+          return contarlos(color ? conColor(q, color, hoy) : q);
+        })
+      ),
+    ]);
 
     if (!vigente()) return;
-    setConteos({ verde: cuentas[0], amarillo: cuentas[1], rojo: cuentas[2] });
-  }, [alcance, busquedaAplicada, misAreas]);
+    setConteos({
+      porColor: { verde: porColor[0], amarillo: porColor[1], rojo: porColor[2] },
+      porEstado: Object.fromEntries(
+        ESTADOS_QUE_ESPERAN.map((e, i) => [e, porEstado[i]])
+      ) as Record<EstadoQueEspera, number>,
+    });
+  }, [alcance, busquedaAplicada, misAreas, color, estado]);
 
 
   /*
@@ -407,6 +454,34 @@ export default function MisPedidosClient({
     .map((a) => a.nombre)
     .join(" y ");
 
+  /**
+   * Cuántos pedidos va a llevar el reporte: lo trabado del recorte de ahora.
+   *
+   * Con un estado elegido es **su** chip y no la suma de los cuatro: los otros
+   * tres cuentan lo que quedaría si se cambiara de estado, no lo que está en
+   * pantalla, así que sumarlos pondría en el botón un número más grande que
+   * las filas del archivo.
+   */
+  const totalTrabado = !conteos
+    ? 0
+    : estado
+      ? conteos.porEstado[estado]
+      : ESTADOS_QUE_ESPERAN.reduce((s, e) => s + conteos.porEstado[e], 0);
+
+  /**
+   * El recorte de la pantalla, tal cual, para que el archivo diga lo mismo.
+   *
+   * El alcance va siempre y las áreas **no**: ésas las resuelve la ruta desde
+   * la sesión. Un parámetro que elige el cliente se desincroniza el día que
+   * alguien cambia de área.
+   */
+  const parametrosDelReporte = new URLSearchParams({
+    alcance,
+    ...(busquedaAplicada ? { busqueda: busquedaAplicada } : {}),
+    ...(color ? { color } : {}),
+    ...(estado ? { estado } : {}),
+  }).toString();
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -471,31 +546,84 @@ export default function MisPedidosClient({
         tarjetas no entran, y esto se mira desde la cantera.
       */}
       {conteos && (
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs text-slate-400">Esperando a Compras:</span>
-          <ChipDelSemaforo
-            color="verde" cantidad={conteos.verde} activo={color === "verde"}
-            etiqueta={`hasta ${DIAS_VERDE} días`}
-            onClick={() => setColor(color === "verde" ? null : "verde")}
-          />
-          <ChipDelSemaforo
-            color="amarillo" cantidad={conteos.amarillo} activo={color === "amarillo"}
-            etiqueta={`${DIAS_VERDE + 1} a ${DIAS_AMARILLO} días`}
-            onClick={() => setColor(color === "amarillo" ? null : "amarillo")}
-          />
-          <ChipDelSemaforo
-            color="rojo" cantidad={conteos.rojo} activo={color === "rojo"}
-            etiqueta={`más de ${DIAS_AMARILLO} días`}
-            onClick={() => setColor(color === "rojo" ? null : "rojo")}
-          />
-          {color && (
-            <button
-              onClick={() => setColor(null)}
-              className="text-xs font-medium text-slate-500 underline hover:text-slate-900"
-            >
-              Ver todos
-            </button>
-          )}
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs text-slate-400">Esperando a Compras:</span>
+            <ChipDelSemaforo
+              color="verde" cantidad={conteos.porColor.verde} activo={color === "verde"}
+              etiqueta={`hasta ${DIAS_VERDE} días`}
+              onClick={() => setColor(color === "verde" ? null : "verde")}
+            />
+            <ChipDelSemaforo
+              color="amarillo" cantidad={conteos.porColor.amarillo} activo={color === "amarillo"}
+              etiqueta={`${DIAS_VERDE + 1} a ${DIAS_AMARILLO} días`}
+              onClick={() => setColor(color === "amarillo" ? null : "amarillo")}
+            />
+            <ChipDelSemaforo
+              color="rojo" cantidad={conteos.porColor.rojo} activo={color === "rojo"}
+              etiqueta={`más de ${DIAS_AMARILLO} días`}
+              onClick={() => setColor(color === "rojo" ? null : "rojo")}
+            />
+            {color && (
+              <button
+                onClick={() => setColor(null)}
+                className="text-xs font-medium text-slate-500 underline hover:text-slate-900"
+              >
+                Ver todos
+              </button>
+            )}
+          </div>
+
+          {/*
+            Y en qué anda cada uno. Es la otra mitad de la pregunta: la franja
+            de arriba dice hace cuánto que espera y ésta dice en qué quedó
+            trabado — un pedido que lleva 90 días sin empezarse y uno que
+            lleva 90 días en comparativa son dos problemas distintos, y hasta
+            acá ninguna pantalla los distinguía.
+
+            `flex-wrap` sí o sí: cuatro chips no entran en los 343 px de un
+            teléfono en una sola línea, y esto se mira desde la cantera.
+          */}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs text-slate-400">Estado:</span>
+            {ESTADOS_QUE_ESPERAN.map((e) => (
+              <ChipDelSemaforo
+                key={e}
+                punto={false}
+                cantidad={conteos.porEstado[e]}
+                activo={estado === e}
+                etiqueta={COMPRA_LABELS[e].label}
+                onClick={() => setEstado(estado === e ? null : e)}
+              />
+            ))}
+            {estado && (
+              <button
+                onClick={() => setEstado(null)}
+                className="text-xs font-medium text-slate-500 underline hover:text-slate-900"
+              >
+                Todos los estados
+              </button>
+            )}
+            {/*
+              La descarga de lo trabado, con el recorte que está en pantalla.
+
+              Sale sólo si hay algo que bajar: un `.xlsx` de cero filas es peor
+              que no ofrecerlo, porque se lee como «no hay nada trabado» cuando
+              lo que pasó es que la búsqueda no encontró nada.
+
+              Es un `<a download>` y no un `fetch`: el navegador se encarga, y
+              la ruta ya contesta con el archivo armado.
+            */}
+            {totalTrabado > 0 && (
+              <a
+                href={`/api/compras/mis-pedidos/reporte?${parametrosDelReporte}`}
+                download
+                className="ml-auto text-xs font-medium text-blue-600 underline hover:text-blue-800"
+              >
+                Bajar el reporte ({totalTrabado.toLocaleString("es-AR")})
+              </a>
+            )}
+          </div>
         </div>
       )}
 
@@ -752,13 +880,19 @@ const COLORES: Record<ColorDelPedido, string> = {
  * que se ve gris es exactamente el tipo de error que no rompe nada.
  */
 function ChipDelSemaforo({
-  color, cantidad, etiqueta, activo, onClick,
+  color, cantidad, etiqueta, activo, onClick, punto = true,
 }: {
-  color: ColorDelPedido;
+  color?: ColorDelPedido;
   cantidad: number;
   etiqueta: string;
   activo: boolean;
   onClick: () => void;
+  /**
+   * Si lleva el círculo de color. Los chips de estado van con `punto={false}`:
+   * «En comparativa» no es viejo ni nuevo, y un círculo ahí inventaría un
+   * semáforo que no existe.
+   */
+  punto?: boolean;
 }) {
   return (
     <button
@@ -769,10 +903,12 @@ function ChipDelSemaforo({
         activo ? "border-slate-900 bg-slate-900 text-white" : "border-slate-300 bg-white text-slate-600 hover:bg-slate-50"
       }`}
     >
-      <span
-        className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
-        style={{ backgroundColor: COLORES[color] }}
-      />
+      {punto && color && (
+        <span
+          className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
+          style={{ backgroundColor: COLORES[color] }}
+        />
+      )}
       <strong>{cantidad}</strong>
       <span className={activo ? "text-slate-200" : "text-slate-500"}>{etiqueta}</span>
     </button>
