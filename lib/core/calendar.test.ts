@@ -254,6 +254,36 @@ describe("actualizarEvento", () => {
   });
 });
 
+describe("repetición y recordatorio en el cuerpo", () => {
+  const REGLA = ["RRULE:FREQ=DAILY;BYDAY=MO,TU,WE,TH,FR,SA;COUNT=4"];
+
+  it("la repetición viaja como `recurrence` y sin recordatorio propio como `reminders`", async () => {
+    fetchMock.mockResolvedValueOnce(json(200, { id: "e1" }));
+    await actualizarEvento("ana@polcecal.com", "e1", { repeticion: REGLA, recordatorioPropio: false }, "none");
+    expect(pedido().cuerpo.recurrence).toEqual(REGLA);
+    expect(pedido().cuerpo.reminders).toEqual({ useDefault: false });
+  });
+
+  it("`repeticion: null` se manda como [], que es como Google borra una recurrencia", async () => {
+    fetchMock.mockResolvedValueOnce(json(200, { id: "e1" }));
+    await actualizarEvento("ana@polcecal.com", "e1", { repeticion: null }, "none");
+    expect(pedido().cuerpo.recurrence).toEqual([]);
+  });
+
+  it("omitidos en un PATCH, no viajan: «no los toques»", async () => {
+    fetchMock.mockResolvedValueOnce(json(200, { id: "e1" }));
+    await actualizarEvento("ana@polcecal.com", "e1", { titulo: "x" }, "none");
+    expect(pedido().cuerpo).not.toHaveProperty("recurrence");
+    expect(pedido().cuerpo).not.toHaveProperty("reminders");
+  });
+
+  it("`recordatorioPropio: true` devuelve los recordatorios por omisión del calendario", async () => {
+    fetchMock.mockResolvedValueOnce(json(200, { id: "e1" }));
+    await actualizarEvento("ana@polcecal.com", "e1", { recordatorioPropio: true }, "none");
+    expect(pedido().cuerpo.reminders).toEqual({ useDefault: true });
+  });
+});
+
 describe("restaurarEvento", () => {
   it("resucita con PUT, el cuerpo completo y status confirmed", async () => {
     // Medido el 02/11/2026: un PATCH sobre un borrado da 200 y sigue cancelled.

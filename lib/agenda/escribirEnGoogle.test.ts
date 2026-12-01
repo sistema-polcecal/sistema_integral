@@ -101,6 +101,90 @@ describe("a quién avisa Google", () => {
   });
 });
 
+describe("la ventana de una OT: Google repite el evento y calla el recordatorio", () => {
+  // 4 apariciones: martes 03/11 a viernes 06/11 (ningún domingo en medio).
+  const VENTANA = { ...FILA_DE_OT, repite_hasta: "2026-11-06" };
+  const REGLA = ["RRULE:FREQ=DAILY;BYDAY=MO,TU,WE,TH,FR,SA;COUNT=4"];
+  const conId = { ...VENTANA, google_event_id: EVENTO.id };
+
+  /** Lo que `escribirEnGoogle` le entregó a la función de Google, que es lo que viaja en el cuerpo. */
+  const enviado = (llamada: { mock: { calls: unknown[][] } }, n: number) =>
+    llamada.mock.calls[0][n] as { repeticion?: string[] | null; recordatorioPropio?: boolean };
+
+  it("una ventana manda su RRULE a Google", async () => {
+    vi.mocked(crearEvento).mockResolvedValue(ENGOOGLE);
+    await escribirEnGoogle("crear", VENTANA, EVENTO);
+    expect(enviado(vi.mocked(crearEvento), 1).repeticion).toEqual(REGLA);
+  });
+
+  it("un evento repetido va sin el recordatorio del día", async () => {
+    vi.mocked(crearEvento).mockResolvedValue(ENGOOGLE);
+    await escribirEnGoogle("crear", VENTANA, EVENTO);
+    expect(enviado(vi.mocked(crearEvento), 1).recordatorioPropio).toBe(false);
+  });
+
+  it("un evento de OT que no se repite conserva su recordatorio", async () => {
+    vi.mocked(crearEvento).mockResolvedValue(ENGOOGLE);
+    await escribirEnGoogle("crear", { ...FILA_DE_OT, repite_hasta: null }, EVENTO);
+    const e = enviado(vi.mocked(crearEvento), 1);
+    expect(e.repeticion).toBeNull();
+    expect(e.recordatorioPropio).toBeUndefined();
+  });
+
+  it("una ventana de un solo día no es una repetición", async () => {
+    vi.mocked(crearEvento).mockResolvedValue(ENGOOGLE);
+    await escribirEnGoogle("crear", { ...FILA_DE_OT, repite_hasta: "2026-11-03" }, EVENTO);
+    const e = enviado(vi.mocked(crearEvento), 1);
+    expect(e.repeticion).toBeNull();
+    expect(e.recordatorioPropio).toBeUndefined();
+  });
+
+  it("el evento que creó una persona nunca pierde su recordatorio", async () => {
+    vi.mocked(crearEvento).mockResolvedValue(ENGOOGLE);
+    await escribirEnGoogle("crear", { ...FILA, repite_hasta: "2026-11-06" }, EVENTO);
+    expect(enviado(vi.mocked(crearEvento), 1).recordatorioPropio).toBeUndefined();
+  });
+
+  it("sin dato de ventana no se toca la repetición: no se borra la que ya tiene", async () => {
+    // `repite_hasta` ausente (una fila armada sin él) no es «no se repite»: mandar
+    // `recurrence: []` en un PATCH le sacaría la repetición a un evento que la tiene.
+    vi.mocked(actualizarEvento).mockResolvedValue(ENGOOGLE);
+    await escribirEnGoogle("actualizar", { ...FILA_DE_OT, google_event_id: EVENTO.id }, EVENTO);
+    expect(enviado(vi.mocked(actualizarEvento), 2).repeticion).toBeUndefined();
+  });
+
+  it("el PUT de restaurar lleva la repetición: un reintento no se la puede comer", async () => {
+    vi.mocked(restaurarEvento).mockResolvedValue(ENGOOGLE);
+    await escribirEnGoogle("restaurar", conId, EVENTO);
+    const e = enviado(vi.mocked(restaurarEvento), 2);
+    expect(e.repeticion).toEqual(REGLA);
+    expect(e.recordatorioPropio).toBe(false);
+  });
+
+  it("crear que se encuentra con el id ya tomado (409) pisa con el PUT y también la lleva", async () => {
+    vi.mocked(crearEvento).mockResolvedValue({ ...ENGOOGLE, yaEstaba: true });
+    vi.mocked(restaurarEvento).mockResolvedValue(ENGOOGLE);
+    await escribirEnGoogle("crear", VENTANA, EVENTO);
+    const e = enviado(vi.mocked(restaurarEvento), 2);
+    expect(e.repeticion).toEqual(REGLA);
+    expect(e.recordatorioPropio).toBe(false);
+  });
+
+  it("mover el día de arranque recalcula la cuenta sobre el inicio nuevo", async () => {
+    // El evento arranca el sábado 07/11 y la ventana llega al martes 10/11: sábado, lunes y
+    // martes = 3 apariciones (el domingo 08/11 no cuenta).
+    vi.mocked(actualizarEvento).mockResolvedValue(ENGOOGLE);
+    await escribirEnGoogle(
+      "actualizar",
+      { ...conId, repite_hasta: "2026-11-10" },
+      { ...EVENTO, inicio: "2026-11-07T08:00:00", fin: "2026-11-07T09:30:00" }
+    );
+    expect(enviado(vi.mocked(actualizarEvento), 2).repeticion).toEqual([
+      "RRULE:FREQ=DAILY;BYDAY=MO,TU,WE,TH,FR,SA;COUNT=3",
+    ]);
+  });
+});
+
 describe("escribirEnGoogle — crear", () => {
   it("al crear devuelve el id de Google y lo que se escribió", async () => {
     vi.mocked(crearEvento).mockResolvedValue(ENGOOGLE);

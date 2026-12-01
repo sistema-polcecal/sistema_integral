@@ -2,8 +2,8 @@ import {
   crearEvento, actualizarEvento, restaurarEvento, borrarEvento, leerEvento,
   type EventoParaGoogle, type EventoEnGoogle, type AvisoAInvitados,
 } from "@/lib/core/calendar";
-import { instanteDe } from "./evento";
-import { invitadosLimpios } from "./pedido";
+import { instanteDe, diasDeAparicion, reglaDeRepeticion } from "./evento";
+import { invitadosLimpios, aHoraDePared } from "./pedido";
 import type { Divergencia } from "./divergencia";
 
 /**
@@ -27,6 +27,42 @@ export interface FilaParaGoogle {
    * camino de escritura a decir cuál es, en vez de heredar un silencio.
    */
   ot_id: string | null;
+  /**
+   * El último día de la ventana de una OT, o `null` si es de un solo día.
+   * **Opcional a propósito, y `undefined` no es `null`**: `null` es «no se
+   * repite» y se manda como tal; `undefined` es «esta fila no trae el dato» y no
+   * se toca la repetición, porque mandar «no se repite» sobre un evento que ya
+   * repite se la borraría. Hasta que la sincronización la pida en su `select`
+   * ninguna fila la trae y esto no cambia nada.
+   */
+  repite_hasta?: string | null;
+}
+
+/**
+ * Lo que de la ventana de la fila le falta al evento: la RRULE y si el
+ * recordatorio propio sigue sonando.
+ *
+ * - La cuenta sale de **`evento.inicio`** y no de `fila.inicio`: es lo que se va a
+ *   escribir (un evento movido arranca otro día) y viene en hora de pared, sin el
+ *   desfase del `+00:00` de la fila.
+ * - El recordatorio se apaga **sólo si hay repetición y la fila es de una OT**.
+ *   Uno que creó una persona, o una OT de un día, lo conservan: el evento de una
+ *   sola vez avisa una vez, y es lo que se espera. Ver `recordatorioPropio`.
+ *
+ * **Va dentro de `escribirEnGoogle` y no en cada llamador** porque por acá pasan
+ * los tres caminos al `PUT`, y ahí omitir es «no hay»: ver la asimetría de
+ * `invitados` en `lib/core/calendar.ts`.
+ */
+function conLaVentana(fila: FilaParaGoogle, evento: EventoParaGoogle): EventoParaGoogle {
+  if (fila.repite_hasta === undefined) return evento;
+  const desde = aHoraDePared(evento.inicio)?.slice(0, 10);
+  const apariciones = fila.repite_hasta && desde ? diasDeAparicion(desde, fila.repite_hasta).length : 1;
+  const repeticion = reglaDeRepeticion(apariciones);
+  return {
+    ...evento,
+    repeticion,
+    ...(repeticion && fila.ot_id !== null ? { recordatorioPropio: false } : {}),
+  };
 }
 
 /**
@@ -128,8 +164,9 @@ function comoEscrito(e: EventoEnGoogle): ResultadoDeEscritura {
 export async function escribirEnGoogle(
   accion: AccionEnGoogle,
   fila: FilaParaGoogle,
-  evento?: EventoParaGoogle
+  eventoSinVentana?: EventoParaGoogle
 ): Promise<ResultadoDeEscritura> {
+  const evento = eventoSinVentana && conLaVentana(fila, eventoSinVentana);
   const avisar = avisaALosInvitados(fila);
   try {
     if (accion === "borrar") {
