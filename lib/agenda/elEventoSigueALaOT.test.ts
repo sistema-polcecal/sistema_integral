@@ -1150,9 +1150,10 @@ describe("seguirALasOT con ventanas", () => {
     expect(r).toMatchObject({ movidos: 2, fallos: [] });
     const a = columnasDe(hechos, 71)!;
     const b = columnasDe(hechos, 81)!;
-    // Cada una mira TODOS los días de su ventana: la 3071 esquiva a la 3081 del día 3.
-    expect(a.inicio).toBe("2026-12-02T12:30:00.000Z"); // 09:30
-    expect(b.inicio).toBe("2026-12-03T11:00:00.000Z"); // 08:00, que ya tenía
+    // Se reparte en orden: la 3071 toma las 08:00 de sus cuatro días y la 3081 mira
+    // todos los suyos (3 y 4), donde ya está la 3071, así que va a las 09:30.
+    expect(a.inicio).toBe("2026-12-02T11:00:00.000Z"); // 08:00
+    expect(b.inicio).toBe("2026-12-03T12:30:00.000Z"); // 09:30
     expect(a.repite_hasta).toBe("2026-12-05");
     expect(b.repite_hasta).toBe("2026-12-04");
   });
@@ -1236,5 +1237,98 @@ describe("seguirALasOT: una OT que se cierra a mitad de su ventana", () => {
     // Dos apariciones (2 y 3 de diciembre): Google deja de repetirlo al cierre.
     const [, , cuerpo] = vi.mocked(actualizarEvento).mock.calls[0];
     expect(cuerpo.repeticion).toEqual(["RRULE:FREQ=DAILY;BYDAY=MO,TU,WE,TH,FR,SA;COUNT=2"]);
+  });
+});
+
+describe("recortar no pisa lo que no se puede pisar", () => {
+  const cerrada = (extra: Record<string, unknown>) => ({
+    inicio: "2026-12-02T11:00:00+00:00", turno: "8-16" as const, divergencia: null as string | null,
+    aviso: null as string | null, repite_hasta: "2026-12-05",
+    orden: {
+      fecha_ejecucion: "2026-12-02", fecha_ejecucion_pendiente: null, fecha_cierre: "2026-12-03",
+      fecha_fin: "2026-12-05",
+    },
+    ...extra,
+  });
+
+  it("sin divergencia ni aviso, recorta (el control de que los otros casos no son un falso verde)", () =>
+    expect(planDelEvento(cerrada({})).tipo).toBe("recortar"));
+
+  for (const divergencia of ["movido", "borrado"]) {
+    it(`un evento divergido (${divergencia}) no se recorta`, () => {
+      expect(planDelEvento(cerrada({ divergencia })).tipo).toBe("nada");
+    });
+  }
+
+  it("un evento con un borrado fallido pendiente no se recorta", () =>
+    expect(planDelEvento(cerrada({ aviso: `${AVISO_DE_BORRADO}. Google dijo: 503` })).tipo).toBe("nada"));
+
+  it("y seguirALasOT no le escribe nada a Google", async () => {
+    const { cliente, hechos } = clienteFalso({
+      eventos: [FILA_DE_EVENTO({
+        divergencia: "movido", repite_hasta: "2026-12-05",
+        ordenes_trabajo: {
+          ot_number: 3071, fecha_ejecucion: "2026-11-10", fecha_ejecucion_pendiente: null,
+          fecha_fin: "2026-12-05", fecha_cierre: "2026-11-12", estado: "REALIZADO", especialidad: "MECÁNICO",
+        },
+        inicio: "2026-11-10T11:00:00+00:00",
+      })],
+    });
+    await seguirALasOT(cliente);
+    expect(hechos.filter((h) => h.op === "update")).toEqual([]);
+    expect(actualizarEvento).not.toHaveBeenCalled();
+  });
+});
+
+describe("seguirALasOT: varios eventos del mismo grupo que se quedan en su día", () => {
+  beforeEach(() => {
+    vi.mocked(actualizarEvento).mockResolvedValue(
+      ENGOOGLE("2026-12-02T08:00:00-03:00", "2026-12-02T09:30:00-03:00")
+    );
+  });
+
+  const MISMO_DIA = (n: number, extra: Record<string, unknown> = {}) =>
+    FILA_DE_EVENTO({
+      id: `${String(n).padStart(8, "0")}-89ab-cdef-0123-456789abcdef`,
+      inicio: enArgentina("2026-12-02", "08:00"), fin: enArgentina("2026-12-02", "09:30"),
+      repite_hasta: null,
+      ordenes_trabajo: {
+        ot_number: 3000 + n, fecha_ejecucion: "2026-12-02", fecha_ejecucion_pendiente: null,
+        fecha_fin: "2026-12-05", fecha_cierre: null, especialidad: "MECÁNICO",
+      },
+      ...extra,
+    });
+  const horas = (hechos: Hecho[], n: number) => horarioDe(hechos, n);
+
+  it("dos que estrenan ventana el mismo día no terminan a la misma hora", async () => {
+    const { cliente, hechos } = clienteFalso({ eventos: [MISMO_DIA(1), MISMO_DIA(2)] });
+    await seguirALasOT(cliente);
+    expect(horas(hechos, 1)).toBe("2026-12-02T11:00:00.000Z"); // 08:00
+    expect(horas(hechos, 2)).toBe("2026-12-02T12:30:00.000Z"); // 09:30
+  });
+
+  it("tres, tampoco: 08:00, 09:30 y 11:00", async () => {
+    const { cliente, hechos } = clienteFalso({ eventos: [MISMO_DIA(1), MISMO_DIA(2), MISMO_DIA(3)] });
+    await seguirALasOT(cliente);
+    expect([1, 2, 3].map((n) => horas(hechos, n))).toEqual([
+      "2026-12-02T11:00:00.000Z", "2026-12-02T12:30:00.000Z", "2026-12-02T14:00:00.000Z",
+    ]);
+  });
+
+  it("uno que ya está asentado en su ventana no se corre, y el que estrena lo esquiva", async () => {
+    const { cliente, hechos } = clienteFalso({ eventos: [MISMO_DIA(1, { repite_hasta: "2026-12-05" }), MISMO_DIA(2)] });
+    await seguirALasOT(cliente);
+    expect(horas(hechos, 1)).toBeUndefined();
+    expect(horas(hechos, 2)).toBe("2026-12-02T12:30:00.000Z");
+  });
+
+  it("si el update de uno falla, su lugar viejo sigue ocupado para los que vienen detrás", async () => {
+    // El primero falla al guardarse y sigue a las 08:00: el segundo no puede caer ahí.
+    const { cliente, hechos } = clienteFalso({ eventos: [MISMO_DIA(1), MISMO_DIA(2)], falla: { update: "boom" } });
+    const r = await seguirALasOT(cliente);
+    expect(r.movidos).toBe(0);
+    // El segundo también falla (el cliente falso falla todos los updates), pero lo que se intentó
+    // escribir es lo que importa: 09:30, y no las 08:00 del primero.
+    expect(horas(hechos, 2)).toBe("2026-12-02T12:30:00.000Z");
   });
 });

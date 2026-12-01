@@ -322,6 +322,14 @@ export function planDelEvento(
       // Una orden que se cierra a mitad de su ventana deja de repetirse ese día:
       // el evento no se mueve, sólo se acorta. Nunca al revés —una cerrada no se
       // convierte en repetida—, así que sólo cuenta si la fila ya repetía.
+      //
+      // **Pero nunca sobre un evento que no se puede pisar**: uno divergido (lo
+      // movieron o lo borraron en Google) y uno cuyo borrado falló (el aviso de
+      // `AVISO_DE_BORRADO`) quedan quietos. Un recorte escribe en Google, y acá
+      // reafirmaría el horario del SdG encima de lo que una persona cambió, o
+      // mantendría vivo un evento que se quiso borrar. Esta rama corre antes de
+      // `queHacerConElEvento`, que es donde vive esa guarda para el camino abierto.
+      if (fila.divergencia || fila.aviso?.startsWith(AVISO_DE_BORRADO)) return NADA;
       const recorte = repeticionRecortada(fila);
       if (recorte !== undefined) return { ...NADA, tipo: "recortar", repiteHasta: recorte };
       // El cierre dejó de adelantarse (no que la orden dejó de estar cerrada):
@@ -662,27 +670,39 @@ function turnoDelTaller(turno: string | null): Turno | null {
  * ponerlo, así que lo que queda es que otro pueda caerle encima; se prefiere
  * eso a correr órdenes por una suposición.
  */
-function cuposDeLasFilas(filas: FilaLeida[]): Map<string, Set<string>> {
+function cuposDeLasFilas(filas: FilaLeida[], excluidas: ReadonlySet<string> = new Set()): Map<string, Set<string>> {
   const cupos = new Map<string, Set<string>>();
   for (const f of filas) {
-    const fecha = fechaDelEvento(f.inicio);
-    const turno = turnoDelTaller(f.turno);
-    if (!fecha || !turno) continue;
-    // **Un evento que se repite ocupa su hueco en cada día de su ventana**, no
-    // sólo el primero: con una sola clave, una orden que nace o se mueve encima
-    // de un día intermedio cae sobre la que ya estaba. Es la misma cuenta que
-    // hace `huecosOcupados` al nacer una OT; si una cuenta de un modo y la otra
-    // de otro, el hueco depende de cuál tocó el evento último.
-    for (const dia of diasDeAparicion(fecha, f.repite_hasta ?? fecha)) {
-      tomarElCupo(cupos, claveDelHueco(dia, laOrdenDe(f)?.especialidad, turno), f.id);
-    }
+    if (excluidas.has(f.id)) continue;
+    tomarLosCuposGuardados(cupos, f);
   }
   return cupos;
 }
 
-/** Una copia de los cupos tal como están hoy, para que lo que se mueva en esta corrida no la toque. */
-function copiaDeLosCupos(cupos: Map<string, Set<string>>): Map<string, Set<string>> {
-  return new Map([...cupos].map(([clave, ids]) => [clave, new Set(ids)]));
+/** El evento toma su hueco en cada día en que aparece **hoy**, según lo guardado en su fila. */
+function tomarLosCuposGuardados(cupos: Map<string, Set<string>>, f: FilaLeida): void {
+  const fecha = fechaDelEvento(f.inicio);
+  const turno = turnoDelTaller(f.turno);
+  if (!fecha || !turno) return;
+  // **Un evento que se repite ocupa su hueco en cada día de su ventana**, no
+  // sólo el primero: con una sola clave, una orden que nace o se mueve encima
+  // de un día intermedio cae sobre la que ya estaba. Es la misma cuenta que
+  // hace `huecosOcupados` al nacer una OT; si una cuenta de un modo y la otra
+  // de otro, el hueco depende de cuál tocó el evento último.
+  for (const dia of diasDeAparicion(fecha, f.repite_hasta ?? fecha)) {
+    tomarElCupo(cupos, claveDelHueco(dia, laOrdenDe(f)?.especialidad, turno), f.id);
+  }
+}
+
+/** El plan de una fila: lo mismo en las dos pasadas, que sólo difieren en `ocupados`. */
+function planDeLaFila(f: FilaLeida, orden: OrdenLeida, ocupados: number | ((dia: string) => number)): Plan {
+  return planDelEvento(
+    {
+      inicio: f.inicio, turno: turnoDelTaller(f.turno), divergencia: f.divergencia, aviso: f.aviso,
+      repite_hasta: f.repite_hasta, orden,
+    },
+    ocupados
+  );
 }
 
 /** Cuántos hay en ese grupo sin contar al evento `propio`. */
@@ -743,14 +763,27 @@ export async function seguirALasOT(
   }
 
   const marca = ahora.toISOString();
-  const cupos = cuposDeLasFilas(filas);
-  // Cómo estaban los cupos antes de mover nada: ver `fuente` más abajo.
-  const cuposAlEmpezar = copiaDeLosCupos(cupos);
+  // **El reparto va en dos pasadas, y la primera no necesita saber de huecos.**
+  // Quién se va a re-horariar en esta corrida lo dice el disparador —cambió el
+  // día, o la ventana de la fila no es la de la orden—, que no depende de lo que
+  // ocupen los demás. La línea de base son los que **no** se re-horarian, cada
+  // uno en todos sus días guardados; el bucle reparte contra cupos vivos y cada
+  // lugar lo toma uno solo. Contar a quien se re-horaria quedándose en su día
+  // dejaba su cupo ya adentro del conjunto, así que tomarlo después era un no-op
+  // y el siguiente no lo veía: dos órdenes del mismo grupo terminaban a la misma
+  // hora, con las de antes vacías.
+  const seRehorara = new Set<string>();
+  for (const f of filas) {
+    const orden = laOrdenDe(f);
+    if (orden && planDeLaFila(f, orden, 0).tipo === "mover") seRehorara.add(f.id);
+  }
+  const cupos = cuposDeLasFilas(filas, seRehorara);
 
   for (const f of filas) {
     const orden = laOrdenDe(f);
     if (!orden) continue;
     const nombre = `OT ${orden.ot_number}`;
+    let seMovio = false;
 
     try {
       const turno = turnoDelTaller(f.turno);
@@ -764,19 +797,10 @@ export async function seguirALasOT(
       // **Todos los días de su ventana**: la hora se elige una vez y tiene que
       // estar libre en cada uno. Sin turno del taller no hay grupo y no hay cupos.
       const dias = fechaNueva && turno ? (laVentanaQueQueda(orden)?.dias ?? [fechaNueva]) : [];
-      // **Un evento que no cambia de día cuenta contra los cupos de antes de la
-      // corrida**, y el que se muda, contra los de ahora. Si dos órdenes se
-      // cruzan y ninguna cambia de día, la primera esquiva a la segunda —que ya
-      // estaba ahí— y la segunda, si contara a la primera, la esquivaría a ella:
-      // las dos terminarían en el mismo lugar. Evitarse es cosa de uno solo.
-      const fuente = fechaNueva && fechaDelEvento(f.inicio) === fechaNueva ? cuposAlEmpezar : cupos;
       const ocupados = (dia: string) =>
-        turno ? ocupadosEn(fuente, claveDelHueco(dia, orden.especialidad, turno), f.id) : 0;
+        turno ? ocupadosEn(cupos, claveDelHueco(dia, orden.especialidad, turno), f.id) : 0;
 
-      const plan = planDelEvento(
-        { inicio: f.inicio, turno, divergencia: f.divergencia, aviso: f.aviso, repite_hasta: f.repite_hasta, orden },
-        ocupados
-      );
+      const plan = planDeLaFila(f, orden, ocupados);
       if (plan.tipo === "nada" && plan.aviso === undefined) continue;
 
       // `recortar` no cambia la hora: la de la fila, tal cual, y sólo cambia cuándo termina de repetirse.
@@ -800,6 +824,7 @@ export async function seguirALasOT(
         // libre en el medio, que la spec acepta; contarlo de menos encima dos
         // eventos, que es lo que esto evita.
         if (r.movidos > movidosAntes) {
+          seMovio = true;
           for (const dia of dias) tomarElCupo(cupos, claveDelHueco(dia, orden.especialidad, turno!), f.id);
         }
         // El primero que deja el presupuesto agotado es quien se lo comió.
@@ -825,6 +850,12 @@ export async function seguirALasOT(
       if (plan.tipo === "respetar") r.respetados += 1;
     } catch (e) {
       r.fallos.push(`${nombre}: ${(e as Error).message}`);
+    } finally {
+      // Una fila que se iba a re-horariar y no se movió (falló el `update`, se
+      // agotó el tiempo, tiró) **sigue donde estaba**: su lugar viejo no está en
+      // la línea de base, porque se la armó contando con que se mudaría. Sin
+      // devolverlo, otra podría caer encima de un evento que de verdad sigue ahí.
+      if (seRehorara.has(f.id) && !seMovio) tomarLosCuposGuardados(cupos, f);
     }
   }
 
