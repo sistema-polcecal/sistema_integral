@@ -1,4 +1,4 @@
-import { DURACION_OT_MINUTOS, instanteDe } from "@/lib/agenda/evento";
+import { DURACION_OT_MINUTOS, TURNOS_DEL_TALLER, diasDeAparicion, instanteDe } from "@/lib/agenda/evento";
 import { norm } from "@/lib/core/texto";
 
 /**
@@ -164,4 +164,26 @@ export function claveDelHueco(
   turno: string
 ): string {
   return `${fecha}|${claveDeApilado(especialidad)}|${turno}`;
+}
+
+/**
+ * Las claves de grupo que **ocupa un evento ya guardado**: una por cada día en
+ * que aparece (`diasDeAparicion`, sin domingos) y ninguna si su turno no es uno
+ * del taller. Es **la única definición de «qué cupos toma un evento»**: la usan
+ * quien cuenta al nacer una OT (`huecosOcupadosPorDia`) y quien cuenta en la
+ * sincronización (`cuposDeLasFilas`). Cuando eran dos bucles escritos a mano, un
+ * comentario afirmaba que daban lo mismo y era falso; ahora no hay dos.
+ *
+ * `dia` es el de su `inicio`, en hora de Argentina. **La exclusión del propio
+ * evento no va acá**: una punta excluye por `ot_id` y la otra por id de evento,
+ * y cada una es correcta en lo suyo.
+ */
+export function clavesQueOcupaUnEvento(
+  dia: string,
+  repiteHasta: string | null | undefined,
+  especialidad: string | null | undefined,
+  turno: string | null
+): string[] {
+  if (!turno || !(TURNOS_DEL_TALLER as string[]).includes(turno)) return [];
+  return diasDeAparicion(dia, repiteHasta ?? dia).map((d) => claveDelHueco(d, especialidad, turno));
 }

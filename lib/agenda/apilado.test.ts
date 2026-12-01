@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AVISO_DE_TOPE, HORA_DE_ARRANQUE, TOPE_DE_ARRANQUE, claveDeApilado, horarioApilado, horarioDeLaVentana } from "./apilado";
+import { AVISO_DE_TOPE, HORA_DE_ARRANQUE, TOPE_DE_ARRANQUE, claveDeApilado, horarioApilado, horarioDeLaVentana, clavesQueOcupaUnEvento } from "./apilado";
 import { DURACION_OT_MINUTOS } from "./evento";
 
 describe("donde cae una OT en su dia", () => {
@@ -142,4 +142,24 @@ describe("el hueco de una OT que dura varios dias", () => {
 
   it("respeta el arranque del turno", () =>
     expect(horarioDeLaVentana(["2026-12-02", "2026-12-03"], () => 1, "04:00")!.inicio).toBe("2026-12-02T05:30:00"));
+});
+
+describe("clavesQueOcupaUnEvento: la cuenta de cupos que comparten el nacimiento y la sincronizacion", () => {
+  it("un evento de un dia ocupa una sola clave", () => {
+    expect(clavesQueOcupaUnEvento("2026-11-06", null, "MECANICO", "8-16")).toEqual(["2026-11-06|MECANICO|8-16"]);
+  });
+
+  it("uno que se repite ocupa una por dia de su ventana, sin el domingo", () => {
+    // 06/11/2026 es viernes: sabado 07, domingo 08 (no), lunes 09.
+    expect(clavesQueOcupaUnEvento("2026-11-06", "2026-11-09", "mecanico", "8-16")).toEqual([
+      "2026-11-06|MECANICO|8-16",
+      "2026-11-07|MECANICO|8-16",
+      "2026-11-09|MECANICO|8-16",
+    ]);
+  });
+
+  it("sin un turno del taller no ocupa nada, y las dos puntas lo leen igual", () => {
+    expect(clavesQueOcupaUnEvento("2026-11-06", null, "MECANICO", null)).toEqual([]);
+    expect(clavesQueOcupaUnEvento("2026-11-06", null, "MECANICO", "7-15")).toEqual([]);
+  });
 });

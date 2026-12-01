@@ -562,3 +562,22 @@ export function faltaConfirmarElPisado(divergencia: string | null | undefined, p
     `hay que confirmarlo (pisar) sabiendo qué horario tiene Google hoy.`
   );
 }
+
+/**
+ * La ventana con la que **nace** el evento de una OT: hasta cuándo se repite
+ * (`null` si es de un día) y los días en que aparece. **Sólo `se-repite` repite**:
+ * una ventana que no se cree nace de un día, y lo que no se cree no se repite
+ * —un error de tipeo de 400 días no puede aparecer en cinco calendarios—. La
+ * usan el nacimiento (`mandarLaOTAlCalendario`) y la corrida en seco del script
+ * que manda las OT futuras, para que lo que ésta predice sea lo que aquél escribe.
+ * `fecha` es el día en que se pone el evento cuando no hay ventana.
+ */
+export function laVentanaQueNace(
+  orden: Parameters<typeof ventanaDelEvento>[0],
+  fecha: string
+): { repiteHasta: string | null; dias: string[] } {
+  const v = ventanaDelEvento(orden);
+  return v?.tipo === "se-repite"
+    ? { repiteHasta: v.hasta, dias: diasDeAparicion(v.desde, v.hasta) }
+    : { repiteHasta: null, dias: [fecha] };
+}

@@ -176,6 +176,33 @@ describe("una OT con ventana nace repitiéndose", () => {
     expect(r).toMatchObject({ ok: true, inicio: A_LAS_9_30_DEL_9 });
   });
 
+  /**
+   * Lo que no se cree no se repite: si alguien ensancha la guarda de «sólo
+   * `se-repite` escribe `repite_hasta`», un error de tipeo de 400 días empezaría a
+   * aparecer en cinco calendarios y nada fallaría.
+   */
+  it("una ventana de más de 90 días no se repite: nace de un día, con repite_hasta en null", async () => {
+    const b = base({ ordenes_trabajo: [orden({ fecha_fin: "2027-12-31" })] });
+
+    const r = await mandarLaOTAlCalendario(b.cliente, LA_OT, AUTOMATICO, AHORA);
+
+    expect(r).toMatchObject({ ok: true, inicio: A_LAS_8 });
+    expect(b.tablas.agenda_eventos[0]).toMatchObject({ repite_hasta: null, inicio: A_LAS_8, fin: A_LAS_9_30 });
+    expect(vi.mocked(escribirEnGoogle).mock.calls[0][1]).toMatchObject({ repite_hasta: null });
+  });
+
+  it("mandada a mano con un turno, escribe repite_hasta y la hora sigue siendo la del turno", async () => {
+    const b = base({ ordenes_trabajo: [orden({ fecha_fin: "2026-11-10" })] });
+
+    const r = await mandarLaOTAlCalendario(
+      b.cliente, LA_OT, { turno: "8-16", invitadosExtra: [], pisar: false }, AHORA
+    );
+
+    expect(r).toMatchObject({ ok: true, inicio: A_LAS_8 });
+    expect(b.tablas.agenda_eventos[0]).toMatchObject({ repite_hasta: "2026-11-10", turno: "8-16", inicio: A_LAS_8 });
+    expect(vi.mocked(escribirEnGoogle).mock.calls[0][1]).toMatchObject({ repite_hasta: "2026-11-10" });
+  });
+
   it("un evento que se repitió hasta antes de ese día no lo ocupa", async () => {
     const yaRepetido = { ...eventoDeOtraOT("e1", A_LAS_8, "MECÁNICO"), repite_hasta: "2026-11-07" };
     const b = base({

@@ -6,10 +6,10 @@ import { traerTodo } from "@/lib/core/paginado";
 import { hoyEnArgentina } from "@/lib/core/fechas";
 import {
   INVITADOS_DE_UNA_OT, advertenciaDeReenviarDivergido, datosDeLaOT, faltaConfirmarElPisado,
-  diasDeAparicion, fechaParaElCalendario, horarioDeLaOT, problemasDeMandarLaOT, problemasDelEvento,
-  DIAS_DE_VENTANA_CREIBLE, ventanaDelEvento,
+  fechaParaElCalendario, horarioDeLaOT, laVentanaQueNace, problemasDeMandarLaOT, problemasDelEvento,
+  DIAS_DE_VENTANA_CREIBLE,
 } from "./evento";
-import { AVISO_DE_TOPE, claveDelHueco, horarioDeLaVentana } from "./apilado";
+import { AVISO_DE_TOPE, claveDelHueco, clavesQueOcupaUnEvento, horarioDeLaVentana } from "./apilado";
 import { AVISO_DE_BORRADO, fechaDelEvento } from "./elEventoSigueALaOT";
 import { esCandidataAlCalendario } from "./candidata";
 import { aInstanteISO, eventoParaGoogle, invitadosLimpios } from "./pedido";
@@ -188,12 +188,11 @@ export async function huecosOcupadosPorDia(
 
   const cupos = new Map<string, number>();
   for (const f of filas) {
-    if (!f.ot_id || f.ot_id === exceptoLaOrden || !f.turno) continue;
+    if (!f.ot_id || f.ot_id === exceptoLaOrden) continue;
     const dia = fechaDelEvento(f.inicio);
     if (!dia) continue;
     const orden = Array.isArray(f.ordenes_trabajo) ? f.ordenes_trabajo[0] : f.ordenes_trabajo;
-    for (const d of diasDeAparicion(dia, f.repite_hasta ?? dia)) {
-      const k = claveDelHueco(d, orden?.especialidad, f.turno);
+    for (const k of clavesQueOcupaUnEvento(dia, f.repite_hasta, orden?.especialidad, f.turno)) {
       cupos.set(k, (cupos.get(k) ?? 0) + 1);
     }
   }
@@ -302,9 +301,7 @@ export async function mandarLaOTAlCalendario(
   // Sólo `se-repite` escribe `repite_hasta`: una ventana que no se cree nace de
   // un día, igual que en la sincronización (`laVentanaQueQueda`), que después le
   // pone su aviso.
-  const ventana = ventanaDelEvento(orden);
-  const repiteHasta = ventana?.tipo === "se-repite" ? ventana.hasta : null;
-  const diasDelEvento = ventana?.tipo === "se-repite" ? diasDeAparicion(ventana.desde, ventana.hasta) : [fechaElegida];
+  const { repiteHasta, dias: diasDelEvento } = laVentanaQueNace(orden, fechaElegida);
 
   // ── El horario ────────────────────────────────────────────────────────────
   const turno = pedido.turno ?? TURNO_AUTOMATICO;

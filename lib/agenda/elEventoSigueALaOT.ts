@@ -5,7 +5,7 @@ import {
   diasDeAparicion, elCierreQueAdelanta, horarioDeLaOT, instanteDe, laFechaQueMandaEnElEvento, laOTEstaCerrada,
   TURNOS_DEL_TALLER, ventanaDelEvento, type Ventana,
 } from "./evento";
-import { AVISO_DE_TOPE, claveDelHueco, horarioDeLaVentana } from "./apilado";
+import { AVISO_DE_TOPE, claveDelHueco, clavesQueOcupaUnEvento, horarioDeLaVentana } from "./apilado";
 import { leerEvento, type EventoParaGoogle } from "@/lib/core/calendar";
 import { aHoraDePared, aInstanteISO, eventoParaGoogle, idDeGoogleDe, invitadosLimpios } from "./pedido";
 import {
@@ -682,15 +682,12 @@ function cuposDeLasFilas(filas: FilaLeida[], excluidas: ReadonlySet<string> = ne
 /** El evento toma su hueco en cada día en que aparece **hoy**, según lo guardado en su fila. */
 function tomarLosCuposGuardados(cupos: Map<string, Set<string>>, f: FilaLeida): void {
   const fecha = fechaDelEvento(f.inicio);
-  const turno = turnoDelTaller(f.turno);
-  if (!fecha || !turno) return;
+  if (!fecha) return;
   // **Un evento que se repite ocupa su hueco en cada día de su ventana**, no
-  // sólo el primero: con una sola clave, una orden que nace o se mueve encima
-  // de un día intermedio cae sobre la que ya estaba. Es la misma cuenta que
-  // hace `huecosOcupados` al nacer una OT; si una cuenta de un modo y la otra
-  // de otro, el hueco depende de cuál tocó el evento último.
-  for (const dia of diasDeAparicion(fecha, f.repite_hasta ?? fecha)) {
-    tomarElCupo(cupos, claveDelHueco(dia, laOrdenDe(f)?.especialidad, turno), f.id);
+  // sólo el primero. La cuenta es `clavesQueOcupaUnEvento`, la misma que usa
+  // `huecosOcupadosPorDia` al nacer una OT: no hay dos copias que puedan separarse.
+  for (const clave of clavesQueOcupaUnEvento(fecha, f.repite_hasta, laOrdenDe(f)?.especialidad, f.turno)) {
+    tomarElCupo(cupos, clave, f.id);
   }
 }
 
