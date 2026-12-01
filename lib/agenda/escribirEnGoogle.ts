@@ -45,9 +45,17 @@ export interface FilaParaGoogle {
  * - La cuenta sale de **`evento.inicio`** y no de `fila.inicio`: es lo que se va a
  *   escribir (un evento movido arranca otro día) y viene en hora de pared, sin el
  *   desfase del `+00:00` de la fila.
- * - El recordatorio se apaga **sólo si hay repetición y la fila es de una OT**.
- *   Uno que creó una persona, o una OT de un día, lo conservan: el evento de una
- *   sola vez avisa una vez, y es lo que se espera. Ver `recordatorioPropio`.
+ * - **El recordatorio es una función del estado actual y no un interruptor de una
+ *   sola dirección**: en todo evento de OT se manda siempre y explícito, `false`
+ *   si se repite y `true` si no. Si sólo se mandara el `false`, una OT que deja de
+ *   repetirse —una postergación que le colapsa la ventana— se quedaría sin su
+ *   recordatorio del día para siempre, sin nada que lo revele. Lo que se paga:
+ *   `useDefault: true` descarta los `overrides` de la copia del organizador (la
+ *   de `mantenimiento@`); se acepta a cambio de no dejar un silencio pegado que
+ *   nadie puede diagnosticar. Los recordatorios de los otros invitados son suyos
+ *   y este campo no los toca.
+ * - **Un evento sin `ot_id`** —el que carga una persona— no recibe el campo
+ *   nunca: conserva lo que tenga.
  *
  * **Va dentro de `escribirEnGoogle` y no en cada llamador** porque por acá pasan
  * los tres caminos al `PUT`, y ahí omitir es «no hay»: ver la asimetría de
@@ -61,7 +69,7 @@ function conLaVentana(fila: FilaParaGoogle, evento: EventoParaGoogle): EventoPar
   return {
     ...evento,
     repeticion,
-    ...(repeticion && fila.ot_id !== null ? { recordatorioPropio: false } : {}),
+    ...(fila.ot_id !== null ? { recordatorioPropio: repeticion === null } : {}),
   };
 }
 

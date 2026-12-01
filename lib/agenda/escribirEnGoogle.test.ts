@@ -123,12 +123,22 @@ describe("la ventana de una OT: Google repite el evento y calla el recordatorio"
     expect(enviado(vi.mocked(crearEvento), 1).recordatorioPropio).toBe(false);
   });
 
-  it("un evento de OT que no se repite conserva su recordatorio", async () => {
+  it("un evento de OT que no se repite pide su recordatorio, explícito", async () => {
     vi.mocked(crearEvento).mockResolvedValue(ENGOOGLE);
     await escribirEnGoogle("crear", { ...FILA_DE_OT, repite_hasta: null }, EVENTO);
     const e = enviado(vi.mocked(crearEvento), 1);
     expect(e.repeticion).toBeNull();
-    expect(e.recordatorioPropio).toBeUndefined();
+    expect(e.recordatorioPropio).toBe(true);
+  });
+
+  it("una OT que DEJÓ de repetir vuelve a tener recordatorio en el mismo PATCH que borra la regla", async () => {
+    // Una postergación que colapsa la ventana: sin el `true`, el `false` anterior
+    // quedaría pegado y nada en el evento lo revelaría.
+    vi.mocked(actualizarEvento).mockResolvedValue(ENGOOGLE);
+    await escribirEnGoogle("actualizar", { ...conId, repite_hasta: null }, EVENTO);
+    const e = enviado(vi.mocked(actualizarEvento), 2);
+    expect(e.repeticion).toBeNull();
+    expect(e.recordatorioPropio).toBe(true);
   });
 
   it("una ventana de un solo día no es una repetición", async () => {
@@ -136,12 +146,15 @@ describe("la ventana de una OT: Google repite el evento y calla el recordatorio"
     await escribirEnGoogle("crear", { ...FILA_DE_OT, repite_hasta: "2026-11-03" }, EVENTO);
     const e = enviado(vi.mocked(crearEvento), 1);
     expect(e.repeticion).toBeNull();
-    expect(e.recordatorioPropio).toBeUndefined();
+    expect(e.recordatorioPropio).toBe(true);
   });
 
   it("el evento que creó una persona nunca pierde su recordatorio", async () => {
     vi.mocked(crearEvento).mockResolvedValue(ENGOOGLE);
     await escribirEnGoogle("crear", { ...FILA, repite_hasta: "2026-11-06" }, EVENTO);
+    expect(enviado(vi.mocked(crearEvento), 1).recordatorioPropio).toBeUndefined();
+    vi.mocked(crearEvento).mockClear();
+    await escribirEnGoogle("crear", { ...FILA, repite_hasta: null }, EVENTO);
     expect(enviado(vi.mocked(crearEvento), 1).recordatorioPropio).toBeUndefined();
   });
 
