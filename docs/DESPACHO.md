@@ -277,6 +277,25 @@ Tres cosas que no se deducen del código:
   queda sin orden, así que tampoco los muestra — y la ruta, si se la pide a
   mano, contesta 404 diciendo que todavía no hay orden.
 
+**Y el papel se puede sacar de cualquier día**, con el selector de arriba
+(`?fecha=`, en la URL y no en memoria, por lo mismo que los filtros del
+histórico de órdenes). Lo que hay que saber antes de tocarlo vive en
+[lib/despacho/diaDeLaBalanza.ts](../lib/despacho/diaDeLaBalanza.ts):
+
+- **Mirar otro día apaga el alta, no le corrige la fecha por abajo.** La
+  pantalla le pasaba su `fecha` al alta, así que con un selector de día apretar
+  «Llegó un camión» mirando el martes pasado habría creado la recepción con esa
+  fecha — y detrás hay una orden de compra confirmada en la contabilidad del
+  grupo, que no se deshace desde acá. Que el botón no esté se ve; que el botón
+  haga algo distinto de lo que dice, no. Por las dudas el alta recibe `hoy` y
+  no el día mirado, que es el mismo cuidado por el otro lado.
+- **Las atrasadas sólo salen en hoy.** Son «lo que quedó abierto y hay que
+  cerrar», o sea una cola del día, no historia: mezclarlas con un día pasado
+  haría ver camiones que no tienen nada que ver con lo que se está mirando.
+- **Una fecha futura se trae a hoy** en vez de mostrar un día vacío en el que
+  además no se puede hacer nada, y una ilegible es como no haber puesto
+  ninguna. El `?fecha=` acepta d/m además de ISO, nunca m/d.
+
 ## Cómo está armado
 
 | | |

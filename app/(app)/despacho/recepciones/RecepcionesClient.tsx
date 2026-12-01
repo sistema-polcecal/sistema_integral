@@ -29,14 +29,25 @@ import Select from "@/components/Select";
  */
 export default function RecepcionesClient({
   fecha,
+  hoy,
+  esHoy,
   puedeEditar,
+  puedeDarDeAlta,
   esAdmin,
   filas,
   proveedores,
   empresas,
 }: {
   fecha: string;
+  hoy: string;
+  esHoy: boolean;
   puedeEditar: boolean;
+  /**
+   * Es `puedeEditar` **y además** que se esté mirando hoy. Son dos cosas
+   * distintas a propósito: quien puede editar sigue pudiendo cerrar y corregir
+   * una recepción de otro día, pero crear una nueva es siempre de hoy.
+   */
+  puedeDarDeAlta: boolean;
   esAdmin: boolean;
   filas: FilaDeRecepcion[];
   proveedores: ProveedorParaElAlta[];
@@ -180,13 +191,48 @@ export default function RecepcionesClient({
             orden de compra en Odoo y se escribe la planilla.
           </p>
         </div>
-        {puedeEditar && (
+        {puedeDarDeAlta && (
           <button
             onClick={() => setCreando(true)}
             className="rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-semibold text-white hover:bg-[var(--primary-dark)]"
           >
             + Llegó un camión
           </button>
+        )}
+      </div>
+
+      {/*
+        * El día que se mira. Va a la URL y no a un estado en memoria: así
+        * «las recepciones del 27» se manda por chat y volver de otra pantalla
+        * no lo pierde, que es el mismo motivo que los filtros del histórico.
+        */}
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="flex items-center gap-2">
+          <span className="text-xs font-medium text-slate-700">Día</span>
+          <input
+            type="date"
+            value={fecha}
+            max={hoy}
+            onChange={(e) =>
+              router.push(
+                e.target.value && e.target.value !== hoy
+                  ? `/despacho/recepciones?fecha=${e.target.value}`
+                  : "/despacho/recepciones"
+              )
+            }
+            className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+          />
+        </label>
+        {!esHoy && (
+          <>
+            <button onClick={() => router.push("/despacho/recepciones")} className="btn-secondary">
+              Volver a hoy
+            </button>
+            <span className="text-xs text-slate-500">
+              Estás viendo un día pasado: podés sacar el papel de sus órdenes, pero un camión
+              nuevo se carga desde hoy.
+            </span>
+          </>
         )}
       </div>
 
@@ -213,7 +259,7 @@ export default function RecepcionesClient({
         <Alta
           proveedores={proveedores}
           empresas={empresas}
-          fecha={fecha}
+          fecha={hoy}
           onCerrar={() => setCreando(false)}
           onCreado={(aviso) => {
             setCreando(false);
@@ -226,7 +272,7 @@ export default function RecepcionesClient({
 
       {filas.length === 0 ? (
         <p className="card px-4 py-10 text-center text-sm text-slate-400">
-          Hoy todavía no entró ningún camión.
+          {esHoy ? "Hoy todavía no entró ningún camión." : `No hay recepciones del ${fecha}.`}
         </p>
       ) : (
         <div className="space-y-2">
