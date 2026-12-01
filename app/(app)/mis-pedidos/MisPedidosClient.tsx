@@ -153,6 +153,15 @@ export default function MisPedidosClient({
     porColor: Record<ColorDelPedido, number>;
     porEstado: Record<EstadoQueEspera, number>;
   } | null>(null);
+  /**
+   * En qué anda el recuento, que no es lo mismo que si hay números.
+   *
+   * Los chips **no se desmontan** mientras se vuelve a contar ni cuando el
+   * recuento falla: se marcan como viejos. Son el único lugar de la pantalla
+   * desde donde se suelta un filtro, y tocar un chip volvía a contar, así que
+   * esconderlos ahí dejaba a la persona con la lista filtrada y sin salida.
+   */
+  const [recuento, setRecuento] = useState<"listo" | "contando" | "fallo">("contando");
   /** Cuándo fue el último mensaje de cada pedido en pantalla, por id. */
   const [ultimoMensaje, setUltimoMensaje] = useState<Record<string, string>>({});
   /** Qué pedidos de la página ya entraron al pañol, por id. */
@@ -189,9 +198,11 @@ export default function MisPedidosClient({
     // de conjunto queda viejo. «En comparativa» es una propiedad del pedido:
     // sigue queriendo decir lo mismo en mi área, en todas y con otra búsqueda,
     // y soltarlo obligaría a volver a elegirlo cada vez que se busca algo.
-    // Por lo mismo se vacían los números: mientras los nuevos no lleguen, la
-    // franja no dice nada en vez de decir los de antes.
-    setConteos(null);
+    // Y los números quedan marcados como viejos hasta que lleguen los nuevos.
+    // Marcarlos y no vaciarlos: vaciarlos desmonta los chips, que son el único
+    // control desde donde se suelta el estado — y el estado, dos líneas más
+    // arriba, es justamente el que no se suelta solo.
+    setRecuento("contando");
   }
 
   // El color y el estado sí resetean la página, pero no al revés. Van juntos
@@ -303,7 +314,7 @@ export default function MisPedidosClient({
     const supabase = createClient();
     const colores: ColorDelPedido[] = ["verde", "amarillo", "rojo"];
     const hoy = new Date();
-    setConteos(null);
+    setRecuento("contando");
 
     /** El conjunto con el alcance y la búsqueda puestos, listo para acotar. */
     const base = () =>
@@ -323,20 +334,39 @@ export default function MisPedidosClient({
       return count ?? 0;
     };
 
-    const [porColor, porEstado] = await Promise.all([
-      // Los de color, con el estado elegido aplicado.
-      Promise.all(
-        colores.map((c) => contarlos(conColor(conLoQueEspera(base(), estado), c, hoy)))
-      ),
-      // Los de estado, con el color elegido aplicado.
-      Promise.all(
-        ESTADOS_QUE_ESPERAN.map((e) => {
-          const q = conLoQueEspera(base(), e);
-          return contarlos(color ? conColor(q, color, hoy) : q);
-        })
-      ),
-    ]);
+    let cuentas: [number[], number[]];
+    try {
+      cuentas = await Promise.all([
+        // Los de color, con el estado elegido aplicado.
+        Promise.all(
+          colores.map((c) => contarlos(conColor(conLoQueEspera(base(), estado), c, hoy)))
+        ),
+        // Los de estado, con el color elegido aplicado.
+        Promise.all(
+          ESTADOS_QUE_ESPERAN.map((e) => {
+            const q = conLoQueEspera(base(), e);
+            return contarlos(color ? conColor(q, color, hoy) : q);
+          })
+        ),
+      ]);
+    } catch {
+      /*
+       * Un conteo que falló deja los chips **puestos y marcados como viejos**,
+       * nunca los saca de la pantalla.
+       *
+       * Sacarlos es lo que parecía prolijo y es la trampa: los dos botones de
+       * escape —«Ver todos» y «Todos los estados»— viven adentro de esta
+       * franja, y el estado no se suelta al cambiar de alcance ni de búsqueda
+       * a propósito. Entre las dos cosas, quien tuviera un estado elegido
+       * quedaba con la lista filtrada y sin un solo control para sacarlo: la
+       * única salida era recargar la página.
+       */
+      if (!vigente()) return;
+      setRecuento("fallo");
+      return;
+    }
 
+    const [porColor, porEstado] = cuentas;
     if (!vigente()) return;
     setConteos({
       porColor: { verde: porColor[0], amarillo: porColor[1], rojo: porColor[2] },
@@ -344,6 +374,7 @@ export default function MisPedidosClient({
         ESTADOS_QUE_ESPERAN.map((e, i) => [e, porEstado[i]])
       ) as Record<EstadoQueEspera, number>,
     });
+    setRecuento("listo");
   }, [alcance, busquedaAplicada, misAreas, color, estado]);
 
 
@@ -546,7 +577,10 @@ export default function MisPedidosClient({
         tarjetas no entran, y esto se mira desde la cantera.
       */}
       {conteos && (
-        <div className="space-y-2">
+        <div
+          className={`space-y-2 transition-opacity ${recuento === "listo" ? "" : "opacity-50"}`}
+          aria-busy={recuento === "contando"}
+        >
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs text-slate-400">Esperando a Compras:</span>
             <ChipDelSemaforo
@@ -624,6 +658,18 @@ export default function MisPedidosClient({
               </a>
             )}
           </div>
+
+          {/*
+            Si el recuento falló, los chips siguen siendo botones válidos —se
+            puede soltar el filtro— pero sus números son de antes. Decirlo es
+            la mitad del arreglo: unos números viejos sin aviso son
+            exactamente lo que hace que nadie vuelva a creerle a la franja.
+          */}
+          {recuento === "fallo" && (
+            <p className="text-xs text-amber-700">
+              No se pudieron volver a contar: los números de arriba son los de antes.
+            </p>
+          )}
         </div>
       )}
 
