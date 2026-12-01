@@ -294,7 +294,14 @@ async function restaurar(
           invitados: evento.invitados ?? invitadosLimpios(enGoogle.invitados.map((i) => i.email), casilla),
           // Lo mismo con la repetición: un `PUT` sin `recurrence` la borra. Si la fila
           // traía ventana, `evento.repeticion` ya está y la de Google no pisa nada.
-          repeticion: evento.repeticion ?? enGoogle.repeticion,
+          //
+          // **Acá no va un `??` y al lado sí**, y la diferencia no es de estilo: en
+          // `invitados` sólo hay dos estados y el `undefined` es el único «no sé»,
+          // mientras que `repeticion` tiene tres y su `null` es **una decisión** —«esta
+          // OT dejó de repetirse», lo que produce `conLaVentana` para una ventana que
+          // se recortó—. Con `??`, ese `null` se cambiaba por la regla vieja de Google
+          // y el `PUT` conservaba la repetición que el SdG acababa de borrar.
+          repeticion: evento.repeticion !== undefined ? evento.repeticion : enGoogle.repeticion,
         };
       }
     } catch (e) {

@@ -63,6 +63,22 @@ function minutosDe(hora: string): number {
 }
 
 /**
+ * El pedazo con su alto mínimo garantizado: **el mínimo se agrega al final y,
+ * si no entra antes de las 24:00, se corre hacia arriba en vez de pasarse** —un
+ * bloque fuera de la grilla tampoco se ve—.
+ *
+ * Va en una función porque lo necesitan las dos ramas de `partirPorDia` —la de
+ * un evento que se repite y la del corte por medianoche—, y eran tres líneas
+ * idénticas a veinte de distancia dentro de la misma función: dos copias de una
+ * regla derivan sin que nada avise, que es lo que pasó con el 27 del GUT.
+ */
+function conElMinimo(desdeMin: number, hastaMin: number): { desdeMin: number; hastaMin: number } {
+  if (hastaMin - desdeMin >= MINUTOS_MINIMOS) return { desdeMin, hastaMin };
+  const hasta = Math.min(MINUTOS_DEL_DIA, desdeMin + MINUTOS_MINIMOS);
+  return { desdeMin: hasta - MINUTOS_MINIMOS, hastaMin: hasta };
+}
+
+/**
  * Parte cada evento en un pedazo por cada uno de los `dias` que toca.
  *
  * Un evento que cruza la medianoche —Google lo permite— da un pedazo en cada
@@ -121,12 +137,10 @@ export function partirPorDia(eventos: readonly EventoVista[], dias: readonly str
         const i = apariciones.indexOf(dia);
         if (i === -1) continue;
         // Cada aparición repite el horario del primer día, entero.
-        let desdeMin = desdeInicioMin;
-        let hastaMin = ultimoDia === inicio.dia ? finMin : MINUTOS_DEL_DIA;
-        if (hastaMin - desdeMin < MINUTOS_MINIMOS) {
-          hastaMin = Math.min(MINUTOS_DEL_DIA, desdeMin + MINUTOS_MINIMOS);
-          desdeMin = hastaMin - MINUTOS_MINIMOS;
-        }
+        const { desdeMin, hastaMin } = conElMinimo(
+          desdeInicioMin,
+          ultimoDia === inicio.dia ? finMin : MINUTOS_DEL_DIA
+        );
         pedazos.push({
           evento, dia, desdeMin, hastaMin,
           vieneDeAntes: false,
@@ -138,15 +152,10 @@ export function partirPorDia(eventos: readonly EventoVista[], dias: readonly str
 
       if (dia < inicio.dia || dia > ultimoDia) continue;
 
-      let desdeMin = dia === inicio.dia ? desdeInicioMin : 0;
-      let hastaMin = dia === ultimoDia ? finMin : MINUTOS_DEL_DIA;
-
-      // El mínimo va al final y, si no entra antes de las 24:00, se corre hacia
-      // arriba en vez de pasarse: un bloque fuera de la grilla tampoco se ve.
-      if (hastaMin - desdeMin < MINUTOS_MINIMOS) {
-        hastaMin = Math.min(MINUTOS_DEL_DIA, desdeMin + MINUTOS_MINIMOS);
-        desdeMin = hastaMin - MINUTOS_MINIMOS;
-      }
+      const { desdeMin, hastaMin } = conElMinimo(
+        dia === inicio.dia ? desdeInicioMin : 0,
+        dia === ultimoDia ? finMin : MINUTOS_DEL_DIA
+      );
 
       pedazos.push({
         evento,

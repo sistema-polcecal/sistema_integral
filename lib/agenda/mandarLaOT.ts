@@ -199,21 +199,6 @@ export async function huecosOcupadosPorDia(
   return (dia) => cupos.get(claveDelHueco(dia, especialidad, turno)) ?? 0;
 }
 
-/**
- * Lo mismo para **un solo día**. Se exporta porque la corrida en seco de
- * `scripts/mandar-las-ot-futuras.mts` pregunta lo mismo que va a preguntar la
- * de verdad, y por eso no se reescribe allá.
- */
-export async function huecosOcupados(
-  admin: SupabaseClient,
-  fecha: string,
-  especialidad: string | null | undefined,
-  turno: Turno,
-  exceptoLaOrden: string
-): Promise<number> {
-  return (await huecosOcupadosPorDia(admin, [fecha], especialidad, turno, exceptoLaOrden))(fecha);
-}
-
 export async function mandarLaOTAlCalendario(
   admin: SupabaseClient,
   ordenId: string,

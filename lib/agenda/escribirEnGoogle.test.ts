@@ -744,6 +744,30 @@ describe("escribirEnGoogle — un PUT sin invitados conocidos los lee de Google 
     expect(leerEvento).not.toHaveBeenCalled();
   });
 
+  it("sin saber los invitados pero sabiendo que ya no se repite, el PUT borra la regla igual", async () => {
+    // El par que un `??` se comía: `invitados` en `undefined` hace entrar al bloque
+    // que relee de Google, y ahí `repeticion ?? laDeGoogle` cambiaba un `null` que
+    // es una decisión —la OT dejó de repetirse, que es lo que `conLaVentana`
+    // produce para `repite_hasta: null`— por la regla vieja que Google todavía
+    // tiene. El PUT conservaba la repetición que el SdG acababa de borrar.
+    vi.mocked(leerEvento).mockResolvedValue({
+      ...enGoogleConCinco,
+      repeticion: ["RRULE:FREQ=DAILY;BYDAY=MO,TU,WE,TH,FR,SA;COUNT=9"],
+    });
+    vi.mocked(restaurarEvento).mockResolvedValue(ENGOOGLE);
+
+    await escribirEnGoogle(
+      "restaurar",
+      { ...FILA_DE_OT, google_event_id: EVENTO.id, repite_hasta: null },
+      sinInvitados
+    );
+
+    const enviado = vi.mocked(restaurarEvento).mock.calls[0][2];
+    expect(enviado.repeticion).toBeNull();
+    // Y los invitados sí se reusan: son dos estados distintos y una sola lectura.
+    expect(enviado.invitados).toHaveLength(5);
+  });
+
   it("un PATCH con invitados undefined no lee nada: ahí omitirlos es «no los toques»", async () => {
     vi.mocked(actualizarEvento).mockResolvedValue(ENGOOGLE);
 
