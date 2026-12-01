@@ -978,6 +978,48 @@ Y `button_confirm` de `purchase.order` sí es público: confirma, y **crea el
 remito de entrada**. Ojo con dispararlo solo: además del remito, deja la orden
 sin poder editarse ni borrarse en Odoo. En Compras lo aprieta una persona.
 
+## Dos campos del papel que no dicen lo que parece
+
+El informe que Odoo imprime —y que el SdG baja— tiene dos columnas que ya
+hicieron preguntar dos veces qué estaba roto. Ninguna de las dos lo estaba del
+todo, y lo que vale la pena es la diferencia entre ellas: una la arregla el
+SdG y la otra no puede.
+
+**«Fecha de solicitud» es el `date_planned` de la línea, y desde el 01/12/2026
+lleva el momento en que se genera la orden.** Antes llevaba `fecha_necesidad`
+del RI, y la P02624 salió diciendo `19/11/2026 21:00:00` para una orden
+generada el 01/12. Dos cosas en una: contestaba otra pregunta —quien mira el
+papel busca cuándo se pidió— y la contestaba corrida un día, porque
+`fecha_necesidad` es un `date`, viajaba a medianoche **UTC** y Odoo renderiza
+en hora de Argentina. Es la misma trampa de zona horaria que el mediodía
+inventado de la recepción de carbonilla, por el otro lado. La fecha de
+necesidad no se perdió: nunca la leyó nadie de ese lado, así que quedó donde
+siempre estuvo, en el RI.
+
+**«Buyer» es el `user_id`, y dice «Compras» a propósito.** No es texto libre:
+es un vínculo a un `res.users`, así que el SdG sólo puede elegir entre los
+usuarios que existan allá, y no puede imprimir un nombre que no sea el de uno
+de ellos. Hoy apunta al usuario 17, `procedimientos@polcecal.com`, que se
+llama literalmente «Compras» y es la cuenta con la que el SdG escribe **todo**
+en Odoo.
+
+Se pidió el 01/12/2026 que dijera el nombre y apellido del encargado de
+compras —Nicolás Calvo—, y se midió antes de contestar: Calvo está en
+`empleados` del SdG, **no** está en `usuarios` (ahí el encargado de compras
+figura como Facundo Ortiz) y **no** está entre los 12 `res.users` de Odoo. O
+sea que el nombre no existía en ninguno de los dos lugares de donde Odoo
+podría sacarlo.
+
+De los dos caminos posibles se eligió **ninguno, y queda en «Compras»**.
+Conviene saber por qué, porque el que parece barato es el caro: renombrar al
+usuario 17 es un solo campo y no cuesta licencia, pero esa cuenta es el bot
+del sistema entero —también cierra las recepciones de la balanza y postea los
+asientos de Facturación, que son irreversibles y hoy quedan auditados como
+hechos por el sistema—, así que pondría el nombre de una persona sobre actos
+que no hizo. El otro camino, un `res.users` propio, es el correcto y ocupa una
+licencia de Enterprise. Si alguna vez se da de alta, lo que falta del lado del
+SdG es poco: mandar `user_id` en los `vals` de `armarOrdenes`.
+
 ## Cuidados
 
 - **Throttling**: siempre `fields` explícitos y `limit`. Sin `fields`, Odoo
