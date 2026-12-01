@@ -28,10 +28,20 @@ type OrdenDelDia = DiaDelCalendario["ordenes"][number];
  *
  * La impresora del taller es blanco y negro y la hoja se fotocopia, así que los
  * cinco colores de especialidad salen en cinco grises que no se distinguen. Acá
- * la especialidad es **una letra** (`marcasImpresas.ts`), el atraso es **relleno
- * negro** y el arrastre una **flecha**. Las tres marcas son de forma y no de
- * tono: sobreviven a una fotocopia y conviven entre sí — una orden atrasada
- * sigue diciendo de qué especialidad es, cosa que en pantalla no hace.
+ * la especialidad es **una letra** (`marcasImpresas.ts`), el atraso es la
+ * **palabra «(ATRASADA)»** y el arrastre una **flecha**. Las tres marcas son de
+ * forma y no de tono: sobreviven a una fotocopia y conviven entre sí — una
+ * orden atrasada sigue diciendo de qué especialidad es, cosa que en pantalla no
+ * hace.
+ *
+ * El atraso era **relleno negro** hasta el 01/12/2026, y lo cambió el usuario
+ * viendo la hoja salida de la impresora. Vale anotar por qué el cambio no
+ * afloja el criterio sino que lo cumple mejor: una palabra también es forma, no
+ * gasta el tóner de una fila entera en negativo, y deja la tarea en negro sobre
+ * blanco — que es la columna que de verdad se lee. Lo que se pierde, dicho: el
+ * negro se veía de lejos en una hoja colgada en la pared y la palabra hay que
+ * leerla. Si alguna vez hace falta las dos cosas, lo que **no** se puede hacer
+ * es volver al relleno y sacar la palabra.
  *
  * ── NO SE IMPRIME SOLA ──────────────────────────────────────────────────────
  *
@@ -162,7 +172,7 @@ export default function ImprimirClient(props: {
         <Encabezado pedido={pedido} />
         {/* La leyenda va arriba y no al pie: una hoja de semana puede ocupar
             tres carillas, y con la leyenda al final las dos primeras salen con
-            letras, flechas y rellenos negros que nada explica. */}
+            letras, flechas y marcas que nada explica. */}
         <Leyenda />
 
         {esMes ? (
@@ -268,13 +278,7 @@ function Leyenda() {
             <Marca letra={l.letra} /> {l.nombre}
           </span>
         ))}
-        <span style={{ display: "inline-flex", alignItems: "center", gap: "1mm" }}>
-          <span style={{
-            display: "inline-block", width: "4mm", height: "3mm",
-            background: "#000", border: "0.3mm solid #000",
-          }} />
-          atrasada
-        </span>
+        <span><strong>(ATRASADA)</strong> se pasó la fecha</span>
         <span>→ viene de un día anterior</span>
       </div>
       <div style={{ marginTop: "1.5mm" }}>
@@ -285,15 +289,19 @@ function Leyenda() {
 }
 
 /** La letra de la especialidad, en su recuadro. */
-function Marca({ letra, invertida = false }: { letra: string; invertida?: boolean }) {
+function Marca({ letra }: { letra: string }) {
+  // Tenía un `invertida` para dibujarse en blanco sobre la fila negra de una
+  // orden atrasada. Esa fila ya no existe (01/12/2026) y ninguno de los tres
+  // llamadores lo pasaba, así que se saca entero en vez de dejarlo clavado en
+  // falso: una rama que no se alcanza se lee como una opción que existe.
   return (
     <span
       style={{
         display: "inline-block",
         minWidth: "3.5mm",
         textAlign: "center",
-        border: `0.3mm solid ${invertida ? "#fff" : "#000"}`,
-        color: invertida ? "#fff" : "#000",
+        border: "0.3mm solid #000",
+        color: "#000",
         fontWeight: 700,
         fontSize: "7pt",
         lineHeight: "3.5mm",
@@ -622,27 +630,40 @@ function FilaDeOrden({ orden }: { orden: OrdenDelDia }) {
     .map((n) => (n ?? "").trim())
     .filter(Boolean)
     .join(", ");
-  const negro = orden.atrasada;
   return (
     <tr style={{
       borderBottom: "0.2mm solid #000",
-      background: negro ? "#000" : undefined,
-      color: negro ? "#fff" : undefined,
       pageBreakInside: "avoid",
     }}>
       <td style={{ padding: "0.8mm 0.5mm" }}>
-        <Marca letra={letraDeEspecialidad(orden.especialidad)} invertida={negro} />
+        <Marca letra={letraDeEspecialidad(orden.especialidad)} />
       </td>
       <td style={{ padding: "0.8mm 0.5mm", fontWeight: 700, whiteSpace: "nowrap" }}>
         {orden.arrastre ? "→ " : ""}{orden.ot_number}
       </td>
       <td style={{ padding: "0.8mm 0.5mm" }}>{orden.equipo_raw ?? ""}</td>
-      <td style={{ padding: "0.8mm 0.5mm" }}>{orden.descripcion ?? ""}</td>
+      <td style={{ padding: "0.8mm 0.5mm" }}>
+        {/*
+          El atraso se dice con la palabra y no con el relleno negro que estaba
+          acá hasta el 01/12/2026. Lo pidió el usuario viendo la hoja impresa, y
+          cumple el mismo criterio que la gobierna —marcas de forma y no de
+          tono, que sobreviven a una fotocopia—: una palabra es forma. Encima
+          una fila entera en negativo se come el tóner de la impresora del
+          taller y deja la tarea en blanco sobre negro, que es lo que menos se
+          lee de los seis campos.
+
+          Va al principio de la tarea y no en una columna propia: las seis
+          columnas ya están medidas en milímetros para entrar en la hoja, y
+          ésta es la única elástica.
+        */}
+        {orden.atrasada && <strong>(ATRASADA) </strong>}
+        {orden.descripcion ?? ""}
+      </td>
       <td style={{ padding: "0.8mm 0.5mm" }}>{operarios}</td>
       <td style={{ padding: "0.8mm 0.5mm" }}>
         <span style={{
           display: "inline-block", width: "4mm", height: "4mm",
-          border: `0.3mm solid ${negro ? "#fff" : "#000"}`,
+          border: "0.3mm solid #000",
         }} />
       </td>
     </tr>
