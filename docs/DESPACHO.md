@@ -250,6 +250,33 @@ Vercel no se puede comprobar leyéndola —las variables del proyecto son
 *sensitive* y `vercel env pull` las devuelve vacías—. Sin ella la recepción se
 cierra igual —la orden se crea— pero queda con `sheets_pendiente`.
 
+### Y desde el 01/12, el papel se baja desde la balanza
+
+Dos botones —`Ver orden` y `Descargar`— en la fila de una recepción **ya
+cerrada**, que traen el PDF oficial de Odoo por
+`/api/despacho/recepciones/[id]/pdf`.
+[Spec](superpowers/specs/2026-12-01-despacho-ver-y-bajar-la-orden-design.md) ·
+[plan](superpowers/plans/2026-12-01-despacho-ver-y-bajar-la-orden.md).
+
+Tres cosas que no se deducen del código:
+
+- **El id de la orden sale de la fila y nunca de la URL**, y eso *es* la
+  autorización. La ruta gemela de Compras recibe `?orden=…` y tiene que
+  comprobar que esa orden sea de ese requerimiento, porque un RI puede tener
+  varias; una recepción tiene una sola, así que sin número en la URL no hay
+  número que cambiar. Alcanza con acceso de **lectura**: bajar un papel que ya
+  existe no cambia nada de ningún lado.
+- **La pestaña de «Ver» se abre en el clic, antes del `await`.** Medido el
+  01/12/2026: Odoo tarda **8,2 s** en renderizar la `P02619` (41 KB), y para
+  cuando vuelve, el navegador ya no considera que haya un gesto del usuario
+  detrás — un `window.open` de ahí en adelante queda bloqueado. Por lo mismo el
+  object URL **no se revoca en el acto**: la pestaña todavía lo está cargando.
+- **Los botones no aparecen mientras el camión se pesa.** La pantalla tiene un
+  solo botón por fila, el del próximo paso, y ése es su criterio; éstos salen
+  cuando ya no hay próximo paso. Una recepción que se cerró y falló en Odoo
+  queda sin orden, así que tampoco los muestra — y la ruta, si se la pide a
+  mano, contesta 404 diciendo que todavía no hay orden.
+
 ## Cómo está armado
 
 | | |
@@ -274,7 +301,7 @@ cierra igual —la orden se crea— pero queda con `sheets_pendiente`.
 | Movimientos diarios (la pantalla de la balanza) | `app/(app)/despacho` |
 | Histórico e indicadores | `app/(app)/despacho/ordenes` |
 | Clasificar el catálogo | `app/(app)/despacho/productos` |
-| Rutas | `app/api/despacho/{ordenes,ordenes/[id],remitos,productos,importar,recepciones,recepciones/[id]}` |
+| Rutas | `app/api/despacho/{ordenes,ordenes/[id],remitos,productos,importar,recepciones,recepciones/[id],recepciones/[id]/pdf}` |
 | Importador del histórico (script) | `scripts/importar-despacho.mts` |
 | Comparar planilla contra base | `scripts/comparar-despacho.mts` |
 | Diagnóstico de punta a punta | `scripts/probar-despacho.mts` |
