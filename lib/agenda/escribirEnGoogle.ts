@@ -29,19 +29,26 @@ export interface FilaParaGoogle {
   ot_id: string | null;
   /**
    * El último día de la ventana de una OT, o `null` si es de un solo día.
-   * **Opcional a propósito, y `undefined` no es `null`**: `null` es «no se
-   * repite» y se manda como tal (`recurrence: []`, que borra); `undefined` es
-   * «esta fila no trae el dato».
    *
-   * **Y `undefined` no es igual de seguro en los dos verbos.** En un `PATCH` es
-   * «no la toques»; en un `PUT` sería «no hay» y le sacaría la repetición a un
-   * evento que la tiene. Por eso `restaurar` —por donde pasan todos los `PUT`—
-   * **relee la repetición de Google** cuando la fila no trae ventana, igual que
-   * con los invitados. Cuando sí la trae, la de la fila es la verdad y le gana a
-   * la de Google. Un evento sin `ot_id` nunca recibe una ventana: conserva la que
-   * tenga.
+   * **Obligatorio, y por lo mismo que `ot_id`**: así `tsc` obliga a cada camino
+   * de escritura a decir cuál es, en vez de heredar un silencio. Se dejó
+   * opcional durante la construcción y el costo se cobró exactamente donde se
+   * temía —la cola de pendientes y el `destrabar` armaban su fila sin él, y
+   * nada lo señalaba—, porque el daño no es un error: es un evento de varios
+   * días que nace de uno solo, o una regla vieja que queda después de un
+   * recorte, sin pendiente, sin divergencia y sin que la sincronización lo
+   * repare.
+   *
+   * `null` es «no se repite» y se manda como tal (`recurrence: []`, que es como
+   * Google la borra). **`null` no es «no sé»**: quien no tenga el dato tiene que
+   * ir a buscarlo a la fila, no inventar un `null` que borra.
+   *
+   * Un evento sin `ot_id` nunca recibe una ventana —conserva la que tenga—, y
+   * ésa es la única forma en que el `PUT` de `restaurar` sigue llegando sin
+   * regla: ahí omitirla sería «no hay», así que relee la de Google antes de
+   * escribir, igual que con los invitados.
    */
-  repite_hasta?: string | null;
+  repite_hasta: string | null;
 }
 
 /**
@@ -63,14 +70,19 @@ export interface FilaParaGoogle {
  * - **Un evento sin `ot_id`** —el que carga una persona— no recibe ninguno de los
  *   dos campos nunca: conserva la repetición y el recordatorio que tenga.
  *
- * **Va dentro de `escribirEnGoogle` y no en cada llamador** porque por acá pasan
- * los tres caminos al `PUT`, y ahí omitir es «no hay»: ver la asimetría de
- * `invitados` en `lib/core/calendar.ts`.
+ * **La traducción vive acá y no en cada llamador** porque por acá pasan los tres
+ * caminos al `PUT`, y ahí omitir es «no hay»: ver la asimetría de `invitados` en
+ * `lib/core/calendar.ts`. **Pero el dato lo trae la fila, y eso no lo puede
+ * resolver esta función**: mientras `repite_hasta` fue opcional, tres caminos de
+ * escritura armaron su fila sin él y lo único que pasaba era que la regla no
+ * viajaba. Por eso hoy es obligatorio.
  */
 function conLaVentana(fila: FilaParaGoogle, evento: EventoParaGoogle): EventoParaGoogle {
-  // Sin dato de ventana, o un evento de persona: ni la regla ni el recordatorio
-  // viajan. `recurrence: []` borraría la repetición que alguien le puso a su
-  // propio evento desde Google, y la divergencia sólo mira borrado y movido.
+  // Un evento de persona no recibe ninguno de los dos campos: `recurrence: []`
+  // borraría la repetición que alguien le puso a su propio evento desde Google,
+  // y la divergencia sólo mira borrado y movido. La comparación con `undefined`
+  // es la red de abajo del tipo: una fila que llegara de un `select` sin la
+  // columna no se lee como «no se repite», que es lo que borraría la regla.
   if (fila.repite_hasta === undefined || fila.ot_id === null) return evento;
   let apariciones = 1;
   if (fila.repite_hasta !== null) {
@@ -250,9 +262,11 @@ export async function escribirEnGoogle(
  * reusan antes de escribir.
  *
  * **La repetición va por la misma guarda**: un `PUT` sin `recurrence` la borra, así
- * que si la fila no trae ventana (`repite_hasta` ausente, o un evento de persona)
- * se reusa la que Google ya tiene, leída en el mismo viaje que los invitados. Si la
- * fila trae ventana, la suya gana.
+ * que si el evento llega sin regla se reusa la que Google ya tiene, leída en el
+ * mismo viaje que los invitados. Si la fila trae ventana, la suya gana. Desde que
+ * `repite_hasta` es obligatorio se llega sin regla por dos caminos, los dos
+ * legítimos: **un evento de persona**, que nunca recibe ventana, y **una OT cuyo
+ * inicio no se puede leer**, donde `conLaVentana` se niega a traducirla.
  *
  * - Si Google **no conoce** el evento (`null`), no hay nada que perder y se sigue.
  * - Si la lectura **falla**, no se escribe a ciegas: queda pendiente con lo que

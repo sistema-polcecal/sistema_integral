@@ -125,7 +125,10 @@ export async function POST(request: Request) {
     // `ot_id: null` porque esta ruta es el alta a mano de la Agenda: no nace de
     // ninguna OT. Es lo que hace que acá Google **sí** le avise a los invitados
     // (`avisaALosInvitados`), al revés que en el evento de una OT.
-    { casilla: quien.casilla, google_event_id: null, inicio, fin, ot_id: null },
+    // `repite_hasta: null` porque la Agenda no deja armar un evento que se
+    // repita: la columna la escribe sólo la ventana de una OT. Con `ot_id` en
+    // null, además, `conLaVentana` no manda ni la regla ni el recordatorio.
+    { casilla: quien.casilla, google_event_id: null, inicio, fin, ot_id: null, repite_hasta: null },
     eventoParaGoogle(fila, invitados, quien.casilla)
   );
   const errorAlAnotar = await anotarEnLaFila(

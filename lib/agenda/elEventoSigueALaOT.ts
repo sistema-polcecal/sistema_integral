@@ -1068,7 +1068,10 @@ export async function borrarLosEventosDeLasOT(
 
     const { data, error } = await cliente
       .from("agenda_eventos")
-      .select("id, ot_id, casilla, google_event_id, inicio, fin")
+      // `repite_hasta` no viaja a Google en un borrado —no hay cuerpo que
+      // mandar—, pero se pide igual: la fila lo tiene, y escribir acá un `null`
+      // para contentar al tipo sería dejar dicho que el evento no se repite.
+      .select("id, ot_id, casilla, google_event_id, inicio, fin, repite_hasta")
       .in("ot_id", lote);
     if (error) {
       for (const id of lote) {
@@ -1079,6 +1082,7 @@ export async function borrarLosEventosDeLasOT(
 
     for (const ev of (data ?? []) as {
       id: string; ot_id: string; casilla: string; google_event_id: string | null; inicio: string; fin: string;
+      repite_hasta: string | null;
     }[]) {
       // Las OT del lote sin evento no cuestan nada y se borran igual; la que
       // tiene evento y no alcanza el tiempo se queda.
@@ -1093,6 +1097,7 @@ export async function borrarLosEventosDeLasOT(
         inicio: ev.inicio,
         fin: ev.fin,
         ot_id: ev.ot_id,
+        repite_hasta: ev.repite_hasta,
       });
       // El primero que deja el presupuesto agotado es quien se lo comió: sea porque
       // falló o porque salió bien pero lento, es el que hay que ir a mirar.

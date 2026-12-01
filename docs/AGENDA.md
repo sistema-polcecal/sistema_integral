@@ -881,9 +881,15 @@ final.
   `overrides` de la copia del organizador. **Un evento sin `ot_id`, el que carga una
   persona, nunca recibe ninguno de los dos campos.**
 - **`recurrence` y `reminders` omitidos son «no los toques» en un `PATCH` y «no hay» en un
-  `PUT`**, y `escribirEnGoogle` llega al `PUT` por tres caminos normales. Por eso ambos
-  viajan desde adentro de esa función y no desde cada llamador: un reintento de la cola que
-  no llevara la regla le sacaría la repetición al evento sin error y sin aviso.
+  `PUT`**, y `escribirEnGoogle` llega al `PUT` por tres caminos normales. Por eso ambos se
+  arman desde adentro de esa función y no en cada llamador. **Pero el dato lo trae la fila,
+  y eso la función no lo puede resolver**: mientras `repite_hasta` fue opcional en
+  `FilaParaGoogle`, la cola de pendientes y el `destrabar` armaron la suya sin él y lo
+  único que pasaba era que la regla no viajaba —sin error, sin pendiente y sin divergencia,
+  que mira sólo inicio y fin—. Hoy el campo es **obligatorio**, así que el próximo camino
+  de escritura que lo omita no compila. Las dos formas legítimas de llegar al `PUT` sin
+  regla son el evento de una persona, que nunca recibe ventana, y una OT cuyo inicio no se
+  puede leer; en las dos se relee la de Google antes de escribir.
 - **Los dos filtros que lo habrían hecho desaparecer desde el día 2** miraban el `fin` de la
   fila, que con una repetición es el del primer día: `traerEventos` (el evento se caía de
   `/agenda` al día siguiente, vivo en cinco calendarios) y `revisarLaCasilla` (dejaba de
