@@ -11,6 +11,7 @@ import {
   netoDeLaRecepcion,
   proximoPaso,
 } from "@/lib/despacho/recepcion";
+import { nombreDeLaCabecera } from "@/lib/core/descarga";
 import type { FilaDeRecepcion, ProveedorParaElAlta } from "./page";
 import Select from "@/components/Select";
 
@@ -45,6 +46,7 @@ export default function RecepcionesClient({
   const [avisos, setAvisos] = useState<string[]>([]);
   const [ordenReciente, setOrdenReciente] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState<string | null>(null);
+  const [pdf, setPdf] = useState<{ id: string; que: "ver" | "bajar" } | null>(null);
   const [pesando, setPesando] = useState<{ id: string; campo: "peso_bruto_kg" | "peso_tara_kg" } | null>(null);
   const [peso, setPeso] = useState("");
   const [creando, setCreando] = useState(false);
@@ -78,6 +80,65 @@ export default function RecepcionesClient({
       setPesando(null);
       setPeso("");
       router.refresh();
+    }
+  }
+
+  /**
+   * El papel de la orden: verlo o guardarlo.
+   *
+   * Va por `fetch` y no por un `<a href>` porque la ruta contesta **JSON**
+   * cuando Odoo falla: con un enlace común, un fallo abriría una pestaña con
+   * `{"error":…}` en vez de decirlo acá, que es donde se apretó el botón.
+   *
+   * **La pestaña de «ver» se abre en el clic, antes del `await`.** Odoo tarda
+   * unos ocho segundos en renderizar el PDF, y para cuando vuelve el navegador
+   * ya no considera que haya un gesto del usuario detrás: un `window.open`
+   * de ahí en adelante lo bloquea el bloqueador de ventanas. Si el pedido
+   * falla, esa pestaña se cierra.
+   *
+   * El nombre del archivo lo pone Odoo —`Orden de compra - P02619.pdf`— y sale
+   * de la cabecera, no se arma acá.
+   */
+  async function abrirPdf(id: string, que: "ver" | "bajar", odooNombre: string | null) {
+    const pestana = que === "ver" ? window.open("", "_blank") : null;
+    setPdf({ id, que });
+    setError("");
+    setAvisos([]);
+
+    let url: string | null = null;
+    try {
+      const res = await fetch(`/api/despacho/recepciones/${id}/pdf`);
+
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        setError(json.error ?? "No se pudo traer el PDF de la orden.");
+        pestana?.close();
+        return;
+      }
+
+      const nombre = nombreDeLaCabecera(res.headers.get("Content-Disposition"));
+      url = URL.createObjectURL(await res.blob());
+
+      if (pestana) {
+        pestana.location.href = url;
+      } else {
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = nombre ?? `${odooNombre ?? "orden"}.pdf`;
+        a.click();
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      pestana?.close();
+    } finally {
+      /*
+       * El object URL no se libera en el acto cuando se abrió una pestaña: la
+       * pestaña todavía lo está cargando y revocarlo la deja en blanco. Se
+       * libera un rato después, que es lo que hace la diferencia entre ver el
+       * PDF y ver una pestaña vacía.
+       */
+      if (url) setTimeout(() => URL.revokeObjectURL(url as string), 60_000);
+      setPdf(null);
     }
   }
 
@@ -198,6 +259,39 @@ export default function RecepcionesClient({
                       <div className="mt-1 text-xs text-red-700">{neto.problema}</div>
                     )}
                   </div>
+
+                  {/*
+                    * El papel, sólo cuando ya no hay próximo paso. Esta
+                    * pantalla tiene **un solo botón por fila** mientras el
+                    * camión se pesa, y eso no cambia: con un camión esperando,
+                    * tres botones son tres oportunidades de apretar el que no
+                    * es. Una recepción cerrada ya no tiene próximo paso, así
+                    * que acá no le quitan el lugar a nada.
+                    */}
+                  {!paso && recepcion.odoo_purchase_order_id && (
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() =>
+                          abrirPdf(recepcion.id, "ver", recepcion.odoo_purchase_name)
+                        }
+                        disabled={pdf?.id === recepcion.id}
+                        className="btn-secondary disabled:opacity-50"
+                      >
+                        {pdf?.id === recepcion.id && pdf.que === "ver" ? "Generando…" : "Ver orden"}
+                      </button>
+                      <button
+                        onClick={() =>
+                          abrirPdf(recepcion.id, "bajar", recepcion.odoo_purchase_name)
+                        }
+                        disabled={pdf?.id === recepcion.id}
+                        className="btn-secondary disabled:opacity-50"
+                      >
+                        {pdf?.id === recepcion.id && pdf.que === "bajar"
+                          ? "Generando…"
+                          : "Descargar"}
+                      </button>
+                    </div>
+                  )}
 
                   {puedeEditar && paso && (
                     <button
