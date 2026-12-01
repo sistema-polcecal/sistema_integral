@@ -15,6 +15,25 @@
  * dividido los litros que Taller Vial registró en ese período (el precio
  * implícito, no el de una entrega puntual).
  *
+ * ## El número que esto devolvía estaba inflado hasta el 01/12/2026
+ *
+ * Dos cosas, las dos silenciosas, arregladas ese día y explicadas con sus
+ * mediciones en [repartoAnalitico.ts](./repartoAnalitico.ts): las notas de
+ * crédito **sumaban** en vez de restar —Odoo las guarda con `price_subtotal`
+ * positivo— y una clave de distribución con coma daba `NaN` y no contaba para
+ * nadie. Como muestra, en las seis cuentas de mantenimiento y sobre doce meses
+ * las notas de crédito valían $22,4 M de $419 M, y el error era el doble de eso
+ * porque la factura original también estaba: cerca del 10 %.
+ *
+ * Y leía con `limite: 3000` sobre un período entero. Eso no mordía porque
+ * Destape pide de a un mes (~610 líneas), pero pedirle un año eran 7.345 y
+ * Odoo devuelve 3.000 sin avisar. Ahora usa `buscarLeerTodo`.
+ *
+ * **Lo que no cambió, a propósito: el alcance de cuentas.** Esto lee *todo* lo
+ * imputado a la analítica del equipo, no las seis cuentas de mantenimiento,
+ * porque el $/h de Destape quiere el costo entero de la máquina. El costo por
+ * máquina de Mantenimiento es otra función, en otro archivo.
+ *
  * `gastoAnaliticoDeEquipos` pide TODOS los equipos del mes de una sola vez
  * — antes era una consulta a cuentas analíticas y otra a líneas de factura
  * POR equipo, y con varios equipos por mes la página de Destape tardaba
@@ -22,8 +41,9 @@
  * Con esto son 4 llamadas a Odoo en total, no 4 por equipo.
  */
 
-import { buscarLeer, empresasDeOdoo } from "./client";
+import { buscarLeer, buscarLeerTodo, empresasDeOdoo, idDeRelacion, type Many2One } from "./client";
 import { leerCuentasAnaliticas } from "./catalogoContable";
+import { repartirEntreMaquinas, type LineaImputable } from "./repartoAnalitico";
 import { analiticaDelEquipo, type AnaliticaDeOdoo } from "@/lib/facturacion/analiticaDelEquipo";
 
 /** Sólo lo efectivamente contabilizado — un borrador no es un gasto real. */
@@ -40,6 +60,29 @@ function dominioBase(desde: string, hasta: string): unknown[] {
 interface LineaConAnalitica {
   price_subtotal: number;
   analytic_distribution: Record<string, number> | false;
+  move_id: Many2One;
+}
+
+/**
+ * Lo facturado a cada equipo, ya con el signo y el reparto resueltos.
+ *
+ * Está separado de la lectura para poder probarlo: hasta el 01/12/2026 esta
+ * cuenta sumaba las notas de crédito en vez de restarlas y perdía las claves
+ * con coma, y ninguna de las dos cosas rompía nada — que es lo que las hacía
+ * caras. El porqué medido de las dos está en
+ * [repartoAnalitico.ts](./repartoAnalitico.ts).
+ */
+export function sumarGastoPorEquipo(
+  lineas: LineaImputable[],
+  codigoPorAnalyticId: Map<number, string>
+): Record<string, number> {
+  const total: Record<string, number> = {};
+  for (const linea of lineas) {
+    for (const { codigo, monto } of repartirEntreMaquinas(linea, codigoPorAnalyticId)) {
+      total[codigo] = (total[codigo] ?? 0) + monto;
+    }
+  }
+  return total;
 }
 
 export interface GastoDelEquipo {
@@ -82,22 +125,52 @@ export async function gastoAnaliticoDeEquipos(
 
   if (codigoDelAnalyticId.size === 0) return resultado;
 
-  const lineas = await buscarLeer<LineaConAnalitica>(
+  const lineas = await buscarLeerTodo<LineaConAnalitica>(
     "account.move.line",
     dominioBase(desde, hasta),
-    ["price_subtotal", "analytic_distribution"],
-    { limite: 3000 }
+    ["price_subtotal", "analytic_distribution", "move_id"]
   );
 
-  for (const l of lineas) {
-    if (!l.analytic_distribution) continue;
-    for (const [clave, porcentaje] of Object.entries(l.analytic_distribution)) {
-      const codigo = codigoDelAnalyticId.get(Number(clave));
-      if (codigo) resultado[codigo].gasto += l.price_subtotal * (porcentaje / 100);
-    }
+  const porEquipo = sumarGastoPorEquipo(
+    await conTipoDeComprobante(lineas),
+    codigoDelAnalyticId
+  );
+  for (const [codigo, gasto] of Object.entries(porEquipo)) {
+    if (resultado[codigo]) resultado[codigo].gasto = gasto;
   }
 
   return resultado;
+}
+
+/**
+ * Las mismas líneas, sabiendo si cada una es factura o nota de crédito.
+ *
+ * `account.move.line` no trae el `move_type`, así que hay que preguntárselo a
+ * los comprobantes — una sola consulta para todos, no una por línea: con el
+ * throttling de Odoo Online eso es la diferencia entre una pantalla que abre y
+ * una que no.
+ */
+async function conTipoDeComprobante(lineas: LineaConAnalitica[]): Promise<LineaImputable[]> {
+  const ids = [...new Set(lineas.map((l) => idDeRelacion(l.move_id)).filter((id): id is number => id !== null))];
+
+  const notasDeCredito = new Set<number>();
+  if (ids.length) {
+    const comprobantes = await buscarLeerTodo<{ id: number }>(
+      "account.move",
+      [["id", "in", ids], ["move_type", "=", "in_refund"]],
+      ["id"]
+    );
+    for (const c of comprobantes) notasDeCredito.add(c.id);
+  }
+
+  return lineas.map((l) => {
+    const moveId = idDeRelacion(l.move_id);
+    return {
+      price_subtotal: l.price_subtotal,
+      analytic_distribution: l.analytic_distribution,
+      tipoDeComprobante: moveId !== null && notasDeCredito.has(moveId) ? "in_refund" : "in_invoice",
+    };
+  });
 }
 
 /**
