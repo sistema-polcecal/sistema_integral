@@ -203,6 +203,18 @@ describe("partirPorDia con un evento que se repite", () => {
     expect(p[0].repeticion).toBeNull();
   });
 
+  // Hoy es inalcanzable (la OT dura 90 min sobre un tope de 20:00); fija el
+  // recorte como lo buscado para que subir la duración o el tope salte acá.
+  it("un evento repetido que cruza la medianoche se recorta a las 24:00 en cada aparición", () => {
+    const p = partirPorDia(
+      [repetido("2026-12-02T23:00:00-03:00", "2026-12-03T01:00:00-03:00", "2026-12-05")],
+      DIAS
+    );
+    expect(p).toHaveLength(4);
+    expect(p.every((x) => x.desdeMin === 1380 && x.hastaMin === 1440)).toBe(true);
+    expect(p.every((x) => !x.vieneDeAntes && !x.sigueDespues)).toBe(true);
+  });
+
   it("pedir sólo un día de la repetición lo dibuja entero y dice cuál es", () => {
     const p = partirPorDia([ES()], ["2026-12-04"]);
     expect(p).toHaveLength(1);

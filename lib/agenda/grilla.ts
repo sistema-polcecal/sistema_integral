@@ -78,7 +78,15 @@ function minutosDe(hora: string): number {
  * Sale aunque sólo se pida uno de sus días. Ojo con el vecino: el corte por
  * medianoche **nunca corrió con datos reales** —ningún evento cruza las 00:00
  * en hora de Argentina; los diez que lo parecen son el tope de las 20:00 visto
- * en UTC—, así que esta rama lo estrena y lo defienden sólo los tests.
+ * en UTC—, así que esta rama lo estrena.
+ *
+ * **Un evento que se repite y además cruza la medianoche se recorta a las
+ * 24:00 en cada aparición, y es a propósito**: el sobrante de después de las
+ * 00:00 no se emite, porque pondría un pedazo sin número en un día que ya tiene
+ * su propia aparición numerada. Es inalcanzable hoy: `repite_hasta` lo escribe
+ * sólo la sincronización de OT, y una OT dura 90 minutos (`DURACION_OT_MINUTOS`)
+ * sobre un apilado topeado a las 20:00, así que su fin es a lo sumo 21:30. Si
+ * alguien sube esa duración o levanta el tope, lo avisa el test de recorte.
  *
  * Dos bordes que no son obvios:
  * - Un evento que termina **a las 00:00 en punto** de un día posterior termina
