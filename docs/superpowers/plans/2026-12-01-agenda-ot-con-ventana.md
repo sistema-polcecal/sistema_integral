@@ -34,7 +34,7 @@ Cinco entradas que el diseño implica y que ninguna tarea probaría sola:
 
 ---
 
-### Tarea 1: La migración y la ventana pura
+### Task 1: La migración y la ventana pura
 
 **Files:**
 - Create: `supabase/migrations/<timestamp>_agenda_evento_repite_hasta.sql` (con `npm run migracion "agenda evento repite hasta"`)
@@ -200,7 +200,7 @@ git commit -m "feat(agenda): la ventana de una OT, y la columna donde vive"
 
 ---
 
-### Tarea 2: El apilado mira todos los días de la ventana
+### Task 2: El apilado mira todos los días de la ventana
 
 **Files:**
 - Modify: `lib/agenda/apilado.ts`
@@ -272,7 +272,7 @@ git commit -m "feat(agenda): el hueco de una ventana tiene que estar libre todos
 
 ---
 
-### Tarea 3: Google sabe repetir, y callar el recordatorio
+### Task 3: Google sabe repetir, y callar el recordatorio
 
 **Files:**
 - Modify: `lib/core/calendar.ts`
@@ -339,7 +339,7 @@ git commit -m "feat(agenda): Google repite el evento de una OT y no avisa cada d
 
 ---
 
-### Tarea 4: La sincronización decide y escribe la ventana
+### Task 4: La sincronización decide y escribe la ventana
 
 **Files:**
 - Modify: `lib/agenda/elEventoSigueALaOT.ts`
@@ -441,7 +441,7 @@ git commit -m "feat(agenda): la sincronizacion reparte la ventana en los dias qu
 
 ---
 
-### Tarea 5: Las dos lecturas que lo harían desaparecer desde el día 2
+### Task 5: Las dos lecturas que lo harían desaparecer desde el día 2
 
 **Files:**
 - Modify: `lib/agenda/listar.ts`
@@ -497,7 +497,7 @@ git commit -m "fix(agenda): un evento repetido no se cae de la pantalla al dia s
 
 ---
 
-### Tarea 6: La grilla repite
+### Task 6: La grilla repite
 
 **Files:**
 - Modify: `lib/agenda/grilla.ts`
@@ -556,7 +556,7 @@ git commit -m "feat(agenda): la grilla dibuja la OT cada dia de su ventana"
 
 ---
 
-### Tarea 7: El evento nace con su ventana
+### Task 7: El evento nace con su ventana
 
 **Files:**
 - Modify: `lib/agenda/alNacerLaOT.ts`
@@ -597,7 +597,7 @@ git commit -m "feat(agenda): una OT con ventana nace repitiendose"
 
 ---
 
-### Tarea 8: Qué va a pasar la primera vez, y dónde queda escrito
+### Task 8: Qué va a pasar la primera vez, y dónde queda escrito
 
 **Files:**
 - Create: `scripts/que-eventos-se-repetirian.mts`
