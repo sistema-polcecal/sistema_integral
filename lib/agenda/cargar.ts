@@ -18,6 +18,12 @@ export interface EventoCargado {
   divergencia: Divergencia | null;
   divergencia_el: string | null;
   ot_id: string | null;
+  /**
+   * Hasta cuándo se repite, o `null` si es de un solo día. Lo necesita toda ruta
+   * que escriba en Google: `destrabar` llega al `PUT`, donde omitir la regla es
+   * «no hay» y resucitaría de un solo día un evento de varios.
+   */
+  repite_hasta: string | null;
   /** Los correos de los invitados, en minúscula. */
   invitados: string[];
 }
@@ -115,7 +121,7 @@ export async function cargarEvento(
   const { data: fila, error } = await supabase
     .from("agenda_eventos")
     .select(
-      "id, titulo, descripcion, lugar, inicio, fin, dueno_id, casilla, google_event_id, divergencia, divergencia_el, ot_id"
+      "id, titulo, descripcion, lugar, inicio, fin, dueno_id, casilla, google_event_id, divergencia, divergencia_el, ot_id, repite_hasta"
     )
     .eq("id", id)
     .maybeSingle();

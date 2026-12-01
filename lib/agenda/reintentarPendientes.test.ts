@@ -5,16 +5,36 @@ vi.mock("./escribirEnGoogle", async (original) => ({
   escribirEnGoogle: vi.fn(),
 }));
 
+// Para el único test que no se conforma con mirar lo que la cola le pasa a
+// `escribirEnGoogle`, sino que lo deja correr de verdad hasta Google: ver el
+// último describe.
+vi.mock("@/lib/core/calendar", () => ({
+  crearEvento: vi.fn(),
+  actualizarEvento: vi.fn(),
+  restaurarEvento: vi.fn(),
+  borrarEvento: vi.fn(),
+  leerEvento: vi.fn(),
+}));
+
+import { crearEvento, actualizarEvento } from "@/lib/core/calendar";
 import { escribirEnGoogle } from "./escribirEnGoogle";
 import { quePendientesReintentar, reintentarLosPendientes } from "./reintentarPendientes";
 import { baseEnMemoria, type Fila } from "./baseEnMemoria.testhelper";
 
 const AHORA = new Date("2026-11-03T05:00:00.000Z");
 const ANTES = "2026-11-02T14:00:00+00:00";
+const LA_OT = "11111111-1111-4111-8111-111111111111";
 
 function pendiente(id: string, extra: Fila = {}): Fila {
   return {
     id,
+    // Los dos campos que deciden qué le llega a Google: de quién es el evento
+    // (si avisa a los invitados) y hasta cuándo se repite. Van en el fixture
+    // porque la base en memoria **no proyecta** el `select`: devuelve la fila
+    // entera, así que lo que fija que el `select` los pida es el tipo
+    // `FilaParaGoogle`, no este test.
+    ot_id: null,
+    repite_hasta: null,
     titulo: `Evento ${id}`,
     descripcion: null,
     lugar: null,
@@ -226,5 +246,81 @@ describe("reintentarLosPendientes", () => {
   it("tira si no puede leer la cola", async () => {
     const base = baseEnMemoria({ agenda_eventos: [] }, { falla: { agenda_eventos: { select: "sin base" } } });
     await expect(reintentarLosPendientes(base.cliente, AHORA)).rejects.toThrow(/sin base/);
+  });
+});
+
+/**
+ * Acá el doble se corre y la cola habla con Google de verdad (sólo
+ * `@/lib/core/calendar` queda simulado). **Es a propósito**: los dos lados
+ * estaban bien por separado —la cola armaba su fila y `conLaVentana` traducía
+ * la ventana en RRULE— y lo roto era el empalme, que ninguno de los dos tests
+ * de a uno podía ver. Es la misma lección que el payload del push.
+ *
+ * Qué pasaba sin esto: el `crear` salía sin `recurrence` y la OT de varios días
+ * nacía de uno solo en los cinco calendarios; el `actualizar` dejaba la regla
+ * vieja, que después de un recorte es Google prometiendo trabajo ya hecho. Sin
+ * error, sin pendiente, sin divergencia y sin que la sincronización lo repare.
+ */
+describe("un pendiente de OT con ventana manda su recurrence", () => {
+  const EN_GOOGLE = {
+    id: "gx",
+    inicio: "2026-11-04T08:00:00-03:00",
+    fin: "2026-11-04T09:30:00-03:00",
+    cancelado: false,
+    titulo: "Evento",
+    invitados: [],
+  };
+  // El evento arranca el miércoles 04/11 y la ventana llega al sábado 07/11:
+  // cuatro apariciones, sin ningún domingo en medio.
+  const REGLA = ["RRULE:FREQ=DAILY;BYDAY=MO,TU,WE,TH,FR,SA;COUNT=4"];
+
+  async function conLaColaDeVerdad() {
+    const real = await vi.importActual<typeof import("./escribirEnGoogle")>("./escribirEnGoogle");
+    vi.mocked(escribirEnGoogle).mockImplementation(real.escribirEnGoogle);
+  }
+
+  const deUnaOTConVentana = (extra: Fila = {}) =>
+    pendiente("00000000-0000-0000-0000-000000000001", { ot_id: LA_OT, repite_hasta: "2026-11-07", ...extra });
+
+  it("sin id en Google, el POST lleva la regla y apaga el recordatorio del día", async () => {
+    await conLaColaDeVerdad();
+    const base = baseEnMemoria({ agenda_eventos: [deUnaOTConVentana()], agenda_invitados: [] });
+    vi.mocked(crearEvento).mockResolvedValue(EN_GOOGLE);
+
+    const r = await reintentarLosPendientes(base.cliente, AHORA);
+
+    expect(r.limpiados).toBe(1);
+    const enviado = vi.mocked(crearEvento).mock.calls[0][1];
+    expect(enviado.repeticion).toEqual(REGLA);
+    expect(enviado.recordatorioPropio).toBe(false);
+  });
+
+  it("con id, el PATCH también la lleva: omitirla ahí es «no la toques» y deja la regla vieja", async () => {
+    await conLaColaDeVerdad();
+    const base = baseEnMemoria({
+      agenda_eventos: [deUnaOTConVentana({ google_event_id: "gx" })],
+      agenda_invitados: [],
+    });
+    vi.mocked(actualizarEvento).mockResolvedValue(EN_GOOGLE);
+
+    await reintentarLosPendientes(base.cliente, AHORA);
+
+    expect(vi.mocked(actualizarEvento).mock.calls[0][2].repeticion).toEqual(REGLA);
+  });
+
+  it("una OT que ya no se repite manda la regla vacía, que es como Google la borra", async () => {
+    // El otro lado del recorte: `null` no es «no sé», es «dejó de repetirse».
+    await conLaColaDeVerdad();
+    const base = baseEnMemoria({
+      agenda_eventos: [deUnaOTConVentana({ google_event_id: "gx", repite_hasta: null })],
+      agenda_invitados: [],
+    });
+    vi.mocked(actualizarEvento).mockResolvedValue(EN_GOOGLE);
+
+    await reintentarLosPendientes(base.cliente, AHORA);
+
+    const enviado = vi.mocked(actualizarEvento).mock.calls[0][2];
+    expect(enviado.repeticion).toBeNull();
+    expect(enviado.recordatorioPropio).toBe(true);
   });
 });

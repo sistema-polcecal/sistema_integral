@@ -69,6 +69,12 @@ export async function POST(
       // ruta sí escribe eventos de OT. Sin esto, resucitar uno le mandaría la
       // invitación de nuevo a las cuatro casillas.
       ot_id: actual.ot_id,
+      // Y por el mismo motivo la ventana: un `borrado` se resuelve con `PUT`, y
+      // ahí omitir la regla es «no hay». Sin esto, `restaurar` la releía de
+      // Google —que es donde su copia es **menos** confiable, porque el evento
+      // está cancelado—, y si no la devolvía, el evento de veintiún días
+      // resucitaba de uno solo, sin error y sin pendiente.
+      repite_hasta: actual.repite_hasta,
     },
     eventoParaGoogle(actual, actual.invitados, actual.casilla)
   );
