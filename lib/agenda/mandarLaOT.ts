@@ -6,10 +6,11 @@ import { traerTodo } from "@/lib/core/paginado";
 import { hoyEnArgentina } from "@/lib/core/fechas";
 import {
   INVITADOS_DE_UNA_OT, advertenciaDeReenviarDivergido, datosDeLaOT, faltaConfirmarElPisado,
-  fechaParaElCalendario, horarioDeLaOT, problemasDeMandarLaOT, problemasDelEvento,
+  diasDeAparicion, fechaParaElCalendario, horarioDeLaOT, problemasDeMandarLaOT, problemasDelEvento,
+  DIAS_DE_VENTANA_CREIBLE, ventanaDelEvento,
 } from "./evento";
-import { AVISO_DE_TOPE, claveDelHueco, horarioApilado } from "./apilado";
-import { AVISO_DE_BORRADO } from "./elEventoSigueALaOT";
+import { AVISO_DE_TOPE, claveDelHueco, horarioDeLaVentana } from "./apilado";
+import { AVISO_DE_BORRADO, fechaDelEvento } from "./elEventoSigueALaOT";
 import { esCandidataAlCalendario } from "./candidata";
 import { aInstanteISO, eventoParaGoogle, invitadosLimpios } from "./pedido";
 import {
@@ -118,51 +119,65 @@ const mal = (estado: 400 | 404 | 409 | 500, error: string): ResultadoDeMandar =>
 interface EventoDelDia {
   ot_id: string | null;
   turno: string | null;
+  inicio: string;
+  repite_hasta: string | null;
   ordenes_trabajo:
     | { especialidad: string | null }
     | { especialidad: string | null }[]
     | null;
 }
 
+/** Corre una fecha `AAAA-MM-DD` `n` días: la única aritmética de fechas de este archivo es contar días. */
+const sumarDias = (iso: string, n: number) =>
+  new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
 /**
- * Cuántos eventos de OT del mismo grupo ya hay ese día. **Quien barre no cuenta
- * por su cuenta ni adelanta nada**, deja que esta función haga la cuenta, que es
- * lo que evita dos criterios para lo mismo. Se exporta para que la corrida en
- * seco de `scripts/mandar-las-ot-futuras.mts` pregunte lo mismo que va a
- * preguntar la de verdad, y por eso no se reescribe allá. Y no hay nada que
- * adelantar: cada orden se escribe antes de contar la siguiente, así que la
- * base ya tiene la anterior (ver el encabezado de `barridoDeNuevas`).
+ * Cuántos eventos de OT del mismo grupo hay **en cada uno de los días** pedidos.
+ * Devuelve la pregunta ya armada —`(día) => cuántos`— para dársela tal cual a
+ * `horarioDeLaVentana`. **Quien barre no cuenta por su cuenta ni adelanta
+ * nada**: deja que esta función haga la cuenta, que es lo que evita dos
+ * criterios para lo mismo. Y no hay nada que adelantar: cada orden se escribe
+ * antes de contar la siguiente, así que la base ya tiene la anterior (ver el
+ * encabezado de `barridoDeNuevas`).
+ *
+ * **Un evento que se repite ocupa su hueco en cada día de su ventana**, no sólo
+ * en el de su `inicio`: es exactamente la cuenta de `cuposDeLasFilas` en
+ * `elEventoSigueALaOT`, y las dos tienen que dar lo mismo. Si ésta contara sólo
+ * el primer día, una OT que nace sobre un día intermedio de otra que ya se
+ * repite caería encima de ella, sin error y sin aviso.
  *
  * El grupo es el de `claveDelHueco` —día, especialidad **y turno**—, la misma
- * definición que usa el barrido de `elEventoSigueALaOT`. Con dos claves
- * distintas, el mismo evento recibía un hueco distinto según cuál de los dos
- * caminos lo tocó último.
+ * definición que usa el barrido. Se compara acá y armando la clave entera de los
+ * dos lados, porque `claveDelHueco` normaliza la especialidad; y **el evento de
+ * la propia orden no cuenta**: al reenviarla se correría sola.
  *
- * El día se recorta del lado del servidor con el instante de su medianoche de
- * Argentina y el de la siguiente —Argentina no tiene horario de verano, así que
- * son 24 horas exactas—, para no traerse la tabla entera cada vez que nace una
- * orden. El grupo se compara acá y armando la clave entera de los dos lados,
- * porque `claveDelHueco` normaliza la especialidad; y **el evento de la propia
- * orden no cuenta**: al reenviarla se correría sola.
+ * Del lado del servidor se recorta por `inicio`: nada que arranque después del
+ * último día pedido, y nada que arranque más de `DIAS_DE_VENTANA_CREIBLE` días
+ * antes del primero, que es lo más que una ventana creíble puede alcanzar. Se
+ * necesita el borde de atrás porque un evento que ya se repite tiene su `inicio`
+ * en el primer día y no en el que se pregunta. Argentina no tiene horario de
+ * verano: la medianoche del día siguiente son 24 horas exactas.
  */
-export async function huecosOcupados(
+export async function huecosOcupadosPorDia(
   admin: SupabaseClient,
-  fecha: string,
+  dias: readonly string[],
   especialidad: string | null | undefined,
   turno: Turno,
   exceptoLaOrden: string
-): Promise<number> {
-  const clave = claveDelHueco(fecha, especialidad, turno);
-  const desde = aInstanteISO(`${fecha}T00:00:00`);
-  if (!desde) throw new Error(`La fecha «${fecha}» no se pudo convertir a un instante`);
-  const hasta = new Date(Date.parse(desde) + 24 * 60 * 60 * 1000).toISOString();
+): Promise<(dia: string) => number> {
+  if (dias.length === 0) return () => 0;
+  const primero = dias.reduce((a, d) => (d < a ? d : a));
+  const ultimo = dias.reduce((a, d) => (d > a ? d : a));
+  const desde = aInstanteISO(`${sumarDias(primero, -(DIAS_DE_VENTANA_CREIBLE + 1))}T00:00:00`);
+  const hasta = aInstanteISO(`${sumarDias(ultimo, 1)}T00:00:00`);
+  if (!desde || !hasta) throw new Error(`Las fechas «${primero}» y «${ultimo}» no se pudieron convertir a un instante`);
 
   const filas = await traerTodo<EventoDelDia>((d, h) =>
     admin
       .from("agenda_eventos")
       // La cadena va literal y en una sola pieza: partida con `+` pierde la
       // inferencia de tipos de Supabase.
-      .select("ot_id, turno, ordenes_trabajo!ot_id(especialidad)")
+      .select("ot_id, turno, inicio, repite_hasta, ordenes_trabajo!ot_id(especialidad)")
       .not("ot_id", "is", null)
       .gte("inicio", desde)
       .lt("inicio", hasta)
@@ -171,11 +186,33 @@ export async function huecosOcupados(
       .returns<EventoDelDia[]>()
   );
 
-  return filas.filter((f) => {
-    if (!f.ot_id || f.ot_id === exceptoLaOrden || !f.turno) return false;
+  const cupos = new Map<string, number>();
+  for (const f of filas) {
+    if (!f.ot_id || f.ot_id === exceptoLaOrden || !f.turno) continue;
+    const dia = fechaDelEvento(f.inicio);
+    if (!dia) continue;
     const orden = Array.isArray(f.ordenes_trabajo) ? f.ordenes_trabajo[0] : f.ordenes_trabajo;
-    return claveDelHueco(fecha, orden?.especialidad, f.turno) === clave;
-  }).length;
+    for (const d of diasDeAparicion(dia, f.repite_hasta ?? dia)) {
+      const k = claveDelHueco(d, orden?.especialidad, f.turno);
+      cupos.set(k, (cupos.get(k) ?? 0) + 1);
+    }
+  }
+  return (dia) => cupos.get(claveDelHueco(dia, especialidad, turno)) ?? 0;
+}
+
+/**
+ * Lo mismo para **un solo día**. Se exporta porque la corrida en seco de
+ * `scripts/mandar-las-ot-futuras.mts` pregunta lo mismo que va a preguntar la
+ * de verdad, y por eso no se reescribe allá.
+ */
+export async function huecosOcupados(
+  admin: SupabaseClient,
+  fecha: string,
+  especialidad: string | null | undefined,
+  turno: Turno,
+  exceptoLaOrden: string
+): Promise<number> {
+  return (await huecosOcupadosPorDia(admin, [fecha], especialidad, turno, exceptoLaOrden))(fecha);
 }
 
 export async function mandarLaOTAlCalendario(
@@ -192,7 +229,7 @@ export async function mandarLaOTAlCalendario(
     .from("ordenes_trabajo")
     // La cadena va literal y en una sola pieza: partida con `+` pierde la
     // inferencia de tipos de Supabase.
-    .select("id, ot_number, fecha_ejecucion, fecha_ejecucion_pendiente, fecha_cierre, estado, created_by, equipo_raw, equipo_code, sector_raw, especialidad, tipo, descripcion")
+    .select("id, ot_number, fecha_ejecucion, fecha_ejecucion_pendiente, fecha_fin, fecha_cierre, estado, created_by, equipo_raw, equipo_code, sector_raw, especialidad, tipo, descripcion")
     .eq("id", ordenId)
     .maybeSingle();
   if (errorDeOrden) return mal(500, `No se pudo leer la orden: ${errorDeOrden.message}`);
@@ -260,6 +297,15 @@ export async function mandarLaOTAlCalendario(
   const sinConfirmar = faltaConfirmarElPisado(actual?.divergencia, pedido.pisar);
   if (sinConfirmar) return { ok: false, estado: 409, error: sinConfirmar, requiereConfirmacion: true };
 
+  // ── La ventana ────────────────────────────────────────────────────────────
+  // Una OT cuyo trabajo dura varios días es **un solo evento que se repite**.
+  // Sólo `se-repite` escribe `repite_hasta`: una ventana que no se cree nace de
+  // un día, igual que en la sincronización (`laVentanaQueQueda`), que después le
+  // pone su aviso.
+  const ventana = ventanaDelEvento(orden);
+  const repiteHasta = ventana?.tipo === "se-repite" ? ventana.hasta : null;
+  const diasDelEvento = ventana?.tipo === "se-repite" ? diasDeAparicion(ventana.desde, ventana.hasta) : [fechaElegida];
+
   // ── El horario ────────────────────────────────────────────────────────────
   const turno = pedido.turno ?? TURNO_AUTOMATICO;
   let horario: { inicio: string; fin: string };
@@ -267,13 +313,14 @@ export async function mandarLaOTAlCalendario(
   if (pedido.turno !== null) {
     horario = horarioDeLaOT(fechaElegida, pedido.turno);
   } else {
-    let ocupados: number;
+    let ocupados: (dia: string) => number;
     try {
-      ocupados = await huecosOcupados(admin, fechaElegida, orden.especialidad, turno, ordenId);
+      ocupados = await huecosOcupadosPorDia(admin, diasDelEvento, orden.especialidad, turno, ordenId);
     } catch (e) {
       return mal(500, `No se pudo contar lo que ya hay en el calendario del ${fechaElegida}: ${(e as Error).message}`);
     }
-    const apilado = horarioApilado(fechaElegida, ocupados);
+    // La hora se elige una vez y tiene que estar libre en todos los días.
+    const apilado = horarioDeLaVentana(diasDelEvento, ocupados);
     if (!apilado) {
       // No debería pasar: `esCandidataAlCalendario` ya validó la fecha.
       return mal(500, `No se pudo calcular el horario del ${fechaElegida}: es un error del SdG, no de Google`);
@@ -295,7 +342,10 @@ export async function mandarLaOTAlCalendario(
   }
 
   const eventoId = actual?.id ?? crypto.randomUUID();
-  const fila = { id: eventoId, titulo: texto.titulo, descripcion: texto.descripcion, lugar: texto.lugar, inicio, fin };
+  const fila = {
+    id: eventoId, titulo: texto.titulo, descripcion: texto.descripcion, lugar: texto.lugar, inicio, fin,
+    repite_hasta: repiteHasta,
+  };
   const advertencias: string[] = [];
   if (topeado) advertencias.push(AVISO_DE_TOPE);
   // El tope va a `aviso` y **nunca a `google_pendiente`**: es algo que mirar, no
@@ -396,7 +446,10 @@ export async function mandarLaOTAlCalendario(
   // ── Google ────────────────────────────────────────────────────────────────
   const enGoogle = await escribirEnGoogle(
     "crear",
-    { casilla: dueno.casilla, google_event_id: actual?.google_event_id ?? null, inicio, fin, ot_id: ordenId },
+    {
+      casilla: dueno.casilla, google_event_id: actual?.google_event_id ?? null, inicio, fin, ot_id: ordenId,
+      repite_hasta: repiteHasta,
+    },
     eventoParaGoogle(fila, invitados, dueno.casilla)
   );
 
