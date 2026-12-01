@@ -51,34 +51,3 @@ export function cabeceraDeDescarga(nombre: string): string {
     nombre
   )}`;
 }
-
-/**
- * El nombre del archivo que viene en un `Content-Disposition`.
- *
- * Es la lectura de lo que escribe `cabeceraDeDescarga()`, y vive acá por eso:
- * las dos formas de la RFC 6266 son una sola decisión y se mantienen juntas.
- *
- * **Primero el `filename*` y después el `filename=`, y el orden no es
- * cosmético.** El de respaldo está transliterado a propósito —`cotización` se
- * escribe `cotizacion`—, así que leerlo primero devolvería un nombre sin
- * acentos aunque el bueno esté ahí al lado. Por eso quien baja un PDF de Odoo
- * —`Orden de compra - P02619.pdf`— obtiene el nombre tal cual lo puso Odoo y no
- * uno armado de este lado.
- *
- * Devuelve `null` cuando no hay cabecera o no trae ningún nombre: quien llama
- * decide con qué reemplazarlo, que es un dato que esta función no tiene.
- */
-export function nombreDeLaCabecera(cabecera: string | null): string | null {
-  if (!cabecera) return null;
-
-  const utf8 = /filename\*=UTF-8''([^;]+)/i.exec(cabecera)?.[1];
-  if (utf8) {
-    try {
-      return decodeURIComponent(utf8);
-    } catch {
-      // Un percent-encoding roto no vale más que el respaldo de abajo.
-    }
-  }
-
-  return /filename="([^"]*)"/i.exec(cabecera)?.[1] || null;
-}
