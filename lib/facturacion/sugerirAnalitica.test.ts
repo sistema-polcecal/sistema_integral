@@ -105,7 +105,9 @@ describe("la coincidencia exacta le gana a la de prefijo", () => {
       { id: 359, nombre: "PO-A1-03 - CINTA TRANSPORTADORA 0", empresa: 1 },
     ];
     const r = analiticaDelEquipo("PO-A1", hijas, 1);
-    expect(r.analitica).toBeNull();
+    // `EleccionDeAnalitica` es una unión: `candidatas` sólo existe en la rama
+    // que no eligió, así que hay que estrechar antes de mirarla.
+    if (r.analitica !== null) throw new Error("esperaba que no eligiera ninguna");
     expect(r.candidatas).toHaveLength(2);
   });
 
