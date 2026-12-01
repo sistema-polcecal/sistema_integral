@@ -139,8 +139,15 @@ describe("conColor", () => {
   });
 
   it("el verde va con gte y el amarillo con los dos bordes", () => {
-    expect(metodos(conColor(espia(), "verde", HOY))).toEqual(["gte"]);
-    expect(metodos(conColor(espia(), "amarillo", HOY))).toEqual(["gte", "lt"]);
+    // El espía se toma aparte y no de lo que devuelve `conColor`: lo que
+    // devuelve es un `Filtrable`, que no promete el `llamadas` del doble.
+    const verde = espia();
+    conColor(verde, "verde", HOY);
+    expect(metodos(verde)).toEqual(["gte"]);
+
+    const amarillo = espia();
+    conColor(amarillo, "amarillo", HOY);
+    expect(metodos(amarillo)).toEqual(["gte", "lt"]);
   });
 });
 
