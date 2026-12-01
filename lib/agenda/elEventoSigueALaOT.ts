@@ -2,9 +2,10 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Turno } from "@/lib/mantenimiento/programacion";
 import { traerTodo } from "@/lib/core/paginado";
 import {
-  elCierreQueAdelanta, horarioDeLaOT, instanteDe, laFechaQueMandaEnElEvento, laOTEstaCerrada, TURNOS_DEL_TALLER,
+  diasDeAparicion, elCierreQueAdelanta, horarioDeLaOT, instanteDe, laFechaQueMandaEnElEvento, laOTEstaCerrada,
+  TURNOS_DEL_TALLER, ventanaDelEvento, type Ventana,
 } from "./evento";
-import { AVISO_DE_TOPE, claveDelHueco, horarioApilado } from "./apilado";
+import { AVISO_DE_TOPE, claveDelHueco, horarioDeLaVentana } from "./apilado";
 import { leerEvento, type EventoParaGoogle } from "@/lib/core/calendar";
 import { aHoraDePared, aInstanteISO, eventoParaGoogle, idDeGoogleDe, invitadosLimpios } from "./pedido";
 import {
@@ -136,11 +137,19 @@ function arranqueDelTurno(turno: Turno): string {
  * no puede saber sola: lo cuenta `seguirALasOT`, que es la que leyó las filas.
  * En cero —el valor por defecto— el evento cae en la hora de su turno, que es
  * lo que hacía antes.
+ *
+ * **Con ventana**, `ocupados` puede ser una función que contesta por un día, y
+ * `ventana.dias` son los días en que el evento va a aparecer: la hora se elige
+ * una vez y tiene que estar libre en todos (`horarioDeLaVentana`). `ventana.cambio`
+ * dice que lo que cambió es la ventana y no el día: el evento ya está en su día
+ * y igual hay que escribirlo, porque una ventana nueva puede obligar a mover la
+ * hora sin que la fecha se haya tocado.
  */
 export function queHacerConElEvento(
   evento: { inicio: string; turno: Turno | null; divergencia: string | null },
   fechaNueva: string | null,
-  ocupados: number = 0
+  ocupados: number | ((dia: string) => number) = 0,
+  ventana?: { dias: readonly string[]; cambio: boolean }
 ): QueHacer {
   const actual = fechaDelEvento(evento.inicio);
   const dondeEsta = actual ? `el evento sigue en el ${actual}` : "el evento no se tocó";
@@ -168,7 +177,8 @@ export function queHacerConElEvento(
     };
   }
 
-  if (actual === fechaNueva) {
+  const mismoDia = actual === fechaNueva;
+  if (mismoDia && !ventana?.cambio) {
     return { accion: "no tocar", motivo: `El evento ya está en el ${fechaNueva}` };
   }
 
@@ -176,22 +186,30 @@ export function queHacerConElEvento(
     const que = evento.divergencia === "borrado" ? "lo borraron" : "lo movieron";
     return {
       accion: "no tocar",
-      motivo:
-        `La orden pasó al ${fechaNueva}, pero este evento divergió en Google (${que}) y no se pisa: ` +
-        `sigue en el ${actual}. Se destraba desde la Agenda.`,
+      motivo: mismoDia
+        ? `La ventana de la orden cambió, pero este evento divergió en Google (${que}) y no se pisa. Se destraba desde la Agenda.`
+        : `La orden pasó al ${fechaNueva}, pero este evento divergió en Google (${que}) y no se pisa: ` +
+          `sigue en el ${actual}. Se destraba desde la Agenda.`,
     };
   }
 
   if (!evento.turno || !(TURNOS_DEL_TALLER as string[]).includes(evento.turno)) {
     return {
       accion: "avisar",
-      motivo: `La orden pasó al ${fechaNueva} pero el evento no tiene un turno del taller, así que no se sabe a qué hora ponerlo.`,
+      motivo: mismoDia
+        ? `La ventana de la orden cambió pero el evento no tiene un turno del taller, así que no se sabe a qué hora ponerlo.`
+        : `La orden pasó al ${fechaNueva} pero el evento no tiene un turno del taller, así que no se sabe a qué hora ponerlo.`,
     };
   }
 
   // El horario sale del turno y no del que tenía el evento, y apilado sobre lo
-  // que ya hay en el día nuevo: ver el punto 4 del encabezado.
-  const apilado = horarioApilado(fechaNueva, ocupados, arranqueDelTurno(evento.turno));
+  // que ya hay en el día nuevo —en todos los de su ventana—: ver el punto 4 del
+  // encabezado.
+  const apilado = horarioDeLaVentana(
+    ventana?.dias ?? [fechaNueva],
+    typeof ocupados === "function" ? ocupados : () => ocupados,
+    arranqueDelTurno(evento.turno)
+  );
   // No debería pasar: la fecha ya se validó arriba y el arranque sale del turno.
   if (!apilado) return { accion: "mover", ...horarioDeLaOT(fechaNueva, evento.turno) };
   return {
@@ -211,9 +229,16 @@ export function queHacerConElEvento(
  * algo que dejó de ser cierto.
  */
 export interface Plan {
-  tipo: "mover" | "avisar" | "respetar" | "nada";
+  /** `recortar` no mueve el horario: sólo cambia hasta cuándo se repite (una OT que se cerró a mitad de su ventana). */
+  tipo: "mover" | "recortar" | "avisar" | "respetar" | "nada";
   mover: { inicio: string; fin: string } | null;
   aviso: string | null | undefined;
+  /**
+   * El último día de la ventana que hay que guardar en `repite_hasta`: `null` es
+   * «un solo día», y **`undefined` no toca la columna**. Sólo está cuando difiere
+   * de lo que la fila ya dice, que es lo que hace idempotente a la sincronización.
+   */
+  repiteHasta: string | null | undefined;
   /** Refrescar `divergencia_el`, para que la alerta que alguien ya dio por vista reaparezca. */
   volverAAlertar: boolean;
 }
@@ -223,15 +248,45 @@ export interface FilaDeEventoDeOT {
   turno: Turno | null;
   divergencia: string | null;
   aviso: string | null;
+  /** El último día en que el evento se repite según la fila, o `null`/ausente si es de un solo día. */
+  repite_hasta?: string | null;
   orden: {
     fecha_ejecucion: string | null;
     fecha_ejecucion_pendiente?: string | null;
+    fecha_fin?: string | null;
     fecha_cierre: string | null;
     estado?: string | null;
   };
 }
 
-const NADA: Plan = { tipo: "nada", mover: null, aviso: undefined, volverAAlertar: false };
+const NADA: Plan = { tipo: "nada", mover: null, aviso: undefined, repiteHasta: undefined, volverAAlertar: false };
+
+/**
+ * Cómo queda la ventana de una orden, ya resuelta: los días en que su evento
+ * tiene que aparecer, hasta cuándo se repite (`null` si es de un solo día) y la
+ * ventana no creíble, si la hay.
+ *
+ * **Una orden cerrada no repite nunca**: si se cerró antes de su inicio el
+ * evento vive en el día del cierre y `fecha_fin` no le habla. Y con `no-creible`
+ * los días son el primero solo: lo que no se cree no se repite.
+ */
+function laVentanaQueQueda(orden: FilaDeEventoDeOT["orden"]): {
+  dias: string[]; hasta: string | null; noCreible: Extract<Ventana, { tipo: "no-creible" }> | null;
+} | null {
+  const v = ventanaDelEvento(orden);
+  if (!v) return null;
+  if (v.tipo === "se-repite" && !laOTEstaCerrada(orden)) {
+    return { dias: diasDeAparicion(v.desde, v.hasta), hasta: v.hasta, noCreible: null };
+  }
+  return { dias: [v.desde], hasta: null, noCreible: v.tipo === "no-creible" && !laOTEstaCerrada(orden) ? v : null };
+}
+
+function avisoDeUnaVentanaNoCreible(v: { desde: string; hasta: string; dias: number }): string {
+  return (
+    `La orden va del ${v.desde} al ${v.hasta}, ${v.dias} días: es más de lo que se cree y parece un error ` +
+    `de carga, así que su evento no se repite. Hay que corregir la fecha de fin.`
+  );
+}
 
 /**
  * Convierte la decisión en lo que se escribe. Va aparte de `queHacerConElEvento`
@@ -245,7 +300,10 @@ const NADA: Plan = { tipo: "nada", mover: null, aviso: undefined, volverAAlertar
  * El texto lleva las dos fechas, así que una segunda postergación sí es otra
  * novedad y vuelve a alertar.
  */
-export function planDelEvento(fila: FilaDeEventoDeOT, ocupados: number = 0): Plan {
+export function planDelEvento(
+  fila: FilaDeEventoDeOT,
+  ocupados: number | ((dia: string) => number) = 0
+): Plan {
   // Cerrada: el evento pasado es el registro de lo que se planificó.
   //
   // **El predicado es `laOTEstaCerrada` de `evento.ts` y no se vuelve a escribir
@@ -261,6 +319,11 @@ export function planDelEvento(fila: FilaDeEventoDeOT, ocupados: number = 0): Pla
   if (laOTEstaCerrada(fila.orden)) {
     const cierre = elCierreQueAdelanta(fila.orden);
     if (cierre === null) {
+      // Una orden que se cierra a mitad de su ventana deja de repetirse ese día:
+      // el evento no se mueve, sólo se acorta. Nunca al revés —una cerrada no se
+      // convierte en repetida—, así que sólo cuenta si la fila ya repetía.
+      const recorte = repeticionRecortada(fila);
+      if (recorte !== undefined) return { ...NADA, tipo: "recortar", repiteHasta: recorte };
       // El cierre dejó de adelantarse (no que la orden dejó de estar cerrada):
       // si el aviso era el de «cierre no creíble», ya no es cierto y se limpia.
       return fila.aviso?.startsWith(AVISO_DE_CIERRE_NO_CREIBLE) ? { ...NADA, aviso: null } : NADA;
@@ -273,25 +336,34 @@ export function planDelEvento(fila: FilaDeEventoDeOT, ocupados: number = 0): Pla
       if (fila.aviso?.startsWith(AVISO_DE_BORRADO)) return NADA;
       const motivo = avisoDeUnCierreNoCreible(cierre);
       if (fila.aviso === motivo) return NADA;
-      return { tipo: "avisar", mover: null, aviso: motivo, volverAAlertar: false };
+      return { ...NADA, tipo: "avisar", aviso: motivo };
     }
   }
 
   const fechaDelDia = laFechaQueMandaEnElEvento(fila.orden);
-  const decision = queHacerConElEvento(fila, fechaDelDia, ocupados);
+  const ventana = laVentanaQueQueda(fila.orden);
+  // Lo que la orden dice contra lo que la fila guarda. `undefined` y `null` son
+  // lo mismo acá: una fila sin ventana es de un solo día.
+  const queda = ventana?.hasta ?? null;
+  const cambiaLaVentana = queda !== (fila.repite_hasta ?? null);
+  const decision = queHacerConElEvento(
+    fila, fechaDelDia, ocupados, ventana ? { dias: ventana.dias, cambio: cambiaLaVentana } : undefined
+  );
+  const repiteHasta = cambiaLaVentana ? queda : undefined;
 
   if (decision.accion === "mover") {
     return {
       tipo: "mover",
       mover: { inicio: decision.inicio, fin: decision.fin },
       aviso: avisoDeUnMovimiento(fila.aviso, Boolean(decision.topeado)),
+      repiteHasta,
       volverAAlertar: false,
     };
   }
 
   if (decision.accion === "avisar") {
     if (fila.aviso === decision.motivo) return NADA;
-    return { tipo: "avisar", mover: null, aviso: decision.motivo, volverAAlertar: false };
+    return { ...NADA, tipo: "avisar", aviso: decision.motivo };
   }
 
   // «No tocar» por divergencia: la orden y el evento están separados. Se
@@ -299,10 +371,37 @@ export function planDelEvento(fila: FilaDeEventoDeOT, ocupados: number = 0): Pla
   const separados = Boolean(fila.divergencia) && fechaDelEvento(fila.inicio) !== fechaDelDia;
   if (separados) {
     if (fila.aviso === decision.motivo) return NADA;
-    return { tipo: "respetar", mover: null, aviso: decision.motivo, volverAAlertar: true };
+    return { ...NADA, tipo: "respetar", aviso: decision.motivo, volverAAlertar: true };
+  }
+
+  // Una ventana que no se cree no se repite, y se dice. Va acá y no antes porque
+  // si el evento además tiene que mudarse de día, esa mudanza se hace igual (de
+  // un solo día) y esta frase aparece en la corrida siguiente, cuando ya no hay
+  // nada que mover. El aviso de un borrado fallido le gana, como a todos.
+  if (ventana?.noCreible) {
+    if (fila.aviso?.startsWith(AVISO_DE_BORRADO)) return NADA;
+    const motivo = avisoDeUnaVentanaNoCreible(ventana.noCreible);
+    if (fila.aviso === motivo) return NADA;
+    return { ...NADA, tipo: "avisar", aviso: motivo };
   }
 
   return limpiable(fila.aviso) ? { ...NADA, aviso: null } : NADA;
+}
+
+/**
+ * Hasta cuándo se repite ahora el evento de una orden cerrada que ya repetía, o
+ * `undefined` si no hay nada que acortar: la fila no repetía, el cierre cae
+ * después del último día de la ventana, o no se puede leer.
+ *
+ * Un cierre en el primer día o antes deja el evento de un solo día (`null`).
+ */
+function repeticionRecortada(fila: FilaDeEventoDeOT): string | null | undefined {
+  const hasta = fila.repite_hasta;
+  const cierre = fila.orden.fecha_cierre?.trim().slice(0, 10);
+  const desde = fechaDelEvento(fila.inicio);
+  if (!hasta || !cierre || !desde || !esFechaDelDia(cierre)) return undefined;
+  if (!(cierre < hasta)) return undefined;
+  return cierre > desde ? cierre : null;
 }
 
 /**
@@ -514,6 +613,7 @@ interface OrdenLeida {
   ot_number: number;
   fecha_ejecucion: string | null;
   fecha_ejecucion_pendiente: string | null;
+  fecha_fin: string | null;
   fecha_cierre: string | null;
   estado: string | null;
   especialidad: string | null;
@@ -531,6 +631,7 @@ interface FilaLeida {
   divergencia: string | null;
   aviso: string | null;
   turno: string | null;
+  repite_hasta: string | null;
   ot_id: string;
   ordenes_trabajo: OrdenLeida | OrdenLeida[] | null;
 }
@@ -567,9 +668,21 @@ function cuposDeLasFilas(filas: FilaLeida[]): Map<string, Set<string>> {
     const fecha = fechaDelEvento(f.inicio);
     const turno = turnoDelTaller(f.turno);
     if (!fecha || !turno) continue;
-    tomarElCupo(cupos, claveDelHueco(fecha, laOrdenDe(f)?.especialidad, turno), f.id);
+    // **Un evento que se repite ocupa su hueco en cada día de su ventana**, no
+    // sólo el primero: con una sola clave, una orden que nace o se mueve encima
+    // de un día intermedio cae sobre la que ya estaba. Es la misma cuenta que
+    // hace `huecosOcupados` al nacer una OT; si una cuenta de un modo y la otra
+    // de otro, el hueco depende de cuál tocó el evento último.
+    for (const dia of diasDeAparicion(fecha, f.repite_hasta ?? fecha)) {
+      tomarElCupo(cupos, claveDelHueco(dia, laOrdenDe(f)?.especialidad, turno), f.id);
+    }
   }
   return cupos;
+}
+
+/** Una copia de los cupos tal como están hoy, para que lo que se mueva en esta corrida no la toque. */
+function copiaDeLosCupos(cupos: Map<string, Set<string>>): Map<string, Set<string>> {
+  return new Map([...cupos].map(([clave, ids]) => [clave, new Set(ids)]));
 }
 
 /** Cuántos hay en ese grupo sin contar al evento `propio`. */
@@ -620,7 +733,7 @@ export async function seguirALasOT(
       cliente.from("agenda_eventos")
         // La cadena va literal y en una sola pieza: partida con `+` pierde la
         // inferencia de tipos de Supabase.
-        .select("id, titulo, descripcion, lugar, inicio, fin, casilla, google_event_id, divergencia, aviso, turno, ot_id, ordenes_trabajo!ot_id(ot_number, fecha_ejecucion, fecha_ejecucion_pendiente, fecha_cierre, estado, especialidad)")
+        .select("id, titulo, descripcion, lugar, inicio, fin, casilla, google_event_id, divergencia, aviso, turno, repite_hasta, ot_id, ordenes_trabajo!ot_id(ot_number, fecha_ejecucion, fecha_ejecucion_pendiente, fecha_fin, fecha_cierre, estado, especialidad)")
         .not("ot_id", "is", null)
         .order("id").range(desde, hasta).returns<FilaLeida[]>()
     );
@@ -631,6 +744,8 @@ export async function seguirALasOT(
 
   const marca = ahora.toISOString();
   const cupos = cuposDeLasFilas(filas);
+  // Cómo estaban los cupos antes de mover nada: ver `fuente` más abajo.
+  const cuposAlEmpezar = copiaDeLosCupos(cupos);
 
   for (const f of filas) {
     const orden = laOrdenDe(f);
@@ -646,15 +761,27 @@ export async function seguirALasOT(
       // evento se mudaría al del cierre y la orden caería encima de otra de su
       // especialidad, sin error y sin aviso.
       const fechaNueva = laFechaQueMandaEnElEvento(orden);
-      const destino = fechaNueva && turno ? claveDelHueco(fechaNueva, orden.especialidad, turno) : null;
+      // **Todos los días de su ventana**: la hora se elige una vez y tiene que
+      // estar libre en cada uno. Sin turno del taller no hay grupo y no hay cupos.
+      const dias = fechaNueva && turno ? (laVentanaQueQueda(orden)?.dias ?? [fechaNueva]) : [];
+      // **Un evento que no cambia de día cuenta contra los cupos de antes de la
+      // corrida**, y el que se muda, contra los de ahora. Si dos órdenes se
+      // cruzan y ninguna cambia de día, la primera esquiva a la segunda —que ya
+      // estaba ahí— y la segunda, si contara a la primera, la esquivaría a ella:
+      // las dos terminarían en el mismo lugar. Evitarse es cosa de uno solo.
+      const fuente = fechaNueva && fechaDelEvento(f.inicio) === fechaNueva ? cuposAlEmpezar : cupos;
+      const ocupados = (dia: string) =>
+        turno ? ocupadosEn(fuente, claveDelHueco(dia, orden.especialidad, turno), f.id) : 0;
 
       const plan = planDelEvento(
-        { inicio: f.inicio, turno, divergencia: f.divergencia, aviso: f.aviso, orden },
-        destino ? ocupadosEn(cupos, destino, f.id) : 0
+        { inicio: f.inicio, turno, divergencia: f.divergencia, aviso: f.aviso, repite_hasta: f.repite_hasta, orden },
+        ocupados
       );
       if (plan.tipo === "nada" && plan.aviso === undefined) continue;
 
-      if (plan.mover) {
+      // `recortar` no cambia la hora: la de la fila, tal cual, y sólo cambia cuándo termina de repetirse.
+      const horario = plan.mover ?? (plan.tipo === "recortar" ? horarioDeLaFila(f) : null);
+      if (horario) {
         // Sin tiempo no se empieza: la fila queda como estaba y la próxima
         // corrida lo mueve. Lo que cuesta es hablar con Google; lo demás es base.
         if (presupuesto.agotado()) {
@@ -663,7 +790,7 @@ export async function seguirALasOT(
         }
         const desde = reloj();
         const movidosAntes = r.movidos;
-        await moverElEvento(cliente, f, plan.mover, plan.aviso, marca, nombre, r);
+        await moverElEvento(cliente, f, horario, plan.aviso, plan.repiteHasta, marca, nombre, r);
         // El hueco queda tomado para los que vengan detrás en esta misma corrida:
         // una planilla que corre tres OT del 6 al 20 las pondría a las tres a la
         // misma hora. Sólo si la fila de verdad se movió —si el `update` falló, el
@@ -672,7 +799,9 @@ export async function seguirALasOT(
         // No se lo saca del grupo del día viejo: contarlo de más deja un hueco
         // libre en el medio, que la spec acepta; contarlo de menos encima dos
         // eventos, que es lo que esto evita.
-        if (destino && r.movidos > movidosAntes) tomarElCupo(cupos, destino, f.id);
+        if (r.movidos > movidosAntes) {
+          for (const dia of dias) tomarElCupo(cupos, claveDelHueco(dia, orden.especialidad, turno!), f.id);
+        }
         // El primero que deja el presupuesto agotado es quien se lo comió.
         if (r.seComioElTiempo === undefined && presupuesto.agotado()) {
           r.seComioElTiempo = quienSeComioElTiempo(nombre, "movimiento", reloj() - desde);
@@ -702,6 +831,13 @@ export async function seguirALasOT(
   return r;
 }
 
+/** El horario de la fila en hora de pared (sin desfase), para escribirlo sin cambiarlo. */
+function horarioDeLaFila(f: FilaLeida): { inicio: string; fin: string } | null {
+  const inicio = aHoraDePared(f.inicio);
+  const fin = aHoraDePared(f.fin);
+  return inicio && fin ? { inicio, fin } : null;
+}
+
 /**
  * La fila primero, después Google, después lo que Google dijo: el mismo orden
  * que la ruta de mandar una OT. El SdG es el dueño del dato, así que un fallo
@@ -720,6 +856,7 @@ async function moverElEvento(
   f: FilaLeida,
   nuevo: { inicio: string; fin: string },
   aviso: string | null | undefined,
+  repiteHasta: string | null | undefined,
   marca: string,
   nombre: string,
   r: LoQueSeguio
@@ -736,6 +873,10 @@ async function moverElEvento(
   const { error } = await cliente.from("agenda_eventos").update({
     inicio, fin,
     ...(aviso !== undefined ? { aviso } : {}),
+    // La ventana va en el mismo update que el horario, por la misma razón que el
+    // pendiente: una muerte entre los dos dejaría la fila diciendo una ventana y
+    // Google otra, sin que nada lo note.
+    ...(repiteHasta !== undefined ? { repite_hasta: repiteHasta } : {}),
     ...parPendiente(
       "El evento se movió en el SdG y todavía no se confirmó la escritura en Google: si este aviso sigue acá, no terminó",
       marca
@@ -812,7 +953,12 @@ async function moverElEvento(
   // con id, `actualizar` es el PATCH.
   const enGoogle = await escribirEnGoogle(
     f.google_event_id ? "actualizar" : "crear",
-    { casilla: f.casilla, google_event_id: f.google_event_id, inicio, fin, ot_id: f.ot_id },
+    {
+      casilla: f.casilla, google_event_id: f.google_event_id, inicio, fin, ot_id: f.ot_id,
+      // Sin cambio de ventana se manda la que la fila ya tiene: un `PUT` sin
+      // ella le sacaría la repetición a Google.
+      repite_hasta: repiteHasta !== undefined ? repiteHasta : f.repite_hasta,
+    },
     evento
   );
 
