@@ -12,6 +12,7 @@ import {
   proximoPaso,
 } from "@/lib/despacho/recepcion";
 import { nombreDeLaCabecera } from "@/lib/core/descarga";
+import { destinoDelPdf, sigueSiendoMio } from "@/lib/despacho/papelDeLaOrden";
 import type { FilaDeRecepcion, ProveedorParaElAlta } from "./page";
 import Select from "@/components/Select";
 
@@ -101,6 +102,16 @@ export default function RecepcionesClient({
    */
   async function abrirPdf(id: string, que: "ver" | "bajar", odooNombre: string | null) {
     const pestana = que === "ver" ? window.open("", "_blank") : null;
+
+    /*
+     * La pestaña nueva se lleva el foco y va a estar ocho segundos en blanco,
+     * así que dice qué está pasando. Una pantalla vacía es lo que hace que
+     * alguien la cierre, y cerrarla era quedarse sin nada.
+     */
+    pestana?.document.write(
+      "<title>Orden de compra</title><p style='font:16px system-ui;padding:24px'>Generando el PDF de la orden en Odoo…</p>"
+    );
+
     setPdf({ id, que });
     setError("");
     setAvisos([]);
@@ -119,7 +130,8 @@ export default function RecepcionesClient({
       const nombre = nombreDeLaCabecera(res.headers.get("Content-Disposition"));
       url = URL.createObjectURL(await res.blob());
 
-      if (pestana) {
+      const destino = destinoDelPdf(que, pestana);
+      if (destino.accion === "pestana" && pestana) {
         pestana.location.href = url;
       } else {
         const a = document.createElement("a");
@@ -127,6 +139,7 @@ export default function RecepcionesClient({
         a.download = nombre ?? `${odooNombre ?? "orden"}.pdf`;
         a.click();
       }
+      if (destino.aviso) setAvisos([destino.aviso]);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       pestana?.close();
@@ -138,7 +151,12 @@ export default function RecepcionesClient({
        * PDF y ver una pestaña vacía.
        */
       if (url) setTimeout(() => URL.revokeObjectURL(url as string), 60_000);
-      setPdf(null);
+      /*
+       * Sólo apago **mi** «Generando…». El estado es uno para toda la pantalla,
+       * así que un `setPdf(null)` a secas apagaba el de otra fila que todavía
+       * estaba corriendo, y quien mira lo lee como «no pasó nada».
+       */
+      setPdf((actual) => (sigueSiendoMio(actual, { id, que }) ? null : actual));
     }
   }
 
@@ -275,7 +293,7 @@ export default function RecepcionesClient({
                           abrirPdf(recepcion.id, "ver", recepcion.odoo_purchase_name)
                         }
                         disabled={pdf?.id === recepcion.id}
-                        className="btn-secondary disabled:opacity-50"
+                        className="btn-secondary"
                       >
                         {pdf?.id === recepcion.id && pdf.que === "ver" ? "Generando…" : "Ver orden"}
                       </button>
@@ -284,7 +302,7 @@ export default function RecepcionesClient({
                           abrirPdf(recepcion.id, "bajar", recepcion.odoo_purchase_name)
                         }
                         disabled={pdf?.id === recepcion.id}
-                        className="btn-secondary disabled:opacity-50"
+                        className="btn-secondary"
                       >
                         {pdf?.id === recepcion.id && pdf.que === "bajar"
                           ? "Generando…"
