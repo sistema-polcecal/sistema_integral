@@ -49,7 +49,6 @@ function ri(extra: Partial<RequerimientoParaOrden> = {}): RequerimientoParaOrden
     cantidad: 4,
     empresaId: "uuid-polcecal",
     pagaAmbas: false,
-    fechaNecesidad: null,
     // El caso normal es un proveedor identificado: sin CUIT el problema es
     // otro y tiene su propio tipo (`sin cuit`).
     proveedorCuit: "30711820279",
@@ -165,16 +164,21 @@ describe("una orden, una empresa", () => {
     expect(r.ordenes[0].vals.currency_id).toBe(1);
   });
 
-  it("la fecha de necesidad va en la línea, que es la que la exige", () => {
+  it("la línea lleva el momento de la generación, no la fecha de necesidad del RI", () => {
+    // Es la columna que el papel imprime como "Fecha de solicitud". Hasta el
+    // 01/12/2026 llevaba `fecha_necesidad` a medianoche UTC, así que la P02624
+    // salió diciendo "19/11/2026 21:00:00" — el día anterior, porque Odoo
+    // renderiza en hora de Argentina. Dos errores en uno: el día corrido y una
+    // fecha que contesta otra pregunta que la que el papel hace.
     const r = armarOrdenes(
-      ri({ fechaNecesidad: "2026-09-20" }),
+      ri(),
       cotizacion(),
       [POLCECAL],
       CONTEXTO
     );
     if (!r.ok) throw new Error("no armó");
 
-    expect(lineas(r.ordenes[0].vals)[0].date_planned).toBe("2026-09-20 00:00:00");
+    expect(lineas(r.ordenes[0].vals)[0].date_planned).toBe("2026-09-04 12:30:00");
     // La cabecera NO la lleva: en Odoo 17 se calcula desde las líneas.
     expect(r.ordenes[0].vals).not.toHaveProperty("date_planned");
   });
