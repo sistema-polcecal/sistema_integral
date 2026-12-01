@@ -52,8 +52,15 @@ describe("la analítica que le corresponde a un equipo", () => {
    * Los tres ambiguos que hay de verdad: en Odoo conviven `C1` del plan CANTERA
    * y `C1 - COMPRESOR 1` del plan COMPRESORES. Con el código solo no se sabe.
    */
-  it("con dos que empiezan igual no elige ninguna", () => {
-    const r = analiticaDelEquipo("C1", ANALITICAS, 1);
+  it("con dos que empiezan igual y ninguna exacta no elige ninguna", () => {
+    // `PO-A1` y no `C1`: desde el 01/12/2026 una analítica que se llama
+    // exactamente como el código gana, y `C1` existe a secas. Acá no hay
+    // exacta, así que sigue sin haber con qué elegir.
+    const hijas: AnaliticaDeOdoo[] = [
+      { id: 400, nombre: "PO-A1-01 - ACARREADOR DE PLACAS", empresa: 1 },
+      { id: 401, nombre: "PO-A1-02 - ROMPEDORA DE MANDIBULAS", empresa: 1 },
+    ];
+    const r = analiticaDelEquipo("PO-A1", hijas, 1);
     expect(r.analitica).toBeNull();
     expect(r.motivo).toContain("2 cuentas analíticas");
   });
@@ -71,6 +78,45 @@ describe("la analítica que le corresponde a un equipo", () => {
 
   it("un código que Odoo no conoce lo dice con esas palabras", () => {
     expect(analiticaDelEquipo("ZZ-99", ANALITICAS, 1).motivo).toContain("no tiene ninguna");
+  });
+});
+
+/*
+ * Medido el 01/12/2026 contra la copia de producción: con la regla de prefijo
+ * sola, 241 de los 269 equipos activos resuelven, 13 quedan ambiguos y 15 sin
+ * ninguna analítica. Haciendo ganar a la exacta, los medibles pasan a 244 —
+ * entran C1, C2 y C3, que tienen una analítica a secas en CANTERA además de la
+ * de COMPRESORES—. Los otros diez ambiguos no se arreglan así y no tienen que
+ * arreglarse: son códigos que son prefijo-con-guión de otro.
+ */
+describe("la coincidencia exacta le gana a la de prefijo", () => {
+  const c1Cantera: AnaliticaDeOdoo = { id: 99, nombre: "C1", empresa: 1 };
+  const c1Compresor: AnaliticaDeOdoo = { id: 161, nombre: "C1 - COMPRESOR 1", empresa: 1 };
+
+  it("elige la que se llama exactamente como el código", () => {
+    const r = analiticaDelEquipo("C1", [c1Cantera, c1Compresor], 1);
+    expect(r.analitica?.id).toBe(99);
+    expect(r.motivo).toBeNull();
+  });
+
+  it("PO-A1 sigue ambiguo: ninguna se llama exactamente así", () => {
+    const hijas: AnaliticaDeOdoo[] = [
+      { id: 361, nombre: "PO-A1-02 - ROMPEDORA DE MANDIBULAS", empresa: 1 },
+      { id: 359, nombre: "PO-A1-03 - CINTA TRANSPORTADORA 0", empresa: 1 },
+    ];
+    const r = analiticaDelEquipo("PO-A1", hijas, 1);
+    expect(r.analitica).toBeNull();
+    expect(r.candidatas).toHaveLength(2);
+  });
+
+  it("dos exactas en la misma empresa siguen siendo ambiguas", () => {
+    const r = analiticaDelEquipo("C1", [c1Cantera, { id: 251, nombre: "C1", empresa: 1 }], 1);
+    expect(r.analitica).toBeNull();
+  });
+
+  it("EM1 no se lleva a EM10", () => {
+    const r = analiticaDelEquipo("EM1", [{ id: 7, nombre: "EM10 - PALA", empresa: 1 }], 1);
+    expect(r.analitica).toBeNull();
   });
 });
 

@@ -9,15 +9,33 @@
  * mismo identificador de los dos lados, que es la diferencia entre emparejar y
  * adivinar.
  *
- * Medido sobre los 239 equipos activos: **236 resuelven a una sola analítica por
- * empresa**, ninguno se queda sin analítica, y 3 quedan ambiguos.
+ * Remedido el 01/12/2026 contra la copia de producción, y el número de antes
+ * —«239 equipos, 236 resuelven, 3 ambiguos, ninguno sin analítica»— había
+ * quedado viejo en las dos puntas: hoy son **269 equipos activos, 244 resuelven
+ * a una sola analítica por empresa, 10 quedan ambiguos y 15 no tienen ninguna
+ * analítica en ninguna empresa**.
  *
- * ## Los tres ambiguos, y por qué no se eligen
+ * ## La exacta gana, y eso rescata a C1, C2 y C3
  *
- * `C1`, `C2` y `C3`. En Odoo hay una analítica llamada `C1` en el plan CANTERA y
- * otra `C1 - COMPRESOR 1` en el plan COMPRESORES: dos cosas distintas que
- * empiezan igual. Con el código solo no se puede saber cuál, así que no se elige
- * ninguna.
+ * En Odoo hay una analítica llamada `C1` en el plan CANTERA y otra
+ * `C1 - COMPRESOR 1` en COMPRESORES. Hasta el 01/12/2026 las dos eran
+ * candidatas y no se elegía ninguna. Ahora, si una se llama **exactamente**
+ * como el código, es ésa — y los medibles pasaron de 241 a 244.
+ *
+ * ## Los diez que siguen ambiguos son un prefijo que se traga a los suyos
+ *
+ * `PO-A1`, `PO-A2`, `PO-A3`, `PO-B1`, `PO-C1`, `PO-D1`, `PY-A2`, `PY-B2`,
+ * `PY-C1` y `PY-D1`: cada uno es prefijo-con-guión de otros códigos del propio
+ * catálogo. Medido, **`PO-A1` matchea 46 analíticas** —todas las `PO-A1-NN`—,
+ * `PO-C1` veinte y `PY-D1` ocho, y ninguna se llama exactamente como el
+ * prefijo, así que no hay con qué elegir.
+ *
+ * Esto **no** es una lentitud ni un detalle: es la diferencia entre no medir
+ * diez máquinas y medirlas mal. Una regla que ante varias candidatas eligiera
+ * una le acreditaría a la planta la suma de sus propias máquinas, **y además**
+ * contaría cada máquina aparte. Medido el 01/12/2026 sobre doce meses, esa
+ * regla suelta daba 66 máquinas y $465,7 M donde la estricta da 117 y
+ * $419,1 M. Si alguien remide esto y le dan 66, es ese bug.
  *
  * ## El borde importa
  *
@@ -77,6 +95,17 @@ export function analiticaDelEquipo(
 
   const propias = nombradas.filter((a) => a.empresa === companyId);
   const elegibles = propias.length ? propias : nombradas.filter((a) => a.empresa === null);
+
+  /*
+   * La que se llama **exactamente** como el código gana.
+   *
+   * `C1` existe a secas en el plan CANTERA y además como `C1 - COMPRESOR 1` en
+   * COMPRESORES. Sin esto las dos son candidatas y no se elige ninguna, que es
+   * perder un equipo que Odoo nombra sin ninguna ambigüedad. Con dos exactas
+   * sigue sin haber con qué elegir, así que cae al camino de abajo.
+   */
+  const exactas = elegibles.filter((a) => normalizar(a.nombre) === codigo);
+  if (exactas.length === 1) return { analitica: exactas[0], motivo: null };
 
   if (elegibles.length === 1) return { analitica: elegibles[0], motivo: null };
 
