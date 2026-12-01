@@ -42,6 +42,23 @@ export interface OrdenDeTrabajo {
   fecha: string | null;
 }
 
+/**
+ * El primer año en que Odoo tiene la imputación analítica por máquina en las
+ * seis cuentas de mantenimiento. Medido el 01/12/2026: la primera línea con
+ * analítica es del **02/01/2025**, y 2024 tiene cinco líneas por $18.975, que
+ * es ruido y no un año de datos.
+ */
+export const MATERIALES_DESDE = "2025";
+
+/**
+ * Lo facturado a esta máquina por año, ya neto y ya resuelto desde Odoo.
+ *
+ * **`null` quiere decir «Odoo no contestó», y no es lo mismo que `{}`**, que es
+ * «Odoo contestó y no hay nada». Los dos terminan mostrando $0 y significan lo
+ * opuesto, así que el que los recibe tiene que poder distinguirlos.
+ */
+export type MaterialesPorAnio = Record<string, number> | null;
+
 export interface CostoDeUnAnio {
   anio: string;
   materiales: number;
@@ -57,9 +74,12 @@ export interface CostoDelEquipo {
   materiales: number;
   terceros: number;
   manoDeObra: number;
+  /** Desde qué año hay `materiales`. Antes de eso no hay dato, no hay cero. */
+  materialesDesde: string;
   /** Lo que no se pudo costear, para poder decirlo en vez de sumar cero. */
   huecos: {
-    riSinCosto: number;
+    /** Odoo no contestó: `materiales` no es 0, es desconocido. */
+    odooNoContesto: boolean;
     osSinCosto: number;
     otSinHoras: number;
     /** Horas de trabajos que hizo un contratista: no hay con qué costearlas. */
@@ -142,14 +162,14 @@ export function tarifaVigente(tarifas: TarifaHora[], fecha: string | null): numb
 }
 
 export function costoDelEquipo(
-  requerimientos: RequerimientoDeMaquina[],
+  materialesPorAnio: MaterialesPorAnio,
   ordenesServicio: OrdenDeServicio[],
   ordenesTrabajo: OrdenDeTrabajo[],
   tarifas: TarifaHora[]
 ): CostoDelEquipo {
   const porAnio = new Map<string, CostoDeUnAnio>();
   const huecos = {
-    riSinCosto: 0,
+    odooNoContesto: materialesPorAnio === null,
     osSinCosto: 0,
     otSinHoras: 0,
     horasDeContratista: 0,
@@ -163,14 +183,16 @@ export function costoDelEquipo(
     return y;
   };
 
-  for (const r of requerimientos) {
-    const monto = numero(r.costo_iva);
-    if (monto === null) {
-      huecos.riSinCosto++;
-      continue;
-    }
-    const anio = anioDe(r.fecha_pedido, r.fecha);
-    if (anio) fila(anio).materiales += monto;
+  /*
+   * Los años anteriores a `MATERIALES_DESDE` no se rellenan con nada. Odoo no
+   * tiene la imputación por máquina antes de esa fecha, y poner ahí el número
+   * viejo de Compras sería mezclar dos unidades —aquél era con IVA— y dos
+   * coberturas —9,5 % contra 85 %— en una misma columna: dos años seguidos que
+   * se leen como comparables y difieren por un factor de nueve.
+   */
+  for (const [anio, monto] of Object.entries(materialesPorAnio ?? {})) {
+    if (anio < MATERIALES_DESDE) continue;
+    fila(anio).materiales += numero(monto) ?? 0;
   }
 
   for (const os of ordenesServicio) {
@@ -220,6 +242,7 @@ export function costoDelEquipo(
     materiales: anios.reduce((a, y) => a + y.materiales, 0),
     terceros: anios.reduce((a, y) => a + y.terceros, 0),
     manoDeObra: anios.reduce((a, y) => a + y.manoDeObra, 0),
+    materialesDesde: MATERIALES_DESDE,
     huecos,
     horasHombre,
   };

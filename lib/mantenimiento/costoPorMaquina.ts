@@ -133,6 +133,31 @@ export function mesesDelPeriodo(desde: string, hasta: string): string[] {
   return meses;
 }
 
+/**
+ * Lo facturado a **una** máquina, agrupado por año.
+ *
+ * Es lo que la ficha de un equipo necesita, que no es la grilla: ahí el corte
+ * es el año y no el mes, porque las otras dos patas del costo —terceros y mano
+ * de obra— se llevan así desde antes.
+ */
+export function materialesPorAnioDe(
+  lineas: LineaConCuentaYFecha[],
+  codigoPorAnalyticId: Map<number, string>,
+  codigoDeEquipo: string
+): Record<string, number> {
+  const porAnio: Record<string, number> = {};
+
+  for (const linea of lineas) {
+    for (const { codigo, monto } of repartirEntreMaquinas(linea, codigoPorAnalyticId)) {
+      if (codigo !== codigoDeEquipo) continue;
+      const anio = String(linea.fecha).slice(0, 4);
+      porAnio[anio] = (porAnio[anio] ?? 0) + monto;
+    }
+  }
+
+  return porAnio;
+}
+
 export function armarGrilla(
   lineas: LineaConCuentaYFecha[],
   codigoPorAnalyticId: Map<number, string>,

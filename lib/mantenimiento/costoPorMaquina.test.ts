@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   armarGrilla,
   mesesDelPeriodo,
+  materialesPorAnioDe,
   CUENTAS_DE_MANTENIMIENTO,
   type LineaConCuentaYFecha,
 } from "./costoPorMaquina";
@@ -179,5 +180,38 @@ describe("la conciliación", () => {
     );
     const suma = g.filas.reduce((s, f) => s + f.total, 0);
     expect(suma).toBeCloseTo(g.conciliacion.aMaquina, 6);
+  });
+});
+
+describe("lo facturado a una máquina, por año", () => {
+  it("agrupa por el año de la fecha contable", () => {
+    const g = materialesPorAnioDe(
+      [linea("2026-09", 1000), linea("2025-03", 400), linea("2026-01", 100)],
+      mapa,
+      "EM3"
+    );
+    expect(g).toEqual({ "2026": 1100, "2025": 400 });
+  });
+
+  it("no cuenta lo de otra máquina", () => {
+    const g = materialesPorAnioDe(
+      [linea("2026-09", 1000), linea("2026-09", 900, REPUESTOS, { "500": 100 })],
+      mapa,
+      "EM3"
+    );
+    expect(g).toEqual({ "2026": 1000 });
+  });
+
+  it("una nota de crédito resta de su año", () => {
+    const g = materialesPorAnioDe(
+      [linea("2026-09", 1000), linea("2026-02", 300, REPUESTOS, { "148": 100 }, "in_refund")],
+      mapa,
+      "EM3"
+    );
+    expect(g).toEqual({ "2026": 700 });
+  });
+
+  it("sin nada devuelve un objeto vacío, que no es lo mismo que null", () => {
+    expect(materialesPorAnioDe([], mapa, "EM3")).toEqual({});
   });
 });

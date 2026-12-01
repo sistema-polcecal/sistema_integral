@@ -178,11 +178,27 @@ export default function CostoDelEquipo({
           </li>
         )}
 
-        {(huecos.riSinCosto > 0 || huecos.osSinCosto > 0 || huecos.otSinHoras > 0) && (
+        {huecos.odooNoContesto && (
+          <li>
+            <strong>No se pudo leer la contabilidad</strong>, así que los materiales
+            no están contados. No es que no se le haya comprado nada: es que no se
+            sabe.
+          </li>
+        )}
+
+        {!huecos.odooNoContesto && (
+          <li>
+            Los materiales salen de la contabilidad de Odoo y van{" "}
+            <strong>sin IVA</strong>, desde {costo.materialesDesde}: antes de ese año
+            la contabilidad no separa el gasto por máquina, así que esos años no
+            muestran materiales en vez de mostrar cero.
+          </li>
+        )}
+
+        {(huecos.osSinCosto > 0 || huecos.otSinHoras > 0) && (
           <li>
             Sin dato de costo:{" "}
             {[
-              huecos.riSinCosto > 0 && `${huecos.riSinCosto} requerimientos`,
               huecos.osSinCosto > 0 && `${huecos.osSinCosto} órdenes de servicio`,
               huecos.otSinHoras > 0 && `${huecos.otSinHoras} órdenes de trabajo sin horas`,
             ]
@@ -194,8 +210,9 @@ export default function CostoDelEquipo({
 
         {ubicaciones.length === 0 && (
           <li>
-            Ninguna ubicación de Compras apunta a esta máquina, así que no hay
-            materiales. Se enlaza desde{" "}
+            Ninguna ubicación de Compras apunta a esta máquina, así que no aparecen
+            sus requerimientos. <strong>Eso ya no afecta a los materiales</strong>,
+            que salen de la contabilidad. Se enlaza desde{" "}
             <Link href="/compras/ubicaciones" className="underline">
               Compras → Ubicaciones
             </Link>

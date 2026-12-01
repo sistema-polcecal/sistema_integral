@@ -98,14 +98,14 @@ describe("horas-hombre de una orden", () => {
 
 describe("el costo de una maquina, por anio", () => {
   it("sin nada cargado no inventa un cero", () => {
-    const c = costoDelEquipo([], [], [], TARIFAS);
+    const c = costoDelEquipo({}, [], [], TARIFAS);
     expect(c.anios).toEqual([]);
     expect(c.total).toBe(0);
   });
 
   it("suma las tres fuentes en el anio que corresponde", () => {
     const c = costoDelEquipo(
-      [{ costo_iva: 100000, fecha_pedido: "2026-05-01", fecha: null }],
+      { "2026": 100000 },
       [{ costo: 500000, fecha: "2026-06-01" }],
       [ot({ horas: 4, operario_1: "Lopez", operario_2: "Piparo", fecha_ejecucion: "2026-04-10" })],
       TARIFAS
@@ -124,14 +124,12 @@ describe("el costo de una maquina, por anio", () => {
 
   it("ordena del anio mas reciente al mas viejo", () => {
     const c = costoDelEquipo(
-      [
-        { costo_iva: 1, fecha_pedido: "2024-01-01", fecha: null },
-        { costo_iva: 2, fecha_pedido: "2026-01-01", fecha: null },
-        { costo_iva: 3, fecha_pedido: "2025-01-01", fecha: null },
-      ],
+      // Todos desde 2025: antes de eso Odoo no tiene imputacion por maquina,
+      // asi que un 2024 no probaria el orden, probaria el piso.
+      { "2025": 1, "2027": 2, "2026": 3 },
       [], [], TARIFAS
     );
-    expect(c.anios.map((a) => a.anio)).toEqual(["2026", "2025", "2024"]);
+    expect(c.anios.map((a) => a.anio)).toEqual(["2027", "2026", "2025"]);
   });
 
   /**
@@ -140,7 +138,7 @@ describe("el costo de una maquina, por anio", () => {
    */
   it("cuenta aparte lo que no se puede costear, en vez de sumar cero", () => {
     const c = costoDelEquipo(
-      [{ costo_iva: null, fecha_pedido: "2026-01-01", fecha: null }],
+      {},
       [{ costo: null, fecha: "2026-01-01" }],
       [
         ot({ horas: null, fecha_ejecucion: "2026-01-01" }),
@@ -151,7 +149,7 @@ describe("el costo de una maquina, por anio", () => {
     );
 
     expect(c.huecos).toEqual({
-      riSinCosto: 1,
+      odooNoContesto: false,
       osSinCosto: 1,
       otSinHoras: 1,
       horasDeContratista: 30,
@@ -162,7 +160,7 @@ describe("el costo de una maquina, por anio", () => {
 
   /** La hora se costea con la tarifa del dia en que se trabajo, no la de hoy. */
   it("cada anio usa la tarifa que regia entonces", () => {
-    const c = costoDelEquipo([], [], [
+    const c = costoDelEquipo({}, [], [
       ot({ horas: 1, operario_1: "Lopez", fecha_ejecucion: "2025-06-01" }),
       ot({ horas: 1, operario_1: "Lopez", fecha_ejecucion: "2026-06-01" }),
     ], TARIFAS);
@@ -176,7 +174,7 @@ describe("el costo de una maquina, por anio", () => {
    * fecha de ejecucion la que decide el anio y la tarifa.
    */
   it("imputa por la fecha de ejecucion, con cierre y alta como respaldo", () => {
-    const c = costoDelEquipo([], [], [
+    const c = costoDelEquipo({}, [], [
       ot({ horas: 1, operario_1: "Lopez", fecha_ejecucion: "2026-06-01", fecha: "2025-12-01" }),
       ot({ horas: 1, operario_1: "Lopez", fecha_cierre: "2026-07-01", fecha: "2025-12-01" }),
       ot({ horas: 1, operario_1: "Lopez", fecha: "2025-12-01" }),
@@ -187,12 +185,49 @@ describe("el costo de una maquina, por anio", () => {
   });
 
   it("sin ninguna tarifa cargada no se costea nada y las horas quedan anotadas", () => {
-    const c = costoDelEquipo([], [], [
+    const c = costoDelEquipo({}, [], [
       ot({ horas: 4, operario_1: "Lopez", operario_2: "Piparo", fecha_ejecucion: "2026-06-01" }),
     ], []);
 
     expect(c.manoDeObra).toBe(0);
     expect(c.huecos.horasSinTarifa).toBe(8);
     expect(c.horasHombre).toBe(0);
+  });
+});
+
+/*
+ * Desde el 01/12/2026 `materiales` ya no sale de los requerimientos de Compras
+ * sino de Odoo, y llega resuelto por anio. La razon esta medida: el enlace
+ * RI -> equipo pasa por `compras_ubicaciones` y solo 15 de 45 ubicaciones estan
+ * atadas a un equipo, asi que llegaban 197 de 2.078 requerimientos -el 9,5 %-,
+ * contra el 85 % de los repuestos que Odoo imputa a una maquina.
+ */
+describe("materiales sale de Odoo", () => {
+  it("sale de lo que le pasan, no de los RI", () => {
+    const c = costoDelEquipo({ "2026": 1000, "2025": 500 }, [], [], TARIFAS);
+    expect(c.materiales).toBe(1500);
+    expect(c.anios.find((a) => a.anio === "2026")?.materiales).toBe(1000);
+  });
+
+  it("no inventa anios anteriores a 2025", () => {
+    const c = costoDelEquipo({ "2026": 1000 }, [{ costo: 300, fecha: "2024-05-01" }], [], TARIFAS);
+    expect(c.anios.find((a) => a.anio === "2024")?.materiales).toBe(0);
+    expect(c.materialesDesde).toBe("2025");
+  });
+
+  it("si Odoo no contesto, se dice y no se cuenta como cero", () => {
+    const c = costoDelEquipo(null, [], [], TARIFAS);
+    expect(c.huecos.odooNoContesto).toBe(true);
+    expect(c.materiales).toBe(0);
+  });
+
+  /*
+   * Los dos terminan mostrando $0 y significan lo opuesto: uno es "no se le
+   * compro nada" y el otro "no sabemos".
+   */
+  it("Odoo contesto y no hay nada NO es lo mismo que Odoo caido", () => {
+    const c = costoDelEquipo({}, [], [], TARIFAS);
+    expect(c.huecos.odooNoContesto).toBe(false);
+    expect(c.materiales).toBe(0);
   });
 });

@@ -10,10 +10,15 @@ import { confiabilidadDeLaFicha } from "@/lib/mantenimiento/mtbfVista";
 import { rankingDeFallas, type OtConFalla } from "@/lib/mantenimiento/fallas";
 import {
   costoDelEquipo,
+  MATERIALES_DESDE,
+  type MaterialesPorAnio,
   type OrdenDeServicio,
   type OrdenDeTrabajo,
   type TarifaHora,
 } from "@/lib/mantenimiento/costoEquipo";
+import { leerGastoDeMantenimiento } from "@/lib/mantenimiento/gastoDeMantenimiento";
+import { materialesPorAnioDe } from "@/lib/mantenimiento/costoPorMaquina";
+import { hayCredencialesOdoo } from "@/lib/odoo/client";
 import type { RequerimientoDelEquipo } from "./CostoDelEquipo";
 
 export default async function EquipoPage({ params }: { params: Promise<{ id: string }> }) {
@@ -75,7 +80,7 @@ export default async function EquipoPage({ params }: { params: Promise<{ id: str
   const nivel = await nivelMantenimientoDe(supabase, user.id);
   const canEdit = nivel === "edicion" || nivel === "admin";
 
-  const costo = await costoDeLaMaquina(supabase, id, equipo.sector_id);
+  const costo = await costoDeLaMaquina(supabase, id, equipo.sector_id, equipo.code, equipo.name);
 
   return (
     <EquipoDetalle
@@ -105,7 +110,9 @@ export default async function EquipoPage({ params }: { params: Promise<{ id: str
 async function costoDeLaMaquina(
   supabase: Awaited<ReturnType<typeof createClient>>,
   equipoId: string,
-  sectorId: string | null
+  sectorId: string | null,
+  codigoDelEquipo: string | null,
+  nombreDelEquipo: string | null
 ) {
   const [{ data: ubicaciones }, { data: tarifas }, sectorConCompras] = await Promise.all([
     supabase.from("compras_ubicaciones").select("id").eq("equipo_id", equipoId),
@@ -144,9 +151,28 @@ async function costoDeLaMaquina(
 
   const tarifasCargadas = (tarifas ?? []) as TarifaHora[];
 
+  /*
+   * `materiales` sale de Odoo y ya no de los requerimientos de Compras.
+   *
+   * El enlace RI → equipo pasa por `compras_ubicaciones`, y sólo 15 de 45
+   * ubicaciones están atadas a un equipo: llegaban 197 de 2.078 requerimientos,
+   * el 9,5 %. Odoo imputa a una máquina el 85 % de los repuestos. Las otras dos
+   * patas no se tocan: la mano de obra propia no está en la contabilidad, y lo
+   * que se le paga a un tercero cae en `Servicios Contratados`, que no es una
+   * de las seis cuentas.
+   *
+   * Y se **reemplaza**, no se suma: un RI que termina en orden de compra
+   * termina siendo esa misma factura de Odoo, así que sumar las dos contaría el
+   * mismo repuesto dos veces. Por eso tampoco hay fallback al número viejo si
+   * Odoo no contesta: `null` dice «no sé», que es la verdad.
+   *
+   * `requerimientos` sigue leyéndose, para la lista de «sus compras».
+   */
+  const materialesPorAnio = await materialesDeOdoo(codigoDelEquipo, nombreDelEquipo);
+
   return {
     costo: costoDelEquipo(
-      requerimientos,
+      materialesPorAnio,
       (ordenesServicio ?? []) as OrdenDeServicio[],
       (ordenesTrabajo ?? []) as OrdenDeTrabajo[],
       tarifasCargadas
@@ -171,4 +197,33 @@ async function sectorTieneCompras(
 
   const fila = data?.[0] as { sectores?: { id: string; nombre: string; codigo: string | null } } | undefined;
   return fila?.sectores ?? null;
+}
+
+/**
+ * Lo que Odoo le facturó a esta máquina, por año, desde `MATERIALES_DESDE`.
+ *
+ * Devuelve `null` si no se pudo leer —sin credenciales, Odoo caído, el equipo
+ * sin código—, y la pantalla lo dice en vez de mostrar $0: un cero y un «no sé»
+ * se ven igual y significan lo opuesto.
+ */
+async function materialesDeOdoo(
+  codigo: string | null,
+  nombre: string | null
+): Promise<MaterialesPorAnio> {
+  if (!String(codigo ?? "").trim()) return null;
+  if (!hayCredencialesOdoo()) return null;
+
+  try {
+    const lectura = await leerGastoDeMantenimiento(
+      [{ codigo: String(codigo).trim(), nombre: String(nombre ?? codigo).trim() }],
+      `${MATERIALES_DESDE}-01-01`,
+      hoyEnArgentina()
+    );
+    if (lectura.noMedibles.length) return null;
+    return materialesPorAnioDe(lectura.lineas, lectura.codigoPorAnalyticId, String(codigo).trim());
+  } catch {
+    // Lo que dijo Odoo ya quedó en el log del servidor; acá lo que importa es
+    // no confundir "no se pudo leer" con "no hay nada".
+    return null;
+  }
 }
