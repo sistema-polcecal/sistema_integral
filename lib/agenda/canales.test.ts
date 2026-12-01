@@ -208,6 +208,35 @@ describe("revisarLaCasilla", () => {
     expect(leerEvento).toHaveBeenCalledWith(CASILLA, "g1");
   });
 
+  // El `fin` de la fila es el del primer día: la repetición vive en la RRULE. Sin
+  // mirar `repite_hasta`, un evento de varios días dejaba de vigilarse al día
+  // siguiente mientras seguía vivo en cinco calendarios.
+  it("un evento repetido se sigue revisando contra Google después de su primer día", async () => {
+    const base = baseEnMemoria({
+      agenda_eventos: [
+        evento("1", { fin: "2026-11-01T12:30:00+00:00", repite_hasta: "2026-11-05" }),
+        evento("2", { fin: "2026-11-01T12:30:00+00:00", repite_hasta: "2026-11-02" }),
+        evento("3", { fin: "2026-11-01T12:30:00+00:00", repite_hasta: null }),
+      ],
+    });
+    vi.mocked(leerEvento).mockResolvedValue({ id: "g1", ...IGUAL });
+
+    await revisarLaCasilla(base.cliente, CASILLA, [], AHORA);
+
+    expect(leerEvento).toHaveBeenCalledTimes(1);
+    expect(leerEvento).toHaveBeenCalledWith(CASILLA, "g1");
+  });
+
+  it("el criterio de «por revisar» del cero sospechoso también cuenta al repetido", async () => {
+    const usuarios = [{ id: "u1", email: CASILLA, activo: true }];
+    const base = baseEnMemoria(
+      { usuarios, agenda_eventos: [evento("1", { fin: "2026-11-01T12:30:00+00:00", repite_hasta: "2026-11-05" })] },
+      { selectConFiltrosVacio: ["agenda_eventos"] }
+    );
+    const r = await barrerLasCasillas(base.cliente, AHORA);
+    expect(r.ceroEventos!.roto).toBe(true);
+  });
+
   it("una divergencia en una fila que ya tenía google_pendiente se nombra en fallos, con el evento y la casilla", async () => {
     const base = baseEnMemoria({
       agenda_eventos: [

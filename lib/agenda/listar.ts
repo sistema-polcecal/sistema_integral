@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { traerTodo } from "@/lib/core/paginado";
+import { fechaEnArgentina } from "@/lib/core/fechas";
 import { divergenciaVista } from "./pedido";
 import { aEventoVista, type EventoVista, type FilaCruda } from "./vista";
 
@@ -34,6 +35,13 @@ export async function traerEventos(
   supabase: SupabaseClient,
   opciones: { historial: boolean; desde: string; directorio: ReadonlyMap<string, string> }
 ): Promise<EventoVista[]> {
+  // **El `fin` de la fila es el del primer día**: un evento que se repite vive en
+  // la RRULE y su última aparición es `repite_hasta`. Sin esta rama, uno de
+  // veintidós días se caía de la pantalla al día siguiente de empezar. Es una
+  // fecha y se compara contra un día —el de Argentina en que arranca la
+  // ventana—, no contra el instante `desde`: mezclarlos no da error y corre el
+  // corte hasta tres horas.
+  const diaDesde = fechaEnArgentina(new Date(opciones.desde));
   const filas = await traerTodo<FilaCruda & { divergencia_el: string | null; agenda_divergencias_vistas?: { divergencia_el: string }[] }>(
     (primera, ultima) => {
       const consulta = supabase
@@ -43,7 +51,7 @@ export async function traerEventos(
         );
       return (opciones.historial
         ? consulta
-        : consulta.or(`fin.gte.${opciones.desde},divergencia.not.is.null,google_pendiente.not.is.null`))
+        : consulta.or(`fin.gte.${opciones.desde},repite_hasta.gte.${diaDesde},divergencia.not.is.null,google_pendiente.not.is.null`))
         // El id desempata: sin un orden total, la paginación puede repetir o saltear filas.
         .order("inicio", { ascending: true })
         .order("id", { ascending: true })

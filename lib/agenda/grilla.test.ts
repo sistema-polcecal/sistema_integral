@@ -18,6 +18,7 @@ const ev = (id: string, inicio: string, fin: string): EventoVista => ({
   aviso: null,
   otId: null,
   turno: null,
+  repiteHasta: null,
   invitados: [],
 });
 

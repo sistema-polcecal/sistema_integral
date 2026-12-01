@@ -119,6 +119,17 @@ export function baseEnMemoria(tablas: Record<string, Fila[]>, opciones: Opciones
         },
         gte: (c: string, v: unknown) => (filtros.push((f) => instante(f[c]) >= instante(v)), q),
         lt: (c: string, v: unknown) => (filtros.push((f) => instante(f[c]) < instante(v)), q),
+        // Sólo ramas `columna.gte.valor`, que es lo único que usa la Agenda: cualquier
+        // otra revienta en vez de filtrar mal y callar.
+        or: (condicion: string) => {
+          const ramas = condicion.split(",").map((r) => {
+            const m = /^([a-z_]+)\.gte\.(.+)$/.exec(r);
+            if (!m) throw new Error(`baseEnMemoria: or(${r}) no está soportado`);
+            return (f: Fila) => instante(f[m[1]]) >= instante(m[2]);
+          });
+          filtros.push((f) => ramas.some((r) => r(f)));
+          return q;
+        },
         in: (c: string, v: unknown[]) => (filtros.push((f) => v.some((x) => mismo(f[c], x))), q),
         // Sin `%` ni `_`, `ilike` es una igualdad que no mira mayúsculas: es
         // como la usa la búsqueda de la casilla del área.

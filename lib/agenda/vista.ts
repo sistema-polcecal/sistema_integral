@@ -44,6 +44,11 @@ export interface EventoVista {
   aviso: string | null;
   otId: string | null;
   turno: string | null;
+  /**
+   * Último día en que el evento aparece, o null si no se repite. `inicio` y `fin`
+   * son siempre los del primer día: la repetición no está en ellos.
+   */
+  repiteHasta: string | null;
   /** Correos de los invitados, en minúscula. */
   invitados: string[];
 }
@@ -64,6 +69,7 @@ export interface FilaCruda {
   aviso?: string | null;
   ot_id?: string | null;
   turno?: string | null;
+  repite_hasta?: string | null;
   agenda_invitados?: { email: string }[] | null;
   /**
    * El embed del dueño. PostgREST lo devuelve como objeto, pero **es `null`
@@ -109,6 +115,7 @@ export function aEventoVista(fila: FilaCruda, directorio: ReadonlyMap<string, st
     aviso: fila.aviso ?? null,
     otId: fila.ot_id ?? null,
     turno: fila.turno ?? null,
+    repiteHasta: fila.repite_hasta ?? null,
     invitados: (fila.agenda_invitados ?? []).map((i) => i.email.toLowerCase()),
   };
 }
