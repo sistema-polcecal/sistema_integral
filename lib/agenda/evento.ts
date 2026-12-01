@@ -1,5 +1,6 @@
 import type { Turno } from "@/lib/mantenimiento/programacion";
 import { ESTADO_CANCELADA } from "@/lib/mantenimiento/cancelacion";
+import { diaDeLaSemana, sumarDias } from "@/lib/core/fechas";
 
 /**
  * Lo que decide cómo es un evento de la agenda, sin red y sin base.
@@ -262,6 +263,99 @@ export function laFechaQueMandaEnElEvento(o: {
   const cierre = elCierreQueAdelanta(o);
   if (cierre?.tipo === "manda-el-cierre") return cierre.fecha;
   return fechaParaElCalendario(o);
+}
+
+/**
+ * Cuántos días de largo puede tener una ventana para que se la crea: **90**.
+ * Medido el 01/12/2026, la ventana real más larga son 21 días; 90 es el
+ * horizonte que `postergar` ya usa para correr una fecha hacia adelante, y se
+ * toma el mismo para que el sistema no tenga dos. Más que eso es casi seguro
+ * un año mal tipeado, y repetir un evento cinco calendarios durante meses por
+ * un dato sucio no se deshace solo.
+ */
+export const DIAS_DE_VENTANA_CREIBLE = 90;
+
+/**
+ * Cuánto dura el evento de una OT.
+ *  - `un-dia`: sin `fecha_fin`, o con una que no es posterior al inicio.
+ *  - `se-repite`: aparece cada día de `desde` a `hasta`, menos los domingos;
+ *    `apariciones` cuenta los días en que aparece, no los del rango.
+ *  - `no-creible`: la ventana pasa de `DIAS_DE_VENTANA_CREIBLE`; `dias` cuenta
+ *    los días de distancia entre inicio y fin (no las apariciones) y es lo que se le dice a la persona.
+ */
+export type Ventana =
+  | { tipo: "un-dia"; desde: string }
+  | { tipo: "se-repite"; desde: string; hasta: string; apariciones: number }
+  | { tipo: "no-creible"; desde: string; hasta: string; dias: number };
+
+/**
+ * La ventana del evento de una OT, o `null` cuando no hay un `desde` usable
+ * (no tiene fecha, o la que tiene no es un día del calendario).
+ *
+ * El `desde` es `laFechaQueMandaEnElEvento`, la única definición del día en que
+ * vive el evento, y el `hasta` es `fecha_fin` cuando es posterior a él y, si no,
+ * el `desde` mismo: **la regla de `vencimientoDe` en `lib/mantenimiento/alertas.ts`**,
+ * que ya declara que un fin anterior al inicio es dato sucio. Un test ata las
+ * dos para que no se separen.
+ *
+ * **Por qué se saltea el domingo**: el cron `mantenimiento-recordatorios` sale
+ * de lunes a sábado porque el domingo no hay quien lo lea, y un evento
+ * que aparece ese día sería ruido en el calendario de cinco personas. Ver
+ * `diasDeAparicion` para el caso de que el propio inicio sea domingo.
+ *
+ * Caso real: la OT 3108 va del 9 al 30 de noviembre, 22 días con tres
+ * domingos, o sea 19 apariciones.
+ */
+export function ventanaDelEvento(o: {
+  fecha_ejecucion: string | null;
+  fecha_ejecucion_pendiente?: string | null;
+  fecha_fin?: string | null;
+  fecha_cierre?: string | null;
+  estado?: string | null;
+}): Ventana | null {
+  const desde = laFechaQueMandaEnElEvento(o);
+  if (!desde || !esFechaDelDia(desde)) return null;
+
+  const fin = String(o.fecha_fin ?? "").trim().slice(0, 10);
+  // Se comparan los textos: `AAAA-MM-DD` ordena igual que la fecha.
+  if (!fin || !esFechaDelDia(fin) || !(fin > desde)) return { tipo: "un-dia", desde };
+
+  // Los días de distancia entre el inicio y el fin, que es lo que mide el
+  // horizonte de 90 de `postergar`: 91 es el primero que no se cree.
+  const dias = Math.round(
+    (Date.parse(`${fin}T00:00:00Z`) - Date.parse(`${desde}T00:00:00Z`)) / 86_400_000,
+  );
+  if (dias > DIAS_DE_VENTANA_CREIBLE) return { tipo: "no-creible", desde, hasta: fin, dias };
+
+  return { tipo: "se-repite", desde, hasta: fin, apariciones: diasDeAparicion(desde, fin).length };
+}
+
+/**
+ * Los días en que aparece un evento que va de `desde` a `hasta`, sin domingos.
+ *
+ * **El primer día siempre aparece**, aunque sea domingo: es el día que eligió
+ * quien programó la orden, y el evento tiene que nacer ahí (la regla de Google
+ * se ancla al inicio). Un `hasta` anterior al `desde` —lo que deja una
+ * postergación— es un solo día y nunca una lista vacía.
+ */
+export function diasDeAparicion(desde: string, hasta: string): string[] {
+  const dias = [desde];
+  for (let d = sumarDias(desde, 1); d <= hasta; d = sumarDias(d, 1)) {
+    if (diaDeLaSemana(d) !== 0) dias.push(d);
+  }
+  return dias;
+}
+
+/**
+ * La regla de repetición de Google Calendar para `apariciones` días, de lunes a
+ * sábado. `null` cuando es una sola: un evento común no lleva regla.
+ *
+ * Se usa `COUNT` y no `UNTIL` porque `COUNT` no depende del huso horario de la
+ * fecha de corte.
+ */
+export function reglaDeRepeticion(apariciones: number): string[] | null {
+  if (apariciones <= 1) return null;
+  return [`RRULE:FREQ=DAILY;BYDAY=MO,TU,WE,TH,FR,SA;COUNT=${apariciones}`];
 }
 
 /**
