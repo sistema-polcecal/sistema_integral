@@ -18,6 +18,8 @@
  * un detalle: la contabilidad la escribe Odoo, el SdG la lee.
  */
 
+import { traerPaginando } from "./paginado";
+
 /** Odoo Online no es rápido. Treinta segundos es esperar de más, no de menos. */
 const TIEMPO_LIMITE_MS = 30_000;
 
@@ -372,8 +374,14 @@ export async function llamar<T>(
    * `allowed_company_ids` va en **todas** las llamadas, con las dos empresas.
    *
    * Sin esto, Odoo aplica la empresa por defecto del usuario y devuelve sólo lo
-   * de esa: la mitad del grupo, sin error y sin aviso. Un `limit` que no alcanza
-   * se nota; esto no.
+   * de esa: la mitad del grupo, sin error y sin aviso.
+   *
+   * Acá decía «un `limit` que no alcanza se nota; esto no». **No se nota.**
+   * Comprobado contra Odoo el 01/12/2026: pedir 3.000 sobre 4.059 devuelve
+   * exactamente 3.000, sin error y sin ninguna señal — la misma trampa que el
+   * corte de 1.000 de PostgREST. Por eso existe `buscarLeerTodo()`, acá abajo,
+   * y por eso un `limite` sólo se escribe cuando el tope es parte de la
+   * pregunta ("el último", "los diez primeros") y nunca para "todos".
    */
   const conContexto = {
     ...kwargs,
@@ -428,6 +436,31 @@ export async function buscarLeer<T = Registro>(
   }
 
   return llamar<T[]>(modelo, "search_read", [dominio], kwargs);
+}
+
+/**
+ * Todo lo que cumple el dominio, de a páginas y sin tope silencioso.
+ *
+ * Es `buscarLeer` para cuando la pregunta es "todos": un `limite` que no
+ * alcanza devuelve justo esa cantidad y no avisa (ver el comentario de
+ * `llamar()`). El tamaño de página por defecto, 2.000, es cómodo contra Odoo
+ * Online — medido el 01/12/2026, 4.059 líneas de `account.move.line` con cinco
+ * campos tardan 851 ms en total.
+ */
+export async function buscarLeerTodo<T = Registro>(
+  modelo: string,
+  dominio: Dominio,
+  campos: string[],
+  opciones: Omit<OpcionesDeLectura, "limite" | "desplazamiento"> & {
+    tamanioDePagina?: number;
+  } = {}
+): Promise<T[]> {
+  const { tamanioDePagina = 2000, ...resto } = opciones;
+  return traerPaginando<T>(
+    (desplazamiento, limite) =>
+      buscarLeer<T>(modelo, dominio, campos, { ...resto, limite, desplazamiento }),
+    tamanioDePagina
+  );
 }
 
 /** Cuántos registros cumplen el dominio, sin traerlos. */

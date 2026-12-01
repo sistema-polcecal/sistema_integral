@@ -978,6 +978,53 @@ Y `button_confirm` de `purchase.order` sí es público: confirma, y **crea el
 remito de entrada**. Ojo con dispararlo solo: además del remito, deja la orden
 sin poder editarse ni borrarse en Odoo. En Compras lo aprieta una persona.
 
+## Dos trampas de lectura que no rompen nada (01/12/2026)
+
+Las dos se descubrieron construyendo el costo por máquina de Mantenimiento, y
+las dos estaban vivas desde antes. Ninguna da error: simplemente devuelven un
+número equivocado que parece razonable.
+
+### Una nota de crédito viene con `price_subtotal` POSITIVO
+
+Odoo guarda el importe sin signo también en un `in_refund`. Si el dominio
+incluye `["move_type", "in", ["in_invoice", "in_refund"]]` —como corresponde—
+y después se suma `price_subtotal`, las notas de crédito **suman** en vez de
+restar.
+
+Medido sobre doce meses en las seis cuentas de mantenimiento: **59 líneas** y
+**$22,4 M imputados a una máquina**. Como la factura original también está, el
+error es el doble: **$44,8 M sobre $419 M, cerca del 10 %**.
+
+La regla está en
+[lib/odoo/repartoAnalitico.ts](../lib/odoo/repartoAnalitico.ts): **si el
+comprobante es `in_refund`, el monto va negado**. Se prefiere negar
+`price_subtotal` antes que usar `balance` —que ya viene con signo— porque
+`balance` está en moneda de la empresa y `price_subtotal` en la del comprobante,
+y hay facturas en otra moneda (existe la cuenta `604002000000 Pérdidas por
+diferencias de cambio`). Cambiar de campo cambiaría la unidad de todo lo que hoy
+anda; negar el signo no.
+
+Ojo con el costo de saberlo: `account.move.line` **no trae el `move_type`**, así
+que hay que preguntárselo a `account.move`. Va una sola consulta para todos los
+comprobantes del período, nunca una por línea.
+
+### Un `limit` que no alcanza devuelve justo esa cantidad, sin avisar
+
+Comprobado: pedirle **3.000** sobre **4.059** filas devuelve exactamente 3.000,
+sin error y sin ninguna señal. Es la misma trampa que el corte de 1.000 de
+PostgREST, y es peor, porque acá el tope lo elige quien llama y queda escrito
+como si fuera un número seguro.
+
+Para «todos» va **`buscarLeerTodo()`**, que pagina. Un `limite` sólo se escribe
+cuando el tope es parte de la pregunta: «el último», «los diez primeros».
+
+### Y una del reparto analítico
+
+La clave de `analytic_distribution` es `"148"` o **`"148,302"`** cuando la línea
+toca dos planes, así que `Number(clave)` da `NaN` y esa plata se pierde. Son
+pocas —4 de 10.296 claves, $107.187— pero **una de las cuatro nombra dos
+máquinas**, y ahí darle el porcentaje entero a cada una contaría la línea dos
+veces.
 ## Dos campos del papel que no dicen lo que parece
 
 El informe que Odoo imprime —y que el SdG baja— tiene dos columnas que ya

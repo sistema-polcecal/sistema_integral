@@ -3356,6 +3356,108 @@ de mentira creado y limpiado para eso: la cabecera se actualiza, los dos
 renglones viejos se borran y entran los dos nuevos, y con un renglón enlazado a
 una OT la guarda cuenta 1 y las dos rutas se niegan.
 
+## El costo de una máquina sale de Odoo (01/12/2026)
+
+`/mantenimiento/costos` dice cuánto costó mantener cada máquina, mes por mes, y
+la ficha de un equipo cambió su pata `materiales` para leer de lo mismo. El
+diseño está en
+[el spec](superpowers/specs/2026-12-01-mantenimiento-costo-por-equipo-design.md)
+y el plan en
+[su plan](superpowers/plans/2026-12-01-mantenimiento-costo-por-equipo.md).
+
+### Por qué la fuente es Odoo y no Compras
+
+El SdG tiene tres caminos propios para llegar de un gasto a una máquina y los
+tres están rotos. Medido el 30/11 y el 01/12/2026 sobre producción, ventana de
+doce meses:
+
+| Camino | Cobertura |
+|---|---|
+| Compras → máquina, por `compras_ubicaciones.equipo_id` | **197 de 2.078 RI = 9,5 %** |
+| Inventario → máquina, `inventario_movimientos.equipment_id` | 633 de 3.232 salidas = 19,6 % |
+| OT → repuestos → salida del pañol | `ordenes_trabajo_repuestos` tiene 42 filas, **0** con `articulo_id` |
+
+El cuello no es el código: de las 45 ubicaciones de Compras, **sólo 15 están
+atadas a un equipo**. En Odoo, en cambio, el **99,4 %** de las líneas de factura
+de proveedor lleva cuenta analítica, los planes analíticos **son** los sectores
+y las analíticas de adentro **son** las máquinas.
+
+### Se reemplaza la pata rota, no se suma
+
+El «Costo del equipo» de la ficha tiene tres patas y sólo una cambió:
+
+| Pata | De dónde sale | Cómo anda |
+|---|---|---|
+| `materiales` | **ahora Odoo**, antes los RI | antes 9,5 %; ahora 85 % de los repuestos |
+| `terceros` | `ordenes_servicio.equipment_id` | **anda bien**: 244 de 283 OS, $165,0 M |
+| `manoDeObra` | `ordenes_trabajo` × tarifa | propia del SdG, Odoo no la tiene |
+
+**Sumar las dos patas contaría el mismo repuesto dos veces**: un RI que termina
+en orden de compra termina siendo esa misma factura de Odoo. Por eso tampoco hay
+fallback al número viejo cuando Odoo no contesta — ahí la ficha dice que no se
+pudo leer, que no es lo mismo que decir cero.
+
+Lo que se le paga a un tercero cae en `5.3.1.01.080 Servicios Contratados`, que
+**no** es una de las seis cuentas elegidas, así que no hay solapamiento con
+`terceros`.
+
+### Siete cosas que no se deducen del código
+
+**1. Sólo el 15 % de lo facturado en esas seis cuentas llega a una máquina**
+($416,4 M de $2.732,3 M). Por eso la pantalla lleva un bloque de conciliación:
+sin él, quien conozca el total de Combustibles concluye que el número miente.
+
+**2. Fletes y Acarreos es una columna de ceros, a propósito.** $1.833,1 M
+facturados y $7,0 M imputados a una máquina: es flete de producto, no de
+máquina. Está entre las seis porque el usuario la eligió.
+
+**3. El combustible se imputa al sector y no al equipo** en el 83 % de los
+casos, así que su $/máquina va a parecer bajo contra lo que la máquina quema.
+Eso se arregla imputando distinto en Odoo, no desde el SdG.
+
+**4. Una nota de crédito viene con `price_subtotal` positivo.** 59 líneas y
+$22,4 M imputados a máquinas en doce meses; como la factura original también
+está, sumarlas en vez de restarlas infla el costo en **$44,8 M sobre $416 M,
+cerca del 10 %**. Eso estaba vivo en el $/h de Destape hasta el 01/12/2026.
+
+**5. Un código corto se traga a los largos.** `PO-A1` matchea las **46**
+analíticas de sus propias `PO-A1-NN`, y **diez códigos de equipo son
+prefijo-con-guión de otro**. `analiticaDelEquipo()` no enlaza mal —ante varias
+candidatas se niega—, así que el riesgo no es un número equivocado sino diez
+máquinas que no se pueden medir, y eso se dice en vez de mostrar $0. Si alguien
+remide esto y le dan **66 máquinas y $465,7 M** en vez de **116 y ~$416,4 M**, el
+emparejamiento volvió a una regla suelta: ahí cada planta se lleva el gasto de
+sus máquinas **y además** cada máquina se cuenta aparte.
+
+**6. «La que se llama exactamente como el código» no sirve de desempate, y se
+probó.** Es la regla que uno escribiría para los otros tres ambiguos —`C1`, `C2`
+y `C3`—, y da el resultado equivocado. Odoo tiene un `C1` a secas en el plan
+CANTERA y un `C1 - COMPRESOR 1` en COMPRESORES; el equipo `C1` del SdG se llama
+**«Compresor 1»**, así que la suya es la segunda. La regla elige la primera y le
+acredita al compresor **$1.470.010** de gasto de la cantera, cuando esa máquina
+tiene **$0** en las seis cuentas. Se escribió el 01/12/2026, se midió y se sacó
+el mismo día: es «enlazar al que se le parece» con otro nombre. Que las dos sean
+candidatas es la verdad —el mismo texto nombra dos cosas distintas— y
+desempatarlo pide un enlace explícito guardado, equipo → `analytic_account_id`,
+que es otra tarea. Si la cuenta de máquinas da **119**, volvió esta regla.
+
+**7. Odoo no cubre todos los años.** Su primera línea con analítica en esas seis
+cuentas es del **02/01/2025**; 2024 tiene cinco líneas por $18.975, que es ruido.
+Los años anteriores no muestran materiales en vez de mostrar cero. Rellenarlos
+con el número viejo habría puesto dos unidades —aquél era con IVA— y dos
+coberturas en la misma columna: dos años seguidos que se leen como comparables y
+difieren por un factor de nueve.
+
+### Cómo se comprueba
+
+```bash
+npx tsx scripts/comprobar-gasto-de-mantenimiento.mts
+```
+
+Imprime la conciliación, la grilla y los no medibles, y lleva **el número
+esperado escrito adentro**. Está así porque el modo de fallar de esto es
+silencioso: un emparejamiento aflojado da menos máquinas y más plata, y el
+resultado sigue pareciendo razonable.
 ## El MTTR: cuánto tarda en volver (11/11/2026)
 
 El indicador que el [spec del MTBF](superpowers/specs/2026-10-16-mantenimiento-mtbf-design.md)

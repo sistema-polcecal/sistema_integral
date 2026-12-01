@@ -950,6 +950,12 @@ Ahora el `POST` pasa por `altaDeAusencia()`. **El arreglo vive en la ruta y no
 en la pantalla a propósito**: así lo heredan las dos que postean ahí y cualquier
 tercera que aparezca mañana.
 
+**Los 20 viejos TODAVÍA NO SE CONVIRTIERON.** El script
+`scripts/vacaciones-huerfanas-a-ausencias.mts` está escrito y corrido en seco
+—convertiría 20 de 20, saltearía 0—, pero no se aplicó: eso va después de
+desplegar y de que alguien avise a los doce encargados, porque el correo diario
+de novedades de las 18:50 UTC va a listar las veinte de golpe. Quien lo corra,
+que escriba acá la fecha.
 **Los viejos TODAVÍA NO SE CONVIRTIERON, y ya no son 20 sino 23.** El script
 `scripts/vacaciones-huerfanas-a-ausencias.mts` está escrito y corrido en seco
 —al 30/11/2026 convertiría 23 de 23, saltearía 0—, pero no se aplicó: eso va
