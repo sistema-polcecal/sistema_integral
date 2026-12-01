@@ -1014,29 +1014,40 @@ inventado de la recepción de carbonilla, por el otro lado. La fecha de
 necesidad no se perdió: nunca la leyó nadie de ese lado, así que quedó donde
 siempre estuvo, en el RI.
 
-**«Buyer» es el `user_id`, y dice «Compras» a propósito.** No es texto libre:
-es un vínculo a un `res.users`, así que el SdG sólo puede elegir entre los
-usuarios que existan allá, y no puede imprimir un nombre que no sea el de uno
-de ellos. Hoy apunta al usuario 17, `procedimientos@polcecal.com`, que se
-llama literalmente «Compras» y es la cuenta con la que el SdG escribe **todo**
-en Odoo.
+**«Buyer» es el `user_id`, y por eso no se escribe: se elige.** No es texto
+libre, es un vínculo a un `res.users`. El SdG sólo puede elegir entre los
+usuarios que existan en esa base, y no puede imprimir a alguien que no esté.
+Por omisión no manda nada, y entonces Odoo le pone la cuenta que crea la orden
+—el usuario 17, `procedimientos@polcecal.com`, que se llama literalmente
+«Compras»—, que es con la que el SdG escribe **todo** allá.
 
-Se pidió el 01/12/2026 que dijera el nombre y apellido del encargado de
-compras —Nicolás Calvo—, y se midió antes de contestar: Calvo está en
-`empleados` del SdG, **no** está en `usuarios` (ahí el encargado de compras
-figura como Facundo Ortiz) y **no** está entre los 12 `res.users` de Odoo. O
-sea que el nombre no existía en ninguno de los dos lugares de donde Odoo
-podría sacarlo.
+Desde el 01/12/2026 se puede elegir otro con **`ODOO_COMPRADOR_LOGIN`**. Tres
+decisiones de esa variable que no se deducen del código:
 
-De los dos caminos posibles se eligió **ninguno, y queda en «Compras»**.
-Conviene saber por qué, porque el que parece barato es el caro: renombrar al
-usuario 17 es un solo campo y no cuesta licencia, pero esa cuenta es el bot
-del sistema entero —también cierra las recepciones de la balanza y postea los
-asientos de Facturación, que son irreversibles y hoy quedan auditados como
-hechos por el sistema—, así que pondría el nombre de una persona sobre actos
-que no hizo. El otro camino, un `res.users` propio, es el correcto y ocupa una
-licencia de Enterprise. Si alguna vez se da de alta, lo que falta del lado del
-SdG es poco: mandar `user_id` en los `vals` de `armarOrdenes`.
+- **Va por entorno y no por constante**, que es la excepción a la regla de
+  este archivo. Es una *persona*, y el encargado de compras cambia: pedir un
+  despliegue para cambiar un nombre es la palanca equivocada. Y es lo único
+  acá que legítimamente puede no existir en la base contra la que se prueba.
+- **Se busca por `login` y nunca por nombre.** El login es único por
+  construcción; dos personas pueden llamarse igual y un nombre se escribe de
+  varias formas —con tilde y sin tilde, el apellido adelante o atrás—. Acá
+  «enlazar al que se le parece» sería ponerle a la compra el nombre de otro.
+- **Un login que no resuelve no bloquea la orden, pero se dice.** Degrada a la
+  cuenta de integración —que es la orden correcta de siempre— y manda una
+  advertencia a la pantalla. Sin ese aviso las dos situaciones se ven iguales
+  desde el papel: dice «Buyer: Compras» tanto cuando nadie configuró nada como
+  cuando el login está mal escrito o el usuario vive en la otra base. Lo
+  segundo se diagnostica como «no se desplegó», y ya pasó una vez.
+
+Y lo que hay que saber antes de configurarla, porque es la trampa de verdad:
+**el usuario tiene que estar en la base a la que el SdG apunta.** El 01/12/2026
+se pidió que el papel dijera «Nicolás Calvo» y se midió antes de contestar:
+Calvo está en `empleados` del SdG, **no** está en `usuarios` —ahí el encargado
+de compras figura como Facundo Ortiz— y **no** está entre los 18 `res.users`
+de la copia de prueba `polcecal-staging-42826803`, ni siquiera archivado. Sí
+tiene usuario en el Odoo de producción. O sea que mientras el SdG apunte a la
+copia de prueba, la variable va a avisar que no lo encuentra y el papel va a
+seguir diciendo «Compras» — y eso no es un error del cambio.
 
 ## Cuidados
 

@@ -215,6 +215,7 @@ de la app sigue igual. El detalle de la integración está en
 | `ODOO_DB` | Nombre de la base. **No es el subdominio** | Es Odoo.sh: tiene la forma `<partner>-<proyecto>-<rama>-<build>`. Se saca de la sesión del navegador — el `fetch` a `get_session_info` que está en ODOO-INTEGRACION.md |
 | `ODOO_USER` | El email del usuario de integración | El que se creó en Odoo para esto |
 | `ODOO_API_KEY` | Su API key, **no su contraseña** | Odoo → perfil del usuario → Seguridad de la cuenta → API Keys |
+| `ODOO_COMPRADOR_LOGIN` | **Opcional.** El login del usuario de Odoo que figura como responsable de las órdenes de compra — el «Buyer» del papel | Sin ella, la orden queda a nombre de la cuenta de integración y el papel dice «Buyer: Compras», que es como salió siempre. Es un **login**, no un nombre: se busca exacto. Si el login no está en esa base, la orden se crea igual y la pantalla lo avisa |
 
 Dos cosas que muerden:
 
