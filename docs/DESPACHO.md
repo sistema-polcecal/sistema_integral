@@ -277,6 +277,56 @@ Tres cosas que no se deducen del código:
   queda sin orden, así que tampoco los muestra — y la ruta, si se la pide a
   mano, contesta 404 diciendo que todavía no hay orden.
 
+**Y el papel se puede sacar de cualquier día**, con el selector de arriba
+(`?fecha=`, en la URL y no en memoria, por lo mismo que los filtros del
+histórico de órdenes). Lo que hay que saber antes de tocarlo vive en
+[lib/despacho/diaDeLaBalanza.ts](../lib/despacho/diaDeLaBalanza.ts):
+
+- **Mirar otro día apaga el alta, no le corrige la fecha por abajo.** La
+  pantalla le pasaba su `fecha` al alta, así que con un selector de día apretar
+  «Llegó un camión» mirando el martes pasado habría creado la recepción con esa
+  fecha — y detrás hay una orden de compra confirmada en la contabilidad del
+  grupo, que no se deshace desde acá. Que el botón no esté se ve; que el botón
+  haga algo distinto de lo que dice, no. Por las dudas el alta recibe `hoy` y
+  no el día mirado, que es el mismo cuidado por el otro lado.
+- **Las atrasadas sólo salen en hoy.** Son «lo que quedó abierto y hay que
+  cerrar», o sea una cola del día, no historia: mezclarlas con un día pasado
+  haría ver camiones que no tienen nada que ver con lo que se está mirando.
+- **Una fecha futura se trae a hoy** en vez de mostrar un día vacío en el que
+  además no se puede hacer nada, y una ilegible es como no haber puesto
+  ninguna. El `?fecha=` acepta d/m además de ISO, nunca m/d.
+
+### La hora del papel: dos cosas distintas, las dos arregladas el 01/12/2026
+
+Se vio en la primera recepción real (`P02620`): el PDF decía
+*Fecha de la orden 05:07:09* y *Fecha de solicitud 06:00:00*, y el camión se
+había pesado a las **08:07 de Argentina**. Eran dos causas sumadas y conviene
+no volver a confundirlas:
+
+- **El usuario de integración de Odoo tenía zona horaria `America/Mexico_City`.**
+  El PDF lo renderiza Odoo **como ese usuario** —por el compositor de correo de
+  `lib/odoo/pdfDeOrden.ts`—, así que todo lo que lleva hora salía **3 horas
+  atrasado**. No era sólo de Despacho: **el mismo PDF lo genera Compras para
+  las órdenes que se le mandan a los proveedores**. De 12 usuarios activos, 9
+  estaban en Buenos Aires; éste era uno de los 2 en México, herencia del armado
+  inicial. Se cambió a `America/Argentina/Buenos_Aires` y el papel pasó a decir
+  08:07:09. **Esto no está en el repo**: es configuración de Odoo, y si alguien
+  clona el usuario de integración vuelve a pasar.
+- **El SdG mandaba un mediodía fijo.** `fechaParaOdoo()` escribía `12:00:00`
+  con el argumento de que «la recepción es de un día, no de un instante». Medido
+  contra las ocho órdenes anteriores: **las ocho** llevan el minuto real en que
+  alguien las cargó, y la única con hora redonda era la del SdG. Ahora lo decide
+  `momentoDeLaOrden()` a partir de `cargado_en`, que es cuándo entró el camión a
+  la balanza.
+
+Lo que no se deduce del código de ese segundo arreglo: **la fecha manda sobre el
+instante**. Una recepción se puede cargar con fecha de otro día, y ahí usar el
+instante mandaría la orden al día equivocado —que es peor que una hora redonda,
+porque la fecha es contra lo que se concilia la planilla—. Por eso el instante
+se usa sólo si cae en esa misma fecha **mirada desde Argentina**: un camión de
+las 22:30 ya es del día siguiente en UTC, y comparar en UTC le haría perder la
+hora real a todos los camiones de la noche. Ese caso está fijado con un test.
+
 ## Cómo está armado
 
 | | |

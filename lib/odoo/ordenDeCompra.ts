@@ -33,7 +33,6 @@ export interface RequerimientoParaOrden {
   /** Empresa del SdG que paga. `null` + `pagaAmbas` = las dos. */
   empresaId: string | null;
   pagaAmbas: boolean;
-  fechaNecesidad: string | null;
   /**
    * El CUIT del proveedor, para distinguir «falta enlazarlo» de «no sabemos
    * quién es». Sin CUIT no hay partner que crear ni que buscar.
@@ -393,11 +392,22 @@ function armarUna(
     // producto en kilos, Odoo rechaza la línea si la unidad no es la de su
     // categoría.
     product_uom: producto?.uomId ?? contexto.uomId,
-    // La línea también exige `date_planned`. Si el RI no tiene fecha de
-    // necesidad, la de la orden: no hay razón para prometer una fecha inventada.
-    date_planned: ri.fechaNecesidad
-      ? `${ri.fechaNecesidad} 00:00:00`
-      : fechaParaOdoo(contexto.ahora),
+    /*
+     * La línea también exige `date_planned`, y lleva **el momento en que se
+     * genera la orden**.
+     *
+     * Hasta el 01/12/2026 llevaba `fecha_necesidad` del RI, y el papel que
+     * salió lo mostró mal por partida doble. El informe de Odoo imprime esta
+     * columna como *Fecha de solicitud*, que es donde alguien busca cuándo se
+     * pidió: poner ahí la fecha de necesidad contesta otra pregunta. Y encima
+     * la contestaba corrida un día — `fecha_necesidad` es un `date`, se mandaba
+     * a medianoche **UTC** y Odoo lo renderiza en hora de Argentina, así que el
+     * 2026-11-20 de la P02624 se imprimió como `19/11/2026 21:00:00`.
+     *
+     * La fecha de necesidad no se pierde: sigue en el RI, que es de donde
+     * salió. Lo que deja de hacer es pisar una columna que significa otra cosa.
+     */
+    date_planned: fechaParaOdoo(contexto.ahora),
     taxes_id: [[6, 0, [empresa.impuestoId!]]] as [[6, 0, number[]]],
   };
 

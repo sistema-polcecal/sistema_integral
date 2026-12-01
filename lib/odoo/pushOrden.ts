@@ -373,7 +373,6 @@ export async function empujarOrdenesDeRequerimiento(
       empresaId: ri.empresa_id,
       pagaAmbas: ri.paga_ambas,
       proveedorCuit: cuitDelProveedor(ri),
-      fechaNecesidad: ri.fecha_necesidad,
     },
     fuente.precio,
     paraOrden,
@@ -813,7 +812,6 @@ export async function ensayarOrdenesDeRequerimiento(
       empresaId: ri.empresa_id,
       pagaAmbas: ri.paga_ambas,
       proveedorCuit: cuitDelProveedor(ri),
-      fechaNecesidad: ri.fecha_necesidad,
     },
     fuente.precio,
     empresasDelRi.map((e) => ({

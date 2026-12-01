@@ -122,6 +122,7 @@ const vals = valoresDeLaOrdenDeRecepcion({
   monedaId: contexto.monedas.ARS ?? null,
   toneladas: neto.toneladas,
   fecha: r.fecha,
+  cargadoEn: r.cargado_en,
   descripcion: r.odoo_product_nombre ?? "CARBONILLA",
   origen: origenDeLaRecepcion({ fecha: r.fecha, brutoKg: r.peso_bruto_kg, taraKg: r.peso_tara_kg }),
 });
