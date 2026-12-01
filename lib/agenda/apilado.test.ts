@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AVISO_DE_TOPE, HORA_DE_ARRANQUE, TOPE_DE_ARRANQUE, claveDeApilado, horarioApilado } from "./apilado";
+import { AVISO_DE_TOPE, HORA_DE_ARRANQUE, TOPE_DE_ARRANQUE, claveDeApilado, horarioApilado, horarioDeLaVentana } from "./apilado";
 import { DURACION_OT_MINUTOS } from "./evento";
 
 describe("donde cae una OT en su dia", () => {
@@ -112,4 +112,34 @@ describe("como se agrupa el apilado", () => {
     expect(sinNada).toBe(claveDeApilado("   "));
     expect(sinNada).not.toBe(claveDeApilado("MECÁNICO"));
   });
+});
+
+describe("el hueco de una OT que dura varios dias", () => {
+  it("con un solo día es lo mismo que horarioApilado", () =>
+    expect(horarioDeLaVentana(["2026-12-02"], () => 2)).toEqual(horarioApilado("2026-12-02", 2)));
+
+  // La 3071 (mié 2 a sáb 5) contra la 3081 (jue 3 y vie 4), las dos MECÁNICO.
+  it("elige el hueco libre en TODOS los días, no en el primero", () => {
+    const ocupados = (d: string) => (d === "2026-12-03" || d === "2026-12-04" ? 1 : 0);
+    const r = horarioDeLaVentana(["2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05"], ocupados);
+    expect(r).toMatchObject({ inicio: "2026-12-02T09:30:00", topeado: false });
+  });
+
+  it("el hueco de un día del medio no se pisa aunque el primero esté libre", () => {
+    const r = horarioDeLaVentana(["2026-12-02", "2026-12-03"], (d) => (d === "2026-12-03" ? 3 : 0));
+    expect(r!.inicio).toBe("2026-12-02T12:30:00");
+  });
+
+  it("sin ningún hueco libre en todos los días, topea a las 20:00 y lo dice", () => {
+    const r = horarioDeLaVentana(["2026-12-02", "2026-12-03"], () => 9);
+    expect(r).toMatchObject({ inicio: "2026-12-02T20:00:00", topeado: true });
+  });
+
+  it("la lista vacía no tiene horario", () => expect(horarioDeLaVentana([], () => 0)).toBeNull());
+
+  it("un día mal formado no tiene horario", () =>
+    expect(horarioDeLaVentana(["2026-12-02", "mañana"], () => 0)).toBeNull());
+
+  it("respeta el arranque del turno", () =>
+    expect(horarioDeLaVentana(["2026-12-02", "2026-12-03"], () => 1, "04:00")!.inicio).toBe("2026-12-02T05:30:00"));
 });
