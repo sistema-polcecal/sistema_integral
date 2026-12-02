@@ -2708,10 +2708,10 @@ migración).
 
 ### El modo lo decide `proveedores.modo_de_carga`
 
-El desplegable de contratista elige la pantalla: **OMAR PIPARO está en
-`cuaderno` y CANDIA RUBÉN HORACIO en `parte_diario`**. Lo decide esa columna y
-no el nombre ni un id en una constante, así que el tercer contratista con
-cuaderno es un `update` y no un deploy.
+El desplegable de contratista elige la pantalla: **PIPARO está en `cuaderno` y
+CANDIA en `parte_diario`**. Lo decide esa columna y no el nombre ni un id en
+una constante, así que el tercer contratista con cuaderno es un `update` y no
+un deploy.
 
 **Y hay un tercer valor, `ninguno`, desde el 02/12/2026.** Lo tienen 330 de los
 332 proveedores y quiere decir que no entregan ningún papel: la pantalla filtra
@@ -2730,21 +2730,39 @@ simplemente no se puede cargar, y `api/mantenimiento/cuaderno` se niega con un
 403 porque comprueba `modo_de_carga !== "cuaderno"`. El default pasa a
 `ninguno` en la `20261202092810`.
 
-**Y lo que el renombre rompió y no se ve.** `ordenes_trabajo.contratista` es
-**texto** y no una FK, y el freno de los duplicados compara ese texto contra el
-nombre del proveedor con `mismoContratista`, que es **igualdad** a propósito
-(«PIPARO HNOS» no es PIPARO). Medido el 02/12/2026: las 623 OT con contratista
-dicen `PIPARO` (437) o `CANDIA` (186), **ninguna tiene `proveedor_id`**, y
-contra los nombres nuevos el freno alcanza **0 de 623**. O sea que el freno que
-evitó duplicar octubre **hoy no frena nada**, y las OT que genere el sistema
-van a decir «OMAR PIPARO» mientras las 437 viejas dicen «PIPARO»: la columna N
-de la planilla queda con dos nombres para el mismo contratista. Arreglarlo de
-verdad pide elegir: volver el nombre del proveedor al corto, o dejar de
-comparar por texto y llenar `proveedor_id` —son 623 filas y dos nombres que
-mapean uno a uno, así que el backfill no tiene ambigüedad—. **No se eligió
-solo**: aflojar `mismoContratista` a «contiene» es justo lo que su docstring
-descarta, y es la única defensa contra escribir órdenes repetidas en la
-planilla de producción.
+**Y el nombre del proveedor tiene que ser el corto, aunque parezca descuido.**
+`ordenes_trabajo.contratista` es **texto** y no una FK —377 de las 380 primeras
+las tipeó una persona—, así que lo único que ata una OT con su contratista es
+que ese texto coincida con `proveedores.nombre`. El freno de los duplicados lo
+compara con `mismoContratista`, que es **igualdad** a propósito («PIPARO HNOS»
+no es PIPARO). Por eso los dos se llaman `PIPARO` y `CANDIA` a secas, y el
+nombre legal vive aparte, en `razon_social`: *PIPARO OMAR ANTONIO* y *CANDIA
+RUBEN HORACIO*.
+
+No es una precaución teórica: el 02/12/2026 alguien ordenó los proveedores y
+los dejó como «OMAR PIPARO» y «CANDIA RUBÉN HORACIO». Medido ese día, el freno
+pasó a alcanzar **0 de las 623 OT** —437 dicen `PIPARO` y 186 `CANDIA`—, o sea
+que el mecanismo que evitó duplicar octubre dejó de frenar **sin avisar nada**.
+Y había un segundo efecto más callado: la generación escribe el `contratista`
+de la planilla desde ese mismo nombre, así que las OT nuevas habrían dicho
+«OMAR PIPARO» mientras las 437 viejas dicen «PIPARO», y la columna del master
+habría quedado con dos nombres para el mismo señor.
+
+Se resolvió devolviéndoles el nombre corto, que no cuesta nada porque el legal
+ya estaba guardado en su propia columna. Comprobado después corriendo **el
+freno entero, no sólo la comparación**: para un grupo de octubre dice **91
+posibles duplicados** —las cargadas a mano, con las 48 del cuaderno
+correctamente excluidas— y para uno de noviembre dice **8**, que son OT de
+PIPARO que ya entraron por otro camino.
+
+**Lo que queda frágil, dicho.** La atadura sigue siendo un texto: **ninguna de
+las 623 OT tiene `proveedor_id`**, aunque la columna existe y tiene su FK. El
+arreglo de verdad es llenarla —son dos nombres que mapean uno a uno, así que no
+hay ambigüedad— y que el freno compare por id; mientras tanto, **renombrar un
+contratista vuelve a romperlo en silencio**. Lo que no se va a hacer es aflojar
+`mismoContratista` a «contiene»: es lo que su propio docstring descarta, y es la
+única defensa contra escribir órdenes repetidas en una planilla donde se borran
+a mano, fila por fila.
 
 ### Lo que se midió contra el papel real (02/11/2026)
 
