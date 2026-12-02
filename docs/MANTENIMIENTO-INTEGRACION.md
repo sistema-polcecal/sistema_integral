@@ -1984,13 +1984,43 @@ migración).
 
 ### El modo lo decide `proveedores.modo_de_carga`
 
-El desplegable de contratista elige la pantalla: **PIPARO está en `cuaderno` y
-CANDIA en `parte_diario`**. Lo decide esa columna y no el nombre ni un id en una
-constante, así que el tercer contratista con cuaderno es un `update` y no un
-deploy. Lo que hay que saber: `ordenes_trabajo.contratista` es **texto** y no
-una FK, y el nombre del proveedor tiene que coincidir con él (medido: `PIPARO`
-exacto en el proveedor y en las 380 OT). El freno de los duplicados compara
-por ese texto, sin distinguir mayúsculas.
+El desplegable de contratista elige la pantalla: **OMAR PIPARO está en
+`cuaderno` y CANDIA RUBÉN HORACIO en `parte_diario`**. Lo decide esa columna y
+no el nombre ni un id en una constante, así que el tercer contratista con
+cuaderno es un `update` y no un deploy.
+
+**Y hay un tercer valor, `ninguno`, desde el 02/12/2026.** Lo tienen 330 de los
+332 proveedores y quiere decir que no entregan ningún papel: la pantalla filtra
+por esta columna y ya no por `es_contratista`. Son dos preguntas distintas
+—«hace trabajos para nosotros», que lo cumplen **56** y es lo que llena el
+desplegable de contratista de una OT, contra «entrega un papel», que lo cumplen
+**dos**— y hasta ese día la lista mostraba 56 nombres de los cuales 54 no tenían
+pantalla.
+
+**El default de la columna era la trampa.** Era `parte_diario`, así que un
+proveedor nuevo nacía pareciendo que entrega partes diarios —y eso fue
+exactamente lo que pasó al renombrar los contratistas: «OMAR PIPARO» se llevó
+el default y el sistema le abrió **la pantalla de Candia**, partes diarios con
+número y total, a quien entrega un cuaderno. No falla nada y no avisa nada:
+simplemente no se puede cargar, y `api/mantenimiento/cuaderno` se niega con un
+403 porque comprueba `modo_de_carga !== "cuaderno"`. El default pasa a
+`ninguno` en la `20261202092810`.
+
+**Y lo que el renombre rompió y no se ve.** `ordenes_trabajo.contratista` es
+**texto** y no una FK, y el freno de los duplicados compara ese texto contra el
+nombre del proveedor con `mismoContratista`, que es **igualdad** a propósito
+(«PIPARO HNOS» no es PIPARO). Medido el 02/12/2026: las 623 OT con contratista
+dicen `PIPARO` (437) o `CANDIA` (186), **ninguna tiene `proveedor_id`**, y
+contra los nombres nuevos el freno alcanza **0 de 623**. O sea que el freno que
+evitó duplicar octubre **hoy no frena nada**, y las OT que genere el sistema
+van a decir «OMAR PIPARO» mientras las 437 viejas dicen «PIPARO»: la columna N
+de la planilla queda con dos nombres para el mismo contratista. Arreglarlo de
+verdad pide elegir: volver el nombre del proveedor al corto, o dejar de
+comparar por texto y llenar `proveedor_id` —son 623 filas y dos nombres que
+mapean uno a uno, así que el backfill no tiene ambigüedad—. **No se eligió
+solo**: aflojar `mismoContratista` a «contiene» es justo lo que su docstring
+descarta, y es la única defensa contra escribir órdenes repetidas en la
+planilla de producción.
 
 ### Lo que se midió contra el papel real (02/11/2026)
 
