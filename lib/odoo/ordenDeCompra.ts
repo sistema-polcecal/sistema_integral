@@ -102,6 +102,25 @@ export interface EmpresaParaOrden {
   impuestoId: number | null;
 }
 
+/**
+ * Quién figura como responsable de la orden en Odoo: el **«Buyer»** del papel.
+ *
+ * Odoo lo imprime de `user_id`, que es un vínculo a un `res.users` y **no
+ * acepta un nombre escrito a mano**. O sea que el SdG sólo puede elegir entre
+ * los usuarios que existan allá; no puede imprimir a alguien que no esté.
+ *
+ * Por eso viaja el `login` además del id: cuando el login configurado no está
+ * en esa base, la orden se crea igual y se avisa. Silenciarlo sería lo peor de
+ * los dos mundos — el papel diría «Compras» y parecería que el cambio no se
+ * desplegó.
+ */
+export interface CompradorDeLaOrden {
+  /** El login que se pidió, para poder nombrarlo cuando no se encuentra. */
+  login: string;
+  /** El `res.users` de **esta** base, o null si ese login no está acá. */
+  id: number | null;
+}
+
 export interface ContextoDeOdoo {
   /** Nombre de moneda → id de `res.currency`. Ej: `{ ARS: 19, USD: 1 }`. */
   monedas: Record<string, number>;
@@ -130,6 +149,14 @@ export interface ContextoDeOdoo {
   fleteId: number | null;
   /** Momento de la orden. Se inyecta para que los tests no dependan del reloj. */
   ahora: Date;
+  /**
+   * El responsable de la orden, resuelto contra **esta** base de Odoo.
+   *
+   * `null` es «no se configuró ninguno», y ahí la orden no manda `user_id`:
+   * Odoo le pone el que la crea, que es la cuenta de integración. Es el
+   * comportamiento de siempre y por eso el default no cambia nada.
+   */
+  comprador: CompradorDeLaOrden | null;
 }
 
 export interface LineaDeOrden {
@@ -344,6 +371,24 @@ export function armarOrdenes(
    * metros, horas— y porque la alternativa (romper el 50/50) es peor. Se avisa.
    */
   const advertencias: string[] = [];
+
+  /*
+   * El comprador configurado que no está en esta base **se dice**.
+   *
+   * No bloquea —la orden es correcta sin él, igual que lo fue hasta el
+   * 01/12/2026— pero tampoco se calla, porque las dos cosas se ven iguales
+   * desde el papel: dice «Buyer: Compras» tanto cuando nadie lo configuró
+   * como cuando el login está mal escrito o el usuario vive en la otra base.
+   * Sin este aviso, lo segundo se diagnostica como «no se desplegó».
+   */
+  if (contexto.comprador && contexto.comprador.id === null) {
+    advertencias.push(
+      `En Odoo no hay ningún usuario con el login ${contexto.comprador.login}, así que la ` +
+        `orden queda a nombre de la cuenta de integración y el papel va a decir ` +
+        `«Buyer: Compras». Revisá el login o el usuario en Odoo.`
+    );
+  }
+
   if (esCompartido && cantidadQuedaFraccionada(cantidad, porcentaje)) {
     const mitad = partes![0].cantidad;
     advertencias.push(
@@ -453,6 +498,12 @@ function armarUna(
     currency_id: monedaId,
     picking_type_id: empresa.pickingTypeId,
     date_order: fechaParaOdoo(contexto.ahora),
+    /*
+     * El «Buyer» del papel. Va **omitido** y no en `false` cuando no hay
+     * comprador: omitirlo deja que Odoo ponga al que crea la orden, que es la
+     * cuenta de integración; mandarlo vacío dejaría la orden sin responsable.
+     */
+    ...(contexto.comprador?.id ? { user_id: contexto.comprador.id } : {}),
     /*
      * `origin` es el "documento origen" de Odoo, y es el puente entre los dos
      * sistemas para una persona: quien mira la orden ve de qué RI salió sin

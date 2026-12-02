@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { permisosCanteraDe } from "@/lib/cantera/auth";
 import { traerDatosParaInforme, traerYacimientos } from "@/lib/cantera/consultas";
 import { armarInforme, serieMensual } from "@/lib/cantera/informe";
+import { armarInformeCompleto } from "@/lib/cantera/informeTablas";
 import InformeClient from "./InformeClient";
 
 /**
@@ -40,7 +41,7 @@ export default async function InformesPage({
 
   const rangoValido =
     desde && hasta && /^\d{4}-\d{2}-\d{2}$/.test(desde) && /^\d{4}-\d{2}-\d{2}$/.test(hasta);
-  const informe = rangoValido ? armarInforme(desde!, hasta!, voladuras, bochones) : null;
+  const informe = rangoValido ? armarInformeCompleto(armarInforme(desde!, hasta!, voladuras, bochones)) : null;
 
   return (
     <InformeClient

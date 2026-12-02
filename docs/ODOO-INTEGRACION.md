@@ -83,9 +83,29 @@ producción rota, que es lo que había pasado. Son las mismas dos variables.
 
 El host resuelve la base solo —una petición sin base válida llega igual a la capa
 de datos y contesta "Session Expired"—, pero JSON-RPC exige el nombre explícito en
-cada llamada, y no hay forma de leerlo desde afuera: se probaron `/web/health`,
-`/website/info`, el `session_info` de la página de login y el manifest del PWA.
-Ninguno lo trae.
+cada llamada.
+
+**Lo contesta `/web/database/list`, sin credenciales y en una sola llamada.**
+Esto se midió el 02/12/2026 y corrige lo que decía acá antes: que no había forma
+de leerlo desde afuera. Sí la hay, y es la primera que conviene probar — lo que
+está apagado es `list_db` para `db.list` por XML-RPC, no este endpoint HTTP:
+
+```bash
+curl -s 'https://polcecal.odoo.com/web/database/list'
+# {"result": ["blueorangegroup-polcecal-main-16308531"]}
+```
+
+**Y ahí está por qué no se podía adivinar: el prefijo es el partner.** La de
+producción es `blueorangegroup-polcecal-main-16308531` y la de staging
+`polcecal-staging-42826803`, **sin** el prefijo. O sea que las dos no siguen la
+misma forma, y conocer una no deja deducir la otra. El 02/12/2026 se probaron
+seis variantes más —`polcecal-production`, `-prod`, `-main`, `-master`,
+`-produccion`, `polcecal-polcecal-production`— y las seis dieron `does not
+exist`; `polcecal-main-16308531`, que estaba en la historia de git y **fue** la
+base de producción en septiembre, también: el id del build cambió desde
+entonces.
+
+Si el endpoint no contestara, sigue estando el camino de siempre.
 
 Sale de la sesión del navegador. Logueado en Odoo, en la consola (F12):
 
@@ -108,14 +128,32 @@ está bloqueado (`list_db` apagado) y en ese estado `db_exist` contesta `false`
 para cualquier nombre, incluido el correcto. Diez nombres dieron `false` sin que
 eso probara nada.
 
-`authenticate` en cambio distingue tres estados, y el primero lo contesta
-PostgreSQL, así que no se puede confundir:
+`authenticate` en cambio distingue cuatro estados, y los dos primeros los
+contesta PostgreSQL, así que no se pueden confundir:
 
 | Respuesta | Qué significa |
 |---|---|
 | `database "X" does not exist` | La base no es ésa |
-| `"result": false` | **La base existe**, las credenciales están mal |
+| `permission denied for database "X"` · `User does not have CONNECT privilege` | **La base existe pero es de otro build**: le estás pidiendo a una instancia la base de otra |
+| `"result": false` | **La base existe y es de esta instancia**, las credenciales están mal |
 | `"result": <número>` | Base y credenciales bien; ese número es el `uid` |
+
+**El segundo estado es el que delata el error más probable al mudarse**, y se
+agregó el 01/12/2026 porque pasó: se cambió `ODOO_URL` a producción y `ODOO_DB`
+quedó con el nombre del build de staging. El síntoma en la app es un
+`psycopg2.OperationalError` que habla de `192.168.1.1` y de privilegios de
+Postgres —parece un problema de red o de permisos del servidor, y es un nombre
+mal pegado—. Se distingue de «no existe» por una sola palabra, y la diferencia
+importa: *does not exist* es «probá otro nombre», *permission denied* es «el
+nombre es de una instancia real, pero no de ésta».
+
+Comprobar un candidato **no necesita la API key**, porque los dos primeros
+estados los contesta Postgres antes de mirar credenciales. Por eso hay un
+script que lo pregunta con un usuario inventado:
+
+```bash
+npx tsx scripts/probar-base-de-odoo.mts polcecal-production-12345678
+```
 
 ```bash
 curl -s -X POST 'https://polcecal.odoo.com/jsonrpc' -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","method":"call","params":{"service":"common","method":"authenticate","args":["NOMBRE","EMAIL","API_KEY",{}]},"id":1}'
@@ -1043,29 +1081,40 @@ inventado de la recepción de carbonilla, por el otro lado. La fecha de
 necesidad no se perdió: nunca la leyó nadie de ese lado, así que quedó donde
 siempre estuvo, en el RI.
 
-**«Buyer» es el `user_id`, y dice «Compras» a propósito.** No es texto libre:
-es un vínculo a un `res.users`, así que el SdG sólo puede elegir entre los
-usuarios que existan allá, y no puede imprimir un nombre que no sea el de uno
-de ellos. Hoy apunta al usuario 17, `procedimientos@polcecal.com`, que se
-llama literalmente «Compras» y es la cuenta con la que el SdG escribe **todo**
-en Odoo.
+**«Buyer» es el `user_id`, y por eso no se escribe: se elige.** No es texto
+libre, es un vínculo a un `res.users`. El SdG sólo puede elegir entre los
+usuarios que existan en esa base, y no puede imprimir a alguien que no esté.
+Por omisión no manda nada, y entonces Odoo le pone la cuenta que crea la orden
+—el usuario 17, `procedimientos@polcecal.com`, que se llama literalmente
+«Compras»—, que es con la que el SdG escribe **todo** allá.
 
-Se pidió el 01/12/2026 que dijera el nombre y apellido del encargado de
-compras —Nicolás Calvo—, y se midió antes de contestar: Calvo está en
-`empleados` del SdG, **no** está en `usuarios` (ahí el encargado de compras
-figura como Facundo Ortiz) y **no** está entre los 12 `res.users` de Odoo. O
-sea que el nombre no existía en ninguno de los dos lugares de donde Odoo
-podría sacarlo.
+Desde el 01/12/2026 se puede elegir otro con **`ODOO_COMPRADOR_LOGIN`**. Tres
+decisiones de esa variable que no se deducen del código:
 
-De los dos caminos posibles se eligió **ninguno, y queda en «Compras»**.
-Conviene saber por qué, porque el que parece barato es el caro: renombrar al
-usuario 17 es un solo campo y no cuesta licencia, pero esa cuenta es el bot
-del sistema entero —también cierra las recepciones de la balanza y postea los
-asientos de Facturación, que son irreversibles y hoy quedan auditados como
-hechos por el sistema—, así que pondría el nombre de una persona sobre actos
-que no hizo. El otro camino, un `res.users` propio, es el correcto y ocupa una
-licencia de Enterprise. Si alguna vez se da de alta, lo que falta del lado del
-SdG es poco: mandar `user_id` en los `vals` de `armarOrdenes`.
+- **Va por entorno y no por constante**, que es la excepción a la regla de
+  este archivo. Es una *persona*, y el encargado de compras cambia: pedir un
+  despliegue para cambiar un nombre es la palanca equivocada. Y es lo único
+  acá que legítimamente puede no existir en la base contra la que se prueba.
+- **Se busca por `login` y nunca por nombre.** El login es único por
+  construcción; dos personas pueden llamarse igual y un nombre se escribe de
+  varias formas —con tilde y sin tilde, el apellido adelante o atrás—. Acá
+  «enlazar al que se le parece» sería ponerle a la compra el nombre de otro.
+- **Un login que no resuelve no bloquea la orden, pero se dice.** Degrada a la
+  cuenta de integración —que es la orden correcta de siempre— y manda una
+  advertencia a la pantalla. Sin ese aviso las dos situaciones se ven iguales
+  desde el papel: dice «Buyer: Compras» tanto cuando nadie configuró nada como
+  cuando el login está mal escrito o el usuario vive en la otra base. Lo
+  segundo se diagnostica como «no se desplegó», y ya pasó una vez.
+
+Y lo que hay que saber antes de configurarla, porque es la trampa de verdad:
+**el usuario tiene que estar en la base a la que el SdG apunta.** El 01/12/2026
+se pidió que el papel dijera «Nicolás Calvo» y se midió antes de contestar:
+Calvo está en `empleados` del SdG, **no** está en `usuarios` —ahí el encargado
+de compras figura como Facundo Ortiz— y **no** está entre los 18 `res.users`
+de la copia de prueba `polcecal-staging-42826803`, ni siquiera archivado. Sí
+tiene usuario en el Odoo de producción. O sea que mientras el SdG apunte a la
+copia de prueba, la variable va a avisar que no lo encuentra y el papel va a
+seguir diciendo «Compras» — y eso no es un error del cambio.
 
 ## Cuidados
 

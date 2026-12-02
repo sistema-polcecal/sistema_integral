@@ -86,6 +86,7 @@ funcionando y se puede importar a mano.
 | `GOOGLE_SHEETS_CANTERA_TAB_PERF` | Pestaña de perforaciones | Por defecto `PERFORACIÓN` |
 | `GOOGLE_SHEETS_CANTERA_TAB_VOL` | Pestaña de voladuras | Por defecto `VOLADURAS` |
 | `GOOGLE_SHEETS_CANTERA_TAB_BOCH` | Pestaña de bochones | Por defecto `BOCHONES` |
+| `GOOGLE_SHEETS_CANTERA_TAB_CONS` | Pestaña de consumos (de donde el informe de la planilla saca los gramos y el costo de cada voladura) | Por defecto `CONSUMOS` |
 | `GOOGLE_SHEETS_TRITURACION_ID` | La planilla de las 3 plantas de trituración (pestañas `PLANTA 1`/`PLANTA 2`/`PLANTA 3`): `1QU1iDgcsTSwTe_RMzUs9DOJwfDV0H6ylR7ublMwcMdI`. Espejo de una sola vía: manda el SdG, y sin esta variable un parte se guarda igual pero queda con `sheets_pendiente`. **La cuenta de servicio necesita EDITOR**, no sólo lectora — se compartió como lectora el 18/09/2026 para relevar, hay que subirle el permiso antes de que el espejo pueda escribir | El tramo entre `/d/` y `/edit` de la URL |
 | `GOOGLE_SHEETS_RESPALDO_ID` | El libro de **respaldo legible**, que tiene que ser uno **nuevo y vacío** creado a mano. Lo escribe el cron `respaldo-sheets` todas las noches a las 00:00 de Argentina, con una pestaña por módulo **que no tiene planilla**: RRHH (padrón, asistencia y marcaciones), Remises, los ensayos de Calidad y el buzón de Facturación. Los módulos donde **manda la planilla** no entran, y no es un olvido: ésos ya tienen este respaldo por construcción, y escribirles encima el estado del sistema sería darle de comer al importador su propia salida — desde el 18/10/2026 su sincronización **borra** lo que la planilla dejó de tener. Ver [RESPALDO.md](RESPALDO.md) | La cuenta de servicio necesita **Editor**. **No puede ser ninguna de las planillas de arriba**: cada pestaña se borra entera y se reescribe. Sin la variable el cron devuelve 500 con el nombre de la variable en el mensaje — a propósito: un respaldo que se omite en silencio es peor que no tenerlo |
 | `GOOGLE_SERVICE_ACCOUNT_JSON` | Credencial para leer y escribir la planilla | Ver abajo: conviene reutilizar la que ya existe |
@@ -215,6 +216,7 @@ de la app sigue igual. El detalle de la integración está en
 | `ODOO_DB` | Nombre de la base. **No es el subdominio** | Es Odoo.sh: tiene la forma `<partner>-<proyecto>-<rama>-<build>`. Se saca de la sesión del navegador — el `fetch` a `get_session_info` que está en ODOO-INTEGRACION.md |
 | `ODOO_USER` | El email del usuario de integración | El que se creó en Odoo para esto |
 | `ODOO_API_KEY` | Su API key, **no su contraseña** | Odoo → perfil del usuario → Seguridad de la cuenta → API Keys |
+| `ODOO_COMPRADOR_LOGIN` | **Opcional.** El login del usuario de Odoo que figura como responsable de las órdenes de compra — el «Buyer» del papel | Sin ella, la orden queda a nombre de la cuenta de integración y el papel dice «Buyer: Compras», que es como salió siempre. Es un **login**, no un nombre: se busca exacto. Si el login no está en esa base, la orden se crea igual y la pantalla lo avisa |
 
 Dos cosas que muerden:
 

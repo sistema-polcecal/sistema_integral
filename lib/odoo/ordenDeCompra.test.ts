@@ -21,6 +21,9 @@ const CONTEXTO: ContextoDeOdoo = {
   // FLETE, medido en staging el 10/09/2026 (ver el spec de esta tarea).
   fleteId: 6954,
   ahora: new Date("2026-09-04T12:30:00.000Z"),
+  // El caso de hoy: sin `ODOO_COMPRADOR_LOGIN`, la orden queda a nombre de la
+  // cuenta de integración, que es como venía saliendo.
+  comprador: null,
 };
 
 const POLCECAL: EmpresaParaOrden = {
@@ -181,6 +184,44 @@ describe("una orden, una empresa", () => {
     expect(lineas(r.ordenes[0].vals)[0].date_planned).toBe("2026-09-04 12:30:00");
     // La cabecera NO la lleva: en Odoo 17 se calcula desde las líneas.
     expect(r.ordenes[0].vals).not.toHaveProperty("date_planned");
+  });
+
+  it("la orden sale a nombre del comprador configurado", () => {
+    // Es el «Buyer» del papel. Odoo lo imprime del `user_id`, que es un vínculo
+    // a un `res.users`: no acepta un nombre escrito a mano.
+    const r = armarOrdenes(ri(), cotizacion(), [POLCECAL], {
+      ...CONTEXTO,
+      comprador: { login: "ncalvo@polcecal.com", id: 21 },
+    });
+    if (!r.ok) throw new Error("no armó");
+
+    expect(r.ordenes[0].vals.user_id).toBe(21);
+    expect(r.advertencias).toEqual([]);
+  });
+
+  it("sin comprador configurado la orden no manda user_id", () => {
+    // Omitirlo no es lo mismo que mandarlo vacío: Odoo pone al que crea la
+    // orden, que es la cuenta de integración. Mandar `false` la dejaría sin
+    // responsable.
+    const r = armarOrdenes(ri(), cotizacion(), [POLCECAL], CONTEXTO);
+    if (!r.ok) throw new Error("no armó");
+
+    expect(r.ordenes[0].vals).not.toHaveProperty("user_id");
+  });
+
+  it("un login que no está en esa base de Odoo avisa en vez de callarse", () => {
+    // Pasa de verdad: el usuario puede existir en el Odoo de producción y no
+    // en la copia de prueba contra la que se está probando. Sin aviso, el
+    // papel vuelve a decir «Compras» y parece que el cambio no se desplegó.
+    const r = armarOrdenes(ri(), cotizacion(), [POLCECAL], {
+      ...CONTEXTO,
+      comprador: { login: "ncalvo@polcecal.com", id: null },
+    });
+    if (!r.ok) throw new Error("no armó");
+
+    expect(r.ordenes[0].vals).not.toHaveProperty("user_id");
+    expect(r.advertencias).toHaveLength(1);
+    expect(r.advertencias[0]).toContain("ncalvo@polcecal.com");
   });
 
   it("cada empresa lleva SU impuesto, no el de la otra", () => {

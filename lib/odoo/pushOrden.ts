@@ -382,6 +382,7 @@ export async function empujarOrdenesDeRequerimiento(
       uomId: contexto.contexto.uomId,
       fleteId: contexto.contexto.fleteId,
       ahora: new Date(),
+      comprador: contexto.contexto.comprador,
     },
     producto && { id: producto.id, uomId: producto.uomId }
   );
@@ -830,6 +831,7 @@ export async function ensayarOrdenesDeRequerimiento(
       uomId: contexto.contexto.uomId,
       fleteId: contexto.contexto.fleteId,
       ahora: new Date(),
+      comprador: contexto.contexto.comprador,
     }
   );
 

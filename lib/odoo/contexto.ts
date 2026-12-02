@@ -13,6 +13,7 @@
  */
 
 import { buscarLeer, idDeRelacion } from "./client";
+import type { CompradorDeLaOrden } from "./ordenDeCompra";
 
 /**
  * El producto genérico de las líneas.
@@ -43,6 +44,27 @@ const NOMBRE_PRODUCTO_FLETE = "FLETE";
  */
 const NOMBRE_IMPUESTO = "IVA Compras 21%";
 
+/**
+ * El login del usuario de Odoo que figura como responsable de las órdenes: el
+ * **«Buyer»** que imprime el papel.
+ *
+ * Va por variable de entorno y no por constante, que es la excepción a la
+ * regla de arriba y tiene dos motivos. Uno: es una **persona**, y el encargado
+ * de compras cambia; pedir un despliegue para cambiar un nombre es la palanca
+ * equivocada. Dos: es lo único acá que puede no existir en la base contra la
+ * que se está probando — el usuario puede estar en el Odoo de verdad y no en
+ * la copia de prueba— y así cada entorno pone el suyo o no pone ninguno.
+ *
+ * Se busca por `login` y nunca por nombre: el login es único por construcción,
+ * mientras que dos personas pueden llamarse igual y un nombre se escribe de
+ * varias formas —con tilde y sin tilde, el apellido adelante o atrás—. Elegir
+ * "el que se le parece" acá sería ponerle a la compra el nombre de otro.
+ *
+ * Sin la variable, la orden no manda `user_id` y Odoo le pone la cuenta de
+ * integración, que es como salió siempre.
+ */
+const VARIABLE_DEL_COMPRADOR = "ODOO_COMPRADOR_LOGIN";
+
 export interface DatosDeEmpresaOdoo {
   pickingTypeId: number;
   impuestoId: number;
@@ -60,6 +82,11 @@ export interface ContextoResuelto {
   fleteId: number | null;
   /** Por id de `res.company`. */
   porEmpresa: Record<number, DatosDeEmpresaOdoo>;
+  /**
+   * El responsable de la orden. `null` si no se configuró ninguno; con el id
+   * en null, si se configuró uno que esta base no tiene.
+   */
+  comprador: CompradorDeLaOrden | null;
 }
 
 export type ResultadoDeContexto =
@@ -71,7 +98,9 @@ export async function resolverContextoDeOdoo(
 ): Promise<ResultadoDeContexto> {
   const problemas: string[] = [];
 
-  const [monedasCrudas, productos, flete, pickings, impuestos] = await Promise.all([
+  const loginDelComprador = process.env[VARIABLE_DEL_COMPRADOR]?.trim() || null;
+
+  const [monedasCrudas, productos, flete, pickings, impuestos, compradores] = await Promise.all([
     buscarLeer<{ id: number; name: string }>(
       "res.currency",
       [["name", "in", ["ARS", "USD"]]],
@@ -115,6 +144,20 @@ export async function resolverContextoDeOdoo(
       ["name", "company_id"],
       { limite: 20, orden: "id asc" }
     ),
+    /*
+     * El usuario del «Buyer». `active_test: false` a propósito: si alguien lo
+     * archivó, es mejor encontrarlo y que la orden lo siga nombrando que
+     * degradar en silencio a la cuenta de integración. Un usuario archivado
+     * sigue imprimiéndose bien, porque el informe sólo lee su nombre.
+     */
+    loginDelComprador
+      ? buscarLeer<{ id: number; login: string }>(
+          "res.users",
+          [["login", "=", loginDelComprador]],
+          ["login"],
+          { limite: 5, contexto: { active_test: false } }
+        )
+      : Promise.resolve([]),
   ]);
 
   const monedas: Record<string, number> = {};
@@ -166,6 +209,18 @@ export async function resolverContextoDeOdoo(
     }
   }
 
+  /*
+   * Que el comprador no resuelva **no** bloquea la orden, igual que el flete:
+   * la orden sin `user_id` es exactamente la que se creó hasta el 01/12/2026.
+   * Lo que sí hace es viajar con el id en null, para que `armarOrdenes` lo
+   * diga en pantalla en vez de que el papel vuelva a decir «Compras» sin que
+   * nadie sepa por qué. Dos coincidencias es lo mismo que ninguna: un login es
+   * único en Odoo, así que si hay dos algo está mal y no se elige uno.
+   */
+  const comprador: CompradorDeLaOrden | null = loginDelComprador
+    ? { login: loginDelComprador, id: compradores.length === 1 ? compradores[0].id : null }
+    : null;
+
   if (problemas.length) return { ok: false, problemas };
 
   return {
@@ -176,6 +231,7 @@ export async function resolverContextoDeOdoo(
       uomId: uomId!,
       fleteId,
       porEmpresa,
+      comprador,
     },
   };
 }
