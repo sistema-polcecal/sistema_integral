@@ -321,7 +321,7 @@ describe("dolomita D1 de PT 2 cuenta como acarreo de D1 (Cubicación)", () => {
   });
 });
 
-describe("Pezucchi: su propio renglón por fletero, con tarifa propia", () => {
+describe("Pezucchi: su propio renglón por fletero dentro de la caliza", () => {
   function pesada(p: Partial<PesadaDB>): PesadaDB {
     return {
       id: "1", fecha: "2026-11-10", hora: null, bruto: null, tara: null,
@@ -363,14 +363,16 @@ describe("Pezucchi: su propio renglón por fletero, con tarifa propia", () => {
     expect(r).toEqual([{ fleteroId: "f1", tipo: "pezucchi", mes: "2026-11-01", cantidad: 4 }]);
   });
 
-  it("sin tarifa cargada el renglón sale 'sin tarifa' en vez de pagarse como caliza", () => {
+  it("se paga con la tarifa de Materiales Pezzuchi, no con la de la caliza propia", () => {
     const planos = agruparPesadasPorFleteroTipoMes(del);
-    const tarifas = [{ tipo: "caliza", desde: "2026-11-01", hasta: null, tarifa: 1717.07 }];
+    const tarifas = [
+      { tipo: "caliza", desde: "2026-11-01", hasta: null, tarifa: 1717.07 },
+      { tipo: "materiales_pezzuchi", desde: "2026-11-01", hasta: null, tarifa: 6892.86 },
+    ];
     const r = resumenPorFletero(planos, tarifas, "f1", "2026-11");
-    expect(r.sinTarifa).toEqual(["pezucchi"]);
-    expect(r.totalMonto).toBeCloseTo(100 * 1717.07, 2); // sólo la caliza propia
-    const conTarifa = resumenPorFletero(planos, [...tarifas, { tipo: "pezucchi", desde: "2026-11-01", hasta: null, tarifa: 3000 }], "f1", "2026-11");
-    expect(conTarifa.sinTarifa).toEqual([]);
-    expect(conTarifa.totalMonto).toBeCloseTo(100 * 1717.07 + 50 * 3000, 2);
+    expect(r.sinTarifa).toEqual([]);
+    expect(r.porTipo.find((p) => p.tipo === "caliza")?.monto).toBeCloseTo(100 * 1717.07, 2);
+    expect(r.porTipo.find((p) => p.tipo === "pezucchi")?.monto).toBeCloseTo(50 * 6892.86, 2);
   });
+
 });

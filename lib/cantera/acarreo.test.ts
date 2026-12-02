@@ -438,11 +438,20 @@ describe("tipoDeLaPesada — Pezucchi es su propio tipo en fletero y pago", () =
     expect(tipoDeLaPesada("dolomita_d1", null)).toBe("dolomita_d1");
     expect(tipoDeLaPesada(null, "C3")).toBeNull();
   });
-  it("'pezucchi' es un tipo de acarreo en toneladas, con su tarifa propia, distinto de 'Materiales Pezzuchi'", () => {
+  it("'pezucchi' es 'Caliza (Pezucchi)': toneladas, y se paga con la tarifa de Materiales Pezzuchi", () => {
     const t = tipoDeAcarreo("pezucchi");
-    expect(t?.etiqueta).toBe("Pezucchi");
+    expect(t?.etiqueta).toBe("Caliza (Pezucchi)");
     expect(t?.unidad).toBe("tonelada");
-    expect(t?.tarifaDe).toBeUndefined();
+    expect(t?.tarifaDe).toBe("materiales_pezzuchi");
     expect(tipoDeAcarreo("materiales_pezzuchi")?.etiqueta).toBe("Materiales Pezzuchi");
   });
+  it("la tarifa vigente de 'pezucchi' es la de Materiales Pezzuchi, no la de caliza", () => {
+    const tarifas = [
+      { tipo: "caliza", desde: "2026-11-01", hasta: null, tarifa: 1717.07 },
+      { tipo: "materiales_pezzuchi", desde: "2026-11-01", hasta: null, tarifa: 6892.86 },
+    ];
+    expect(tarifaVigente(tarifas, "pezucchi", "2026-11")?.tarifa).toBe(6892.86);
+    expect(tarifaVigente(tarifas, "caliza", "2026-11")?.tarifa).toBe(1717.07);
+  });
+
 });

@@ -56,12 +56,13 @@ export const TIPOS_DE_ACARREO: readonly TipoDeAcarreo[] = [
   { codigo: "viaje_de_bloques", etiqueta: "Viaje de bloques", unidad: "hora", yacimientoCodigo: null },
   { codigo: "hora_bochones", etiqueta: "Hora movimiento bochones pozo", unidad: "hora", yacimientoCodigo: null },
   { codigo: "materiales_pezzuchi", etiqueta: "Materiales Pezzuchi", unidad: "tonelada", yacimientoCodigo: null },
-  // Agregado el 02/12/2026 a pedido del usuario: lo que la balanza registra con
-  // origen PEZUCCHI (hoy, caliza) se ve por fletero en su propio renglón y se
-  // paga con una tarifa propia, que carga el usuario en /cantera/tarifas-acarreo.
-  // No es "Materiales Pezzuchi", que es la carga manual de la planilla con su
-  // propia tarifa: acá el dato sale de las pesadas (`tipoDeLaPesada`).
-  { codigo: "pezucchi", etiqueta: "Pezucchi", unidad: "tonelada", yacimientoCodigo: null },
+  // Agregado el 02/12/2026 a pedido del usuario: la caliza que la balanza
+  // registra con origen PEZUCCHI se ve por fletero en su propio renglón, "Caliza
+  // (Pezucchi)", dentro de la caliza. Se paga con la MISMA tarifa que "Materiales
+  // Pezzuchi" (`tarifaDe`), así que no tiene tarifa propia que cargar. No es lo
+  // mismo que ese renglón: "Materiales Pezzuchi" es la carga manual de la
+  // planilla; éste sale de las pesadas (`tipoDeLaPesada`).
+  { codigo: "pezucchi", etiqueta: "Caliza (Pezucchi)", unidad: "tonelada", yacimientoCodigo: null, tarifaDe: "materiales_pezzuchi" },
   // Agregado el 22/09/2026 a pedido del usuario: actividad nueva, sin
   // columna en la planilla real (no participa de ningún sync). Se paga al
   // mismo $/hora que "Horas destape" — no tiene tarifa propia a propósito
