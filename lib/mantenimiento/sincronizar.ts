@@ -942,6 +942,9 @@ export async function sincronizarOrdenes(opciones: OpcionesDeCorrida = {}): Prom
     // ya lo cuente: quien corre la sincronización a mano lo ve en el momento.
     fechas_que_derramaron: yaDerramaron.length,
     eventos_movidos: eventos.movidos,
+    // Aparte de los movidos, y sólo si los hubo: a éstos no se les cambió el
+    // día sino hasta cuándo se repiten.
+    ...(eventos.recortados > 0 ? { eventos_recortados: eventos.recortados } : {}),
     eventos_avisados: eventos.avisados,
     eventos_divergidos_sin_tocar: eventos.respetados,
     eventos_pendientes_de_google: eventos.pendientes,

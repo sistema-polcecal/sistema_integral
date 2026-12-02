@@ -1229,11 +1229,17 @@ describe("seguirALasOT: una OT que se cierra a mitad de su ventana", () => {
     });
     const r = await seguirALasOT(cliente);
 
-    expect(r).toMatchObject({ movidos: 1, fallos: [] });
+    // Cuenta como recorte y **no** como movimiento: los dos salen a
+    // `sincronizaciones` y ahí quedan, y el evento no cambió de día.
+    expect(r).toMatchObject({ movidos: 0, recortados: 1, fallos: [] });
     const primero = hechos.find((h) => h.op === "update")!;
     expect(primero.columnas).toMatchObject({
       inicio: "2026-12-02T11:00:00.000Z", fin: "2026-12-02T12:30:00.000Z", repite_hasta: "2026-12-03",
     });
+    // Y el pendiente transitorio tampoco dice que se movió, porque no se movió.
+    const pendiente = String(primero.columnas?.google_pendiente ?? "");
+    expect(pendiente).toMatch(/dejó de repetirse/);
+    expect(pendiente).not.toMatch(/se movió/);
     // Dos apariciones (2 y 3 de diciembre): Google deja de repetirlo al cierre.
     const [, , cuerpo] = vi.mocked(actualizarEvento).mock.calls[0];
     expect(cuerpo.repeticion).toEqual(["RRULE:FREQ=DAILY;BYDAY=MO,TU,WE,TH,FR,SA;COUNT=2"]);

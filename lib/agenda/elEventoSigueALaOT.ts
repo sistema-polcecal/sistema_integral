@@ -472,6 +472,14 @@ function avisoDeUnMovimiento(aviso: string | null, topeado: boolean): string | n
 
 export interface LoQueSeguio {
   movidos: number;
+  /**
+   * Eventos a los que **no** se les movió el horario: sólo se les cambió hasta
+   * cuándo se repiten, porque la orden se cerró a mitad de su ventana. Va
+   * aparte de `movidos` porque los dos salen a `sincronizaciones` y ahí quedan:
+   * contar un recorte como un movimiento dice que una OT cambió de día cuando
+   * lo que cambió es cuántos días dura, y eso no se corrige después.
+   */
+  recortados: number;
   avisados: number;
   /** Eventos divergidos que se dejaron quietos aunque la orden cambió de fecha. */
   respetados: number;
@@ -742,7 +750,9 @@ export async function seguirALasOT(
   cliente: SupabaseClient,
   { ahora = new Date(), presupuesto = presupuestoDeGoogle().mover, reloj = Date.now }: OpcionesDeLaPasada = {}
 ): Promise<LoQueSeguio> {
-  const r: LoQueSeguio = { movidos: 0, avisados: 0, respetados: 0, pendientes: 0, sinAlcanzar: 0, fallos: [] };
+  const r: LoQueSeguio = {
+    movidos: 0, recortados: 0, avisados: 0, respetados: 0, pendientes: 0, sinAlcanzar: 0, fallos: [],
+  };
 
   let filas: FilaLeida[];
   try {
@@ -810,17 +820,20 @@ export async function seguirALasOT(
           continue;
         }
         const desde = reloj();
-        const movidosAntes = r.movidos;
-        await moverElEvento(cliente, f, horario, plan.aviso, plan.repiteHasta, marca, nombre, r);
+        const seEscribio = await moverElEvento(
+          cliente, f, horario, plan.aviso, plan.repiteHasta,
+          plan.tipo === "recortar" ? "recortar" : "mover",
+          marca, nombre, r
+        );
         // El hueco queda tomado para los que vengan detrás en esta misma corrida:
         // una planilla que corre tres OT del 6 al 20 las pondría a las tres a la
-        // misma hora. Sólo si la fila de verdad se movió —si el `update` falló, el
-        // evento sigue en su día viejo y el hueco del nuevo no está tomado—.
+        // misma hora. Sólo si la fila de verdad se escribió —si el `update` falló,
+        // el evento sigue en su día viejo y el hueco del nuevo no está tomado—.
         //
         // No se lo saca del grupo del día viejo: contarlo de más deja un hueco
         // libre en el medio, que la spec acepta; contarlo de menos encima dos
         // eventos, que es lo que esto evita.
-        if (r.movidos > movidosAntes) {
+        if (seEscribio) {
           seMovio = true;
           for (const dia of dias) tomarElCupo(cupos, claveDelHueco(dia, orden.especialidad, turno!), f.id);
         }
@@ -878,6 +891,14 @@ function horarioDeLaFila(f: FilaLeida): { inicio: string; fin: string } | null {
  * y `escrito` con el viejo, y nadie lo vería —la corrida siguiente compara la
  * fila contra la OT y coinciden; el webhook compara `escrito` contra Google y
  * coinciden—. Con el pendiente, esa muerte deja algo que el cron levanta.
+ *
+ * **Por acá pasan dos cosas distintas y las dos escriben la fila y Google**:
+ * mover el horario y recortar hasta cuándo se repite (una OT que se cerró a
+ * mitad de su ventana, que conserva su hora). `queEs` es cuál de las dos, y
+ * decide el contador y lo que dicen los textos: el del pendiente es transitorio
+ * —se limpia al volver de Google— pero el contador sale a `sincronizaciones` y
+ * ahí queda. Devuelve si la fila llegó a escribirse, que es lo que le dice a
+ * quien llama si el hueco quedó tomado.
  */
 async function moverElEvento(
   cliente: SupabaseClient,
@@ -885,15 +906,18 @@ async function moverElEvento(
   nuevo: { inicio: string; fin: string },
   aviso: string | null | undefined,
   repiteHasta: string | null | undefined,
+  queEs: "mover" | "recortar",
   marca: string,
   nombre: string,
   r: LoQueSeguio
-): Promise<void> {
+): Promise<boolean> {
+  const esRecorte = queEs === "recortar";
+  const queLePaso = esRecorte ? "dejó de repetirse hasta el día que decía" : "se movió";
   const inicio = aInstanteISO(nuevo.inicio);
   const fin = aInstanteISO(nuevo.fin);
   if (!inicio || !fin) {
     r.fallos.push(`${nombre}: el horario ${nuevo.inicio} / ${nuevo.fin} no es una fecha y hora válida`);
-    return;
+    return false;
   }
 
   // El aviso es el que decidió `planDelEvento`: limpia el que esta lógica
@@ -906,23 +930,26 @@ async function moverElEvento(
     // Google otra, sin que nada lo note.
     ...(repiteHasta !== undefined ? { repite_hasta: repiteHasta } : {}),
     ...parPendiente(
-      "El evento se movió en el SdG y todavía no se confirmó la escritura en Google: si este aviso sigue acá, no terminó",
+      `El evento ${queLePaso} en el SdG y todavía no se confirmó la escritura en Google: ` +
+        `si este aviso sigue acá, no terminó`,
       marca
     ),
   }).eq("id", f.id);
   if (error) {
     // Nada cambió: la próxima corrida lo vuelve a intentar.
-    r.fallos.push(`${nombre}: no se pudo guardar el nuevo horario de su evento: ${error.message}`);
-    return;
+    const que = esRecorte ? "hasta cuándo se repite su evento" : "el nuevo horario de su evento";
+    r.fallos.push(`${nombre}: no se pudo guardar ${que}: ${error.message}`);
+    return false;
   }
-  r.movidos += 1;
+  if (esRecorte) r.recortados += 1;
+  else r.movidos += 1;
 
   const encolar = async (texto: string) => {
     r.pendientes += 1;
     const sinAnotar = await anotarEnLaFila(cliente, f.id, parPendiente(texto, marca));
     if (sinAnotar) {
       r.fallos.push(
-        `${nombre}: el evento se movió en el SdG pero no en Google (${texto}), y tampoco se pudo anotar el pendiente: ${sinAnotar}`
+        `${nombre}: el evento ${queLePaso} en el SdG pero no en Google (${texto}), y tampoco se pudo anotar el pendiente: ${sinAnotar}`
       );
     }
   };
@@ -930,8 +957,8 @@ async function moverElEvento(
   const { data: invitados, error: errorDeInvitados } = await cliente
     .from("agenda_invitados").select("email").eq("evento_id", f.id);
   if (errorDeInvitados) {
-    await encolar(`El evento de la OT se movió en el SdG pero no se pudieron leer los invitados, y Google no recibió nada: ${errorDeInvitados.message}`);
-    return;
+    await encolar(`El evento de la OT ${queLePaso} en el SdG pero no se pudieron leer los invitados, y Google no recibió nada: ${errorDeInvitados.message}`);
+    return true;
   }
 
   let evento: EventoParaGoogle;
@@ -952,7 +979,7 @@ async function moverElEvento(
     evento = completo.invitados && completo.invitados.length > 0 ? completo : { ...completo, invitados: undefined };
   } catch (e) {
     await encolar((e as Error).message);
-    return;
+    return true;
   }
 
   // **Sin `google_event_id` el camino es `crear`, y `crear` puede terminar en un
@@ -973,7 +1000,7 @@ async function moverElEvento(
       await encolar(
         `No se pudieron leer los invitados que el evento ya tiene en Google, y escribirlo sin ellos los borraría: ${(e as Error).message}`
       );
-      return;
+      return true;
     }
   }
 
@@ -1001,6 +1028,7 @@ async function moverElEvento(
           : "Si Google ya tiene el cambio, la Agenda puede avisar de un movimiento que no es real.")
     );
   }
+  return true;
 }
 
 // ── El borrado de espejo borra los eventos antes que las OT ─────────────────
