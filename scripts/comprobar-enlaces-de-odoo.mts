@@ -46,10 +46,17 @@
 
 import { readFileSync } from "node:fs";
 
+/*
+ * Lo que ya esté en el entorno gana sobre el archivo. Así se apunta a otra
+ * instancia sin copiar la API key a un segundo archivo:
+ *
+ *   ODOO_URL=https://polcecal.odoo.com ODOO_DB=la-base \
+ *     npx tsx scripts/comprobar-enlaces-de-odoo.mts
+ */
 const RUTA_ENV = process.env.ENV_PATH ?? ".env.local";
 for (const linea of readFileSync(RUTA_ENV, "utf8").split(/\r?\n/)) {
   const m = linea.match(/^([A-Z0-9_]+)=(.*)$/);
-  if (m) process.env[m[1]] = m[2].trim();
+  if (m && !process.env[m[1]]) process.env[m[1]] = m[2].trim();
 }
 
 const { createClient } = await import("@supabase/supabase-js");
@@ -116,9 +123,45 @@ interface Caso {
   columnaEsperada: string | null;
   /** Columnas extra que hay que traer de Supabase para el informe. */
   extra?: string[];
-  /** Cómo se dice la fila en el informe. */
-  etiqueta?: (f: Fila) => string;
+  /**
+   * Nuestra marca de tiempo para esa fila, para el control de abajo. Sin esto
+   * el caso se comprueba sólo por nombre, que para un modelo con secuencia no
+   * alcanza.
+   */
+  columnaFecha?: string;
+  /**
+   * Si el registro de Odoo lo **creó el SdG** (una orden de compra, un
+   * asiento) o si sólo lo **leyó** (un producto, un partner, un asiento que
+   * cargó contabilidad). Decide qué se le exige a la fecha.
+   */
+  loCreamosNosotros?: boolean;
 }
+
+/**
+ * EL CONTROL QUE DE VERDAD DISCRIMINA, Y POR QUÉ EL NOMBRE NO ALCANZA
+ *
+ * Medido el 02/12/2026 y es la trampa central de todo esto: comparar el nombre
+ * dio **57 de 62 órdenes «coinciden»** contra la base real, y las 62 estaban
+ * mal. Pasa porque las dos bases descienden de un ancestro común —staging es
+ * una copia de producción— y la secuencia de `purchase.order` avanza igual en
+ * las dos. El SdG creó su orden número 2589 de un lado y alguien creó la 2589
+ * del otro: **mismo id, mismo nombre `P02589`, otra empresa y otra fecha.** El
+ * nombre coincide justamente porque las bases son parientes.
+ *
+ * La fecha no se puede falsificar así:
+ *
+ * - Si el registro **lo creamos nosotros**, su `create_date` tiene que caer
+ *   junto a nuestro `created_at`. La P02589 nuestra es del 20/11 18:32 y la
+ *   P02589 de producción es del 16/11 14:06, cuatro días antes: no es la
+ *   nuestra.
+ * - Si el registro **sólo lo leímos**, no puede haber nacido después de que lo
+ *   leímos. Un `create_date` posterior a nuestra marca es imposible y delata
+ *   que ese id es de otra cosa.
+ *
+ * El margen es generoso a propósito —una orden tarda en crearse y los relojes
+ * no están sincronizados—, porque lo que se busca son diferencias de días.
+ */
+const MARGEN_SEGUNDOS = 15 * 60;
 
 const CASOS: Caso[] = [
   {
@@ -128,6 +171,8 @@ const CASOS: Caso[] = [
     columnaId: "odoo_order_id",
     campo: "name",
     columnaEsperada: "odoo_nombre",
+    columnaFecha: "created_at",
+    loCreamosNosotros: true,
   },
   {
     titulo: "Facturas del buzón ya enlazadas a un asiento",
@@ -136,6 +181,19 @@ const CASOS: Caso[] = [
     columnaId: "odoo_move_id",
     campo: "name",
     columnaEsperada: "odoo_nombre",
+    /*
+     * `odoo_sincronizado_en` es **la última sincronización y no la creación**,
+     * incluso para las filas con `odoo_conciliado_por = 'push'`: las dos del
+     * 11/11/2026 lo tienen al mismo segundo, que es una corrida del cron
+     * repasando asientos viejos. Por eso acá va la regla floja —el asiento no
+     * puede haber nacido después de que lo sincronizamos— y no la estricta.
+     *
+     * La consecuencia hay que decirla: **esto no puede confirmar que un enlace
+     * de factura esté bien**, sólo descartar los imposibles. Para confirmarlos
+     * haría falta guardar cuándo se creó el asiento, que hoy no se guarda.
+     */
+    columnaFecha: "odoo_sincronizado_en",
+    loCreamosNosotros: false,
   },
   {
     titulo: "Artículos del catálogo",
@@ -176,6 +234,8 @@ const CASOS: Caso[] = [
     columnaId: "vol_odoo_move_id",
     campo: "name",
     columnaEsperada: "vol_odoo_move_name",
+    columnaFecha: "vol_odoo_leido_en",
+    loCreamosNosotros: false,
   },
   {
     titulo: "Asientos de perforación (Cantera)",
@@ -184,6 +244,8 @@ const CASOS: Caso[] = [
     columnaId: "perf_odoo_move_id",
     campo: "name",
     columnaEsperada: "perf_odoo_move_name",
+    columnaFecha: "perf_odoo_leido_en",
+    loCreamosNosotros: false,
   },
   {
     titulo: "Asientos de bochones (Cantera)",
@@ -192,6 +254,8 @@ const CASOS: Caso[] = [
     columnaId: "odoo_move_id",
     campo: "name",
     columnaEsperada: "odoo_move_name",
+    columnaFecha: "odoo_leido_en",
+    loCreamosNosotros: false,
   },
   {
     titulo: "Empresas",
@@ -215,9 +279,12 @@ interface Resultado {
 const resultados: Resultado[] = [];
 
 for (const caso of CASOS) {
-  const columnas = [caso.columnaId, caso.columnaEsperada, ...(caso.extra ?? [])].filter(
-    Boolean
-  ) as string[];
+  const columnas = [
+    caso.columnaId,
+    caso.columnaEsperada,
+    caso.columnaFecha,
+    ...(caso.extra ?? []),
+  ].filter(Boolean) as string[];
   const { data, error } = await db
     .from(caso.tabla)
     .select(columnas.join(", "))
@@ -235,7 +302,8 @@ for (const caso of CASOS) {
   }
 
   const ids = [...new Set(filas.map((f) => Number(f[caso.columnaId])))];
-  const enOdoo = await leerPorId(caso.modelo, ids, [caso.campo]);
+  const pedidos = caso.columnaFecha ? [caso.campo, "create_date"] : [caso.campo];
+  const enOdoo = await leerPorId(caso.modelo, ids, pedidos);
 
   const r: Resultado = { titulo: caso.titulo, total: filas.length, coinciden: 0, noExisten: [], sonOtro: [] };
   for (const f of filas) {
@@ -247,13 +315,42 @@ for (const caso of CASOS) {
       continue;
     }
     const ahora = reg[caso.campo] === false ? "" : String(reg[caso.campo] ?? "");
-    // Sin nombre guardado no hay con qué comparar: se informa lo que hay.
-    if (caso.columnaEsperada === null) {
-      r.coinciden++;
+
+    // 1. El nombre. Necesario pero no suficiente: ver MARGEN_SEGUNDOS.
+    if (caso.columnaEsperada !== null && decia && ahora && decia.trim() !== ahora.trim()) {
+      r.sonOtro.push({ id, decia, esAhora: ahora });
       continue;
     }
-    if (decia && ahora && decia.trim() !== ahora.trim()) r.sonOtro.push({ id, decia, esAhora: ahora });
-    else r.coinciden++;
+
+    // 2. La fecha, que es la que no se puede falsificar por parentesco.
+    const nuestraFecha = caso.columnaFecha ? f[caso.columnaFecha] : null;
+    const suCreacion = reg.create_date;
+    if (caso.columnaFecha && nuestraFecha && suCreacion && suCreacion !== false) {
+      // Odoo devuelve "2026-11-16 14:06:14" en UTC y sin zona: hay que decírselo.
+      const suyo = Date.parse(`${String(suCreacion).replace(" ", "T")}Z`);
+      const nuestro = Date.parse(String(nuestraFecha));
+      if (Number.isFinite(suyo) && Number.isFinite(nuestro)) {
+        const difSeg = Math.round((suyo - nuestro) / 1000);
+        const dias = (n: number) => `${(Math.abs(n) / 86400).toFixed(1)} días`;
+        if (caso.loCreamosNosotros && Math.abs(difSeg) > MARGEN_SEGUNDOS) {
+          r.sonOtro.push({
+            id,
+            decia: `${decia || id}, que creamos el ${String(nuestraFecha).slice(0, 16)}`,
+            esAhora: `${ahora}, creada en Odoo el ${String(suCreacion).slice(0, 16)} — ${dias(difSeg)} de diferencia`,
+          });
+          continue;
+        }
+        if (!caso.loCreamosNosotros && difSeg > MARGEN_SEGUNDOS) {
+          r.sonOtro.push({
+            id,
+            decia: `${decia || id}, que leímos el ${String(nuestraFecha).slice(0, 16)}`,
+            esAhora: `${ahora}, nacida el ${String(suCreacion).slice(0, 16)} — después de que la leyéramos`,
+          });
+          continue;
+        }
+      }
+    }
+    r.coinciden++;
   }
   resultados.push(r);
 }

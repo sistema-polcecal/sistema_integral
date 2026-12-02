@@ -83,9 +83,29 @@ producción rota, que es lo que había pasado. Son las mismas dos variables.
 
 El host resuelve la base solo —una petición sin base válida llega igual a la capa
 de datos y contesta "Session Expired"—, pero JSON-RPC exige el nombre explícito en
-cada llamada, y no hay forma de leerlo desde afuera: se probaron `/web/health`,
-`/website/info`, el `session_info` de la página de login y el manifest del PWA.
-Ninguno lo trae.
+cada llamada.
+
+**Lo contesta `/web/database/list`, sin credenciales y en una sola llamada.**
+Esto se midió el 02/12/2026 y corrige lo que decía acá antes: que no había forma
+de leerlo desde afuera. Sí la hay, y es la primera que conviene probar — lo que
+está apagado es `list_db` para `db.list` por XML-RPC, no este endpoint HTTP:
+
+```bash
+curl -s 'https://polcecal.odoo.com/web/database/list'
+# {"result": ["blueorangegroup-polcecal-main-16308531"]}
+```
+
+**Y ahí está por qué no se podía adivinar: el prefijo es el partner.** La de
+producción es `blueorangegroup-polcecal-main-16308531` y la de staging
+`polcecal-staging-42826803`, **sin** el prefijo. O sea que las dos no siguen la
+misma forma, y conocer una no deja deducir la otra. El 02/12/2026 se probaron
+seis variantes más —`polcecal-production`, `-prod`, `-main`, `-master`,
+`-produccion`, `polcecal-polcecal-production`— y las seis dieron `does not
+exist`; `polcecal-main-16308531`, que estaba en la historia de git y **fue** la
+base de producción en septiembre, también: el id del build cambió desde
+entonces.
+
+Si el endpoint no contestara, sigue estando el camino de siempre.
 
 Sale de la sesión del navegador. Logueado en Odoo, en la consola (F12):
 
