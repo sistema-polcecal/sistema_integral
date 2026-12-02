@@ -238,8 +238,13 @@ export async function traerDatosParaInforme(supabase: SupabaseClient): Promise<D
         nochesSereno: v.perf_noches_sereno,
         montoNoche: v.perf_monto_noche,
       }),
+      perfTc: v.perf_tc_usd,
       volFecha: v.vol_fecha,
       volTc: v.vol_tc_usd,
+      // Metros y pozos volados: los tramos de la voladura, y si no se cargaron
+      // aparte, los de la perforación — la misma regla que ya usa la tonelada.
+      volMetros: vol.metros ?? perf.metros,
+      volPozos: vol.pozos ?? perf.pozos,
       // El informe reproduce el histórico de la planilla: usa la tonelada que
       // ella cargó cuando existe, y sólo cae en la fórmula de cantera para lo
       // que se cargue de acá en más y todavía no la tenga. Es distinto del
@@ -268,6 +273,8 @@ export async function traerDatosParaInforme(supabase: SupabaseClient): Promise<D
       fecha: b.fecha_voladura ?? b.fin,
       cantidad: b.cantidad,
       metros: b.metros_perforados,
+      precioUsdM: b.precio_usd_m,
+      tc: b.tc_usd,
       montoUsd,
       montoArs: montoBochon({
         cantidad: b.cantidad,
