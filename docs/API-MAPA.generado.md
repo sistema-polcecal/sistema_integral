@@ -4,7 +4,7 @@
 > Lo escrito a mano —para qué sirve cada módulo, cómo está armada una ruta y
 > las trampas— está en [API.md](API.md). Acá sólo hay lo que sale del código.
 
-Al 2026-11-30: **331 rutas** y **513 handlers** en 25 carpetas.
+Al 2026-12-02: **335 rutas** y **519 handlers** en 25 carpetas.
 
 ## Cómo leer la columna «guarda»
 
@@ -42,9 +42,9 @@ de PostgREST en 1000 filas; `zod` es que valida el cuerpo con el helper.
 | secreto del cron | 21 |
 | secreto propio | 3 |
 | token contra la base | 1 |
-| permiso de módulo | 218 |
-| sesión | 32 |
-| el proxy | 56 |
+| permiso de módulo | 221 |
+| sesión | 34 |
+| el proxy | 55 |
 | **ABIERTA** | 0 |
 
 ## administracion (9)
@@ -124,7 +124,7 @@ de PostgREST en 1000 filas; `zod` es que valida el cuerpo con el helper.
 | `/api/cantera/voladuras` | POST | permiso de módulo · `puedeEditarCantera` | `cantera_voladuras` | — |
 | `/api/cantera/yacimientos` | GET, POST, PATCH | permiso de módulo · `tieneAccesoCantera` | `cantera_yacimientos` | — |
 
-## compras (36)
+## compras (37)
 
 | Ruta | Métodos | Guarda | Tablas | Marcas |
 |---|---|---|---|---|
@@ -138,6 +138,7 @@ de PostgREST en 1000 filas; `zod` es que valida el cuerpo con el helper.
 | `/api/compras/cotizaciones/[id]/elegir` | POST | permiso de módulo · `puedeAprobarLaCompra` | `compras_cotizaciones`, `compras_historial`, `compras_requerimientos`, `usuarios` | admin |
 | `/api/compras/cotizaciones/[id]` | PATCH, DELETE | permiso de módulo · `puedeEditarCompras` | `compras_cotizaciones` | admin |
 | `/api/compras/mi-area` | GET | sesión | `usuario_areas_compras` | — |
+| `/api/compras/mis-pedidos/reporte` | GET | sesión | `compras_requerimientos`, `mensajes`, `usuario_areas_compras` | — |
 | `/api/compras/odoo/pendientes` | GET, POST | permiso de módulo · `tieneAccesoCompras` | `compras_odoo_ordenes`, `compras_requerimientos` | admin · 60s |
 | `/api/compras/presupuestos` | POST | permiso de módulo · `puedeEditarCompras` | `compras_cotizaciones`, `compras_requerimientos` | admin · 120s |
 | `/api/compras/proveedores/[id]` | PATCH | permiso de módulo · `puedeEditarCompras` | `proveedores` | admin |
@@ -191,7 +192,7 @@ de PostgREST en 1000 filas; `zod` es que valida el cuerpo con el helper.
 | `/api/cron/taller-vial-partes-sync` | GET | secreto del cron | — | 300s |
 | `/api/cron/taller-vial-sync` | GET | secreto del cron | — | 300s |
 
-## despacho (8)
+## despacho (9)
 
 | Ruta | Métodos | Guarda | Tablas | Marcas |
 |---|---|---|---|---|
@@ -199,6 +200,7 @@ de PostgREST en 1000 filas; `zod` es que valida el cuerpo con el helper.
 | `/api/despacho/ordenes/[id]` | PATCH | permiso de módulo · `puedeEditarDespacho` | `despacho_ordenes_carga` | — |
 | `/api/despacho/ordenes` | POST | permiso de módulo · `puedeEditarDespacho` | `despacho_ordenes_carga` | — |
 | `/api/despacho/productos` | GET, POST, PATCH | permiso de módulo · `tieneAccesoDespacho` | `productos` | — |
+| `/api/despacho/recepciones/[id]/pdf` | GET | permiso de módulo · `tieneAccesoDespacho` | `despacho_recepciones` | admin · 60s |
 | `/api/despacho/recepciones/[id]` | PATCH | permiso de módulo · `puedeEditarDespacho` | `despacho_recepcion_proveedores`, `despacho_recepciones`, `proveedores`, `usuarios` | admin · audita |
 | `/api/despacho/recepciones/proveedores` | PUT | permiso de módulo · `esAdminDespacho` | `despacho_recepcion_proveedores` | — |
 | `/api/despacho/recepciones` | GET, POST | permiso de módulo · `tieneAccesoDespacho` | `despacho_recepcion_proveedores`, `despacho_recepciones` | — |
@@ -241,7 +243,7 @@ de PostgREST en 1000 filas; `zod` es que valida el cuerpo con el helper.
 | `/api/inventario/faltantes-desestimados` | POST, DELETE | permiso de módulo · `puedeEditarInventario` | `inventario_articulos`, `inventario_faltantes_desestimados`, `inventario_movimientos`, `usuarios` | admin |
 | `/api/inventario/lista/[id]` | PATCH | permiso de módulo · `puedeEditarInventario` | — | admin |
 | `/api/inventario/lista` | POST | permiso de módulo · `puedeEditarInventario` | — | admin |
-| `/api/inventario/movimientos` | POST | permiso de módulo · `puedeEditarInventario` | `inventario_articulos`, `inventario_destinos`, `inventario_equipos`, `inventario_movimientos`, `inventario_solicitantes`, `proveedores`, `usuarios` | admin · audita |
+| `/api/inventario/movimientos` | POST | permiso de módulo · `puedeEditarInventario` | `compras_requerimientos`, `inventario_articulos`, `inventario_destinos`, `inventario_equipos`, `inventario_movimientos`, `inventario_solicitantes`, `proveedores`, `usuarios` | admin · audita · paginado |
 | `/api/inventario/reservas-taller-vial/[id]` | POST, DELETE | permiso de módulo · `puedeEditarInventario` | `taller_vial_reparaciones`, `taller_vial_repuestos_asignados`, `taller_vial_services` | — |
 | `/api/inventario/reservas-taller-vial` | GET | permiso de módulo · `tieneAccesoInventario` | `equipos`, `inventario_articulos`, `taller_vial_reparaciones`, `taller_vial_repuestos_asignados`, `taller_vial_services` | — |
 | `/api/inventario/sync` | POST | permiso de módulo · `tieneAccesoInventario` | — | — |
@@ -395,7 +397,7 @@ de PostgREST en 1000 filas; `zod` es que valida el cuerpo con el helper.
 | `/api/remises/vehiculos` | GET, POST | el proxy | `vehiculos` | — |
 | `/api/remises/vehiculos/template` | GET | el proxy | — | — |
 
-## rrhh (56)
+## rrhh (58)
 
 | Ruta | Métodos | Guarda | Tablas | Marcas |
 |---|---|---|---|---|
@@ -442,7 +444,7 @@ de PostgREST en 1000 filas; `zod` es que valida el cuerpo con el helper.
 | `/api/rrhh/francos/export` | GET | el proxy | `francos` | — |
 | `/api/rrhh/francos` | GET | el proxy | `francos` | — |
 | `/api/rrhh/horas-a-realizar` | GET, POST, PATCH | sesión | `rrhh_horas_a_realizar` | — |
-| `/api/rrhh/jornadas/[id]` | PUT, DELETE | permiso de módulo · `es_admin_check` | `jornadas` | — |
+| `/api/rrhh/jornadas/[id]` | PUT, DELETE | permiso de módulo · `es_admin_check` | `jornadas`, `rrhh_turnos_semana` | — |
 | `/api/rrhh/jornadas` | GET, POST | permiso de módulo · `es_admin_check` | `jornadas` | — |
 | `/api/rrhh/liquidaciones/[id]/cerrar` | PUT | permiso de módulo · `es_admin_check` | `liquidaciones`, `usuarios` | audita |
 | `/api/rrhh/liquidaciones/[id]/export` | GET | permiso de módulo · `es_admin_check` | `liquidaciones` | — |
@@ -451,10 +453,12 @@ de PostgREST en 1000 filas; `zod` es que valida el cuerpo con el helper.
 | `/api/rrhh/liquidaciones/generar` | POST | permiso de módulo · `es_admin_check` | `calculos_diarios`, `empleados`, `liquidaciones` | zod |
 | `/api/rrhh/liquidaciones/planilla` | GET | permiso de módulo · `es_admin_check` | — | — |
 | `/api/rrhh/liquidaciones` | GET | permiso de módulo · `es_admin_check` | `liquidaciones` | — |
+| `/api/rrhh/turnos-semanales/copiar` | POST | permiso de módulo · `puedeCargarLosTurnos` | `empleados`, `mant_personal_taller`, `rrhh_turnos_semana` | admin |
+| `/api/rrhh/turnos-semanales` | GET, POST, DELETE | permiso de módulo · `puedeVerLosTurnos` | `empleados`, `jornadas`, `mant_personal_taller`, `rrhh_turnos_semana`, `sectores` | admin · zod |
 | `/api/rrhh/vacaciones/[id]/balance` | GET | el proxy | `config_liquidacion`, `empleados`, `vacaciones` | — |
-| `/api/rrhh/vacaciones/[id]` | PUT, DELETE | el proxy | `vacaciones` | zod |
+| `/api/rrhh/vacaciones/[id]` | PUT, DELETE | el proxy | `ausencias`, `vacaciones` | zod |
 | `/api/rrhh/vacaciones/export` | GET | el proxy | `vacaciones` | — |
-| `/api/rrhh/vacaciones` | GET, POST | el proxy | `vacaciones` | — |
+| `/api/rrhh/vacaciones` | GET, POST | sesión | `ausencias`, `vacaciones` | — |
 
 ## seguridad-higiene (5)
 
@@ -542,7 +546,7 @@ tabla puede tocar seis a través de un módulo compartido.
 | `/api/cantera/acarreo/sync` | `lib/cantera/auth`, `lib/cantera/importarAcarreo`, `lib/supabase/server` |
 | `/api/cantera/acarreos` | `lib/cantera/acarreo`, `lib/cantera/auth`, `lib/cantera/consultas`, `lib/cantera/numero`, `lib/core/cuerpo`, `lib/supabase/server` |
 | `/api/cantera/bochones/[codigo]/conciliacion` | `lib/cantera/auth`, `lib/cantera/consultas`, `lib/cantera/contratistas`, `lib/cantera/espejo`, `lib/cantera/odoo`, `lib/core/cuerpo`, `lib/odoo/client`, `lib/supabase/server` |
-| `/api/cantera/bochones/[codigo]` | `lib/cantera/auth`, `lib/cantera/codigos`, `lib/cantera/consultas`, `lib/cantera/espejo`, `lib/cantera/numero`, `lib/core/cuerpo`, `lib/supabase/server` |
+| `/api/cantera/bochones/[codigo]` | `lib/cantera/auth`, `lib/cantera/codigos`, `lib/cantera/consultas`, `lib/cantera/espejo`, `lib/cantera/fechas`, `lib/cantera/numero`, `lib/core/cuerpo`, `lib/supabase/server` |
 | `/api/cantera/bochones` | `lib/cantera/auth`, `lib/cantera/codigos`, `lib/cantera/consultas`, `lib/core/cuerpo`, `lib/supabase/server` |
 | `/api/cantera/contratistas` | `lib/cantera/auth`, `lib/supabase/server` |
 | `/api/cantera/cubicacion/material` | `lib/cantera/auth`, `lib/cantera/cubicacionPorMaterial`, `lib/core/cuerpo`, `lib/supabase/server` |
@@ -550,11 +554,11 @@ tabla puede tocar seis a través de un módulo compartido.
 | `/api/cantera/destape` | `lib/cantera/auth`, `lib/cantera/consultas`, `lib/cantera/destape`, `lib/cantera/numero`, `lib/core/cuerpo`, `lib/supabase/server` |
 | `/api/cantera/finanzas` | `lib/cantera/auth`, `lib/supabase/server` |
 | `/api/cantera/fleteros` | `lib/cantera/auth`, `lib/cantera/consultas`, `lib/core/cuerpo`, `lib/supabase/server` |
-| `/api/cantera/informes/export` | `lib/cantera/auth`, `lib/cantera/consultas`, `lib/cantera/informe`, `lib/supabase/server` |
+| `/api/cantera/informes/export` | `lib/cantera/auth`, `lib/cantera/consultas`, `lib/cantera/informe`, `lib/cantera/informeExcel`, `lib/cantera/informeTablas`, `lib/supabase/server` |
 | `/api/cantera/insumos` | `lib/cantera/auth`, `lib/cantera/consultas`, `lib/cantera/vocabulario`, `lib/core/cuerpo`, `lib/supabase/server` |
 | `/api/cantera/tarifas-acarreo` | `lib/cantera/acarreo`, `lib/cantera/auth`, `lib/cantera/consultas`, `lib/core/cuerpo`, `lib/supabase/server` |
 | `/api/cantera/voladuras/[codigo]/conciliacion` | `lib/cantera/auth`, `lib/cantera/consultas`, `lib/cantera/contratistas`, `lib/cantera/espejo`, `lib/cantera/odoo`, `lib/cantera/planilla`, `lib/core/cuerpo`, `lib/odoo/client`, `lib/supabase/server` |
-| `/api/cantera/voladuras/[codigo]` | `lib/cantera/auth`, `lib/cantera/consultas`, `lib/cantera/espejo`, `lib/cantera/numero`, `lib/cantera/planilla`, `lib/cantera/vocabulario`, `lib/core/cuerpo`, `lib/supabase/server` |
+| `/api/cantera/voladuras/[codigo]` | `lib/cantera/auth`, `lib/cantera/consultas`, `lib/cantera/espejo`, `lib/cantera/fechas`, `lib/cantera/numero`, `lib/cantera/planilla`, `lib/cantera/vocabulario`, `lib/core/cuerpo`, `lib/supabase/server` |
 | `/api/cantera/voladuras` | `lib/cantera/auth`, `lib/cantera/codigos`, `lib/cantera/consultas`, `lib/core/cuerpo`, `lib/supabase/server` |
 | `/api/cantera/yacimientos` | `lib/cantera/auth`, `lib/cantera/consultas`, `lib/cantera/vocabulario`, `lib/core/cuerpo`, `lib/supabase/server` |
 | `/api/compras/ajustes` | `lib/compras/ajustes`, `lib/compras/auth`, `lib/core/cuerpo`, `lib/core/validar`, `lib/supabase/server` |
@@ -567,6 +571,7 @@ tabla puede tocar seis a través de un módulo compartido.
 | `/api/compras/cotizaciones/[id]/elegir` | `lib/compras/aprobarCompra`, `lib/compras/auth`, `lib/compras/comparativa`, `lib/compras/dolar`, `lib/compras/drive`, `lib/compras/sheets`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/compras/cotizaciones/[id]` | `lib/compras/auth`, `lib/compras/comparativa`, `lib/compras/congelada`, `lib/compras/dolar`, `lib/compras/drive`, `lib/compras/edicionDeCotizacion`, `lib/core/fechas`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/compras/mi-area` | `lib/supabase/server` |
+| `/api/compras/mis-pedidos/reporte` | `lib/compras/filtroDeMisPedidos`, `lib/compras/reporteDeTrabados`, `lib/compras/semaforo`, `lib/core/paginado`, `lib/core/xlsxExport`, `lib/supabase/server` |
 | `/api/compras/odoo/pendientes` | `lib/compras/auth`, `lib/compras/pendientesDeOdoo`, `lib/core/paginado`, `lib/odoo/client`, `lib/odoo/pushOrden`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/compras/presupuestos` | `lib/compras/auth`, `lib/compras/cargaDePresupuestos`, `lib/compras/comparativa`, `lib/compras/congelada`, `lib/compras/dolar`, `lib/compras/drive`, `lib/compras/sheets`, `lib/core/cuerpo`, `lib/core/fechas`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/compras/proveedores/[id]` | `lib/compras/altaDeProveedor`, `lib/compras/auth`, `lib/supabase/admin`, `lib/supabase/server` |
@@ -618,6 +623,7 @@ tabla puede tocar seis a través de un módulo compartido.
 | `/api/despacho/ordenes/[id]` | `lib/core/cuerpo`, `lib/core/productos`, `lib/despacho/auth`, `lib/despacho/clasificacion`, `lib/despacho/consultas`, `lib/despacho/espejo`, `lib/despacho/orden`, `lib/despacho/types`, `lib/supabase/server` |
 | `/api/despacho/ordenes` | `lib/core/cuerpo`, `lib/core/fechas`, `lib/despacho/auth`, `lib/despacho/consultas`, `lib/supabase/server` |
 | `/api/despacho/productos` | `lib/core/cuerpo`, `lib/core/productos`, `lib/core/types`, `lib/despacho/auth`, `lib/despacho/consultas`, `lib/supabase/server` |
+| `/api/despacho/recepciones/[id]/pdf` | `lib/core/descarga`, `lib/despacho/auth`, `lib/odoo/client`, `lib/odoo/pdfDeOrden`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/despacho/recepciones/[id]` | `lib/core/auditoria`, `lib/core/cuerpo`, `lib/despacho/auth`, `lib/despacho/espejoRecepcion`, `lib/despacho/pushRecepcion`, `lib/despacho/recepcion`, `lib/despacho/types`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/despacho/recepciones/proveedores` | `lib/core/cuerpo`, `lib/despacho/auth`, `lib/supabase/server` |
 | `/api/despacho/recepciones` | `lib/core/cuerpo`, `lib/core/fechas`, `lib/despacho/auth`, `lib/despacho/consultas`, `lib/despacho/recepcion`, `lib/supabase/server` |
@@ -640,7 +646,7 @@ tabla puede tocar seis a través de un módulo compartido.
 | `/api/inventario/faltantes-desestimados` | `lib/core/auditoria`, `lib/inventario/auth`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/inventario/lista/[id]` | `lib/inventario/auth`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/inventario/lista` | `lib/inventario/auth`, `lib/inventario/catalogos`, `lib/supabase/admin`, `lib/supabase/server` |
-| `/api/inventario/movimientos` | `lib/core/auditoria`, `lib/inventario/auth`, `lib/inventario/espejo`, `lib/inventario/movimiento`, `lib/supabase/admin`, `lib/supabase/server` |
+| `/api/inventario/movimientos` | `lib/core/auditoria`, `lib/core/fechas`, `lib/inventario/auth`, `lib/inventario/espejo`, `lib/inventario/movimiento`, `lib/inventario/reponer`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/inventario/reservas-taller-vial/[id]` | `lib/inventario/auth`, `lib/supabase/server` |
 | `/api/inventario/reservas-taller-vial` | `lib/inventario/auth`, `lib/supabase/server` |
 | `/api/inventario/sync` | `lib/inventario/auth`, `lib/inventario/sincronizar`, `lib/supabase/server` |
@@ -810,10 +816,12 @@ tabla puede tocar seis a través de un módulo compartido.
 | `/api/rrhh/liquidaciones/generar` | `lib/core/cuerpo`, `lib/rrhh/engine/recalcular`, `lib/rrhh/route-utils`, `lib/rrhh/valorHora`, `lib/supabase/server` |
 | `/api/rrhh/liquidaciones/planilla` | `lib/rrhh/planillaGeneral`, `lib/rrhh/route-utils`, `lib/supabase/server` |
 | `/api/rrhh/liquidaciones` | `lib/rrhh/route-utils`, `lib/supabase/server` |
+| `/api/rrhh/turnos-semanales/copiar` | `lib/core/cuerpo`, `lib/core/fechas`, `lib/core/paginado`, `lib/mantenimiento/disponibilidad`, `lib/rrhh/turnosDeLaSemana/copiar`, `lib/rrhh/turnosDeLaSemana/lecturas`, `lib/rrhh/turnosDeLaSemana/permisos`, `lib/supabase/admin`, `lib/supabase/server` |
+| `/api/rrhh/turnos-semanales` | `lib/core/cuerpo`, `lib/core/fechas`, `lib/core/validar`, `lib/mantenimiento/disponibilidad`, `lib/rrhh/turnosDeLaSemana/armar`, `lib/rrhh/turnosDeLaSemana/lecturas`, `lib/rrhh/turnosDeLaSemana/permisos`, `lib/rrhh/turnosDeLaSemana/proyeccion`, `lib/rrhh/turnosDeLaSemana/taller`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/rrhh/vacaciones/[id]/balance` | `lib/rrhh/engine/vacaciones`, `lib/rrhh/route-utils`, `lib/supabase/server` |
-| `/api/rrhh/vacaciones/[id]` | `lib/core/cuerpo`, `lib/core/validar`, `lib/rrhh/engine/recalcular`, `lib/rrhh/route-utils`, `lib/supabase/server` |
+| `/api/rrhh/vacaciones/[id]` | `lib/core/cuerpo`, `lib/core/validar`, `lib/rrhh/auditoriaDelPeriodo`, `lib/rrhh/engine/recalcular`, `lib/rrhh/periodoDeVacaciones`, `lib/rrhh/route-utils`, `lib/rrhh/vacacionesDeAusencia`, `lib/supabase/server` |
 | `/api/rrhh/vacaciones/export` | `lib/core/xlsxExport`, `lib/rrhh/route-utils`, `lib/supabase/server` |
-| `/api/rrhh/vacaciones` | `lib/core/cuerpo`, `lib/rrhh/engine/recalcular`, `lib/rrhh/route-utils`, `lib/supabase/server` |
+| `/api/rrhh/vacaciones` | `lib/core/cuerpo`, `lib/rrhh/altaDeAusencia`, `lib/rrhh/periodoDeVacaciones`, `lib/rrhh/route-utils`, `lib/supabase/server` |
 | `/api/seguridad-higiene/condiciones/[id]` | `lib/core/auditoria`, `lib/core/fechas`, `lib/core/validar`, `lib/seguridadHigiene/auth`, `lib/seguridadHigiene/cambioDeCondicion`, `lib/supabase/server` |
 | `/api/seguridad-higiene/condiciones` | `lib/core/paginado`, `lib/core/validar`, `lib/seguridadHigiene/auth`, `lib/seguridadHigiene/cuerpoDeCondicion`, `lib/seguridadHigiene/fotoDeCondicion`, `lib/seguridadHigiene/guardarLaFoto`, `lib/supabase/server` |
 | `/api/seguridad-higiene/fotos/[id]` | `lib/seguridadHigiene/guardarLaFoto`, `lib/supabase/server` |

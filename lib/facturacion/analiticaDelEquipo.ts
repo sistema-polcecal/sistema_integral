@@ -9,15 +9,41 @@
  * mismo identificador de los dos lados, que es la diferencia entre emparejar y
  * adivinar.
  *
- * Medido sobre los 239 equipos activos: **236 resuelven a una sola analítica por
- * empresa**, ninguno se queda sin analítica, y 3 quedan ambiguos.
+ * Remedido el 01/12/2026 contra la copia de producción, y el número de antes
+ * —«239 equipos, 236 resuelven, 3 ambiguos, ninguno sin analítica»— había
+ * quedado viejo en las dos puntas: hoy son **269 equipos activos, 241 resuelven
+ * a una sola analítica por empresa, 13 quedan ambiguos y 15 no tienen ninguna
+ * analítica en ninguna empresa**.
  *
- * ## Los tres ambiguos, y por qué no se eligen
+ * ## Los que quedan afuera quedan afuera, y no se desempatan
  *
- * `C1`, `C2` y `C3`. En Odoo hay una analítica llamada `C1` en el plan CANTERA y
- * otra `C1 - COMPRESOR 1` en el plan COMPRESORES: dos cosas distintas que
- * empiezan igual. Con el código solo no se puede saber cuál, así que no se elige
- * ninguna.
+ * `C1`, `C2` y `C3` son el caso que parece pedir una regla de desempate y es
+ * justo donde esa regla falla. Odoo tiene un `C1` a secas en el plan CANTERA y
+ * un `C1 - COMPRESOR 1` en COMPRESORES; el equipo `C1` del SdG se llama
+ * **«Compresor 1»**, así que la suya es la segunda. Una regla de «la que se
+ * llama exactamente como el código gana» elige la primera: le acreditaría al
+ * compresor $1.470.010 de gasto de la cantera, cuando esa máquina tiene $0 en
+ * las seis cuentas. Se escribió, se midió y se sacó el 01/12/2026.
+ *
+ * Que las dos sean candidatas **es** la verdad: el mismo texto nombra dos cosas
+ * distintas y el código solo no alcanza para saber cuál. Desempatarlo pide un
+ * enlace explícito guardado —equipo → `analytic_account_id`—, que es otra
+ * tarea; hasta entonces estas tres máquinas no se miden, que es lo que dice la
+ * pantalla.
+ *
+ * ## Los diez que siguen ambiguos son un prefijo que se traga a los suyos
+ *
+ * De los trece, diez son esto: `PO-A1`, `PO-A2`, `PO-A3`, `PO-B1`, `PO-C1`,
+ * `PO-D1`, `PY-A2`, `PY-B2`, `PY-C1` y `PY-D1`, cada uno prefijo-con-guión de otros códigos del propio
+ * catálogo. Medido, **`PO-A1` matchea 46 analíticas** —todas las `PO-A1-NN`—,
+ * `PO-C1` veinte y `PY-D1` ocho. Los otros tres son C1, C2 y C3.
+ *
+ * Esto **no** es una lentitud ni un detalle: es la diferencia entre no medir
+ * diez máquinas y medirlas mal. Una regla que ante varias candidatas eligiera
+ * una le acreditaría a la planta la suma de sus propias máquinas, **y además**
+ * contaría cada máquina aparte. Medido el 01/12/2026 sobre doce meses, esa
+ * regla suelta daba 66 máquinas y $465,7 M donde la estricta da 116 y
+ * $417,6 M. Si alguien remide esto y le dan 66, es ese bug.
  *
  * ## El borde importa
  *

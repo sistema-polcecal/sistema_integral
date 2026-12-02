@@ -125,6 +125,9 @@ export const NAV: NavItem[] = [
       { label: "Tablero", href: "/mantenimiento", modulo: "mantenimiento" },
       { label: "Equipos", href: "/mantenimiento/equipos", modulo: "mantenimiento" },
       { label: "MTBF", href: "/mantenimiento/mtbf", modulo: "mantenimiento" },
+      // Al lado de MTBF porque son el par: cada cuánto falla una máquina y
+      // cuánto cuesta. Las dos se miran por equipo y se leen juntas.
+      { label: "Costos", href: "/mantenimiento/costos", modulo: "mantenimiento" },
       { label: "Avisos", href: "/mantenimiento/avisos", modulo: "mantenimiento" },
       { label: "Órdenes de trabajo", href: "/mantenimiento/ordenes", modulo: "mantenimiento" },
       // Debajo de las órdenes porque sale de ellas: el catálogo se propone con
@@ -524,6 +527,22 @@ export const NAV: NavItem[] = [
   // notificaciones— y un tercer significado es el tipo de confusión que ya
   // costó caro acá.
   { label: "Disponibilidad", href: "/disponibilidad" },
+  // Sin `modulo`, pero no por el motivo de los de arriba: acá la llave no es
+  // «ninguno» sino **dos**. Entra cualquier nivel de `rrhh` **o** de
+  // `produccion` —la regla vive en `lib/rrhh/turnosDeLaSemana/permisos.ts`— y
+  // un ítem sólo sabe nombrar un módulo. Con `modulo: "rrhh"` quedarían afuera
+  // del menú las cinco personas de Producción que el permiso habilita, que son
+  // justo las que pidieron la pantalla; con `modulo: "produccion"`, la oficina
+  // de RR.HH.
+  //
+  // El costo, dicho: **lo ve todo el mundo**, y a quien no tenga ninguno de los
+  // dos la página lo manda al inicio (`redirect("/")` en
+  // `app/(app)/turnos-semanales/page.tsx`). Se eligió eso antes que no
+  // mostrárselo a quien sí puede entrar. Si algún día molesta, lo que falta es
+  // un `modulos?: Modulo[]` —«alguno de éstos»— en `NavItem` y su línea en
+  // `puedeVerItem`; no se hizo ahora porque este es el único ítem que lo
+  // necesita.
+  { label: "Turnos de la semana", href: "/turnos-semanales" },
   // Los usuarios y las empresas son de todo el SdG, no de un módulo: se
   // administran acá y no repetidos dentro de cada uno. Estaban colgados de RRHH
   // y de Mantenimiento, que es donde alguien los fue necesitando primero.

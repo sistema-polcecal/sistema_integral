@@ -758,6 +758,60 @@ Y una decisión de palabras que es una decisión de datos: el renglón dice
 **«último mensaje»** y no «reclamado». El hilo guarda cualquier conversación
 sobre el pedido, y el dato no sabe cuál fue un reclamo.
 
+## Filtrar por estado y el reporte de lo trabado (01/12/2026)
+
+A la franja del semáforo de `/mis-pedidos` se le sumó una segunda fila de chips
+con **los cuatro estados que esperan a Compras** —sin iniciar, en comparativa,
+para comprar y compra aprobada— y un enlace que baja un `.xlsx` de dos hojas
+con el recorte que está en pantalla. El diseño está en
+[el spec](superpowers/specs/2026-12-01-compras-filtro-por-estado-y-reporte-de-trabados-design.md)
+y [el plan](superpowers/plans/2026-12-01-compras-filtro-por-estado-y-reporte-de-trabados.md).
+
+Lo que agrega no es el filtro sino **el cruce**. La franja de arriba dice hace
+cuánto que un pedido espera y la de abajo dice en qué quedó trabado, y son dos
+preguntas distintas: un pedido que lleva 90 días sin empezarse y uno que lleva
+90 días en comparativa tienen causas distintas y se destraban distinto. Medido
+el 01/12/2026 sobre los 127 que esperan a Compras: **88 verdes, 10 amarillos y
+29 rojos** por un lado; **14 sin iniciar, 82 en comparativa, 8 para comprar y
+23 con la compra aprobada** por el otro. Las dos sumas dan 127, y eso es el
+control: si alguna vez no dan iguales, el filtro se escribió dos veces.
+
+Tres cosas que no se deducen del código:
+
+- **El conjunto lleva siempre el `neq("estado_aprobacion", "DENEGADA")`, también
+  cuando se eligió un estado.** Un pedido que gerencia denegó no espera a
+  Compras aunque su `estado_compra` siga diciendo `SIN_INICIAR` — nadie vuelve
+  a tocarlo, así que la columna se queda como estaba. Medido: sin ese descarte,
+  el chip de «Sin iniciar» cuenta **41** donde la franja de color cuenta **14**,
+  y las dos filas de chips dejan de sumar lo mismo en la misma pantalla.
+- **Cada fila de chips cuenta sin aplicarse a sí misma.** Con «En comparativa»
+  puesto, los tres de color dicen cuántos de **esos** son viejos; con «más de 90
+  días» puesto, los cuatro de estado dicen en qué andan **esos** rojos. Si cada
+  grupo se contara a sí mismo, el chip activo diría su propio total y los otros
+  tres dirían cero, que no le sirve a nadie para decidir el próximo clic. De ahí
+  que `conLoQueEspera` y `conColor` sean dos funciones y no una: la vieja ponía
+  el conjunto y el rango de fechas juntos, y así no se pueden aplicar por
+  separado.
+- **El reporte no excluye los pedidos que ya llegaron al pañol, y eso es a
+  propósito.** La pantalla sabe cuáles entraron —`llegadasPorRequerimiento`, que
+  el 24/11/2026 encontró 161 RI con mercadería recibida y el estado sin
+  decirlo—, así que sacarlos del Excel era posible. No se hace porque **un
+  archivo que no suma lo mismo que los chips es peor que una columna que falta**:
+  quien baja 127 y abre 112 filas no tiene cómo saber qué pasó con las otras 15.
+  Hoy, además, el caso no existe: de los 127 trabados, **0 llegaron al pañol**.
+
+Y dos decisiones de la pantalla que se ven raras y están bien:
+
+- **El estado no se suelta al cambiar de alcance o de búsqueda, y el color sí.**
+  Un color es una propiedad del conjunto —«los 15 más viejos de mi área»— y al
+  cambiar de conjunto queda viejo; «en comparativa» es una propiedad del pedido
+  y quiere decir lo mismo en mi área, en todas y con otra búsqueda. Soltarlo
+  obligaría a volver a elegirlo en cada búsqueda.
+- **El número del botón de descarga, con un estado elegido, es el de ese chip y
+  no la suma de los cuatro.** Los otros tres cuentan lo que quedaría si se
+  cambiara de estado, no lo que está en pantalla: sumarlos pondría 127 en un
+  botón que baja 82 filas.
+
 ## Para qué OT se pidió un RI
 
 Un RI puede recordar de qué orden de trabajo nació (`ot_id`) y de qué renglón de

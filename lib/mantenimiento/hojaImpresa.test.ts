@@ -91,6 +91,50 @@ describe("la leyenda", () => {
   });
 });
 
+describe("una orden atrasada en el papel", () => {
+  const CON_ATRASADA = [dia("2026-11-16", [
+    orden({ ot_number: 4001, atrasada: true, descripcion: "Cambiar rodamiento" }),
+    orden({ ot_number: 4002, atrasada: false, descripcion: "Engrasar cinta" }),
+  ])];
+
+  /*
+   * Hasta el 01/12/2026 el atraso era la fila entera en negativo, y el usuario
+   * lo cambió viendo la hoja salida de la impresora. Lo que se fija acá son
+   * las dos mitades del pedido: que la palabra esté y que el relleno no.
+   */
+  it("lo dice con la palabra y no con la fila en negro", () => {
+    const html = dibujar({
+      pedido: SEMANA, dias: CON_ATRASADA, hoy: "2026-11-16", conFranja: false,
+    });
+    expect(html).toContain("(ATRASADA)");
+    // El negativo era `background:#000` con `color:#fff` en el `<tr>`. Que no
+    // quede ninguno es lo que distingue este cambio de haber agregado la
+    // palabra encima del relleno.
+    expect(html).not.toContain("color:#fff");
+  });
+
+  it("sólo la atrasada la lleva, y no todas las filas", () => {
+    const html = dibujar({
+      pedido: SEMANA, dias: CON_ATRASADA, hoy: "2026-11-16", conFranja: false,
+    });
+    expect(html.match(/\(ATRASADA\)/g)?.length).toBe(
+      // Una en la leyenda y una en la única fila atrasada de las dos.
+      2
+    );
+  });
+
+  // La hoja es blanco y negro a propósito y la especialidad es una letra: una
+  // orden atrasada tiene que seguir diciendo de qué especialidad es, que es la
+  // razón escrita de que las tres marcas sean de forma y no de tono.
+  it("sigue diciendo de qué especialidad es", () => {
+    const html = dibujar({
+      pedido: SEMANA, dias: CON_ATRASADA, hoy: "2026-11-16", conFranja: false,
+    });
+    expect(html).toContain("Cambiar rodamiento");
+    expect(html).toContain(">M<");
+  });
+});
+
 describe("la franja del taller en papel", () => {
   it("NO imprime los nombres de la gente del taller", () => {
     const html = dibujar({

@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { hoyEnArgentina } from "@/lib/core/fechas";
 import { nivelDespachoDe } from "@/lib/despacho/auth";
+import { diaDeLaBalanza } from "@/lib/despacho/diaDeLaBalanza";
 import {
   traerProveedoresDeRecepcion,
   traerRecepcionesAbiertasAnteriores,
@@ -34,7 +35,11 @@ export interface FilaDeRecepcion {
   atrasada: boolean;
 }
 
-export default async function RecepcionesPage() {
+export default async function RecepcionesPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
@@ -44,9 +49,20 @@ export default async function RecepcionesPage() {
 
   const hoy = hoyEnArgentina();
 
+  /*
+   * El día va en la URL y no en memoria, por lo mismo que los filtros del
+   * histórico de órdenes: así «las recepciones del 27» se manda por chat, y
+   * volver de una pantalla no lo pierde.
+   */
+  const crudos = await searchParams;
+  const pedida = Array.isArray(crudos.fecha) ? crudos.fecha[0] : crudos.fecha;
+  const dia = diaDeLaBalanza(pedida, hoy);
+
   const [delDia, abiertas, config, proveedores, empresas] = await Promise.all([
-    traerRecepcionesDelDia(supabase, hoy),
-    traerRecepcionesAbiertasAnteriores(supabase, hoy),
+    traerRecepcionesDelDia(supabase, dia.fecha),
+    dia.muestraAtrasadas
+      ? traerRecepcionesAbiertasAnteriores(supabase, dia.fecha)
+      : Promise.resolve([]),
     traerProveedoresDeRecepcion(supabase),
     // Los que traen material: los del rubro, más cualquiera que alguien haya
     // configurado aunque su rubro diga otra cosa.
@@ -80,8 +96,11 @@ export default async function RecepcionesPage() {
 
   return (
     <RecepcionesClient
-      fecha={hoy}
+      fecha={dia.fecha}
+      hoy={hoy}
+      esHoy={dia.esHoy}
       puedeEditar={nivel === "edicion" || nivel === "admin"}
+      puedeDarDeAlta={dia.puedeDarDeAlta && (nivel === "edicion" || nivel === "admin")}
       esAdmin={nivel === "admin"}
       filas={[...abiertas.map((r) => fila(r, true)), ...delDia.map((r) => fila(r, false))]}
       proveedores={paraElAlta}

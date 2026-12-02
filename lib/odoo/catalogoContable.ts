@@ -1,4 +1,4 @@
-import { buscarLeer, idDeRelacion, nombreDeRelacion } from "./client";
+import { buscarLeer, buscarLeerTodo, idDeRelacion, nombreDeRelacion } from "./client";
 
 /**
  * Las cuentas con las que se imputa una línea de factura de proveedor.
@@ -75,11 +75,20 @@ export async function leerCuentasAnaliticas(companyId: number): Promise<CuentaAn
    * pero el dominio las acepta igual para que el día que alguien cree una
    * compartida no desaparezca del selector sin que nadie entienda por qué.
    */
-  const crudas = await buscarLeer<{ id: number; name: string; plan_id: unknown }>(
+  /*
+   * `buscarLeerTodo` y no un `limite`: un tope que no alcanza **no se nota**
+   * —Odoo devuelve las primeras N sin decir que hay más, comprobado pidiendo
+   * 3.000 sobre 4.059—, y desde el 01/12/2026 de esta lista sale el gasto por
+   * máquina. Una analítica que se cayera del tope no produce un error: produce
+   * una máquina que figura en $0, que es exactamente lo que esa pantalla viene
+   * a arreglar. Hoy son 720 y el tope sobraba; lo que no sobra es que nada
+   * avise el día que no sobre.
+   */
+  const crudas = await buscarLeerTodo<{ id: number; name: string; plan_id: unknown }>(
     "account.analytic.account",
     ["|", ["company_id", "=", companyId], ["company_id", "=", false]],
     ["name", "plan_id"],
-    { limite: 3000, orden: "name asc" }
+    { orden: "name asc" }
   );
 
   return crudas.map((c) => ({

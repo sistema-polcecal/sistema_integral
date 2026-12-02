@@ -5,6 +5,7 @@ import { esAdminCantera, puedeEditarCantera, tieneAccesoCantera } from "@/lib/ca
 import { traerBochon, traerYacimientos } from "@/lib/cantera/consultas";
 import { desespejarBochon, espejarBochon, espejarBochonRenombrado } from "@/lib/cantera/espejo";
 import { reacomodarCorrelativos } from "@/lib/cantera/codigos";
+import { leerFecha } from "@/lib/cantera/fechas";
 import { numeroDeCampo } from "@/lib/cantera/numero";
 
 /**
@@ -21,9 +22,6 @@ import { numeroDeCampo } from "@/lib/cantera/numero";
  * `Number(v)` propio que daba NaN con "2,5" y guardaba el campo vacío.
  */
 const num = numeroDeCampo;
-function fecha(v: unknown): string | null {
-  return typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null;
-}
 function texto(v: unknown): string | null {
   if (typeof v !== "string") return null;
   const s = v.trim();
@@ -47,6 +45,11 @@ export async function GET(
 }
 
 const CAMPOS_FECHA = ["inicio", "fin", "fecha_voladura"] as const;
+const NOMBRE_DE_FECHA: Record<(typeof CAMPOS_FECHA)[number], string> = {
+  inicio: "inicio del bochón",
+  fin: "fin del bochón",
+  fecha_voladura: "la voladura del bochón",
+};
 const CAMPOS_NUM = ["cantidad", "metros_perforados", "precio_usd_m", "tc_usd"] as const;
 
 export async function PATCH(
@@ -69,7 +72,12 @@ export async function PATCH(
     actualizado_por: user.id,
     actualizado_en: new Date().toISOString(),
   };
-  for (const c of CAMPOS_FECHA) if (c in b) cambios[c] = fecha(b[c]);
+  for (const c of CAMPOS_FECHA) {
+    if (!(c in b)) continue;
+    const lectura = leerFecha(b[c], NOMBRE_DE_FECHA[c]);
+    if (lectura.error) return NextResponse.json({ error: lectura.error }, { status: 400 });
+    cambios[c] = lectura.valor;
+  }
   for (const c of CAMPOS_NUM) if (c in b) cambios[c] = num(b[c]);
   if ("voladura_codigo" in b) cambios.voladura_codigo = texto(b.voladura_codigo);
   if ("observaciones" in b) cambios.observaciones = texto(b.observaciones);

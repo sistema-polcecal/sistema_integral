@@ -9,6 +9,7 @@ import { useCargar } from "@/lib/core/useCargar";
 import Select from "@/components/Select";
 import { Modal, PieDeModal } from "@/components/Modal";
 import { hoyEnArgentina } from "@/lib/core/fechas";
+import { diasEntre } from "@/lib/rrhh/vacacionesDeAusencia";
 
 const tabs = ["fichadas", "ausencias", "vacaciones", "francos"] as const;
 type Tab = (typeof tabs)[number];
@@ -247,13 +248,15 @@ export default function EmpleadoDetalle({ empleado, empresas, sectores, canEdit 
 
   // --- vacaciones ---
   const [nuevaVacacion, setNuevaVacacion] = useState({
-    fechaDesde: "", fechaHasta: "", diasTomados: "", anioCorrespondiente: String(new Date().getFullYear()),
+    fechaDesde: "", fechaHasta: "", anioCorrespondiente: String(new Date().getFullYear()),
   });
   const [editandoVacacionId, setEditandoVacacionId] = useState<string | null>(null);
   const [guardandoVacacion, setGuardandoVacacion] = useState(false);
+  const [errorVacacion, setErrorVacacion] = useState<string | null>(null);
   function cancelarEdicionVacacion() {
     setEditandoVacacionId(null);
-    setNuevaVacacion({ fechaDesde: "", fechaHasta: "", diasTomados: "", anioCorrespondiente: String(anioVacaciones) });
+    setErrorVacacion(null);
+    setNuevaVacacion({ fechaDesde: "", fechaHasta: "", anioCorrespondiente: String(anioVacaciones) });
   }
   async function refrescarVacaciones() {
     const data = await fetch(`/api/rrhh/vacaciones/${empleado.id}/balance?anio=${anioVacaciones}`).then((r) => r.json());
@@ -263,19 +266,27 @@ export default function EmpleadoDetalle({ empleado, empresas, sectores, canEdit 
   async function guardarVacacion(e: React.FormEvent) {
     e.preventDefault();
     setGuardandoVacacion(true);
+    setErrorVacacion(null);
     const data = {
       employeeId: empleado.id,
       anioCorrespondiente: Number(nuevaVacacion.anioCorrespondiente),
       fechaDesde: nuevaVacacion.fechaDesde,
       fechaHasta: nuevaVacacion.fechaHasta,
-      diasTomados: Number(nuevaVacacion.diasTomados),
     };
-    await fetch(editandoVacacionId ? `/api/rrhh/vacaciones/${editandoVacacionId}` : "/api/rrhh/vacaciones", {
+    const res = await fetch(editandoVacacionId ? `/api/rrhh/vacaciones/${editandoVacacionId}` : "/api/rrhh/vacaciones", {
       method: editandoVacacionId ? "PUT" : "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(data),
     });
     setGuardandoVacacion(false);
+    // Sin esto el formulario se limpiaba igual que si hubiera guardado, así que
+    // un 400 —rango al revés, año faltante— era indistinguible del éxito: el
+    // período no aparecía y nadie sabía por qué.
+    if (!res.ok) {
+      const cuerpo = await res.json().catch(() => ({}));
+      setErrorVacacion(cuerpo.error ?? "No se pudo guardar el período de vacaciones");
+      return;
+    }
     cancelarEdicionVacacion();
     refrescarVacaciones();
   }
@@ -728,9 +739,19 @@ export default function EmpleadoDetalle({ empleado, empresas, sectores, canEdit 
                 <label className="block text-xs text-slate-500 mb-1">Hasta</label>
                 <input type="date" required value={nuevaVacacion.fechaHasta} onChange={(e) => setNuevaVacacion({ ...nuevaVacacion, fechaHasta: e.target.value })} className="border border-slate-300 rounded-md px-2 py-1.5 text-sm" />
               </div>
+              {/*
+                Los días no se tipean: salen del calendario, que es lo que la
+                sincronización guarda. Un campo que acepte otro número y después
+                lo descarte es peor que no tenerlo — ya pasó, y hay tres
+                períodos cuyo `dias_tomados` no coincide con sus fechas.
+              */}
               <div>
                 <label className="block text-xs text-slate-500 mb-1">Días</label>
-                <input type="number" required min={1} value={nuevaVacacion.diasTomados} onChange={(e) => setNuevaVacacion({ ...nuevaVacacion, diasTomados: e.target.value })} className="border border-slate-300 rounded-md px-2 py-1.5 text-sm w-20" />
+                <p className="px-2 py-1.5 text-sm text-slate-700">
+                  {nuevaVacacion.fechaDesde && nuevaVacacion.fechaHasta && nuevaVacacion.fechaHasta >= nuevaVacacion.fechaDesde
+                    ? diasEntre(nuevaVacacion.fechaDesde, nuevaVacacion.fechaHasta)
+                    : "—"}
+                </p>
               </div>
               <div>
                 <label className="block text-xs text-slate-500 mb-1">Año correspondiente</label>
@@ -741,6 +762,7 @@ export default function EmpleadoDetalle({ empleado, empresas, sectores, canEdit 
               </button>
               {editandoVacacionId && <button type="button" onClick={cancelarEdicionVacacion} className="text-sm text-slate-600 px-2 py-2">Cancelar edición</button>}
             </form>
+            {errorVacacion && <p className="text-sm text-red-600 mb-6">{errorVacacion}</p>}
 
             <p className="text-xs text-slate-400 mb-2">Todos los períodos de vacaciones cargados, de cualquier año.</p>
             <div className="overflow-x-auto">
@@ -765,7 +787,7 @@ export default function EmpleadoDetalle({ empleado, empresas, sectores, canEdit 
                       <button
                         onClick={() => {
                           setEditandoVacacionId(p.id);
-                          setNuevaVacacion({ fechaDesde: p.fecha_desde.slice(0, 10), fechaHasta: p.fecha_hasta.slice(0, 10), diasTomados: String(p.dias_tomados), anioCorrespondiente: String(p.anio_correspondiente) });
+                          setNuevaVacacion({ fechaDesde: p.fecha_desde.slice(0, 10), fechaHasta: p.fecha_hasta.slice(0, 10), anioCorrespondiente: String(p.anio_correspondiente) });
                         }}
                         className="text-slate-700 underline text-xs"
                       >
