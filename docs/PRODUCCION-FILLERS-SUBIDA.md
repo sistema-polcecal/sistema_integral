@@ -589,6 +589,61 @@ mismo susto. Y es la red de seguridad **genérica**: `ignorar` resuelve el caso
 conocido de Planta 02, pero esto cubre el que nadie previó —un zip truncado de
 Filler 1, por ejemplo, que sí tendría consecuencias porque el SdG lo importa—.
 
+# Y un archivo con fecha imposible no elige nada
+
+La gemela de la regla de arriba, y descubierta el 02/12/2026. El subidor elige
+«el zip más nuevo» por su fecha, y el vigía decide con esa misma fecha si el
+dato de hoy llegó. Las dos cosas dan por sentado que la fecha del archivo dice
+cuándo se escribió.
+
+**La PC de Portería quedó con el reloj en el año 2107.** Sus zips se llaman
+`PORTERIA 2107-12-01 07;04;03.zip` y el archivo tiene esa fecha de verdad —
+pero **Node en Windows la lee como 1971**, porque los segundos desde 1970 dan
+la vuelta en 32 bits: 4.352.375.749 − 2³² = 57.408.453, que es exactamente
+`1971-10-25T20:35:49Z`, el valor que devolvió `statSync` ese día.
+
+Y no se parece a un error, se parece a un dato. Lo que hizo cada punta:
+
+- **El subidor** puso los veinte zips al fondo del orden, eligió como «el más
+  nuevo» uno del 17/11 y lo quiso subir encima del que ya estaba. Lo frenó el
+  guardia de encogimiento, **de casualidad**: si ese zip viejo hubiera pesado
+  un byte más, habría entrado como si fuera el de hoy.
+- **El vigía** fue peor: imprimió `Porteria OK — el más nuevo (2026-11-17)
+  está en Drive` sobre un origen que llevaba dos días sin subir, con una racha
+  de días faltantes «del 1971-10-24 al 1971-10-25». **Un control que dice OK
+  sobre algo roto es peor que no tener control.**
+
+La decisión vive en [scripts/pcrobot/fechas.mjs](../scripts/pcrobot/fechas.mjs):
+una fecha anterior a 2020 o posterior a hoy + 24 h no se puede usar. Las dos
+mitades son el mismo problema —el reloj del origen no es de fiar— porque un
+reloj adelantado se ve de una forma o de la otra según dónde caiga la vuelta.
+
+Tres cosas que no se deducen del código:
+
+- **No se desenrosca la fecha.** Sumarle 2³² a un 1971 da 2107 y parece que se
+  arregló, pero 2107 tampoco es cuándo se escribió el archivo: es lo que dice
+  un reloj mal puesto. Es la misma regla que deja en null el sector que no se
+  reconoce — inventar el dato es peor que decir que no se sabe.
+- **El sospechoso se saca en `zipMasNuevo` y NO en `todosLosArchivos`**, y la
+  diferencia es qué se pierde. En el primero la fecha **elige**, así que una
+  fecha mala elige mal; en el segundo se suben todos igual y la fecha sólo
+  alimenta el aviso de «hace N días que no exporta», así que sacar un archivo
+  no arregla ninguna elección: tira sus filas.
+- **Se sigue subiendo lo que sí tiene fecha creíble**, aunque el origen cuente
+  como fallo. Es seguro porque cada archivo de Drive lleva su fecha en el
+  nombre: lo peor que puede pasar es que se reescriba el día que ya estaba,
+  nunca que se pise uno más nuevo.
+
+Lo que **no** atrapa, dicho para que nadie lo dé por cubierto: una fecha futura
+cuya vuelta caiga *dentro* de la ventana. No se conoce ningún caso, y cerrarlo
+pediría comparar contra la fecha que el propio nombre trae, que es distinta en
+cada origen.
+
+**Cómo se arregla el origen**: poniéndole la hora correcta a esa PC. El
+subidor se acomoda solo —los archivos raros quedan al fondo y el próximo
+export normal gana—, pero los zips ya escritos conservan su nombre y su fecha
+para siempre.
+
 # Qué pasa si un día falla
 
 Nada que haya que arreglar a mano. **El zip del robot es acumulativo**: cada

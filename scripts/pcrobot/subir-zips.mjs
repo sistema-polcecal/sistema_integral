@@ -89,6 +89,7 @@ import { createSign } from "node:crypto";
 import { readFileSync, readdirSync, statSync, appendFileSync } from "node:fs";
 import { join, basename, resolve } from "node:path";
 
+import { comoDecirlo, separarPorFecha } from "./fechas.mjs";
 import { fusionarLineas } from "./fusionar.mjs";
 
 const SCOPE = "https://www.googleapis.com/auth/drive";
@@ -177,23 +178,31 @@ function zipMasNuevo(carpeta, ignorar) {
     return { error: `no se pudo leer ${carpeta}: ${e.message}` };
   }
   const descartar = ignorar ? new RegExp(ignorar, "i") : null;
-  const zips = archivos
+  const todos = archivos
     .filter((n) => n.toLowerCase().endsWith(".zip"))
     .filter((n) => !descartar?.test(n))
     .map((n) => {
       const ruta = join(carpeta, n);
       const s = statSync(ruta);
       return { ruta, nombre: n, mtime: s.mtime, tamano: s.size };
-    })
-    .sort((a, b) => b.mtime - a.mtime);
+    });
+
+  // Un archivo con fecha imposible NO entra en la elección de "el más nuevo",
+  // porque acá la fecha es lo único que elige. Los 20 zips del reloj en 2107
+  // caían al fondo del orden —Node los lee como 1971— y el elegido pasó a ser
+  // uno de dos semanas antes, sin que nada lo dijera. Ver fechas.mjs.
+  const { confiables, sospechosos } = separarPorFecha(todos);
+  const zips = confiables.sort((a, b) => b.mtime - a.mtime);
+
   if (zips.length === 0) {
-    return {
-      error: ignorar
+    const porQue = sospechosos.length
+      ? `ninguno de los ${todos.length} .zip de ${carpeta} tiene una fecha creíble. ${comoDecirlo(sospechosos)}`
+      : ignorar
         ? `no hay ningún .zip en ${carpeta} que no coincida con "ignorar"`
-        : `no hay ningún .zip en ${carpeta}`,
-    };
+        : `no hay ningún .zip en ${carpeta}`;
+    return { error: porQue };
   }
-  return { archivos: [zips[0]] };
+  return { archivos: [zips[0]], sospechosos };
 }
 
 /**
@@ -226,7 +235,14 @@ function todosLosArchivos(carpeta) {
     .filter(Boolean)
     .sort((a, b) => a.nombre.localeCompare(b.nombre));
   if (archivos.length === 0) return { error: `no hay ningún archivo en ${carpeta}` };
-  return { archivos };
+
+  // Acá los sospechosos se informan pero **no se sacan**, al revés que en
+  // `zipMasNuevo`, y la diferencia es qué se pierde en cada caso. Allá la
+  // fecha elige, así que una fecha mala elige mal; acá se suben todos y la
+  // fecha sólo alimenta el aviso de "hace N días que no exporta", así que
+  // sacar un archivo no arregla una elección: tira sus filas.
+  const { sospechosos } = separarPorFecha(archivos);
+  return { archivos, sospechosos };
 }
 
 /**
@@ -473,7 +489,7 @@ async function principal() {
     // En un PC Robot el dato es UN zip acumulativo y los de días anteriores
     // sobran. En la balanza son doce CSV, uno por camión, y hacen falta los
     // doce. `carpetaEntera: true` lo dice en la configuración.
-    const { archivos, error } = origen.carpetaEntera
+    const { archivos, error, sospechosos = [] } = origen.carpetaEntera
       ? todosLosArchivos(origen.carpeta)
       : zipMasNuevo(origen.carpeta, origen.ignorar);
     if (error) {
@@ -482,12 +498,30 @@ async function principal() {
       continue;
     }
 
-    // El aviso de "dejó de exportar" mira el archivo MÁS NUEVO de la carpeta.
+    // Una fecha imposible cuenta como FALLO aunque después se suba algo, por
+    // lo mismo que el guardia de encogimiento: lo único que hace que alguien
+    // se entere es que el "último resultado" de la tarea programada pase a
+    // 0x1. Y se sigue subiendo lo que sí tiene fecha creíble, porque cada
+    // archivo de Drive lleva su propia fecha en el nombre: lo peor que puede
+    // pasar es que se reescriba el día que ya estaba, nunca pisar uno nuevo.
+    if (sospechosos.length) {
+      decir(`ERROR ${etiqueta}: ${comoDecirlo(sospechosos)}`);
+      fallaron++;
+    }
+
+    // El aviso de "dejó de exportar" mira el archivo MÁS NUEVO de la carpeta,
+    // **de los que tienen fecha creíble**: con los otros adentro, un reloj en
+    // 1971 lo vuelve mudo o lo hace mentir.
     // En la balanza eso es correcto y no es lo mismo que mirarlos uno por uno:
     // un camión que no viaja hace una semana no tiene nada de raro, pero que
     // ninguno de los doce se haya movido sí.
-    const masNuevo = Math.max(...archivos.map((a) => a.mtime.getTime()));
+    const fechables = archivos.filter((a) => !sospechosos.some((s) => s.nombre === a.nombre));
+    const masNuevo = fechables.length ? Math.max(...fechables.map((a) => a.mtime.getTime())) : NaN;
     const dias = Math.floor((Date.now() - masNuevo) / 86_400_000);
+    // `masNuevo` puede ser NaN si ningún archivo tiene fecha creíble, y
+    // entonces `dias >= 2` es false y el aviso queda vacío: cuando no se sabe
+    // hace cuánto no exporta, no se dice un número. Lo que hay que mirar en
+    // ese caso ya salió arriba, con el nombre del archivo y el motivo.
     const aviso = dias >= 2 ? `  (OJO: el robot no exporta hace ${dias} días)` : "";
 
     for (const archivo of archivos) {
