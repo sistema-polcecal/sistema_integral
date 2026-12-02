@@ -815,3 +815,211 @@ del enum queda cubierto solo. Sale 1 si algo que no puede verse salió.
   todos, que es un supuesto y no el dato de cada sector.
 - **La importación de NOVEDADES** (`scripts/importar-novedades.mts`), que es de
   una sola vez y todavía no se corrió.
+
+## El correo de novedades del cierre del día (16/11/2026 · 26/11/2026)
+
+Todos los días a las **18:50 UTC = 15:50 de Argentina** sale un correo con las
+novedades de personal cargadas ese día. Lo manda
+`app/api/cron/rrhh-novedades/route.ts`, sale desde
+**`gestiondepersonas@polcecal.com`** —una segunda implementación del mismo Apps
+Script, con sus propias `SDG_CORREO_RRHH_URL` y `SDG_CORREO_RRHH_SECRET`— y se
+configura en **RRHH → Configuración**: a quién, el saludo, el cierre, y un
+interruptor para apagarlo.
+
+Desde el **26/11/2026** hay además una segunda punta: **RRHH → Mandar
+novedades** (`/rrhh/correo-novedades`), donde una persona ve el correo tal cual
+va a salir, tilda a quién mandárselo y lo manda en el momento. Las dos leen con
+`leerNovedadesDelDia()` y arman el texto con las mismas funciones de
+`lib/rrhh/novedadesDelDia.ts`: **lo único que cambia es quién decide que
+salga**.
+
+### Lo que no se deduce del código
+
+**«Novedad» acá es lo que se cargó ese día, y no lo que pasa ese día.** Son dos
+preguntas distintas y el correo contesta las dos en secciones separadas: los
+**movimientos** (ausencias, vacaciones y francos por `created_at`, en hora de
+Argentina) y la **presencia** («Empiezan o terminan hoy», «Siguen ausentes»).
+Sólo los movimientos disparan el correo. Si la presencia disparara, saldría
+**todos los días**: medido sobre 46 días, hubo alguien afuera los 46.
+
+**Quién no viene se le pregunta a dos tablas.** `ausencias` no alcanza, porque
+**20 de los 41 períodos de vacaciones no tienen ninguna ausencia** —los que se
+cargaron por la puerta que no la creaba— y son justo las licencias largas.
+Medido sobre los 46 días hasta el 26/11/2026: **37 tenían al menos una vacación
+en curso que el correo no nombraba**, y en **6 de esos días el único que
+faltaba estaba de vacaciones**. El 26/11: 0 ausencias y 3 personas de
+vacaciones. Una licencia se descarta por dos caminos para que nadie salga dos
+veces —por `ausencia_id`, y por legajo más fechas contra una ausencia de tipo
+`VACACIONES`—, y una `TARDANZA` no entra porque la persona viene.
+
+**El día que esos períodos huérfanos se conviertan en ausencias, el correo de
+ese día NO va a listarlos a todos.** Esas ausencias nacerían con el `created_at`
+de ese día y entrarían como movimientos, pero el filtro de «lo que ya terminó
+no se informa» deja sólo las que tienen `fecha_hasta` de hoy en adelante: eran
+**2 de 20** medido el 26/11/2026, y son **3 de 23** medido el 30/11/2026. Y
+ésas ya salen hoy por la segunda puerta, así que el correo de ese día no va a
+decir nada nuevo sobre ellas. Está escrito acá porque quien planee ese relleno
+va a querer saber a quién le llega el ruido.
+
+**Los dos números suben solos mientras el arreglo no esté desplegado**, porque
+la puerta que no crea la ausencia sigue abierta en producción: los tres que se
+sumaron entre una medición y la otra se cargaron el 26 y el 27/11. Volver a
+medirlos antes de avisar a los encargados es parte del paso, no una
+formalidad — la cuenta de arriba es de la fecha que dice y de ninguna otra.
+
+**Lo que se cargó hoy pero ya terminó no se informa.** El corte es
+`fecha_hasta >= el día`. Se lleva 23 de 38 ausencias cargadas en esos 46 días y
+**130 de 143 francos generados**, que el recálculo crea el lunes por el domingo
+anterior: ése era el montón de 17 renglones automáticos que más empujaba a no
+abrir el correo.
+
+**El asunto se arma con el objeto completo y no con los movimientos.** Con
+movimientos da exactamente lo mismo, así que por el cron no se nota nunca; por
+el botón sí, y decía «sin novedades» mientras el cuerpo listaba dos personas de
+licencia. Por lo mismo hay **dos contadores** en `novedadesDelDia.ts` y no uno:
+`cuantasSon()` cuenta movimientos y decide si el correo sale —si contara la
+presencia, saldría todos los días—, y `cuantosRenglones()` cuenta renglones y
+sirve para saber cuántos quedaron sin listar al recortar.
+
+**Un correo por destinatario, uno tras otro.** El Apps Script valida el dominio
+partiendo la dirección por `@`, así que una lista separada por comas la
+rechaza. Van en serie y no en paralelo: no hay apuro a las 15:50 y trece
+pedidos juntos al mismo Apps Script es la forma de que Google corte alguno.
+
+**La casilla de RR.HH. no cae a la del sistema.** Si falta
+`SDG_CORREO_RRHH_URL/SECRET`, no se manda y se dice: el remitente es parte del
+mensaje —dice a dónde contestar— y mandarlo desde la cuenta equivocada es peor
+que no mandarlo.
+
+### Lo que hay que saber de «Mandar novedades»
+
+- **Pide admin de RR.HH.**, no por mandar un correo sino por lo que el correo
+  lleva adentro: las observaciones de una ausencia y quién la cargó.
+- **El POST vuelve a leer la base.** Del pedido sólo se usan el día y los ids
+  de los destinatarios: ni el texto ni las direcciones. Si el cliente pudiera
+  mandar el cuerpo, esto sería una forma de escribirle cualquier cosa a
+  cualquiera desde la casilla de RR.HH. Lo que cuesta: entre mirar la vista
+  previa y apretar el botón puede entrar una novedad más, y sale con una línea
+  que no se vio. Por eso la pantalla vuelve a pedir la vista previa después de
+  mandar.
+- **Los destinatarios son ids de usuario, nunca direcciones.** Un id que no
+  existe, o de alguien inactivo o sin correo, se cae solo — y si no queda
+  ninguno, contesta 400 sin mandar nada.
+- **Lee con el cliente admin, igual que el cron.** Si leyera con la sesión de
+  quien mira, RLS podría devolverle menos filas que las que el cron ve, y la
+  vista previa mostraría un correo distinto del que sale. Una vista previa que
+  no es exacta es peor que no tenerla.
+- **Desde acá se puede mandar sin movimientos y el cron no.** Es la única
+  diferencia de criterio entre los dos caminos, y es a propósito: acá hay
+  alguien mirando.
+- **No queda registro de quién lo mandó ni a quién.** La respuesta del POST lo
+  dice y el servidor lo loguea, pero no se guarda en ninguna tabla: eso pedía
+  una migración y una migración la corre una persona. Si alguna vez importa
+  —por ejemplo para saber si una licencia se comunicó—, es una columna más en
+  `rrhh_correo_novedades` o una tabla aparte, y recién ahí vale la pena.
+
+### Lo que queda del lado de una persona
+
+- **Hay una fecha imposible cargada.** PETTACHI, LEONARDO (PC_231) tiene un
+  permiso personal del **02/12/20226** al 02/12/2026 —un `2` de más en el año—,
+  cargado el 12/11/2026. Como el desde queda después del hasta, esa ausencia no
+  cubre ningún día: no sale en el correo, ni en Disponibilidad, ni en la
+  programación del taller. Se corrige desde la ficha.
+- **Con la regla de «sólo si hubo movimiento», hay días sin ningún correo
+  aunque falte gente.** De los últimos 46 días, **20 tuvieron gente afuera y
+  ningún movimiento cargado**. Es lo que se pidió y está bien así; si alguna
+  vez molesta, lo que corresponde es un envío fijo los lunes con la foto, y no
+  hacer que la presencia dispare el correo diario.
+## Una vacación es una ausencia (16/11/2026)
+
+Hasta esta fecha había **dos puertas** para cargar un período de vacaciones y
+sólo una servía. El formulario de Ausencias, con motivo «Vacaciones», creaba la
+ausencia y `sincronizarPeriodoVacaciones()` escribía sola la fila de
+`vacaciones`. Las otras dos pantallas —**RRHH → Vacaciones → Balance por
+empleado** y el bloque de vacaciones de la **ficha del empleado**— posteaban a
+`/api/rrhh/vacaciones`, que insertaba derecho en la tabla y **no creaba ninguna
+ausencia**.
+
+`/disponibilidad` lee `ausencias` y nada más. También la **programación del
+taller** y los **tres reportes de ausentismo**. Así que un período cargado por
+la segunda puerta no existía para ninguno de los tres. Medido contra producción
+ese día: **de 41 períodos, 20 eran así, y 4 tocaban ese día o uno futuro** —
+había gente de vacaciones que la pantalla mostraba como presente.
+
+Ahora el `POST` pasa por `altaDeAusencia()`. **El arreglo vive en la ruta y no
+en la pantalla a propósito**: así lo heredan las dos que postean ahí y cualquier
+tercera que aparezca mañana.
+
+**Los viejos TODAVÍA NO SE CONVIRTIERON, y ya no son 20 sino 23.** El script
+`scripts/vacaciones-huerfanas-a-ausencias.mts` está escrito y corrido en seco
+—al 30/11/2026 convertiría 23 de 23, saltearía 0—, pero no se aplicó: eso va
+después de desplegar y de que alguien avise a los doce encargados, porque el
+correo diario de novedades de las 18:50 UTC va a listarlos de golpe. Quien lo
+corra, que escriba acá la fecha.
+
+**Que el número haya crecido es el dato, no un detalle de actualización.** Este
+arreglo quedó escrito el 16/11/2026 y sin desplegar, y la puerta vieja siguió
+abierta: el 26 y el 27/11 se cargaron **tres períodos más** por Balance por
+empleado, y los tres son huérfanos. Medido el 30/11/2026 con la misma lectura
+que usa la pantalla: de **44 períodos, 23 sin ausencia**, y **tres estaban en
+curso ese mismo día** —dos del 24 al 30/11 y uno que arrancaba el 30/11—, o sea
+tres personas de vacaciones que `/disponibilidad` mostraba como presentes
+mientras la única ausencia del día era otra. Mientras esto no esté en
+producción, el relleno envejece solo: hay que desplegar primero y recién después
+correrlo.
+
+### Lo que no se deduce del código
+
+**La liquidación nunca estuvo ciega a los períodos huérfanos, y conviene saberlo
+antes de tocar el motor.** `lib/rrhh/engine/recalcular.ts` lee la tabla
+`vacaciones` **directo**, no a través de la ausencia, y la vacación le gana a la
+ausencia cargada:
+
+```ts
+if (vacacion) { ausente = false; }
+else if (ausenciaCargada) { ausente = true; … }
+```
+
+O sea que esos 20 períodos ya llegaban a `calculos_diarios` como días *no*
+ausentes, que es lo correcto para una vacación paga, y después del cambio las
+filas salen **idénticas**. Los ciegos eran Disponibilidad, el taller y los
+reportes. La primera versión del diseño afirmaba lo contrario y lo usaba como
+motivo; está corregido ahí y acá para que nadie lo use como argumento para
+tocar el motor. Por lo mismo, el relleno **no recalcula**: sería un no-op.
+
+**Los reportes de ausentismo van a subir 215 días de golpe el día que se
+corra el relleno.** Julio 172→232,
+agosto 161→186, septiembre 119→136, octubre 116→136 y **noviembre 35→128**. No
+es un error del número nuevo: son 20 períodos que faltaban. Está escrito acá
+porque quien compare contra lo que vio la semana anterior va a concluir que el
+sistema se rompió.
+
+**Tres períodos tienen `dias_tomados` distinto del calendario y no se
+normalizaron, a propósito.** 24/09→01/10 dice 7 y son 8; 11/11→25/11 dice 14 y
+son 15; 13/10→19/10 dice 8 y son 7. **La primera edición de cada uno desde la
+pantalla lo pasa al calendario y mueve el balance de esa persona un día.** Se
+prefirió eso a normalizar tres balances de una vez sin que nadie lo pidiera. El
+tercero es el dato interesante: **nació de una ausencia y aun así quedó a
+mano**, o sea que alguien lo editó por el `PUT` y la sincronización no volvió a
+pasar — es la prueba de que un número tipeado al lado de uno calculado diverge
+solo, y por eso el campo «Días» salió de los dos formularios.
+
+**Las ausencias de vacaciones NO se ven en RRHH → Ausencias.** Su pestaña
+«Licencias» filtra con `excluirTipo=VACACIONES`, y se dejó así: las vacaciones
+tienen su propia pantalla. Está escrito porque es lo primero que alguien va a
+buscar y no lo va a encontrar.
+
+**Corregir o borrar un período se audita**, con el mismo contrato que
+`rrhh/ausencias/[id]`: el registro va antes del cambio y si no entra, no se
+escribe nada. La entidad del registro es `vacaciones` y **no** `ausencias`,
+porque lo que se corrige es el período — y sobre todo porque
+`anio_correspondiente` vive ahí, no se puede reconstruir de las fechas, y es el
+campo que decide **de qué año se descuentan los días**. El `DELETE` borra la
+**ausencia** y deja que el `on delete cascade` se lleve el período: borrar sólo
+el período dejaría la ausencia viva y la persona seguiría figurando ausente.
+
+**Un `PUT` que cambia sólo el año no toca ninguna columna de la ausencia**, y
+ésa es la razón de que el freno de no-op use `hayAlgoQueCambiar()` y no «¿hay
+cambios de ausencia?». Con lo segundo, el año no se habría podido corregir
+nunca. Por lo mismo, `sincronizarPeriodoVacaciones()` corre igual cuando no hubo
+ningún cambio de columna: es el único paso que lo guarda.

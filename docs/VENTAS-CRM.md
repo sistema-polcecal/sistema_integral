@@ -242,6 +242,18 @@ Queda:
 2. **Abrir las pantallas en un navegador.** Todo está detrás del login, así que
    ninguna se vio corriendo: lo verificado es el esquema, los tests, `tsc`, el
    build y los dos escaneos (responsive y exportaciones).
+
+   Y vale saber qué clase de defecto esconde eso, porque ya apareció uno acá
+   sin que nadie abriera nada: el desplegable de vendedor leía el padrón **con
+   la sesión**, y `usuarios_select_self` sólo deja ver la fila propia a quien
+   no es `admin_sistema` —que es justamente el caso de la única persona que
+   hoy tiene el módulo, con nivel `edicion`—. O sea que la lista habría tenido
+   una sola opción, sin ningún error, y se habría leído como «todavía no
+   cargaron vendedores». Se corrigió el 30/11/2026 pasándolo a
+   `createAdminClient()`, de arrastre con el mismo defecto en Compras,
+   Calidad y Seguridad e Higiene; la regla está en `CLAUDE.md`. **Lo que esto
+   dice del punto 2 es que lo que falta no es cosmético**: un permiso que
+   devuelve poco en vez de fallar no lo encuentran ni `tsc` ni los tests.
 3. **Si molestan los números**, las pruebas del ida y vuelta consumieron
    identidades: las secuencias quedaron en 4 y 6, así que el primer cliente real
    va a ser el N° 5 y la primera oportunidad la N° 7. Es cosmético —un número de

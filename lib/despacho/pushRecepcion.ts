@@ -144,6 +144,9 @@ export async function empujarRecepcion(
       monedaId: contextoOdoo.monedas.ARS ?? null,
       toneladas: neto.toneladas,
       fecha: r.fecha,
+      // Para que la orden lleve la hora en que el camión entró a la balanza y
+      // no un mediodía inventado. `momentoDeLaOrden` decide si se puede usar.
+      cargadoEn: r.cargado_en,
       descripcion: r.odoo_product_nombre ?? "CARBONILLA",
       origen: origenDeLaRecepcion({
         fecha: r.fecha,

@@ -6,9 +6,12 @@ import {
   totalCotizacion, PLAZOS_PAGO, DISPONIBILIDADES, plazosAlCambiarDeProveedor, mismosPlazos,
   datosDePagoDe, alCambiarDeProveedor, type ProveedorElegible,
 } from "@/lib/compras/comparativa";
+import { avisoDeCuit } from "@/lib/compras/avisoDeCuit";
+import { numerosDelRenglon } from "@/lib/compras/numeroDeCampo";
 import SelectorProveedor from "../../SelectorProveedor";
 import NuevoProveedorModal from "./NuevoProveedorModal";
 import MultiSelect from "@/components/MultiSelect";
+import type { Cotizacion } from "@/lib/compras/types";
 import Select from "@/components/Select";
 
 /**
@@ -26,9 +29,18 @@ import Select from "@/components/Select";
  */
 export default function PresupuestoForm({
   requerimientoId, proveedores, cantidadSugerida, dolar, onListo, onCancelar,
-  empresas, empresaDelPedido, pedidoPagaAmbas,
+  empresas, empresaDelPedido, pedidoPagaAmbas, cotizacion,
 }: {
   requerimientoId: string;
+  /**
+   * El presupuesto que se está corrigiendo. Sin esto el formulario da de alta.
+   *
+   * Es el mismo formulario a propósito: los campos, el total que se calcula
+   * mientras se escribe y el alta de un proveedor que no está en la lista son
+   * los mismos, y mantener dos copias termina con una que se queda atrás —es lo
+   * que ya pasó con `comparativaCongelada`, que estaba escrita cinco veces—.
+   */
+  cotizacion?: Cotizacion | null;
   proveedores: ProveedorElegible[];
   /** Para el alta de un proveedor: a qué perfil de Odoo va. */
   empresas: { id: string; nombre: string }[];
@@ -40,23 +52,39 @@ export default function PresupuestoForm({
   onListo: (aviso: string | null) => void;
   onCancelar: () => void;
 }) {
-  const [proveedorId, setProveedorId] = useState("");
-  const [marca, setMarca] = useState("");
-  const [unidad, setUnidad] = useState("");
-  const [unitario, setUnitario] = useState("");
+  /** Corrigiendo un presupuesto que ya existe, o cargando uno nuevo. */
+  const editando = Boolean(cotizacion);
+
+  // Los porcentajes se escriben como los diría una persona —10, no 0.1—, así
+  // que al precargar hay que deshacer la conversión que hace `guardar()`.
+  const comoTexto = (v: number | null | undefined) =>
+    v === null || v === undefined ? "" : String(v);
+  const comoPorcentaje = (v: number | null | undefined) =>
+    v === null || v === undefined ? "" : String(Math.round(v * 10000) / 100);
+
+  const [proveedorId, setProveedorId] = useState(cotizacion?.proveedor_id ?? "");
+  const [marca, setMarca] = useState(cotizacion?.marca ?? "");
+  const [unidad, setUnidad] = useState(cotizacion?.unidad_medida ?? "");
+  const [unitario, setUnitario] = useState(comoTexto(cotizacion?.precio_unitario));
   // Se llama `divisa` y no `moneda` porque ese nombre ya lo usa el formateador
   // de importes que este archivo importa.
-  const [divisa, setDivisa] = useState<"ARS" | "USD">("ARS");
-  const [cantidad, setCantidad] = useState(cantidadSugerida ? String(cantidadSugerida) : "");
-  const [envio, setEnvio] = useState("");
-  const [descuento, setDescuento] = useState("0");
-  const [iva, setIva] = useState("21");
-  const [precioHasta, setPrecioHasta] = useState("");
+  const [divisa, setDivisa] = useState<"ARS" | "USD">(
+    cotizacion?.moneda === "USD" ? "USD" : "ARS"
+  );
+  const [cantidad, setCantidad] = useState(
+    cotizacion ? comoTexto(cotizacion.cantidad) : cantidadSugerida ? String(cantidadSugerida) : ""
+  );
+  const [envio, setEnvio] = useState(comoTexto(cotizacion?.costo_envio));
+  const [descuento, setDescuento] = useState(
+    cotizacion ? comoPorcentaje(cotizacion.descuento) : "0"
+  );
+  const [iva, setIva] = useState(cotizacion ? comoPorcentaje(cotizacion.iva) : "21");
+  const [precioHasta, setPrecioHasta] = useState(cotizacion?.precio_hasta ?? "");
   // Cuotas, no una opción: [30, 60] es "una parte a 30 días y otra a 60".
-  const [plazos, setPlazos] = useState<number[]>([]);
-  const [condiciones, setCondiciones] = useState("");
-  const [disponibilidad, setDisponibilidad] = useState("");
-  const [comentario, setComentario] = useState("");
+  const [plazos, setPlazos] = useState<number[]>(cotizacion?.plazos_pago_dias ?? []);
+  const [condiciones, setCondiciones] = useState(cotizacion?.condiciones_pago ?? "");
+  const [disponibilidad, setDisponibilidad] = useState(cotizacion?.disponibilidad ?? "");
+  const [comentario, setComentario] = useState(cotizacion?.comentario ?? "");
 
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState("");
@@ -89,43 +117,63 @@ export default function PresupuestoForm({
   /** Si el campo sigue mostrando lo que trajo la ficha del proveedor. */
   const delProveedor = (valor: string, puesto: string) => puesto !== "" && valor === puesto;
 
-  const num = (v: string) => (v.trim() === "" ? null : Number(v.replace(",", ".")));
+  // Sin CUIT la orden de compra no sale, y hoy 267 de 484 proveedores no lo
+  // tienen. Se dice al elegirlo, no al final del circuito.
+  const avisoDelCuit = avisoDeCuit(lista.find((p) => p.id === proveedorId));
 
-  const total = totalCotizacion({
-    precio_unitario: num(unitario),
-    cantidad: num(cantidad),
-    descuento: (num(descuento) ?? 0) / 100,
-    iva: (num(iva) ?? 0) / 100,
-    costo_envio: num(envio),
-  });
+  // Los cinco campos numéricos los lee `numerosDelRenglon`, el mismo parser
+  // que usa `/compras/presupuestos`. Antes había acá un `num()` propio que
+  // hacía `Number(v.replace(",", "."))`: con eso `"12.500"` entraba como 12,5
+  // —mil veces menos, en el campo que decide a quién se le compra— y un
+  // `"21%"` en el IVA daba NaN, que `?? 0` no atrapa porque NaN no es null.
+  const leido = numerosDelRenglon(
+    { precio: unitario, cantidad, descuento, iva, envio }
+  );
+
+  const total = totalCotizacion(leido.campos);
 
   // El equivalente en pesos, para verlo mientras se escribe.
   const enPesos = divisa === "USD" && dolar ? Math.round(total * dolar.venta * 100) / 100 : null;
 
   async function guardar() {
+    // Un campo ilegible se frena acá y se nombra. La ruta no puede: le llega
+    // un número válido de magnitud equivocada, o un null que no distingue de
+    // un campo vacío.
+    if (leido.problemas.length > 0) {
+      setError(leido.problemas.join(" "));
+      return;
+    }
+
     setGuardando(true);
     setError("");
 
-    const res = await fetch(`/api/compras/requerimientos/${requerimientoId}/cotizaciones`, {
-      method: "POST",
+    // Corregir va por la cotización y dar de alta por el pedido: son dos rutas,
+    // y la de corregir además reescribe la fila de la planilla.
+    const res = await fetch(
+      cotizacion
+        ? `/api/compras/cotizaciones/${cotizacion.id}`
+        : `/api/compras/requerimientos/${requerimientoId}/cotizaciones`,
+      {
+      method: cotizacion ? "PATCH" : "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         proveedor_id: proveedorId,
         marca: marca.trim() || null,
         unidad_medida: unidad.trim() || null,
-        precio_unitario: num(unitario),
+        precio_unitario: leido.campos.precio_unitario,
         moneda: divisa,
-        cantidad: num(cantidad),
-        costo_envio: num(envio),
-        descuento: (num(descuento) ?? 0) / 100,
-        iva: (num(iva) ?? 0) / 100,
+        cantidad: leido.campos.cantidad,
+        costo_envio: leido.campos.costo_envio,
+        descuento: leido.campos.descuento,
+        iva: leido.campos.iva,
         precio_hasta: precioHasta || null,
         plazos_pago_dias: plazos,
         condiciones_pago: condiciones.trim() || null,
         disponibilidad: disponibilidad || null,
         comentario: comentario.trim() || null,
       }),
-    });
+      }
+    );
 
     const body = await res.json().catch(() => ({}));
     setGuardando(false);
@@ -173,6 +221,16 @@ export default function PresupuestoForm({
             Nuevo
           </button>
         </div>
+
+        {/*
+          El aviso va acá y no al guardar: no frena nada —se puede cotizar con
+          un proveedor sin CUIT y a veces la compra termina en otro—, pero deja
+          de ser una sorpresa al final del circuito. El freno sigue estando en
+          la generación de la orden, que es donde el dato es imprescindible.
+        */}
+        {avisoDelCuit && (
+          <p className="text-sm text-amber-700 sm:col-span-3">{avisoDelCuit}</p>
+        )}
         <Campo label="Marca"><Texto valor={marca} set={setMarca} /></Campo>
 
         <Campo label="Precio unitario">
@@ -284,7 +342,11 @@ export default function PresupuestoForm({
             disabled={guardando || !proveedorId || unitario.trim() === ""}
             className="rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-semibold text-white hover:bg-[var(--primary-dark)] disabled:opacity-50"
           >
-            {guardando ? "Guardando…" : "Guardar presupuesto"}
+            {guardando
+              ? "Guardando…"
+              : editando
+                ? "Guardar la corrección"
+                : "Guardar presupuesto"}
           </button>
         </div>
       </div>

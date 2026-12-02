@@ -11,6 +11,8 @@ import {
   netoDeLaRecepcion,
   proximoPaso,
 } from "@/lib/despacho/recepcion";
+import { nombreDeLaCabecera } from "@/lib/core/descarga";
+import { destinoDelPdf, sigueSiendoMio } from "@/lib/despacho/papelDeLaOrden";
 import type { FilaDeRecepcion, ProveedorParaElAlta } from "./page";
 import Select from "@/components/Select";
 
@@ -27,14 +29,25 @@ import Select from "@/components/Select";
  */
 export default function RecepcionesClient({
   fecha,
+  hoy,
+  esHoy,
   puedeEditar,
+  puedeDarDeAlta,
   esAdmin,
   filas,
   proveedores,
   empresas,
 }: {
   fecha: string;
+  hoy: string;
+  esHoy: boolean;
   puedeEditar: boolean;
+  /**
+   * Es `puedeEditar` **y además** que se esté mirando hoy. Son dos cosas
+   * distintas a propósito: quien puede editar sigue pudiendo cerrar y corregir
+   * una recepción de otro día, pero crear una nueva es siempre de hoy.
+   */
+  puedeDarDeAlta: boolean;
   esAdmin: boolean;
   filas: FilaDeRecepcion[];
   proveedores: ProveedorParaElAlta[];
@@ -45,6 +58,7 @@ export default function RecepcionesClient({
   const [avisos, setAvisos] = useState<string[]>([]);
   const [ordenReciente, setOrdenReciente] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState<string | null>(null);
+  const [pdf, setPdf] = useState<{ id: string; que: "ver" | "bajar" } | null>(null);
   const [pesando, setPesando] = useState<{ id: string; campo: "peso_bruto_kg" | "peso_tara_kg" } | null>(null);
   const [peso, setPeso] = useState("");
   const [creando, setCreando] = useState(false);
@@ -81,6 +95,82 @@ export default function RecepcionesClient({
     }
   }
 
+  /**
+   * El papel de la orden: verlo o guardarlo.
+   *
+   * Va por `fetch` y no por un `<a href>` porque la ruta contesta **JSON**
+   * cuando Odoo falla: con un enlace común, un fallo abriría una pestaña con
+   * `{"error":…}` en vez de decirlo acá, que es donde se apretó el botón.
+   *
+   * **La pestaña de «ver» se abre en el clic, antes del `await`.** Odoo tarda
+   * unos ocho segundos en renderizar el PDF, y para cuando vuelve el navegador
+   * ya no considera que haya un gesto del usuario detrás: un `window.open`
+   * de ahí en adelante lo bloquea el bloqueador de ventanas. Si el pedido
+   * falla, esa pestaña se cierra.
+   *
+   * El nombre del archivo lo pone Odoo —`Orden de compra - P02619.pdf`— y sale
+   * de la cabecera, no se arma acá.
+   */
+  async function abrirPdf(id: string, que: "ver" | "bajar", odooNombre: string | null) {
+    const pestana = que === "ver" ? window.open("", "_blank") : null;
+
+    /*
+     * La pestaña nueva se lleva el foco y va a estar ocho segundos en blanco,
+     * así que dice qué está pasando. Una pantalla vacía es lo que hace que
+     * alguien la cierre, y cerrarla era quedarse sin nada.
+     */
+    pestana?.document.write(
+      "<title>Orden de compra</title><p style='font:16px system-ui;padding:24px'>Generando el PDF de la orden en Odoo…</p>"
+    );
+
+    setPdf({ id, que });
+    setError("");
+    setAvisos([]);
+
+    let url: string | null = null;
+    try {
+      const res = await fetch(`/api/despacho/recepciones/${id}/pdf`);
+
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        setError(json.error ?? "No se pudo traer el PDF de la orden.");
+        pestana?.close();
+        return;
+      }
+
+      const nombre = nombreDeLaCabecera(res.headers.get("Content-Disposition"));
+      url = URL.createObjectURL(await res.blob());
+
+      const destino = destinoDelPdf(que, pestana);
+      if (destino.accion === "pestana" && pestana) {
+        pestana.location.href = url;
+      } else {
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = nombre ?? `${odooNombre ?? "orden"}.pdf`;
+        a.click();
+      }
+      if (destino.aviso) setAvisos([destino.aviso]);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      pestana?.close();
+    } finally {
+      /*
+       * El object URL no se libera en el acto cuando se abrió una pestaña: la
+       * pestaña todavía lo está cargando y revocarlo la deja en blanco. Se
+       * libera un rato después, que es lo que hace la diferencia entre ver el
+       * PDF y ver una pestaña vacía.
+       */
+      if (url) setTimeout(() => URL.revokeObjectURL(url as string), 60_000);
+      /*
+       * Sólo apago **mi** «Generando…». El estado es uno para toda la pantalla,
+       * así que un `setPdf(null)` a secas apagaba el de otra fila que todavía
+       * estaba corriendo, y quien mira lo lee como «no pasó nada».
+       */
+      setPdf((actual) => (sigueSiendoMio(actual, { id, que }) ? null : actual));
+    }
+  }
+
   async function cerrar(id: string) {
     setOcupado(id);
     const json = await llamar(`/api/despacho/recepciones/${id}`, "PATCH", { accion: "cerrar" });
@@ -101,13 +191,48 @@ export default function RecepcionesClient({
             orden de compra en Odoo y se escribe la planilla.
           </p>
         </div>
-        {puedeEditar && (
+        {puedeDarDeAlta && (
           <button
             onClick={() => setCreando(true)}
             className="rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-semibold text-white hover:bg-[var(--primary-dark)]"
           >
             + Llegó un camión
           </button>
+        )}
+      </div>
+
+      {/*
+        * El día que se mira. Va a la URL y no a un estado en memoria: así
+        * «las recepciones del 27» se manda por chat y volver de otra pantalla
+        * no lo pierde, que es el mismo motivo que los filtros del histórico.
+        */}
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="flex items-center gap-2">
+          <span className="text-xs font-medium text-slate-700">Día</span>
+          <input
+            type="date"
+            value={fecha}
+            max={hoy}
+            onChange={(e) =>
+              router.push(
+                e.target.value && e.target.value !== hoy
+                  ? `/despacho/recepciones?fecha=${e.target.value}`
+                  : "/despacho/recepciones"
+              )
+            }
+            className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+          />
+        </label>
+        {!esHoy && (
+          <>
+            <button onClick={() => router.push("/despacho/recepciones")} className="btn-secondary">
+              Volver a hoy
+            </button>
+            <span className="text-xs text-slate-500">
+              Estás viendo un día pasado: podés sacar el papel de sus órdenes, pero un camión
+              nuevo se carga desde hoy.
+            </span>
+          </>
         )}
       </div>
 
@@ -134,7 +259,7 @@ export default function RecepcionesClient({
         <Alta
           proveedores={proveedores}
           empresas={empresas}
-          fecha={fecha}
+          fecha={hoy}
           onCerrar={() => setCreando(false)}
           onCreado={(aviso) => {
             setCreando(false);
@@ -147,7 +272,7 @@ export default function RecepcionesClient({
 
       {filas.length === 0 ? (
         <p className="card px-4 py-10 text-center text-sm text-slate-400">
-          Hoy todavía no entró ningún camión.
+          {esHoy ? "Hoy todavía no entró ningún camión." : `No hay recepciones del ${fecha}.`}
         </p>
       ) : (
         <div className="space-y-2">
@@ -198,6 +323,39 @@ export default function RecepcionesClient({
                       <div className="mt-1 text-xs text-red-700">{neto.problema}</div>
                     )}
                   </div>
+
+                  {/*
+                    * El papel, sólo cuando ya no hay próximo paso. Esta
+                    * pantalla tiene **un solo botón por fila** mientras el
+                    * camión se pesa, y eso no cambia: con un camión esperando,
+                    * tres botones son tres oportunidades de apretar el que no
+                    * es. Una recepción cerrada ya no tiene próximo paso, así
+                    * que acá no le quitan el lugar a nada.
+                    */}
+                  {!paso && recepcion.odoo_purchase_order_id && (
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() =>
+                          abrirPdf(recepcion.id, "ver", recepcion.odoo_purchase_name)
+                        }
+                        disabled={pdf?.id === recepcion.id}
+                        className="btn-secondary"
+                      >
+                        {pdf?.id === recepcion.id && pdf.que === "ver" ? "Generando…" : "Ver orden"}
+                      </button>
+                      <button
+                        onClick={() =>
+                          abrirPdf(recepcion.id, "bajar", recepcion.odoo_purchase_name)
+                        }
+                        disabled={pdf?.id === recepcion.id}
+                        className="btn-secondary"
+                      >
+                        {pdf?.id === recepcion.id && pdf.que === "bajar"
+                          ? "Generando…"
+                          : "Descargar"}
+                      </button>
+                    </div>
+                  )}
 
                   {puedeEditar && paso && (
                     <button

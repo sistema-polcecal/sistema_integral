@@ -373,7 +373,6 @@ export async function empujarOrdenesDeRequerimiento(
       empresaId: ri.empresa_id,
       pagaAmbas: ri.paga_ambas,
       proveedorCuit: cuitDelProveedor(ri),
-      fechaNecesidad: ri.fecha_necesidad,
     },
     fuente.precio,
     paraOrden,
@@ -383,6 +382,7 @@ export async function empujarOrdenesDeRequerimiento(
       uomId: contexto.contexto.uomId,
       fleteId: contexto.contexto.fleteId,
       ahora: new Date(),
+      comprador: contexto.contexto.comprador,
     },
     producto && { id: producto.id, uomId: producto.uomId }
   );
@@ -813,7 +813,6 @@ export async function ensayarOrdenesDeRequerimiento(
       empresaId: ri.empresa_id,
       pagaAmbas: ri.paga_ambas,
       proveedorCuit: cuitDelProveedor(ri),
-      fechaNecesidad: ri.fecha_necesidad,
     },
     fuente.precio,
     empresasDelRi.map((e) => ({
@@ -832,6 +831,7 @@ export async function ensayarOrdenesDeRequerimiento(
       uomId: contexto.contexto.uomId,
       fleteId: contexto.contexto.fleteId,
       ahora: new Date(),
+      comprador: contexto.contexto.comprador,
     }
   );
 

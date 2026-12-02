@@ -120,6 +120,22 @@ export default async function ProduccionDashboardPage() {
           </div>
         </section>
       )}
+
+      {/*
+        Fuera del `nivel === "admin"` a propósito: los turnos de la semana los
+        ve cualquiera con Producción —la llave está en
+        `lib/rrhh/turnosDeLaSemana/permisos.ts`— y la pantalla decide sola si
+        los desplegables se habilitan. Y va acá además de en el tablero de
+        RR.HH.: si estuviera sólo allá, las cinco personas de Producción que
+        el permiso habilita no la encontrarían, que es el mismo agujero por
+        otra puerta.
+      */}
+      <section className="mt-6">
+        <h2 className="section-title mb-2">Personal</h2>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <Acceso href="/turnos-semanales" label="Turnos de la semana" />
+        </div>
+      </section>
     </div>
   );
 }
