@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { comoSeLee } from "@/lib/core/fechas";
 import {
   CUENTAS_DE_MANTENIMIENTO,
   type Grilla,
@@ -92,7 +93,7 @@ export default function CostosClient({
       </div>
 
       {error && (
-        <div className="card p-4 border-l-4" style={{ borderLeftColor: "#dc2626" }}>
+        <div className="card p-4" style={{ borderLeftWidth: 4, borderLeftColor: "#dc2626" }}>
           <p className="text-sm font-medium text-slate-800">No se pudo leer la contabilidad.</p>
           <p className="text-sm text-slate-600 mt-1">{error}</p>
           <p className="text-xs text-slate-500 mt-2">
@@ -103,7 +104,7 @@ export default function CostosClient({
       )}
 
       {cuentasQueFaltan.length > 0 && (
-        <div className="card p-4 border-l-4" style={{ borderLeftColor: "#d97706" }}>
+        <div className="card p-4" style={{ borderLeftWidth: 4, borderLeftColor: "#d97706" }}>
           <p className="text-sm font-medium text-slate-800">Falta una cuenta en una empresa.</p>
           <ul className="text-sm text-slate-600 mt-1 list-disc pl-5">
             {cuentasQueFaltan.map((c) => (
@@ -120,7 +121,8 @@ export default function CostosClient({
         <>
           {grilla.filas.length === 0 ? (
             <p className="card p-4 text-sm text-slate-500">
-              No hay nada facturado a ninguna máquina en este período.
+              No hay nada facturado a ninguna máquina entre el {comoSeLee(desde)} y el{" "}
+              {comoSeLee(hasta)}.
             </p>
           ) : (
             <div className="overflow-x-auto card">

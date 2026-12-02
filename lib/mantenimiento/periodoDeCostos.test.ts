@@ -56,4 +56,38 @@ describe("el período que mira la pantalla de costos", () => {
       hasta: "2026-01-15",
     });
   });
+  it("una fecha repetida en la URL llega como arreglo y cae al período por defecto", () => {
+    // `?desde=2026-01-01&desde=2026-05-01` le da a Next un arreglo, no un
+    // texto. La forma de fecha la pasaba igual —un regex sobre un arreglo de un
+    // elemento compara su texto— y el arreglo seguXa viaje hasta el dominio de
+    // Odoo.
+    expect(periodoDeCostos({ desde: ["2026-01-01", "2026-05-01"], hasta: "2026-06-01" }, "2026-11-30")).toEqual({
+      desde: "2025-12-01",
+      hasta: "2026-11-30",
+    });
+  });
+
+  it("un arreglo de un solo elemento también cae al período por defecto", () => {
+    expect(periodoDeCostos({ desde: ["2026-01-01"], hasta: ["2026-06-01"] }, "2026-11-30")).toEqual({
+      desde: "2025-12-01",
+      hasta: "2026-11-30",
+    });
+  });
+
+  it("un período de décadas se recorta a los últimos sesenta meses", () => {
+    // Una columna por mes: sin tope, `?desde=0001-01-01` son 1.200 columnas y
+    // una consulta a Odoo que no termina. Se conserva el `hasta` pedido, que es
+    // la punta que la persona miraba.
+    expect(periodoDeCostos({ desde: "2001-01-01", hasta: "2026-11-30" }, "2026-11-30")).toEqual({
+      desde: "2021-12-01",
+      hasta: "2026-11-30",
+    });
+  });
+
+  it("sesenta meses justos se respetan enteros", () => {
+    expect(periodoDeCostos({ desde: "2021-12-01", hasta: "2026-11-30" }, "2026-11-30")).toEqual({
+      desde: "2021-12-01",
+      hasta: "2026-11-30",
+    });
+  });
 });

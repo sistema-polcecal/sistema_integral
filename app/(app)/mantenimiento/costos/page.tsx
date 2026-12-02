@@ -30,7 +30,9 @@ import CostosClient from "./CostosClient";
 export default async function CostosPage({
   searchParams,
 }: {
-  searchParams: Promise<{ desde?: string; hasta?: string }>;
+  // Next entrega `string | string[]`: un parametro repetido en la URL llega
+  // como arreglo, y `periodoDeCostos` es quien lo descarta.
+  searchParams: Promise<{ desde?: string | string[]; hasta?: string | string[] }>;
 }) {
   const supabase = await createClient();
 
