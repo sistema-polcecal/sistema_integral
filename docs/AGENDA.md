@@ -945,7 +945,9 @@ aparte las cerradas (tres) y las ventanas no creíbles (cero). Su invariante: to
 listada está abierta, tiene `fecha_fin` posterior a su inicio efectivo y una ventana de 90
 días o menos. **Lo que el script no dice**: de los 107 eventos de OT que hay en producción, la primera
 corrida **re-horaría 6 en el lugar** y **0 en grupos de dos o más**. Ese número salió de una
-consulta a producción hecha a mano durante la construcción (la tarea 4) y **no lo imprime
+consulta a producción hecha a mano durante la construcción —la tarea «La sincronización
+decide y escribe la ventana» de
+[el plan](superpowers/plans/2026-12-01-agenda-ot-con-ventana.md)— y **no lo imprime
 ningún script**; el ensayo en seco `mandar-las-ot-futuras.mts` proyecta eventos nuevos y no
 re-horaría una fila existente. Después
 de esa corrida, volver a correr el script no cambia nada y la sincronización siguiente tiene

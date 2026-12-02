@@ -38,9 +38,14 @@ export async function traerEventos(
   // **El `fin` de la fila es el del primer día**: un evento que se repite vive en
   // la RRULE y su última aparición es `repite_hasta`. Sin esta rama, uno de
   // veintidós días se caía de la pantalla al día siguiente de empezar. Es una
-  // fecha y se compara contra un día —el de Argentina en que arranca la
-  // ventana—, no contra el instante `desde`: mezclarlos no da error y corre el
-  // corte hasta tres horas.
+  // fecha y se compara contra un día, no contra el instante `desde`: mezclarlos
+  // no da error y corre el corte hasta tres horas.
+  //
+  // **Ese día es el anterior al que arranca el rango**, y está bien así:
+  // `desdeParaLeer` arma el comienzo a medianoche **UTC**, que en Argentina son
+  // las 21:00 del día de antes, de modo que el corte queda un día de más y
+  // nunca uno de menos — que es el lado en que conviene equivocarse, porque de
+  // menos se cae de la pantalla un evento vivo en cinco calendarios.
   const diaDesde = fechaEnArgentina(new Date(opciones.desde));
   const filas = await traerTodo<FilaCruda & { divergencia_el: string | null; agenda_divergencias_vistas?: { divergencia_el: string }[] }>(
     (primera, ultima) => {

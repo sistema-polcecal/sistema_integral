@@ -192,14 +192,23 @@ describe("una OT con ventana nace repitiéndose", () => {
   });
 
   it("mandada a mano con un turno, escribe repite_hasta y la hora sigue siendo la del turno", async () => {
-    const b = base({ ordenes_trabajo: [orden({ fecha_fin: "2026-11-10" })] });
+    // El 06 —el primer día de la ventana— ya tiene una mecánica a las 08:00, así
+    // que el automático la correría a las 09:30. **Sin ese evento el test no
+    // discriminaba**: sobre un calendario vacío apilar y no apilar dan los dos
+    // 08:00, y lo que se quiere fijar es que elegir el turno a mano saltea el
+    // apilado.
+    const b = base({
+      ordenes_trabajo: [orden({ fecha_fin: "2026-11-10" })],
+      agenda_eventos: [eventoDeOtraOT("e1", A_LAS_8, "MECÁNICO")],
+    });
 
     const r = await mandarLaOTAlCalendario(
       b.cliente, LA_OT, { turno: "8-16", invitadosExtra: [], pisar: false }, AHORA
     );
 
     expect(r).toMatchObject({ ok: true, inicio: A_LAS_8 });
-    expect(b.tablas.agenda_eventos[0]).toMatchObject({ repite_hasta: "2026-11-10", turno: "8-16", inicio: A_LAS_8 });
+    const suyo = b.tablas.agenda_eventos.find((e) => e.ot_id === LA_OT);
+    expect(suyo).toMatchObject({ repite_hasta: "2026-11-10", turno: "8-16", inicio: A_LAS_8 });
     expect(vi.mocked(escribirEnGoogle).mock.calls[0][1]).toMatchObject({ repite_hasta: "2026-11-10" });
   });
 

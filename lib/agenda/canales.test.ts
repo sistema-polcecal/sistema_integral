@@ -882,7 +882,10 @@ describe("veredictoDeCeroEventos", () => {
     const v = veredictoDeCeroEventos(14, 26);
     expect(v.roto).toBe(true);
     expect(v.texto).toContain("hay 26 eventos futuros");
-    expect(v.texto).toContain("timestamptz");
+    // Tiene que nombrar el filtro entero, que desde la ventana es un `or` de dos
+    // ramas: media condición manda a mirar el lugar equivocado.
+    expect(v.texto).toContain("or");
+    expect(v.texto).toContain("repite_hasta");
   });
   it("si no se pudo contar, ante la duda se nota", () => {
     const v = veredictoDeCeroEventos(14, null);

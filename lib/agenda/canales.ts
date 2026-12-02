@@ -459,7 +459,8 @@ export function fraseDePendienteDivergido(
  *
  * **`revisadas` es un escalón más arriba: los eventos que efectivamente se
  * compararon contra Google.** Si el `select` de `revisarLaCasilla` no devolviera
- * filas (el `.gte("fin", …)` sobre un `timestamptz`, los filtros de null), no
+ * filas (el `or` de «fin futuro o `repite_hasta` de hoy en adelante», que compara
+ * un `timestamptz` de un lado y una fecha del otro; los filtros de null), no
  * habría nada que detectar, `detectadas` sería 0, el resumen daría `null` y el
  * barrido se vería **idéntico a un día sano**. «14 casillas, 0 eventos mirados»
  * en cambio salta a la vista. Un 0 es legítimo mientras no haya eventos futuros
@@ -556,8 +557,9 @@ export function veredictoDeCeroEventos(
     roto: true,
     texto:
       `${casillas} casillas, 0 eventos mirados, pero hay ${candidatas} eventos futuros escritos en Google que ` +
-      `cumplen el criterio: el select de revisarLaCasilla no los está encontrando (mirar el filtro de fin sobre ` +
-      `timestamptz y los de null). Hasta que se arregle ninguna divergencia se detecta`,
+      `cumplen el criterio: el select de revisarLaCasilla no los está encontrando (mirar el or de «fin futuro ` +
+      `o repite_hasta de hoy en adelante» —una compara un instante y la otra una fecha— y los filtros de null). ` +
+      `Hasta que se arregle ninguna divergencia se detecta`,
   };
 }
 

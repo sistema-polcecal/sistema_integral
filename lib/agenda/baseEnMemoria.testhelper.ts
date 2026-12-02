@@ -4,8 +4,10 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 /**
  * Una base en memoria con la forma del cliente de Supabase que usan las
  * funciones de la Agenda, **sólo para los tests**. Evalúa los filtros de verdad
- * (`eq`, `is`, `not … is null`, `gte`, `lt`, `in`, `ilike`), así que un test que
- * se equivoca de filtro falla en vez de pasar contra un doble que no mira nada.
+ * (`eq`, `is`, `not … is null`, `gte`, `lt`, `in`, `ilike`, y `or` —sólo de
+ * ramas `columna.gte.valor`, que es lo único que la Agenda escribe—), así que
+ * un test que se equivoca de filtro falla en vez de pasar contra un doble que
+ * no mira nada.
  *
  * No es un motor de SQL: soporta lo que esas funciones llaman y nada más. Si una
  * función nueva usa otro operador, esto tira en vez de devolver cualquier cosa.

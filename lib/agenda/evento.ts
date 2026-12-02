@@ -571,6 +571,14 @@ export function faltaConfirmarElPisado(divergencia: string | null | undefined, p
  * usan el nacimiento (`mandarLaOTAlCalendario`) y la corrida en seco del script
  * que manda las OT futuras, para que lo que ésta predice sea lo que aquél escribe.
  * `fecha` es el día en que se pone el evento cuando no hay ventana.
+ *
+ * **No tiene la rama de OT cerrada que sí tiene su gemela `laVentanaQueQueda`, y
+ * es una precondición y no un olvido**: las dos puertas por las que un evento
+ * nace —`esCandidataAlCalendario` en el automático y `problemasDeMandarLaOT` en
+ * el manual— rechazan antes a la orden cerrada, así que acá no llega ninguna. Si
+ * esa guarda aflojara, `dias[0]` sería el primer día de la ventana mientras
+ * `fechaElegida` es el día del cierre, y el evento iría a un día que nadie
+ * eligió, sin error y sin aviso.
  */
 export function laVentanaQueNace(
   orden: Parameters<typeof ventanaDelEvento>[0],

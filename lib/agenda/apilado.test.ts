@@ -130,6 +130,13 @@ describe("el hueco de una OT que dura varios dias", () => {
     expect(r!.inicio).toBe("2026-12-02T12:30:00");
   });
 
+  // La otra punta: con el ocupado en un día del medio, el `Math.max` da lo mismo
+  // recorriendo la lista entera o parando antes del final.
+  it("el hueco del último día también cuenta", () => {
+    const r = horarioDeLaVentana(["2026-12-02", "2026-12-03", "2026-12-04"], (d) => (d === "2026-12-04" ? 2 : 0));
+    expect(r!.inicio).toBe("2026-12-02T11:00:00");
+  });
+
   it("sin ningún hueco libre en todos los días, topea a las 20:00 y lo dice", () => {
     const r = horarioDeLaVentana(["2026-12-02", "2026-12-03"], () => 9);
     expect(r).toMatchObject({ inicio: "2026-12-02T20:00:00", topeado: true });
