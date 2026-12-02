@@ -221,7 +221,7 @@ export default function AcarreoClient({
               { clave: "loma-negra", etiqueta: "Caliza de Loma Negra", toneladas: origenesExternos.calizaLomaNegra, color: "#0F766E" },
               { clave: "pavone", etiqueta: "Piedra de Pavone", toneladas: origenesExternos.piedraPavone, color: "#BE185D" },
               { clave: "d1-pt2", etiqueta: "Dolomita D1 traída de PT 2", toneladas: origenesExternos.dolomitaD1DePt2, color: "#B45309" },
-              { clave: "pezucchi", etiqueta: "Toneladas traídas de origen PEZUCCHI", toneladas: origenesExternos.pezucchi, color: "#4D7C0F" },
+              { clave: "pezucchi", etiqueta: "Pezucchi", toneladas: origenesExternos.pezucchi, color: "#4D7C0F" },
             ].map((t) => {
               const pct = totalToneladas > 0 ? Math.round((t.toneladas / totalToneladas) * 100) : 0;
               return (

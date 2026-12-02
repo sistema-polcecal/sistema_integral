@@ -13,6 +13,7 @@ import {
   toneladasDolomitaD1DePlanta2PorMes,
   sumarAcarreosPorYacimiento,
 } from "./pesadas";
+import { resumenPorFletero } from "./acarreo";
 import type { PesadaDB } from "./types";
 
 describe("normalizarFletero", () => {
@@ -317,5 +318,59 @@ describe("dolomita D1 de PT 2 cuenta como acarreo de D1 (Cubicación)", () => {
     expect(r.find((a) => a.yacimientoCodigo === "D1" && a.mes === "2026-08")!.toneladas).toBe(1050);
     expect(r.find((a) => a.yacimientoCodigo === "D6")!.toneladas).toBe(400);
     expect(r.find((a) => a.yacimientoCodigo === "D1" && a.mes === "2026-09")!.toneladas).toBe(5);
+  });
+});
+
+describe("Pezucchi: su propio renglón por fletero, con tarifa propia", () => {
+  function pesada(p: Partial<PesadaDB>): PesadaDB {
+    return {
+      id: "1", fecha: "2026-11-10", hora: null, bruto: null, tara: null,
+      tipo: "caliza", toneladas: 10, origen: null, destino: null,
+      fletero_raw: "x", fletero_id: "f1",
+      ...p,
+    };
+  }
+  const del = [
+    pesada({ toneladas: 100, origen: "C3" }),
+    pesada({ toneladas: 20, origen: "PEZUCCHI" }),
+    pesada({ toneladas: 30, origen: "Pezucchi" }),
+    pesada({ toneladas: 7, origen: "PEZUCCHI", fletero_id: "f2" }),
+  ];
+
+  it("por fletero: lo de origen PEZUCCHI sale como 'pezucchi' y deja de sumar en 'caliza'", () => {
+    const r = agruparPesadasPorFleteroTipoMes(del);
+    expect(r).toEqual(
+      expect.arrayContaining([
+        { fleteroId: "f1", tipo: "caliza", mes: "2026-11-01", cantidad: 100 },
+        { fleteroId: "f1", tipo: "pezucchi", mes: "2026-11-01", cantidad: 50 },
+        { fleteroId: "f2", tipo: "pezucchi", mes: "2026-11-01", cantidad: 7 },
+      ])
+    );
+    expect(r).toHaveLength(3);
+  });
+
+  it("total por tipo: también aparte de la caliza, y sin mirar el fletero", () => {
+    const r = agruparPesadasPorTipoMes([...del, pesada({ toneladas: 3, origen: "PEZUCCHI", fletero_id: null })]);
+    expect(r.find((x) => x.tipo === "pezucchi")?.cantidad).toBe(60);
+    expect(r.find((x) => x.tipo === "caliza")?.cantidad).toBe(100);
+  });
+
+  it("una pesada de Pezucchi sin tipo igual entra como 'pezucchi'; una sin tipo y de otro origen no", () => {
+    const r = agruparPesadasPorFleteroTipoMes([
+      pesada({ tipo: null, origen: "PEZUCCHI", toneladas: 4 }),
+      pesada({ tipo: null, origen: "C3", toneladas: 9 }),
+    ]);
+    expect(r).toEqual([{ fleteroId: "f1", tipo: "pezucchi", mes: "2026-11-01", cantidad: 4 }]);
+  });
+
+  it("sin tarifa cargada el renglón sale 'sin tarifa' en vez de pagarse como caliza", () => {
+    const planos = agruparPesadasPorFleteroTipoMes(del);
+    const tarifas = [{ tipo: "caliza", desde: "2026-11-01", hasta: null, tarifa: 1717.07 }];
+    const r = resumenPorFletero(planos, tarifas, "f1", "2026-11");
+    expect(r.sinTarifa).toEqual(["pezucchi"]);
+    expect(r.totalMonto).toBeCloseTo(100 * 1717.07, 2); // sólo la caliza propia
+    const conTarifa = resumenPorFletero(planos, [...tarifas, { tipo: "pezucchi", desde: "2026-11-01", hasta: null, tarifa: 3000 }], "f1", "2026-11");
+    expect(conTarifa.sinTarifa).toEqual([]);
+    expect(conTarifa.totalMonto).toBeCloseTo(100 * 1717.07 + 50 * 3000, 2);
   });
 });

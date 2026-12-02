@@ -11,6 +11,7 @@ import {
   multiplicadorDeHoras,
   variantePorOrigen,
   esOrigenPezucchi,
+  tipoDeLaPesada,
   tipoDeAcarreo,
   esTipoDeAcarreoValido,
   type TarifaAcarreo,
@@ -424,5 +425,24 @@ describe("Caliza (Pezucchi)", () => {
       "2026-11"
     );
     expect(d.filas.filter((f) => f.etiqueta === "Caliza (Pezucchi)").map((f) => f.fecha)).toEqual(["2026-11-06", "2026-11-07"]);
+  });
+});
+
+describe("tipoDeLaPesada — Pezucchi es su propio tipo en fletero y pago", () => {
+  it("origen Pezucchi → 'pezucchi', sea cual sea el tipo de la balanza", () => {
+    expect(tipoDeLaPesada("caliza", "PEZUCCHI")).toBe("pezucchi");
+    expect(tipoDeLaPesada(null, "pezzucchi")).toBe("pezucchi");
+  });
+  it("cualquier otro origen conserva el tipo", () => {
+    expect(tipoDeLaPesada("caliza", "C3")).toBe("caliza");
+    expect(tipoDeLaPesada("dolomita_d1", null)).toBe("dolomita_d1");
+    expect(tipoDeLaPesada(null, "C3")).toBeNull();
+  });
+  it("'pezucchi' es un tipo de acarreo en toneladas, con su tarifa propia, distinto de 'Materiales Pezzuchi'", () => {
+    const t = tipoDeAcarreo("pezucchi");
+    expect(t?.etiqueta).toBe("Pezucchi");
+    expect(t?.unidad).toBe("tonelada");
+    expect(t?.tarifaDe).toBeUndefined();
+    expect(tipoDeAcarreo("materiales_pezzuchi")?.etiqueta).toBe("Materiales Pezzuchi");
   });
 });

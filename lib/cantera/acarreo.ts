@@ -56,6 +56,12 @@ export const TIPOS_DE_ACARREO: readonly TipoDeAcarreo[] = [
   { codigo: "viaje_de_bloques", etiqueta: "Viaje de bloques", unidad: "hora", yacimientoCodigo: null },
   { codigo: "hora_bochones", etiqueta: "Hora movimiento bochones pozo", unidad: "hora", yacimientoCodigo: null },
   { codigo: "materiales_pezzuchi", etiqueta: "Materiales Pezzuchi", unidad: "tonelada", yacimientoCodigo: null },
+  // Agregado el 02/12/2026 a pedido del usuario: lo que la balanza registra con
+  // origen PEZUCCHI (hoy, caliza) se ve por fletero en su propio renglón y se
+  // paga con una tarifa propia, que carga el usuario en /cantera/tarifas-acarreo.
+  // No es "Materiales Pezzuchi", que es la carga manual de la planilla con su
+  // propia tarifa: acá el dato sale de las pesadas (`tipoDeLaPesada`).
+  { codigo: "pezucchi", etiqueta: "Pezucchi", unidad: "tonelada", yacimientoCodigo: null },
   // Agregado el 22/09/2026 a pedido del usuario: actividad nueva, sin
   // columna en la planilla real (no participa de ningún sync). Se paga al
   // mismo $/hora que "Horas destape" — no tiene tarifa propia a propósito
@@ -316,6 +322,17 @@ export function normalizarDestino(destinoRaw: string | null | undefined): string
 export function esOrigenPezucchi(origen: string | null | undefined): boolean {
   const o = (origen ?? "").toUpperCase().replace(/\s+/g, "");
   return o === "PEZUCCHI" || o === "PEZZUCCHI";
+}
+
+/**
+ * El tipo con el que una pesada entra a **fletero, pago y total por tipo**: lo
+ * que viene con origen Pezucchi es el renglón "Pezucchi" —con su tarifa—, del
+ * material que sea; el resto conserva el tipo de la balanza. En las matrices
+ * material × destino no se usa: ahí la misma pesada sigue siendo "Caliza
+ * (Pezucchi)" (`variantePorOrigen`). `null` si no tiene tipo ni es de Pezucchi.
+ */
+export function tipoDeLaPesada(tipo: string | null | undefined, origen: string | null | undefined): string | null {
+  return esOrigenPezucchi(origen) ? "pezucchi" : (tipo ?? null);
 }
 
 /**

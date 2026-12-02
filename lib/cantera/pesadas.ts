@@ -8,7 +8,7 @@
  * con Sheets y con Supabase.
  */
 
-import { esOrigenPezucchi, type AcarreoPlano } from "./acarreo";
+import { esOrigenPezucchi, tipoDeLaPesada, type AcarreoPlano } from "./acarreo";
 import type { PesadaDB } from "./types";
 
 /**
@@ -350,9 +350,10 @@ export function toneladasDeOrigenesExternos(
 export function agruparPesadasPorFleteroTipoMes(pesadas: PesadaDB[]): AcarreoPlano[] {
   const totales = new Map<string, number>();
   for (const p of pesadas) {
-    if (!p.fletero_id || !p.tipo) continue;
+    const tipo = tipoDeLaPesada(p.tipo, p.origen);
+    if (!p.fletero_id || !tipo) continue;
     const mes = `${p.fecha.slice(0, 7)}-01`;
-    const clave = `${p.fletero_id}|${p.tipo}|${mes}`;
+    const clave = `${p.fletero_id}|${tipo}|${mes}`;
     totales.set(clave, (totales.get(clave) ?? 0) + p.toneladas);
   }
   return [...totales.entries()].map(([clave, cantidad]) => {
@@ -372,9 +373,10 @@ export function agruparPesadasPorFleteroTipoMes(pesadas: PesadaDB[]): AcarreoPla
 export function agruparPesadasPorTipoMes(pesadas: PesadaDB[]): { tipo: string; mes: string; cantidad: number }[] {
   const totales = new Map<string, number>();
   for (const p of pesadas) {
-    if (!p.tipo) continue;
+    const tipo = tipoDeLaPesada(p.tipo, p.origen);
+    if (!tipo) continue;
     const mes = `${p.fecha.slice(0, 7)}-01`;
-    const clave = `${p.tipo}|${mes}`;
+    const clave = `${tipo}|${mes}`;
     totales.set(clave, (totales.get(clave) ?? 0) + p.toneladas);
   }
   return [...totales.entries()].map(([clave, cantidad]) => {
