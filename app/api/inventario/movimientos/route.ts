@@ -5,8 +5,8 @@ import { puedeEditarInventario } from "@/lib/inventario/auth";
 import { espejarMovimiento } from "@/lib/inventario/espejo";
 import { loQueFalta, cantidadDelMovimiento, sectorDelMovimiento, avisoDeStockNegativo, avisoDeStockBajo, necesitaSaberSiEstaPedido, type TipoMovimiento } from "@/lib/inventario/movimiento";
 import {
-  pedidosAbiertosPorCodigo, riAbiertoDe,
-  type RequerimientoConCodigo, type RiAbierto,
+  pedidosAbiertosPorCodigo, riAbiertoDe, riConEntrada,
+  type RequerimientoConCodigo, type RiAbierto, type EntradaDeRequerimiento,
 } from "@/lib/inventario/reponer";
 import { hoyEnArgentina } from "@/lib/core/fechas";
 import { auditar, nombreParaAuditoria } from "@/lib/core/auditoria";
@@ -321,14 +321,50 @@ export async function POST(request: Request) {
       // distintas, y por eso `avisoDeStockBajo` no ofrece pedir con esto puesto.
       errorPedidos = errorRis.message;
     } else {
-      // La misma definición de "abierto" que usan el stock y el catálogo, no una
-      // nueva: dos definiciones de esto se separan sin que nadie lo note.
-      const abiertos = pedidosAbiertosPorCodigo(
-        (ris ?? []) as RequerimientoConCodigo[],
-        hoyEnArgentina()
-      );
-      const pedido = abiertos.get(codigo);
-      riAbierto = pedido ? riAbiertoDe(pedido) : null;
+      /*
+       * Qué llegó ya al pañol contra alguno de esos pedidos.
+       *
+       * **Se filtra por los ids de los RI y no por el código**, que era lo
+       * cómodo porque el código ya estaba en la mano. Es lo medido en
+       * `app/api/inventario/articulos/route.ts`: de las 766 entradas que
+       * nombran un requerimiento, 16 llevan un código distinto al del RI que
+       * dicen traer, así que filtrar por código perdería esas entradas y esta
+       * ruta ofrecería «ya está pedido» sobre un pedido que llegó hace meses
+       * —el RI 2082 y sus 8 correas—, mientras `/inventario/reponer` dice lo
+       * contrario.
+       *
+       * Sin lotes y sin `traerTodo()`: son los RI de **un** código. El que más
+       * tiene es el 00666, con tres.
+       */
+      const idsDeLosRi = (ris ?? []).map((r) => r.id);
+      let entradas: EntradaDeRequerimiento[] = [];
+
+      if (idsDeLosRi.length > 0) {
+        const { data: lote, error: errorEntradas } = await supabase
+          .from("inventario_movimientos")
+          .select("requerimiento_id, tipo")
+          .in("requerimiento_id", idsDeLosRi);
+
+        // Mismo criterio que el error de los RI: no voltea nada, pero no se
+        // traga callado. Sin esto la tarjeta diría «ya pedido» de algo que
+        // llegó, que es peor que no decir nada.
+        if (errorEntradas) errorPedidos = errorEntradas.message;
+        else entradas = (lote ?? []) as EntradaDeRequerimiento[];
+      }
+
+      if (!errorPedidos) {
+        // La misma definición de "abierto" que usan el stock y el catálogo, no
+        // una nueva: dos definiciones de esto se separan sin que nadie lo note.
+        // `riConEntrada` es la tercera condición, y no tiene valor por defecto
+        // a propósito: un conjunto vacío revive el RI 2082.
+        const abiertos = pedidosAbiertosPorCodigo(
+          (ris ?? []) as RequerimientoConCodigo[],
+          hoyEnArgentina(),
+          riConEntrada(entradas)
+        );
+        const pedido = abiertos.get(codigo);
+        riAbierto = pedido ? riAbiertoDe(pedido) : null;
+      }
     }
   }
 
