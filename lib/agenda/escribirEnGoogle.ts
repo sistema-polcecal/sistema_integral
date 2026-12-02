@@ -43,10 +43,11 @@ export interface FilaParaGoogle {
    * Google la borra). **`null` no es «no sé»**: quien no tenga el dato tiene que
    * ir a buscarlo a la fila, no inventar un `null` que borra.
    *
-   * Un evento sin `ot_id` nunca recibe una ventana —conserva la que tenga—, y
-   * ésa es la única forma en que el `PUT` de `restaurar` sigue llegando sin
-   * regla: ahí omitirla sería «no hay», así que relee la de Google antes de
-   * escribir, igual que con los invitados.
+   * Un evento sin `ot_id` nunca recibe una ventana: conserva la que tenga. Es
+   * una de las **dos** salidas por las que el `PUT` de `restaurar` puede llegar
+   * sin regla —la otra es un `inicio` ilegible, que tampoco se traduce—, y ahí
+   * omitirla sería «no hay», así que `restaurar` relee la de Google antes de
+   * escribir, igual que con los invitados. Las dos están en `conLaVentana`.
    */
   repite_hasta: string | null;
 }
@@ -73,9 +74,11 @@ export interface FilaParaGoogle {
  * **La traducción vive acá y no en cada llamador** porque por acá pasan los tres
  * caminos al `PUT`, y ahí omitir es «no hay»: ver la asimetría de `invitados` en
  * `lib/core/calendar.ts`. **Pero el dato lo trae la fila, y eso no lo puede
- * resolver esta función**: mientras `repite_hasta` fue opcional, tres caminos de
- * escritura armaron su fila sin él y lo único que pasaba era que la regla no
- * viajaba. Por eso hoy es obligatorio.
+ * resolver esta función**: mientras `repite_hasta` fue opcional, dos lugares
+ * —la cola de pendientes y el `destrabar`— armaron su fila sin él, por tres
+ * caminos distintos (el `crear` y el `actualizar` de la cola, y el `restaurar`
+ * del otro), y lo único que pasaba era que la regla no viajaba. Por eso hoy es
+ * obligatorio.
  */
 function conLaVentana(fila: FilaParaGoogle, evento: EventoParaGoogle): EventoParaGoogle {
   // Un evento de persona no recibe ninguno de los dos campos: `recurrence: []`

@@ -41,11 +41,14 @@ export async function traerEventos(
   // fecha y se compara contra un día, no contra el instante `desde`: mezclarlos
   // no da error y corre el corte hasta tres horas.
   //
-  // **Ese día es el anterior al que arranca el rango**, y está bien así:
-  // `desdeParaLeer` arma el comienzo a medianoche **UTC**, que en Argentina son
-  // las 21:00 del día de antes, de modo que el corte queda un día de más y
-  // nunca uno de menos — que es el lado en que conviene equivocarse, porque de
-  // menos se cae de la pantalla un evento vivo en cinco calendarios.
+  // **Ese día queda siempre antes del rango que se mira, y nunca después**, que
+  // es el lado en que conviene equivocarse: de menos se cae de la pantalla un
+  // evento vivo en cinco calendarios. Cuánto antes depende de qué devolvió
+  // `desdeParaLeer`, que es el **mínimo** entre el comienzo del rango y el corte
+  // del historial: con el corte —lo que pasa en la vista por defecto, porque son
+  // 30 días hacia atrás— sobran semanas, y con el comienzo del rango sobra un
+  // día, porque se toma a medianoche **UTC** y en Argentina eso son las 21:00
+  // del día de antes.
   const diaDesde = fechaEnArgentina(new Date(opciones.desde));
   const filas = await traerTodo<FilaCruda & { divergencia_el: string | null; agenda_divergencias_vistas?: { divergencia_el: string }[] }>(
     (primera, ultima) => {

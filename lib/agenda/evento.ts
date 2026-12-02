@@ -575,10 +575,15 @@ export function faltaConfirmarElPisado(divergencia: string | null | undefined, p
  * **No tiene la rama de OT cerrada que sí tiene su gemela `laVentanaQueQueda`, y
  * es una precondición y no un olvido**: las dos puertas por las que un evento
  * nace —`esCandidataAlCalendario` en el automático y `problemasDeMandarLaOT` en
- * el manual— rechazan antes a la orden cerrada, así que acá no llega ninguna. Si
- * esa guarda aflojara, `dias[0]` sería el primer día de la ventana mientras
- * `fechaElegida` es el día del cierre, y el evento iría a un día que nadie
- * eligió, sin error y sin aviso.
+ * el manual— rechazan antes a la orden cerrada, así que acá no llega ninguna.
+ *
+ * Si esa guarda aflojara, las dos se separarían en lo que importa: la gemela
+ * **colapsa a un día** a toda orden cerrada, y ésta la dejaría repitiéndose. Y
+ * los días no arrancarían donde el llamador cree: `ventanaDelEvento` mide desde
+ * `laFechaQueMandaEnElEvento`, que en un cierre anterior al inicio es **el día
+ * del cierre**, mientras `fechaElegida` —lo que este llamador eligió— es el
+ * inicio. El evento repetiría desde un día que nadie eligió, sin error y sin
+ * aviso.
  */
 export function laVentanaQueNace(
   orden: Parameters<typeof ventanaDelEvento>[0],

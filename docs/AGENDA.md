@@ -930,12 +930,18 @@ final.
 
 **Antes del push, y no antes del merge: correr `20261201083602_agenda_evento_repite_hasta.sql`.**
 Medido el 01/12/2026, **no está aplicada**: un `select` de esa columna contesta `42703`. Y
-ahora hay `select`s que la nombran —la sincronización de OT, `traerEventos`, la vigilancia
-de canales—, así que con el código desplegado y sin la columna **la sincronización
-OT→Agenda se detiene entera y `/agenda` —que es transversal y la ven los catorce— muestra
-su cartel de error con cero eventos**, porque el `or` de `traerEventos` también contesta
-`42703`; y mandar una OT al calendario deja de funcionar. Degrada seguro y no corrompe
-nada, pero no corre, y el deploy es automático al pushear. (`ordenes_trabajo.fecha_fin` sí existe en producción.)
+ahora la nombran **seis** `select`s, que es lo que mide el daño de desplegar sin ella:
+`elEventoSigueALaOT` (la sincronización OT→Agenda, por sus dos lecturas), `traerEventos`,
+la vigilancia de canales, el conteo de huecos de `mandarLaOT`, la cola de
+`reintentarPendientes` y `cargarEvento`. Así que con el código desplegado y sin la
+columna **la sincronización OT→Agenda se detiene entera y `/agenda` —que es transversal y
+la ven los catorce— muestra su cartel de error con cero eventos**, porque el `or` de
+`traerEventos` también contesta `42703`; mandar una OT al calendario deja de funcionar; la
+cola de pendientes deja de drenar; y —por `cargarEvento`, que es el único de los seis que
+no distingue si el evento es de una OT— **editar, borrar, destrabar o marcar como visto
+cualquier evento de la Agenda, también el que cargó una persona, contesta 500**. Degrada
+seguro y no corrompe nada, pero no corre, y el deploy es automático al pushear.
+(`ordenes_trabajo.fecha_fin` sí existe en producción.)
 
 **Qué va a pasar la primera corrida, y cómo se ve antes de que pase:**
 `npx tsx scripts/que-eventos-se-repetirian.mts` es de sólo lectura y **no lee `repite_hasta`

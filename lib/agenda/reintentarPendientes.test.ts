@@ -5,8 +5,8 @@ vi.mock("./escribirEnGoogle", async (original) => ({
   escribirEnGoogle: vi.fn(),
 }));
 
-// Para el único test que no se conforma con mirar lo que la cola le pasa a
-// `escribirEnGoogle`, sino que lo deja correr de verdad hasta Google: ver el
+// Para los tres tests que no se conforman con mirar lo que la cola le pasa a
+// `escribirEnGoogle`, sino que lo dejan correr de verdad hasta Google: ver el
 // último describe.
 vi.mock("@/lib/core/calendar", () => ({
   crearEvento: vi.fn(),
