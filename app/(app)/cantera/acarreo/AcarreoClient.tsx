@@ -244,7 +244,7 @@ export default function AcarreoClient({
       <section className="card mt-5 p-4">
         <h2 className="section-title">Material / destino</h2>
         <p className="mt-1 text-xs text-[var(--text-muted)]">
-          Sólo lo que sale de una pesada real — horas, viajes y Materiales Pezzuchi no traen destino.
+          Sólo lo que sale de una pesada real — horas, viajes y lo cargado a mano no traen destino.
         </p>
         {matrizMaterialDestino.filas.length === 0 ? (
           <p className="empty-state mt-3">Sin datos este mes.</p>

@@ -12,6 +12,7 @@ import {
   variantePorOrigen,
   esOrigenPezucchi,
   tipoDeLaPesada,
+  TIPOS_DE_ACARREO,
   tipoDeAcarreo,
   esTipoDeAcarreoValido,
   type TarifaAcarreo,
@@ -438,20 +439,22 @@ describe("tipoDeLaPesada — Pezucchi es su propio tipo en fletero y pago", () =
     expect(tipoDeLaPesada("dolomita_d1", null)).toBe("dolomita_d1");
     expect(tipoDeLaPesada(null, "C3")).toBeNull();
   });
-  it("'pezucchi' es 'Caliza (Pezucchi)': toneladas, y se paga con la tarifa de Materiales Pezzuchi", () => {
+  it("'pezucchi' es 'Caliza (Pezucchi)': toneladas y con su propia tarifa", () => {
     const t = tipoDeAcarreo("pezucchi");
     expect(t?.etiqueta).toBe("Caliza (Pezucchi)");
     expect(t?.unidad).toBe("tonelada");
-    expect(t?.tarifaDe).toBe("materiales_pezzuchi");
-    expect(tipoDeAcarreo("materiales_pezzuchi")?.etiqueta).toBe("Materiales Pezzuchi");
+    expect(t?.tarifaDe).toBeUndefined();
   });
-  it("la tarifa vigente de 'pezucchi' es la de Materiales Pezzuchi, no la de caliza", () => {
+  it("'Materiales Pezzuchi' ya no es un tipo: es una sola línea, la de Caliza (Pezucchi)", () => {
+    expect(tipoDeAcarreo("materiales_pezzuchi")).toBeNull();
+    expect(TIPOS_DE_ACARREO.filter((x) => /pez{1,2}u?c{1,2}h?i/i.test(x.etiqueta + x.codigo))).toHaveLength(1);
+  });
+  it("la tarifa vigente de 'pezucchi' es la suya, no la de caliza", () => {
     const tarifas = [
       { tipo: "caliza", desde: "2026-11-01", hasta: null, tarifa: 1717.07 },
-      { tipo: "materiales_pezzuchi", desde: "2026-11-01", hasta: null, tarifa: 6892.86 },
+      { tipo: "pezucchi", desde: "2026-11-01", hasta: null, tarifa: 6892.86 },
     ];
     expect(tarifaVigente(tarifas, "pezucchi", "2026-11")?.tarifa).toBe(6892.86);
     expect(tarifaVigente(tarifas, "caliza", "2026-11")?.tarifa).toBe(1717.07);
   });
-
 });

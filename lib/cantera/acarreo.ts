@@ -55,14 +55,13 @@ export const TIPOS_DE_ACARREO: readonly TipoDeAcarreo[] = [
   // (cantidad × tarifa) no cambia: la tarifa ya estaba pensada en $/hora.
   { codigo: "viaje_de_bloques", etiqueta: "Viaje de bloques", unidad: "hora", yacimientoCodigo: null },
   { codigo: "hora_bochones", etiqueta: "Hora movimiento bochones pozo", unidad: "hora", yacimientoCodigo: null },
-  { codigo: "materiales_pezzuchi", etiqueta: "Materiales Pezzuchi", unidad: "tonelada", yacimientoCodigo: null },
-  // Agregado el 02/12/2026 a pedido del usuario: la caliza que la balanza
-  // registra con origen PEZUCCHI se ve por fletero en su propio renglón, "Caliza
-  // (Pezucchi)", dentro de la caliza. Se paga con la MISMA tarifa que "Materiales
-  // Pezzuchi" (`tarifaDe`), así que no tiene tarifa propia que cargar. No es lo
-  // mismo que ese renglón: "Materiales Pezzuchi" es la carga manual de la
-  // planilla; éste sale de las pesadas (`tipoDeLaPesada`).
-  { codigo: "pezucchi", etiqueta: "Caliza (Pezucchi)", unidad: "tonelada", yacimientoCodigo: null, tarifaDe: "materiales_pezzuchi" },
+  // "Caliza (Pezucchi)", desde el 02/12/2026 a pedido del usuario. Es UNA sola
+  // línea: junta lo que la balanza registra con origen PEZUCCHI (caliza, por
+  // fletero: `tipoDeLaPesada`) y lo que antes se cargaba a mano como "Materiales
+  // Pezzuchi", que dejó de existir como tipo — sus 6 cargas manuales y sus 5
+  // tarifas se pasaron a este tipo (migración 20261202100757). La tarifa es la
+  // misma de siempre; se carga en /cantera/tarifas-acarreo como cualquier otra.
+  { codigo: "pezucchi", etiqueta: "Caliza (Pezucchi)", unidad: "tonelada", yacimientoCodigo: null },
   // Agregado el 22/09/2026 a pedido del usuario: actividad nueva, sin
   // columna en la planilla real (no participa de ningún sync). Se paga al
   // mismo $/hora que "Horas destape" — no tiene tarifa propia a propósito
@@ -416,7 +415,7 @@ export interface MatrizPorDestino {
  *
  * Sólo tiene sentido con lo que sí trae destino por pesada —las 14 columnas
  * de material de "Datos"—: los renglones sin pesada (horas, viajes,
- * Materiales Pezzuchi) no tienen de dónde sacar un destino, y por eso mismo
+ * lo cargado a mano) no tienen de dónde sacar un destino, y por eso mismo
  * nunca van a tener nada que sumar acá. `entradas` decide qué le pasa, esta
  * función no filtra por tipo de antemano.
  */

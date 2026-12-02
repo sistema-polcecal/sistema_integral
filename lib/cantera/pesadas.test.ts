@@ -363,11 +363,11 @@ describe("Pezucchi: su propio renglón por fletero dentro de la caliza", () => {
     expect(r).toEqual([{ fleteroId: "f1", tipo: "pezucchi", mes: "2026-11-01", cantidad: 4 }]);
   });
 
-  it("se paga con la tarifa de Materiales Pezzuchi, no con la de la caliza propia", () => {
+  it("se paga con su propia tarifa, no con la de la caliza propia", () => {
     const planos = agruparPesadasPorFleteroTipoMes(del);
     const tarifas = [
       { tipo: "caliza", desde: "2026-11-01", hasta: null, tarifa: 1717.07 },
-      { tipo: "materiales_pezzuchi", desde: "2026-11-01", hasta: null, tarifa: 6892.86 },
+      { tipo: "pezucchi", desde: "2026-11-01", hasta: null, tarifa: 6892.86 },
     ];
     const r = resumenPorFletero(planos, tarifas, "f1", "2026-11");
     expect(r.sinTarifa).toEqual([]);
