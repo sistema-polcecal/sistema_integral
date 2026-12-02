@@ -90,13 +90,39 @@ export default async function PartesContratistaPage() {
 }
 
 /**
- * Los contratistas, con la manera en que cada uno entrega: partes diarios o
- * cuaderno.
+ * Los contratistas que **entregan un papel**, con la manera en que lo entregan:
+ * partes diarios o cuaderno.
  *
- * `proveedores.modo_de_carga` nace en la migración `20261101224012`. Mientras
- * no esté corrida, pedirla tira un 400 que tumbaría la pantalla entera —
- * también la de Candia, que no depende de ella—, así que se reintenta sin la
- * columna y todos quedan como `parte_diario`, que es lo que eran.
+ * ── POR QUÉ NO ALCANZA `es_contratista` ─────────────────────
+ *
+ * Son dos preguntas distintas y esta pantalla necesita la segunda.
+ * `es_contratista` dice «hace trabajos para nosotros» y lo tienen **56**
+ * proveedores —es lo que llena el desplegable de contratista de una OT—;
+ * entregar partes lo hacen **dos**. Hasta el 02/12/2026 esta lista filtraba por
+ * el primero, así que para elegir a Candia había que encontrarlo entre 56
+ * nombres que no tienen pantalla.
+ *
+ * El que decide es `modo_de_carga`, que es justamente el dato de cómo entrega:
+ * `cuaderno` (PIPARO), `parte_diario` (Candia) y **`ninguno`**, que se agregó
+ * ese día para los que no entregan nada. No es un valor nuevo que haya que
+ * declarar en ningún lado: la columna es `text` sin check, a propósito.
+ *
+ * ── LA TRAMPA QUE ESTO VINO A CERRAR ────────────────────────
+ *
+ * El default de la columna era `parte_diario`, así que **un proveedor nuevo
+ * nacía pareciendo que entrega partes diarios**. Eso fue exactamente lo que
+ * pasó al renombrar los contratistas: «OMAR PIPARO» quedó con el default y la
+ * pantalla le abría la de Candia en vez de la del cuaderno. El default pasa a
+ * `ninguno` en la migración `20261202092810`; mientras no esté corrida, un
+ * proveedor nuevo vuelve a aparecer acá hasta que alguien le ponga el modo.
+ *
+ * ── EL REINTENTO SIN LA COLUMNA ─────────────────────────────
+ *
+ * `modo_de_carga` nace en la migración `20261101224012`. Mientras no esté
+ * corrida, pedirla tira un 400 que tumbaría la pantalla entera —también la de
+ * Candia, que no depende de ella—, así que se reintenta sin la columna. Ahí no
+ * hay con qué filtrar: vuelven los 56 y todos como `parte_diario`, que es lo
+ * que eran antes de que la columna existiera.
  */
 async function contratistasConModo(
   supabase: Awaited<ReturnType<typeof createClient>>
@@ -107,6 +133,7 @@ async function contratistasConModo(
         .from("proveedores")
         .select("id, nombre, modo_de_carga")
         .eq("es_contratista", true)
+        .in("modo_de_carga", ["cuaderno", "parte_diario"])
         .order("nombre")
         .range(d, h)
     );
