@@ -6,6 +6,12 @@ import {
   filaPerforacion,
   filaVoladura,
   filaBochon,
+  filasDeConsumos,
+  celdasParaConsumos,
+  formulaDeTotalDeVoladura,
+  COLUMNA_PESOS_DE_VOLADURA,
+  columnasConFormula,
+  celdasDeUnaFila,
 } from "./planilla";
 import { serialDelDia } from "@/lib/core/fechaDeSheets";
 import type { Bochon, Voladura, Yacimiento } from "./types";
@@ -141,6 +147,18 @@ describe("filaBochon", () => {
     expect(fila[6]).toBe(1); // "Metros perf." = metros_perforados
     expect(fila[7]).toBe(197); // "Perforaciones" = cantidad
   });
+
+  it("sin inicio ni fin, la fecha de la voladura va en las dos columnas: sin 'Fecha fin' el informe de la planilla no lo cuenta", () => {
+    const fila = filaBochon(bochon({ fecha_voladura: "2026-11-13", inicio: null, fin: null }), yacimiento);
+    expect(fila[1]).toBe(46339); // Fecha inicio: 13/11/2026 como serial
+    expect(fila[2]).toBe(46339); // Fecha fin
+  });
+
+  it("una fecha de fin cargada a mano no se pisa con la de la voladura salvo que ésta exista", () => {
+    const soloFin = filaBochon(bochon({ fecha_voladura: null, inicio: "2026-11-10", fin: "2026-11-12" }), yacimiento);
+    expect(soloFin[1]).toBe(46336); // 10/11/2026
+    expect(soloFin[2]).toBe(46338); // 12/11/2026
+  });
 });
 
 /*
@@ -200,5 +218,139 @@ describe("los decimales y las fechas viajan como número", () => {
     const v = voladura({ vol_fecha_carga: "0026-10-16", vol_fecha: "2026-10-16" });
     expect(filaVoladura(v, yac, [])[1]).toBe("");
     expect(filaVoladura(v, yac, [])[2]).toBe(serialDelDia("2026-10-16"));
+  });
+});
+
+describe("filasDeConsumos", () => {
+  const renglones = [
+    { insumo: "Emulex", cantidad: 50, precio_usd: 4.24, tipo: "detonador" },
+    { insumo: "Mecha lenta", cantidad: 2, precio_usd: 1.36, tipo: "otros_insumos" },
+  ];
+
+  it("una fila por insumo, de la A a la E: código, tipo como lo escribe la planilla, insumo, cantidad y precio", () => {
+    const filas = filasDeConsumos("V07C126", renglones);
+    expect(filas[0]).toEqual(["V07C126", "Detonador", "Emulex", 50, 4.24]);
+    expect(filas[1]).toEqual(["V07C126", "Otros insumos", "Mecha lenta", 2, 1.36]);
+  });
+
+  it("cantidad y precio van como número —no como texto que la planilla interprete a su manera—", () => {
+    const filas = filasDeConsumos("V07C126", renglones);
+    expect(typeof filas[0][3]).toBe("number");
+    expect(typeof filas[0][4]).toBe("number");
+  });
+
+  it("cierra con el servicio de voladura: cantidad 1 y precio 4%, que es lo que su fórmula de Total USD espera", () => {
+    const filas = filasDeConsumos("V07C126", renglones);
+    expect(filas).toHaveLength(3);
+    expect(filas[2]).toEqual(["V07C126", "Voladura", "servicios de voladuras", 1, "4%"]);
+  });
+
+  it("el servicio no se guarda en el sistema, pero si llegara un renglón 'voladura' no se duplica", () => {
+    const conServicio = [...renglones, { insumo: "Servicio", cantidad: 1, precio_usd: 0.04, tipo: "voladura" }];
+    expect(filasDeConsumos("V07C126", conServicio).filter((f) => f[1] === "Voladura")).toHaveLength(1);
+  });
+
+  it("sin insumos con precio no hay base para el 4%: no se escribe servicio", () => {
+    expect(filasDeConsumos("V01D126", [])).toEqual([]);
+    expect(filasDeConsumos("V01D126", [{ insumo: "Emulex", cantidad: 10, precio_usd: null, tipo: "detonador" }])).toHaveLength(1);
+  });
+
+  it("un renglón sin cantidad no se escribe, y un precio vacío queda vacío", () => {
+    const filas = filasDeConsumos("V01D126", [
+      { insumo: "x", cantidad: null, precio_usd: 1, tipo: "detonador" },
+      { insumo: "Anfo", cantidad: 5, precio_usd: null, tipo: "detonador" },
+    ]);
+    expect(filas).toEqual([["V01D126", "Detonador", "Anfo", 5, ""]]);
+  });
+
+  it("los renglones en cero —insumos del catálogo que no se usaron— no se escriben", () => {
+    const filas = filasDeConsumos("V18C326", [
+      { insumo: "Emulex", cantidad: 140, precio_usd: 4.24, tipo: "detonador" },
+      { insumo: "Matriz UG", cantidad: 0, precio_usd: 2.83, tipo: "detonador" },
+      { insumo: "Booster 450 grs", cantidad: 0, precio_usd: 10.87, tipo: "otros_insumos" },
+    ]);
+    expect(filas.map((f) => f[2])).toEqual(["Emulex", "servicios de voladuras"]);
+  });
+
+  it("un tipo desconocido cae en 'Otros insumos', como en el informe", () => {
+    expect(filasDeConsumos("V01D126", [{ insumo: "x", cantidad: 1, precio_usd: 1, tipo: null }])[0][1]).toBe("Otros insumos");
+  });
+});
+
+describe("celdasParaConsumos", () => {
+  // La columna A de CONSUMOS desde la fila 2: filas 2 a 8
+  const columnaA = [["V01"], ["V01"], ["V02"], ["V02"], ["V02"], [""], ["V03"]];
+  const una = (codigo: string, ...resto: (string | number)[]) => [codigo, "Detonador", "Emulex", ...resto];
+
+  it("un código nuevo se agrega después de la última fila con datos, no en el hueco del medio", () => {
+    const celdas = celdasParaConsumos("CONSUMOS", columnaA, "V04", [una("V04", 10, 4.24), una("V04", 5, 4.24)]);
+    expect([...new Set(celdas.map((c) => c.fila))]).toEqual([9, 10]); // la última con datos es la 8 (V03)
+  });
+
+  it("un código que ya está se reescribe sobre sus mismas filas", () => {
+    const celdas = celdasParaConsumos("CONSUMOS", columnaA, "V02", [una("V02", 1, 1), una("V02", 2, 2), una("V02", 3, 3)]);
+    expect([...new Set(celdas.map((c) => c.fila))]).toEqual([4, 5, 6]);
+  });
+
+  it("si ahora hay menos renglones, las filas que sobran se vacían de la A a la E, no se borran", () => {
+    const celdas = celdasParaConsumos("CONSUMOS", columnaA, "V02", [una("V02", 1, 1)]);
+    const vaciadas = celdas.filter((c) => c.valor === "" && (c.fila === 5 || c.fila === 6));
+    expect(vaciadas).toHaveLength(10); // 2 filas × 5 columnas
+    expect(celdas.filter((c) => c.fila === 4 && c.valor !== "")).toHaveLength(5);
+  });
+
+  it("si ahora hay más, el sobrante se agrega al final", () => {
+    const celdas = celdasParaConsumos("CONSUMOS", columnaA, "V01", [una("V01", 1, 1), una("V01", 2, 2), una("V01", 3, 3)]);
+    expect([...new Set(celdas.map((c) => c.fila))]).toEqual([2, 3, 9]);
+  });
+
+  it("sin renglones —al borrar la voladura— vacía todas las suyas", () => {
+    const celdas = celdasParaConsumos("CONSUMOS", columnaA, "V01", []);
+    expect([...new Set(celdas.map((c) => c.fila))]).toEqual([2, 3]);
+    expect(celdas.every((c) => c.valor === "")).toBe(true);
+  });
+
+  it("nunca escribe la F ni la G —son fórmulas de la planilla— ni toca filas de otros códigos", () => {
+    const celdas = celdasParaConsumos("CONSUMOS", columnaA, "V02", [una("V02", 1, 1)]);
+    expect(Math.max(...celdas.map((c) => c.columna))).toBeLessThanOrEqual(4); // E
+    expect(celdas.some((c) => c.fila === 2 || c.fila === 3 || c.fila === 8)).toBe(false);
+  });
+
+  it("una pestaña sin datos todavía empieza en la fila 2", () => {
+    const celdas = celdasParaConsumos("CONSUMOS", [], "V01", [una("V01", 1, 1)]);
+    expect(celdas[0].fila).toBe(2);
+  });
+});
+
+describe("el total de la voladura en la planilla", () => {
+  it("es la fórmula de la planilla —suma los consumos del mismo código—, con la fila de cada una", () => {
+    expect(formulaDeTotalDeVoladura(83)).toBe("=SUMIF(CONSUMOS!$A83:$A;A83;CONSUMOS!$G83:$G)");
+    expect(formulaDeTotalDeVoladura(2)).toBe("=SUMIF(CONSUMOS!$A2:$A;A2;CONSUMOS!$G2:$G)");
+  });
+  it("la columna es la J (Pesos) de VOLADURAS", () => {
+    expect(COLUMNA_PESOS_DE_VOLADURA).toBe(9);
+    expect("ABCDEFGHIJ"[COLUMNA_PESOS_DE_VOLADURA]).toBe("J");
+  });
+});
+
+describe("el espejo no escribe sobre fórmulas", () => {
+  // Una fila de VOLADURAS leída con las fórmulas a la vista
+  const fila = ["V21D126", 46325, 46325, "D1", "=VLOOKUP(A81;'PERFORACIÓN'!$A$2:$G;6;FALSE)", "=VLOOKUP(A81;'PERFORACIÓN'!$A$2:$G;7;FALSE)", "=IF(...)", "=IFERROR(TEXTJOIN(...))", 1560, "=SUMIF(CONSUMOS!$A81:$A;A81;CONSUMOS!$G81:$G)"];
+
+  it("detecta qué columnas tienen fórmula", () => {
+    expect([...columnasConFormula(fila)]).toEqual([4, 5, 6, 7, 9]);
+  });
+  it("una fila que no existe o sin fórmulas no tiene ninguna", () => {
+    expect(columnasConFormula(undefined).size).toBe(0);
+    expect(columnasConFormula(["V01", "x", 3]).size).toBe(0);
+  });
+  it("de lo que se quiere escribir, saltea las celdas con fórmula y los null", () => {
+    const quiero = ["V21D126", "1/11/2026", "1/11/2026", "D1", "15", "52.5", "956.8", "Emulex: 50", "1600", null];
+    const celdas = celdasDeUnaFila("VOLADURAS", 81, quiero, columnasConFormula(fila));
+    expect(celdas.map((c) => c.columna)).toEqual([0, 1, 2, 3, 8]); // E, F, G, H y J no se tocan
+    expect(celdas.every((c) => c.fila === 81 && c.pestana === "VOLADURAS")).toBe(true);
+  });
+  it("sin fórmulas, se escribe todo lo que no sea null", () => {
+    expect(celdasDeUnaFila("X", 2, ["a", null, "c"], new Set()).map((c) => c.columna)).toEqual([0, 2]);
   });
 });
