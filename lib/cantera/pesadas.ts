@@ -8,7 +8,7 @@
  * con Sheets y con Supabase.
  */
 
-import type { AcarreoPlano } from "./acarreo";
+import { esOrigenPezucchi, type AcarreoPlano } from "./acarreo";
 import type { PesadaDB } from "./types";
 
 /**
@@ -296,6 +296,8 @@ export interface ToneladasDeOrigenExterno {
   piedraPavone: number;
   /** Dolomita D1 que figura con origen PT 2: se trajo de la planta, sigue siendo de D1. */
   dolomitaD1DePt2: number;
+  /** Todo lo que se trajo con origen PEZUCCHI, del material que sea (hoy es caliza). */
+  pezucchi: number;
 }
 
 /**
@@ -304,6 +306,11 @@ export interface ToneladasDeOrigenExterno {
  * piedra de Pavone y (06/10/2026) la dolomita D1 traída de PT 2. Mismo criterio que `toneladasPorYacimientoDesdePesadas`:
  * por el origen real de la pesada, sin depender de qué fletero hizo el viaje,
  * y el origen se compara sin espacios ni mayúsculas ("L NEGRA", "LNEGRA").
+ *
+ * Desde el 02/12/2026 también las toneladas **traídas de origen PEZUCCHI**
+ * (`pezucchi`), de cualquier material: hoy es sólo caliza, y la caliza de
+ * Pezucchi no se mezcla con la de cantera propia en las tablas
+ * (`variantePorOrigen`, "Caliza (Pezucchi)").
  *
  * "Piedra de Pavone" es cualquier pesada con origen PAVONE **o SERJEN**
  * (hoy casi toda "Material desde Pavone / Serjen", más una de dolomita D6):
@@ -316,13 +323,14 @@ export function toneladasDeOrigenesExternos(
   pesadas: { fecha: string; tipo: string | null; origen: string | null; toneladas: number }[],
   mes: string
 ): ToneladasDeOrigenExterno {
-  const r = { calizaLomaNegra: 0, piedraPavone: 0, dolomitaD1DePt2: 0 };
+  const r = { calizaLomaNegra: 0, piedraPavone: 0, dolomitaD1DePt2: 0, pezucchi: 0 };
   for (const p of pesadas) {
     if (p.fecha.slice(0, 7) !== mes.slice(0, 7)) continue;
     const origen = (p.origen ?? "").toUpperCase().replace(/\s+/g, "");
     if (origen === "LNEGRA" && p.tipo === "caliza") r.calizaLomaNegra += p.toneladas;
     else if (origen === "PAVONE" || origen === "SERJEN") r.piedraPavone += p.toneladas;
     else if (origen === "PT2" && p.tipo === "dolomita_d1") r.dolomitaD1DePt2 += p.toneladas;
+    else if (esOrigenPezucchi(p.origen)) r.pezucchi += p.toneladas;
   }
   return r;
 }

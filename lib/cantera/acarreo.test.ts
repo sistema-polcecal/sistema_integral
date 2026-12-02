@@ -10,6 +10,7 @@ import {
   normalizarDestino,
   multiplicadorDeHoras,
   variantePorOrigen,
+  esOrigenPezucchi,
   tipoDeAcarreo,
   esTipoDeAcarreoValido,
   type TarifaAcarreo,
@@ -381,5 +382,47 @@ describe("matrices material × destino con origen aparte", () => {
     const r = detalleDiarioPorDestino(entradas.map((e) => ({ ...e, fecha: e.mes })), "2026-08");
     expect(r.filas.map((f) => f.etiqueta)).toContain("Caliza de Loma Negra");
     expect(r.filas.map((f) => f.etiqueta)).toContain("Dolomita D1 de PT 2");
+  });
+});
+
+describe("Caliza (Pezucchi)", () => {
+  it("esOrigenPezucchi reconoce las dos ortografías, sin espacios ni mayúsculas", () => {
+    expect(esOrigenPezucchi("PEZUCCHI")).toBe(true);
+    expect(esOrigenPezucchi(" pezucchi ")).toBe(true);
+    expect(esOrigenPezucchi("PEZZUCCHI")).toBe(true);
+    expect(esOrigenPezucchi("PAVONE")).toBe(false);
+    expect(esOrigenPezucchi(null)).toBe(false);
+  });
+
+  it("la caliza con origen PEZUCCHI es una variante aparte, con el nombre pedido", () => {
+    expect(variantePorOrigen("caliza", "PEZUCCHI")).toEqual({ clave: "caliza:pezucchi", sufijo: "(Pezucchi)" });
+  });
+
+  it("otro material con ese origen no se discrimina", () => {
+    expect(variantePorOrigen("arcilla", "PEZUCCHI")).toBeNull();
+  });
+
+  const entradas = [
+    { tipo: "caliza", origen: "C3", mes: "2026-11-05", destino: "PT 1", cantidad: 100 },
+    { tipo: "caliza", origen: "PEZUCCHI", mes: "2026-11-06", destino: "PT 1", cantidad: 40 },
+    { tipo: "caliza", origen: "PEZUCCHI", mes: "2026-11-07", destino: null, cantidad: 10 },
+    { tipo: "caliza", origen: "L NEGRA", mes: "2026-11-08", destino: "PT 1", cantidad: 5 },
+  ];
+
+  it("en material × destino sale como 'Caliza (Pezucchi)', aparte de la Caliza propia y la de Loma Negra", () => {
+    const m = toneladasPorMaterialYDestino(entradas, "2026-11");
+    expect(m.filas.map((f) => f.etiqueta).sort()).toEqual(["Caliza", "Caliza (Pezucchi)", "Caliza de Loma Negra"]);
+    const pez = m.filas.find((f) => f.etiqueta === "Caliza (Pezucchi)")!;
+    expect(pez.porDestino["PT 1"]).toBe(40);
+    expect(pez.porDestino["(sin destino)"]).toBe(10);
+    expect(m.filas.find((f) => f.etiqueta === "Caliza")!.porDestino["PT 1"]).toBe(100); // la propia no se mezcla
+  });
+
+  it("en el detalle diario también", () => {
+    const d = detalleDiarioPorDestino(
+      entradas.map((e) => ({ fecha: e.mes, tipo: e.tipo, origen: e.origen, destino: e.destino, cantidad: e.cantidad })),
+      "2026-11"
+    );
+    expect(d.filas.filter((f) => f.etiqueta === "Caliza (Pezucchi)").map((f) => f.fecha)).toEqual(["2026-11-06", "2026-11-07"]);
   });
 });

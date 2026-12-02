@@ -307,6 +307,18 @@ export function normalizarDestino(destinoRaw: string | null | undefined): string
 }
 
 /**
+ * Si el origen de una pesada es Pezucchi. En la balanza figura como `PEZUCCHI`
+ * (51 pesadas de caliza en noviembre de 2026, medido); la otra ortografía, con
+ * doble z, es como el resto del sistema nombra al proveedor (el tipo "Materiales
+ * Pezzuchi", el cruce de Trituración), así que las dos cuentan. Se compara sin
+ * espacios ni mayúsculas, igual que los demás orígenes.
+ */
+export function esOrigenPezucchi(origen: string | null | undefined): boolean {
+  const o = (origen ?? "").toUpperCase().replace(/\s+/g, "");
+  return o === "PEZUCCHI" || o === "PEZZUCCHI";
+}
+
+/**
  * Cuando el material tiene un origen que importa ver aparte, ese origen pasa
  * a ser su propio renglón de las matrices material × destino: "Caliza" con
  * origen L NEGRA es Caliza de Loma Negra (la compra, no la de cantera propia
@@ -322,6 +334,9 @@ export function normalizarDestino(destinoRaw: string | null | undefined): string
 export function variantePorOrigen(tipo: string, origen: string | null | undefined): { clave: string; sufijo: string } | null {
   const o = (origen ?? "").toUpperCase().replace(/\s+/g, "");
   if (tipo === "caliza" && o === "LNEGRA") return { clave: `${tipo}:lnegra`, sufijo: "de Loma Negra" };
+  // Agregado el 02/12/2026 a pedido del usuario: la caliza que viene de Pezucchi
+  // es otra cosa que la de C1/C3, y se ve como "Caliza (Pezucchi)".
+  if (tipo === "caliza" && esOrigenPezucchi(origen)) return { clave: `${tipo}:pezucchi`, sufijo: "(Pezucchi)" };
   if ((tipo === "dolomita_d1" || tipo === "dolomita_d6") && o === "PT2") return { clave: `${tipo}:pt2`, sufijo: "de PT 2" };
   return null;
 }

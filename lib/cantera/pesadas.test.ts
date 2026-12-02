@@ -253,7 +253,7 @@ describe("toneladasDeOrigenesExternos", () => {
   ];
 
   it("suma la caliza de Loma Negra y la piedra de Pavone del mes pedido", () => {
-    expect(toneladasDeOrigenesExternos(pesadas, "2026-08")).toEqual({ calizaLomaNegra: 40, piedraPavone: 111, dolomitaD1DePt2: 25 });
+    expect(toneladasDeOrigenesExternos(pesadas, "2026-08")).toEqual({ calizaLomaNegra: 40, piedraPavone: 111, dolomitaD1DePt2: 25, pezucchi: 0 });
   });
 
   it("Pavone suma lo que dice PAVONE y lo que dice SERJEN; Loma Negra no mezcla los finos", () => {
@@ -263,7 +263,33 @@ describe("toneladasDeOrigenesExternos", () => {
   });
 
   it("un mes sin nada da ceros", () => {
-    expect(toneladasDeOrigenesExternos(pesadas, "2026-09")).toEqual({ calizaLomaNegra: 0, piedraPavone: 0, dolomitaD1DePt2: 0 });
+    expect(toneladasDeOrigenesExternos(pesadas, "2026-09")).toEqual({ calizaLomaNegra: 0, piedraPavone: 0, dolomitaD1DePt2: 0, pezucchi: 0 });
+  });
+});
+
+describe("toneladasDeOrigenesExternos — lo traído de Pezucchi", () => {
+  const pesadas = [
+    { fecha: "2026-11-03", tipo: "caliza", origen: "PEZUCCHI", toneladas: 20.5 },
+    { fecha: "2026-11-04", tipo: "caliza", origen: "Pezucchi", toneladas: 19.5 },
+    { fecha: "2026-11-05", tipo: "caliza", origen: "PEZZUCCHI", toneladas: 10 }, // la otra ortografía
+    { fecha: "2026-11-06", tipo: "caliza", origen: "C3", toneladas: 500 }, // caliza propia: no
+    { fecha: "2026-10-30", tipo: "caliza", origen: "PEZUCCHI", toneladas: 1000 }, // otro mes
+    { fecha: "2026-11-07", tipo: "caliza", origen: "L NEGRA", toneladas: 7 },
+  ];
+
+  it("suma todo lo que vino con origen PEZUCCHI en el mes pedido, sin mezclarlo con la caliza propia ni la de Loma Negra", () => {
+    const r = toneladasDeOrigenesExternos(pesadas, "2026-11");
+    expect(r.pezucchi).toBe(50);
+    expect(r.calizaLomaNegra).toBe(7);
+  });
+
+  it("cuenta cualquier material con ese origen, no sólo caliza", () => {
+    const r = toneladasDeOrigenesExternos([{ fecha: "2026-11-03", tipo: "arcilla", origen: "PEZUCCHI", toneladas: 8 }], "2026-11");
+    expect(r.pezucchi).toBe(8);
+  });
+
+  it("sin pesadas de Pezucchi da 0", () => {
+    expect(toneladasDeOrigenesExternos([], "2026-11").pezucchi).toBe(0);
   });
 });
 
