@@ -10,6 +10,7 @@ import {
   fechaComoSeEscribe,
   cantidadComoSeEscribe,
   ordenComoSeEscribe,
+  sePuedeCancelarLaRecepcion,
   COLUMNA_QUE_NO_SE_TOCA,
 } from "./recepcion";
 import type { Recepcion } from "./types";
@@ -227,3 +228,51 @@ describe("la recepcion no deja entrar una formula", () => {
   });
 });
 
+describe("si una recepción se puede cancelar", () => {
+  const abierta = {
+    peso_bruto_kg: 31700,
+    peso_tara_kg: null,
+    odoo_purchase_order_id: null,
+    odoo_purchase_name: null,
+  } as never;
+
+  it("una que está descargando, sí", () => {
+    expect(sePuedeCancelarLaRecepcion(abierta)).toEqual({ puede: true, motivo: null });
+  });
+
+  it("una recién creada, sin ningún peso, también", () => {
+    expect(
+      sePuedeCancelarLaRecepcion({ ...(abierta as object), peso_bruto_kg: null } as never).puede
+    ).toBe(true);
+  });
+
+  it("una pesada entera pero sin cerrar, también", () => {
+    expect(
+      sePuedeCancelarLaRecepcion({ ...(abierta as object), peso_tara_kg: 17100 } as never).puede
+    ).toBe(true);
+  });
+
+  it("UNA CERRADA NO, y dice por qué nombrando su orden", () => {
+    // Es el caso que importa: detrás de una cerrada hay una orden confirmada,
+    // un remito validado, una fila en la planilla y un movimiento de stock.
+    // Borrar la fila los deja huérfanos a los cuatro.
+    const r = sePuedeCancelarLaRecepcion({
+      ...(abierta as object),
+      odoo_purchase_order_id: 2623,
+      odoo_purchase_name: "P02623",
+    } as never);
+    expect(r.puede).toBe(false);
+    expect(r.motivo).toContain("P02623");
+  });
+
+  it("cerrada sin nombre todavía: igual se niega", () => {
+    // El nombre llega al confirmar. Si la orden se creó y la confirmación
+    // falló, `odoo_purchase_name` es null y la orden existe lo mismo.
+    const r = sePuedeCancelarLaRecepcion({
+      ...(abierta as object),
+      odoo_purchase_order_id: 2623,
+    } as never);
+    expect(r.puede).toBe(false);
+    expect(r.motivo).toBeTruthy();
+  });
+});

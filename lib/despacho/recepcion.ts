@@ -137,6 +137,41 @@ export const ETIQUETA_DEL_BOTON: Record<Exclude<EstadoDeRecepcion, "cerrada">, s
   lista: "Cerrar y crear la orden",
 };
 
+/**
+ * Si una recepción se puede cancelar, y por qué no.
+ *
+ * **La línea es la orden de Odoo, y no el pesaje.** Mientras la recepción esté
+ * abierta no existe en ningún otro lado: no hay orden, ni remito, ni fila en la
+ * planilla, ni movimiento en el stock de carbonilla. Borrarla no deja nada
+ * huérfano, así que el camión que se fue sin descargar —o el que se cargó por
+ * error— se saca y listo.
+ *
+ * Una **cerrada** es lo contrario y por eso se niega: detrás hay una orden de
+ * compra confirmada, un remito validado que movió stock de verdad, un renglón
+ * en la planilla que mira Calidad y una entrada en el libro de carbonilla.
+ * Borrar la fila del SdG no deshace ninguna de las cuatro — las deja sin el
+ * único registro que las ataba. Eso ya pasó, el 01/12/2026, y costó una tarde
+ * de rastrear ids huérfanos en una planilla de producción.
+ *
+ * El `odoo_purchase_order_id` es lo que se mira, **no el nombre**: el nombre
+ * llega recién al confirmar, así que una orden creada cuya confirmación falló
+ * tiene id y no tiene nombre — y existe igual.
+ */
+export function sePuedeCancelarLaRecepcion(recepcion: {
+  odoo_purchase_order_id: number | null;
+  odoo_purchase_name: string | null;
+}): { puede: boolean; motivo: string | null } {
+  if (recepcion.odoo_purchase_order_id === null) return { puede: true, motivo: null };
+
+  const orden = recepcion.odoo_purchase_name ?? `#${recepcion.odoo_purchase_order_id}`;
+  return {
+    puede: false,
+    motivo:
+      `Esa recepción ya está cerrada: tiene la orden ${orden} en Odoo, con su remito y su ` +
+      `movimiento de stock. Cancelarla acá no desharía nada de eso.`,
+  };
+}
+
 // ── La planilla ──────────────────────────────────────────────
 
 /** Los encabezados del libro, tal cual están escritos —con el espacio de más. */
