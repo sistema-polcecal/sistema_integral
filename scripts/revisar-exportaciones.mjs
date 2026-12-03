@@ -292,18 +292,20 @@ export const REGISTRO = {
       "puede olvidar: es el único camino para escribir un movimiento de carbonilla.",
   },
   "lib/calidad/alimentacion/planilla/escribir.ts": {
-    estrategia: "cola",
+    estrategia: "delega",
     porque:
-      "El pendiente vive en `calidad_alimentacion_ensayos.sheets_pendiente`. Lo que " +
-      "hace sana a la cola acá es que **el dibujo es completo**: se escriben los dos " +
-      "bloques enteros, sus resúmenes y la tablita, nunca un delta, así que la " +
-      "próxima redibujada que salga bien se lleva todo lo que una anterior dejó a " +
-      "medias — no hay que saber qué falló para repararlo. La marca la pone la ruta, " +
-      "que es la que tiene la fila delante; `redibujarLaPlanilla` devuelve el motivo " +
-      "con el texto de Google sin traducir y distingue «no se escribió nada» de " +
-      "«quedó a medias». Y el freno que se niega a borrar un ensayo que la planilla " +
-      "tiene y el sistema no **no es un pendiente**: no se cura reintentando, lo " +
-      "destraba una persona.",
+      "`redibujarLaPlanilla` no lanza: devuelve el motivo con el texto de Google sin " +
+      "traducir, y distingue «no se escribió nada» de «quedó a medias». **Anota la " +
+      "ruta**, en `calidad_alimentacion_ensayos.sheets_pendiente`, y por eso esto es " +
+      "`delega` y no `cola` — se escribió `cola` primero y estaba mal: `cola` quiere " +
+      "decir que el módulo anota él mismo, que es la premisa por la que el script no " +
+      "propaga desde un `cola`, así que la ruta que lo llame nunca sería contada como " +
+      "escritora ni se le preguntaría qué la protege. Es el mismo caso que " +
+      "`lib/calidad/envases/espejo.ts`. Reintentar sí alcanza, porque **el dibujo es " +
+      "completo** —los dos bloques, sus resúmenes y la tablita, nunca un delta, y " +
+      "escritos de derecha a izquierda para que una corrida cortada se pueda volver " +
+      "a leer—. Lo que **no** es un pendiente es la negativa del freno: la planilla " +
+      "tiene un ensayo que el sistema no, y eso no se cura reintentando.",
   },
   "lib/cantera/espejo.ts": {
     estrategia: "delega",
