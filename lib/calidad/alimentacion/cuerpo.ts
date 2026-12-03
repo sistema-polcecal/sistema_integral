@@ -44,6 +44,19 @@ function estaVacio(v: unknown): boolean {
   return v === null || v === undefined || String(v).trim() === "";
 }
 
+/**
+ * Una fecha imposible se descarta, no se corrige: es la regla de
+ * `lib/core/fechas.ts` y `lib/core/fechaDeSheets.ts`. `Date` redondea el 30 de
+ * febrero al 2 de marzo, así que la forma no alcanza: se hace el viaje de ida y vuelta y tiene
+ * que dar lo mismo que entró. Sin esto `2026-13-45` llega a la columna `date`
+ * y muere en Postgres con un 500.
+ */
+function esFechaIso(f: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(f)) return false;
+  const d = new Date(`${f}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === f;
+}
+
 export function validarEnsayo(
   cuerpo: EnsayoQueLlega
 ): { ensayo: EnsayoValidado; retenidos: RetenidoValidado[] } | { problema: string } {
@@ -52,8 +65,10 @@ export function validarEnsayo(
   const molino = MOLINOS.find((m) => m === cuerpo.molino);
   if (!molino) problemas.push("Falta el molino, o no es Filler 1 ni Filler 2.");
 
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(cuerpo.fecha ?? "")) {
+  if (estaVacio(cuerpo.fecha)) {
     problemas.push("Falta la fecha del ensayo.");
+  } else if (!esFechaIso(cuerpo.fecha as string)) {
+    problemas.push("La fecha del ensayo tiene que ser una fecha real, con la forma AAAA-MM-DD.");
   }
 
   const muestra = numeroTipeado(cuerpo.muestra_inicial_g);
