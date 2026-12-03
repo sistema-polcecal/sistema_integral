@@ -291,6 +291,20 @@ export const REGISTRO = {
       "`exportarMovimiento` anota y limpia ella misma, y por eso la ruta no se " +
       "puede olvidar: es el único camino para escribir un movimiento de carbonilla.",
   },
+  "lib/calidad/alimentacion/planilla/escribir.ts": {
+    estrategia: "cola",
+    porque:
+      "El pendiente vive en `calidad_alimentacion_ensayos.sheets_pendiente`. Lo que " +
+      "hace sana a la cola acá es que **el dibujo es completo**: se escriben los dos " +
+      "bloques enteros, sus resúmenes y la tablita, nunca un delta, así que la " +
+      "próxima redibujada que salga bien se lleva todo lo que una anterior dejó a " +
+      "medias — no hay que saber qué falló para repararlo. La marca la pone la ruta, " +
+      "que es la que tiene la fila delante; `redibujarLaPlanilla` devuelve el motivo " +
+      "con el texto de Google sin traducir y distingue «no se escribió nada» de " +
+      "«quedó a medias». Y el freno que se niega a borrar un ensayo que la planilla " +
+      "tiene y el sistema no **no es un pendiente**: no se cura reintentando, lo " +
+      "destraba una persona.",
+  },
   "lib/cantera/espejo.ts": {
     estrategia: "delega",
     porque:

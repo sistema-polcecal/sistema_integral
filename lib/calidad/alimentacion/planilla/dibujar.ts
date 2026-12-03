@@ -15,8 +15,8 @@
  * que devuelven `repartoDe` y `promedios` es un porcentaje de 0 a 100, así que
  * acá se divide por cien, en un solo lugar (`fraccion`).
  *
- * **Filas en base 1 y columnas en base 0**, como `escribirBloque()` y
- * `letraDeColumna()`. Nada va como texto que la planilla pueda reinterpretar
+ * **Filas en base 1 y columnas en base 0**, como `escribirBloque` y
+ * `letraDeColumna`. Nada va como texto que la planilla pueda reinterpretar
  * (`USER_ENTERED`): las fechas son serial y los números, números. Los rótulos
  * son constantes nuestras y no prosa de una persona, así que no necesitan
  * `textoParaLaCelda`.
