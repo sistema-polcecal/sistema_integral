@@ -4,6 +4,7 @@ import { resolverContextoDeOdoo } from "@/lib/odoo/contexto";
 import { netoDeLaRecepcion } from "./recepcion";
 import { origenDeLaRecepcion, valoresDeLaOrdenDeRecepcion } from "./ordenDeCarbonilla";
 import { anotarLaRecepcionEnElStock } from "@/lib/calidad/desdeLaRecepcion";
+import { datosParaElStock } from "./recepcionAlStock";
 import type { Recepcion } from "./types";
 
 /**
@@ -217,16 +218,22 @@ export async function empujarRecepcion(
   //
   // No bloquea nada: si el proveedor no está declarado como carbonillero o si
   // Odoo no contesta, la recepción se cierra igual y el aviso se muestra. Hay un
-  // camión afuera esperando el papel; el stock puede esperar al cron.
-  const stock = await anotarLaRecepcionEnElStock(admin, {
-    recepcionId: recepcionId,
-    proveedorId: r.proveedor_id,
-    odooPurchaseOrderId: ordenId!,
-    odooPurchaseName: nombre,
-    fecha: r.fecha,
-    toneladas: neto.toneladas!,
-    cargadoPor: r.actualizado_por ?? r.cargado_por,
+  // camión afuera esperando el papel.
+  //
+  // Los datos los arma `datosParaElStock()` y no este archivo, para que el
+  // reintento de `[id]/stock` no pueda armarlos distinto. La orden y su nombre
+  // van aparte porque acá todavía son locales: se acaban de crear y la fila que
+  // se leyó al entrar no los tiene.
+  const paraElStock = datosParaElStock({
+    ...r,
+    odoo_purchase_order_id: ordenId!,
+    odoo_purchase_name: nombre,
   });
+
+  const stock =
+    "falta" in paraElStock
+      ? { aviso: paraElStock.falta }
+      : await anotarLaRecepcionEnElStock(admin, paraElStock.datos);
 
   // ── 3. Validar la recepción ────────────────────────────────
   if (!pickingId) {
