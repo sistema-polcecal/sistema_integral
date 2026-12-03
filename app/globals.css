@@ -130,6 +130,43 @@ button:focus-visible, a:focus-visible {
 }
 .input::placeholder { color: var(--text-muted); }
 
+/* ─── En el teléfono un campo mide 16px, y no es una preferencia ───
+ *
+ * Safari de iOS **agranda la página solo** cuando se enfoca un campo cuyo
+ * `font-size` es menor a 16px, y no la devuelve al soltarlo: queda en ~114%,
+ * el contenido deja de entrar en los 375 px y hay que arrastrar la pantalla
+ * de costado para leer el resto del formulario. Es la razón de que la app
+ * "se rompa" en el iPhone y no en Android: Chrome no hace esto.
+ *
+ * Medido el 03/12/2026 renderizando `/login` a 375 px: los dos campos
+ * computaban 14px, o sea que el zoom salta en la primera pantalla que ve
+ * cualquiera que entre desde el teléfono. Son 278 usos de `.input` en 52
+ * archivos, más el buscador del `<Select>` y los 12 campos que declaran
+ * `text-xs`/`text-sm` al lado.
+ *
+ * POR QUÉ `pointer: coarse` Y NO UN ANCHO
+ *
+ * La condición es el aparato y no la ventana. Con un `max-width` del
+ * breakpoint `md` —que es como mide el resto del proyecto— quedaban afuera
+ * el iPad y el iPhone en horizontal, que zoomean igual. En una computadora
+ * con pantalla táctil los campos van a medir 16px: no es un defecto.
+ *
+ * POR QUÉ VA SIN CAPA Y NOMBRA A `.input`
+ *
+ * Es la trampa de `className="input w-20"` que explica CLAUDE.md, usada al
+ * derecho. Sin capa le gana a `text-xs` y compañía, que viven en
+ * `@layer utilities`; y nombra `.input` porque si no, `.input` (0,1,0) le
+ * ganaría por especificidad a un `input` pelado (0,0,1). Al tener las dos
+ * la misma, manda la que va después, que es ésta.
+ *
+ * Lo que NO se hizo: `maximum-scale=1` en el viewport. Apaga el zoom en vez
+ * de no provocarlo, y le saca el gesto de agrandar a quien lo necesita para
+ * leer. El campo se agranda; la pantalla no se bloquea.
+ */
+@media (pointer: coarse) {
+  .input, input, select, textarea { font-size: 16px; }
+}
+
 /* ─── Buttons ───
    Dos cosas que valen para los cuatro y que estaban sólo en `.btn-primary`:
    el `:disabled` y la guarda `:not(:disabled)` del `:hover`.
