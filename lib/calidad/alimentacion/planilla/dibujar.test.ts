@@ -137,6 +137,22 @@ describe("dibujarLaPlanilla", () => {
     expect(resumen.filas[3][0]).toBe(TAMICES[0].abertura_mm);
   });
 
+  it("el relleno del resumen no pisa la tablita cuando el bloque se achica mucho", () => {
+    // Cinco fechas en la planilla y dos ensayos en el sistema: el resumen nuevo
+    // cae en la 7, su relleno llega hasta la 13 —el borde del resumen viejo— y
+    // la tablita nueva arranca justo en la 13, en las mismas filas 4 a 7. Sin
+    // recortar, ese relleno borra la columna de rótulos de la tablita recién
+    // escrita y `leerLosSeisDeLaPlanilla` deja de encontrarla.
+    const rs = dibujarLaPlanilla(ensayos("Filler 1", 2), [bloque("Filler 1", 4, 5)]);
+    const celdas = celdasDe(rs); // tira si dos rectángulos escriben la misma celda
+    expect(celdas.get("4,13")).toBe("Tamaño aproximado");
+    expect(celdas.get("5,13")).toBe("Arena (0 a 6mm)");
+    // Debajo de la tablita no hay nada que proteger, así que ahí el relleno sigue.
+    expect(celdas.get("8,13")).toBe("");
+    // Y lo que el resumen nuevo sí escribe no se tocó.
+    expect(celdas.get("7,7")).toBe(TAMICES[0].abertura_mm);
+  });
+
   it("todas las filas de un rectángulo tienen el mismo largo", () => {
     const rs = dibujarLaPlanilla(ensayos("Filler 1", 2), [bloque("Filler 1", 4, 4)]);
     for (const r of rs) {

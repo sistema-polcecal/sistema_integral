@@ -67,6 +67,85 @@ const fraccion = (porcentaje: number): number => porcentaje / 100;
 const enBlanco = (n: number): string[] => Array.from({ length: n }, () => "");
 
 /**
+ * El rectángulo partido en los pedazos que de verdad hay que escribir: las
+ * celdas que las filas marcan como sobrantes quedan afuera, y las de al lado se
+ * juntan en el pedazo más grande que se pueda. Un rectángulo sin nada sobrante
+ * vuelve igual —lo comprueba quien llama—, así que el caso de todos los días no
+ * cambia de forma.
+ */
+function enPedazos(r: Rectangulo, sobra: (fila: number, columna: number) => boolean): Rectangulo[] {
+  const ancho = r.filas[0].length;
+  const tramosDe = (i: number): [number, number][] => {
+    const tramos: [number, number][] = [];
+    let desde: number | null = null;
+    for (let j = 0; j <= ancho; j++) {
+      const entra = j < ancho && !sobra(i, j);
+      if (entra && desde === null) desde = j;
+      if (!entra && desde !== null) {
+        tramos.push([desde, j]);
+        desde = null;
+      }
+    }
+    return tramos;
+  };
+
+  const pedazos: Rectangulo[] = [];
+  for (let i = 0; i < r.filas.length; ) {
+    const tramos = tramosDe(i);
+    const clave = JSON.stringify(tramos);
+    // Las filas de abajo que se cortan igual entran en el mismo pedazo: si no,
+    // un resumen de quince filas serían quince escrituras a la planilla.
+    let hasta = i + 1;
+    while (hasta < r.filas.length && JSON.stringify(tramosDe(hasta)) === clave) hasta++;
+    for (const [desde, fin] of tramos) {
+      pedazos.push({
+        columnaInicial: r.columnaInicial + desde,
+        filaInicial: r.filaInicial + i,
+        filas: r.filas.slice(i, hasta).map((fila) => fila.slice(desde, fin)),
+      });
+    }
+    i = hasta;
+  }
+  return pedazos;
+}
+
+/**
+ * Los mismos rectángulos pero sin que **una celda vacía pise una con
+ * contenido**, partiendo en pedazos al que haga falta.
+ *
+ * Es la última pasada y existe para que los rectángulos sean de verdad
+ * disjuntos, que es lo que vuelve cierta la frase «el estado final no depende
+ * del orden en que se escriban». Era falsa en un caso concreto y caro: cuando
+ * el bloque se achica varios ensayos, el relleno del resumen —que llega hasta
+ * el borde del resumen viejo— alcanza las columnas de la tablita nueva, y en
+ * las mismas filas, porque la tablita va a la altura del primer bloque. Con el
+ * orden viejo la tablita se escribía última y ganaba; escribiendo de derecha a
+ * izquierda, el relleno la borraba **después** y la corrida terminaba bien con
+ * los seis números de gerencia destruidos.
+ *
+ * El criterio es el mismo que ya protegía a la tablita vieja (`cubierta`),
+ * generalizado a cualquier celda vacía: blanquear es decir «acá no va nada», y
+ * no vale contra algo que otro rectángulo está poniendo.
+ */
+function sinPisarse(rectangulos: Rectangulo[]): Rectangulo[] {
+  const conContenido = new Set<string>();
+  for (const r of rectangulos) {
+    r.filas.forEach((fila, i) =>
+      fila.forEach((valor, j) => {
+        if (valor !== "") conContenido.add(`${r.filaInicial + i},${r.columnaInicial + j}`);
+      })
+    );
+  }
+
+  return rectangulos.flatMap((r) => {
+    const sobra = (i: number, j: number) =>
+      r.filas[i][j] === "" && conContenido.has(`${r.filaInicial + i},${r.columnaInicial + j}`);
+    const hayQueCortar = r.filas.some((fila, i) => fila.some((_, j) => sobra(i, j)));
+    return hayQueCortar ? enPedazos(r, sobra) : [r];
+  });
+}
+
+/**
  * Los bloques de la planilla —cuerpo y resumen de cada molino— y la tablita.
  *
  * Un molino sin ensayos **no se dibuja**: no hay nada que escribir y pisarlo con
@@ -83,6 +162,12 @@ const enBlanco = (n: number): string[] => Array.from({ length: n }, () => "");
  * borde que tenía —el ancho viejo lo trae `bloques` (`anchoResumen`, leído del
  * encabezado)—. `tablitaVieja` es lo mismo para la tablita de los seis números:
  * donde estaba y no queda cubierta, se blanquea.
+ *
+ * Lo último que pasa es `sinPisarse`, que garantiza que **ningún rectángulo
+ * pise a otro**: una celda vacía nunca se escribe donde otra pone contenido.
+ * Eso es lo que hace cierto que el estado final no dependa del orden en que se
+ * escriban, y no es teórico — el relleno del resumen alcanzaba a la tablita
+ * nueva en cuanto el bloque se achicaba tres ensayos.
  */
 export function dibujarLaPlanilla(
   ensayos: Ensayo[],
@@ -205,5 +290,5 @@ export function dibujarLaPlanilla(
     }
   }
 
-  return rectangulos;
+  return sinPisarse(rectangulos);
 }

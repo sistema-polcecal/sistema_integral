@@ -43,14 +43,15 @@
  *    en vez de vaciarlo (ver abajo).
  * 4. Recién entonces se dibuja, se asegura que la pestaña tenga las columnas
  *    que se van a escribir —Google rechaza el `batchUpdate` **entero** si una
- *    celda cae fuera de la grilla— y se escribe rectángulo por rectángulo,
- *    **de derecha a izquierda**, que es lo que hace recuperable una escritura
- *    cortada por la mitad (ver abajo).
+ *    celda cae fuera de la grilla— y se escribe rectángulo por rectángulo:
+ *    **primero lo que sólo borra, después el resto de derecha a izquierda**,
+ *    que es lo que hace recuperable una escritura cortada por la mitad (ver
+ *    abajo).
  * 5. **Un fallo de Google vuelve con su texto sin traducir.** Un diagnóstico
  *    que no se distingue de otro no es un diagnóstico: eso costó una tarde
  *    entera en este repo.
  *
- * ── POR QUÉ SE ESCRIBE DE DERECHA A IZQUIERDA ───────────────────────────────
+ * ── EL ORDEN DE LAS ESCRITURAS: LO QUE BORRA PRIMERO, Y EL RESTO AL REVÉS ───
  *
  * Que el dibujo sea **completo** —los dos bloques enteros, sus resúmenes y la
  * tablita, nunca un delta— hace falta para que una escritura cortada se cure
@@ -72,11 +73,38 @@
  * Escribiendo de derecha a izquierda, **el ancla nueva existe antes de que se
  * borre la vieja**: si se corta en el medio quedan las dos y `leerElLayout`
  * encuentra la de más a la izquierda, lee un `anchoResumen` más grande y la
- * redibujada siguiente tapa todo. Vale igual para la tablita, que se busca por
- * `Tamaño aproximado` y también se corre hacia la derecha. **Reordenar es seguro
- * por construcción**: `dibujar.ts` sólo blanquea celdas que ningún otro
- * rectángulo cubre, así que el estado final no depende del orden — lo único que
- * depende son los estados intermedios, que es justo lo que esto arregla.
+ * redibujada siguiente tapa todo. Y como el resumen viejo no es un dato que
+ * nadie lea —`ensayosDeLaGrilla` lee el cuerpo, no el resumen—, que sobreviva
+ * un rato no engaña a nadie.
+ *
+ * **Y el rectángulo que sólo borra va primero**, que es la otra mitad y se
+ * decidió midiendo, no razonando. La tablita también se busca por su rótulo y
+ * **gana la de más a la izquierda**, así que con la tablita vieja todavía sin
+ * blanquear, un corte en el medio deja a `leerLosSeisDeLaPlanilla` leyendo los
+ * seis números **de antes, con cara de actuales**. Medido sobre la grilla real
+ * agregando un ensayo por molino —el caso de todos los días, donde la tablita
+ * se corre a la derecha—: escribiendo lo que borra al final, **cinco de los
+ * nueve prefijos devolvían 69,25 de piedra cuando la cuenta nueva da 68,11**.
+ * Blanqueando primero, esos mismos prefijos dicen «no encontré la tablita»
+ * hasta que la nueva está escrita. Es la regla de la casa —dejar en null es
+ * mejor que enlazar al que se le parece— aplicada a un estado intermedio: lo
+ * que se pierde es una ventana ruidosa, lo que se gana es que nadie lea un
+ * número viejo creyendo que es el de hoy.
+ *
+ * Que eso borre la tablita vieja sin que la nueva llegue a escribirse no cuesta
+ * nada: esos seis números ya no eran los del sistema, y la redibujada siguiente
+ * los repone.
+ *
+ * **Son dos propiedades distintas y las compran dos mecanismos distintos, que
+ * conviene no confundir.** Que el estado **final** no dependa del orden lo
+ * compra `sinPisarse` en `dibujar.ts`, que deja los rectángulos disjuntos: sin
+ * eso, reordenar cambiaba el resultado —el relleno del resumen alcanza las
+ * columnas de la tablita nueva en cuanto el bloque se achica tres ensayos, y
+ * escrito después la borraba, con la corrida terminando en `ok`—. Que los
+ * estados **intermedios** se puedan volver a leer lo compra este orden, y no
+ * sale gratis del otro: lo que borra el `Malla` viejo es una celda vacía del
+ * cuerpo sobre una celda **de la planilla**, que ningún rectángulo escribe y
+ * que por lo tanto `sinPisarse` no ve ni tiene por qué ver.
  *
  * No se mandan los rectángulos en un solo `values:batchUpdate` —que los haría
  * todo-o-nada y volvería imposible el estado intermedio— porque eso pide una
@@ -147,7 +175,7 @@
 import { hayCredencialesGoogle } from "@/lib/core/google";
 import { letraDeColumna } from "@/lib/core/columnaDeSheets";
 import { asegurarColumnas, escribirBloque, leerValores } from "@/lib/core/sheets";
-import { dibujarLaPlanilla } from "./dibujar";
+import { dibujarLaPlanilla, type Rectangulo } from "./dibujar";
 import { leerElLayout, loQueLaPlanillaTieneDeMas } from "./leer";
 import type { Ensayo, Molino } from "../tipos";
 
@@ -294,13 +322,14 @@ export async function redibujarLaPlanilla(
     };
   }
 
-  // De derecha a izquierda: el rótulo que ancla cada cosa —`Malla (mm)` del
-  // resumen, `Tamaño aproximado` de la tablita— se corre hacia la derecha cuando
-  // entra un ensayo, y lo que borra el de ayer es lo que se escribe a su
-  // izquierda. Escribiendo primero lo de más a la derecha, el ancla nueva existe
-  // antes de que se borre la vieja y una escritura cortada por la mitad se puede
-  // volver a leer. El porqué largo está en el encabezado.
-  const enOrden = [...rectangulos].sort((a, b) => b.columnaInicial - a.columnaInicial);
+  // Primero lo que sólo borra, y después lo que escribe algo de derecha a
+  // izquierda. Las dos mitades compran lo mismo —que un corte en el medio no
+  // deje a nadie leyendo un número viejo con cara de nuevo— por las dos puertas
+  // por las que eso puede pasar. El porqué largo está en el encabezado.
+  const soloBorra = (r: Rectangulo) => r.filas.every((fila) => fila.every((v) => v === ""));
+  const enOrden = [...rectangulos].sort(
+    (a, b) => Number(soloBorra(b)) - Number(soloBorra(a)) || b.columnaInicial - a.columnaInicial
+  );
 
   for (const [i, rectangulo] of enOrden.entries()) {
     try {
