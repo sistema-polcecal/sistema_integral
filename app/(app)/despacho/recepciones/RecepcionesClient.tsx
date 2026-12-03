@@ -189,6 +189,27 @@ export default function RecepcionesClient({
    * sólo el último tramo, el del libro de Calidad.
    */
   async function reintentarStock(id: string) {
+    /*
+     * La pregunta no es ceremonia. El anti-duplicado reconoce lo que escribió
+     * el sistema —el id de la línea de Odoo y el id del movimiento en la
+     * columna `K`—, y una fila tipeada a mano en la planilla no tiene ninguna
+     * de las dos: no choca con nada. Si alguien del sector vio el saldo corto y
+     * cargó el camión allá, este botón mete el **segundo**, y un saldo inflado
+     * no se nota nunca, al revés que uno corto.
+     *
+     * Y el caso es probable, no teórico: el motivo más común lo arregla
+     * Calidad, así que entre el fallo y este botón suele pasar más de un día.
+     */
+    if (
+      !window.confirm(
+        "Antes de reintentar: ¿alguien cargó este camión a mano en la planilla de carbonilla?\n\n" +
+          "Si ya está cargado allá, esto lo mete por segunda vez y el saldo queda inflado.\n\n" +
+          "Aceptar sólo si NO está cargado a mano."
+      )
+    ) {
+      return;
+    }
+
     setOcupado(id);
     const json = await llamar(`/api/despacho/recepciones/${id}/stock`, "POST", {});
     setOcupado(null);

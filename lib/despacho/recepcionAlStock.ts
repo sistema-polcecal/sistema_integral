@@ -106,8 +106,19 @@ export async function anotarYRecordar(
       ? { aviso: paraElStock.falta }
       : await anotarLaRecepcionEnElStock(admin, paraElStock.datos);
 
+  /*
+   * **`supabase-js` NO LANZA ante un error de la base: devuelve `{ error }`.**
+   * Un `try/catch` solo acá atrapa un fallo de red y nada más, y deja pasar en
+   * silencio un 5xx de PostgREST o una deriva de esquema. Eso importa más de lo
+   * que parece: si este `update` falla sin que nadie lo mire, la fila vuelve con
+   * `stock_error` en null, el cartel rojo no aparece y el botón tampoco —
+   * exactamente el aviso que se va con el refresh que este código existe para
+   * matar—. Así que se lee el error **y** se envuelve en try/catch, que son dos
+   * modos de fallar distintos.
+   */
+  let noSeAnoto: string | null = null;
   try {
-    await admin
+    const { error } = await admin
       .from("despacho_recepciones")
       .update(
         aviso === null
@@ -115,9 +126,20 @@ export async function anotarYRecordar(
           : { stock_error: aviso, stock_error_en: new Date().toISOString() }
       )
       .eq("id", r.id);
-  } catch {
-    // Si ni siquiera se pudo anotar el motivo, el aviso sigue siendo el que
-    // vale: se devuelve y lo ve quien cerró la recepción.
+    if (error) noSeAnoto = error.message;
+  } catch (e) {
+    noSeAnoto = e instanceof Error ? e.message : String(e);
+  }
+
+  if (noSeAnoto) {
+    // Lo peor que puede pasar es que esto quede mudo, así que el aviso lo dice
+    // con todas las letras: lo de abajo es lo único que va a quedar de esto.
+    return {
+      aviso:
+        (aviso ?? "El camión entró al stock de carbonilla.") +
+        ` — OJO: no se pudo anotar el resultado en la recepción (${noSeAnoto}), ` +
+        "así que esto no va a volver a aparecer en la pantalla. Anotalo.",
+    };
   }
 
   return { aviso };

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { datosParaElStock, type FilaParaElStock } from "./recepcionAlStock";
+import { anotarYRecordar, datosParaElStock, type FilaParaElStock } from "./recepcionAlStock";
 
 /** Un camión pesado y con su orden ya creada. */
 const BASE: FilaParaElStock = {
@@ -65,5 +65,37 @@ describe("datosParaElStock", () => {
   it("un nombre de orden todavía sin resolver pasa como null, no rompe", () => {
     const r = datosParaElStock({ ...BASE, odoo_purchase_name: null });
     expect(r).toHaveProperty("datos.odooPurchaseName", null);
+  });
+});
+
+/*
+ * `anotarYRecordar` habla con la base y con Calidad, así que acá se le pasa un
+ * cliente de mentira: lo único que se prueba es **qué hace con lo que le
+ * contestan**, que es donde estaba el agujero.
+ *
+ * Importa porque `supabase-js` NO lanza ante un error de la base: devuelve
+ * `{ error }`. Un `update` que falla en silencio deja la fila con `stock_error`
+ * en null, o sea «el camión entró», y ni el cartel rojo ni el botón aparecen.
+ */
+function clienteQueFalla(mensaje: string) {
+  return {
+    from: () => ({
+      update: () => ({ eq: async () => ({ error: { message: mensaje } }) }),
+    }),
+  } as unknown as Parameters<typeof anotarYRecordar>[0];
+}
+
+describe("anotarYRecordar", () => {
+  it("avisa cuando no se pudo anotar el resultado en la recepción", async () => {
+    // Sin orden de compra el camión no llega a Calidad: la ruta corta antes,
+    // así que lo único que corre es el `update` — que es lo que se quiere mirar.
+    const { aviso } = await anotarYRecordar(clienteQueFalla("column does not exist"), {
+      ...BASE,
+      odoo_purchase_order_id: null,
+    });
+
+    expect(aviso).toContain("no está cerrada");
+    expect(aviso).toContain("no se pudo anotar");
+    expect(aviso).toContain("column does not exist");
   });
 });

@@ -251,6 +251,39 @@ export async function traerRecepcionesAbiertasAnteriores(
   );
 }
 
+/**
+ * Las cerradas de días anteriores a las que les falta entrar al stock.
+ *
+ * **Una recepción con `stock_error` está cerrada por definición** —hace falta
+ * una orden de compra para intentar anotarla—, así que no la trae
+ * `traerRecepcionesAbiertasAnteriores`, que filtra por
+ * `odoo_purchase_order_id is null`. Sin esto la fila y su botón «Reintentar
+ * stock» sólo se ven **el día de la fecha del camión**, y hay que acordarse de
+ * poner esa fecha en la URL para volver a verlos.
+ *
+ * Eso no es un detalle de comodidad: el motivo más probable es «este proveedor
+ * no está declarado como carbonillero», que lo arregla Calidad y no quien está
+ * en la balanza, así que **casi siempre se resuelve al día siguiente o más
+ * tarde**. Un pendiente que se esconde justo cuando se puede resolver no es un
+ * pendiente.
+ *
+ * Quedan arriba, con las abiertas, hasta que entren.
+ */
+export async function traerRecepcionesSinStockAnteriores(
+  supabase: SupabaseClient,
+  fecha: string
+): Promise<Recepcion[]> {
+  return traerTodo<Recepcion>((desde, hasta) =>
+    supabase
+      .from("despacho_recepciones")
+      .select(RECEPCION)
+      .lt("fecha", fecha)
+      .not("stock_error", "is", null)
+      .order("fecha", { ascending: false })
+      .range(desde, hasta)
+  );
+}
+
 /** Qué producto y qué nombre de planilla le corresponde a cada proveedor. */
 export async function traerProveedoresDeRecepcion(
   supabase: SupabaseClient

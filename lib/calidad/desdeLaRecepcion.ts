@@ -93,51 +93,79 @@ export async function anotarLaRecepcionEnElStock(
       };
     }
 
-    // El id de LA LÍNEA, que es la clave: 7 de 577 órdenes del año tienen dos.
-    // Se pide la del producto que la orden lleva, que es una sola.
-    const lineas = await buscarLeer<{ id: number }>(
-      "purchase.order.line",
-      [["order_id", "=", d.odooPurchaseOrderId]],
-      ["id"],
-      { limite: 5, orden: "id asc" }
-    );
-    if (lineas.length !== 1) {
-      return {
-        aviso:
-          `La recepción se cerró, pero la orden ${d.odooPurchaseName ?? d.odooPurchaseOrderId} ` +
-          `tiene ${lineas.length} líneas en Odoo y no una, así que el camión no entró al stock. ` +
-          "Hay que dejar una sola línea en esa orden y reintentar desde la pantalla de recepciones.",
-      };
-    }
-
-    const { error } = await admin.from("calidad_movimientos").upsert(
-      {
-        fecha: d.fecha,
-        tipo: "entrada",
-        carbon: carbonillero.carbon,
-        toneladas: d.toneladas,
-        carbonillero_id: carbonillero.id,
-        origen: "recepcion",
-        odoo_purchase_line_id: lineas[0].id,
-        odoo_purchase_name: d.odooPurchaseName,
-        despacho_recepcion_id: d.recepcionId,
-        cargado_por: d.cargadoPor,
-      },
-      { onConflict: "odoo_purchase_line_id", ignoreDuplicates: true }
-    );
-    if (error) {
-      return { aviso: `La recepción se cerró, pero el stock de Calidad no se movió: ${error.message}` };
-    }
-
-    // HAY QUE ESCRIBIRLO EN LA PLANILLA EN EL MISMO PASO, o el camión entra dos
-    // veces. Desde el 13/10/2026 la planilla manda sobre el libro: un
-    // movimiento sin `sheets_fila` lo vuelve a crear la próxima lectura cuando
-    // alguien anote ese mismo camión allá.
-    const { data: guardado } = await admin
+    /*
+     * ¿ESTE CAMIÓN YA ESTÁ? Se pregunta ANTES de ir a Odoo, y el orden importa.
+     *
+     * Un reintento llega acá con el movimiento ya creado cuando lo que falló
+     * fue la escritura en la planilla. Si primero se contaran las líneas de la
+     * orden, una orden a la que Compras le agregó el FLETE —7 de las 577 del
+     * año lo tienen— contestaría «tiene 2 líneas y no una, así que el camión no
+     * entró», que es **falso**: el camión está. Y además pisaría el motivo
+     * verdadero, que era el de Google, con uno inventado — justo lo que
+     * significa que un diagnóstico que no se distingue de otro no es un
+     * diagnóstico.
+     *
+     * Se busca por `despacho_recepcion_id`, que es de esta recepción y no
+     * depende de cuántas líneas tenga la orden hoy.
+     */
+    const { data: yaEsta } = await admin
       .from("calidad_movimientos")
       .select("id, sheets_fila")
-      .eq("odoo_purchase_line_id", lineas[0].id)
+      .eq("despacho_recepcion_id", d.recepcionId)
       .maybeSingle<{ id: string; sheets_fila: number | null }>();
+
+    let guardado = yaEsta;
+
+    if (!guardado) {
+      // El id de LA LÍNEA, que es la clave: 7 de 577 órdenes del año tienen
+      // dos. Se pide la del producto que la orden lleva, que es una sola.
+      const lineas = await buscarLeer<{ id: number }>(
+        "purchase.order.line",
+        [["order_id", "=", d.odooPurchaseOrderId]],
+        ["id"],
+        { limite: 5, orden: "id asc" }
+      );
+      if (lineas.length !== 1) {
+        return {
+          aviso:
+            `La recepción se cerró, pero la orden ${d.odooPurchaseName ?? d.odooPurchaseOrderId} ` +
+            `tiene ${lineas.length} líneas en Odoo y no una, así que no se sabe cuál es este ` +
+            "camión y no entró al stock. Hay que cargarlo a mano en Calidad.",
+        };
+      }
+
+      const { error } = await admin.from("calidad_movimientos").upsert(
+        {
+          fecha: d.fecha,
+          tipo: "entrada",
+          carbon: carbonillero.carbon,
+          toneladas: d.toneladas,
+          carbonillero_id: carbonillero.id,
+          origen: "recepcion",
+          odoo_purchase_line_id: lineas[0].id,
+          odoo_purchase_name: d.odooPurchaseName,
+          despacho_recepcion_id: d.recepcionId,
+          cargado_por: d.cargadoPor,
+        },
+        { onConflict: "odoo_purchase_line_id", ignoreDuplicates: true }
+      );
+      if (error) {
+        return {
+          aviso: `La recepción se cerró, pero el stock de Calidad no se movió: ${error.message}`,
+        };
+      }
+
+      // HAY QUE ESCRIBIRLO EN LA PLANILLA EN EL MISMO PASO, o el camión entra
+      // dos veces. Desde el 13/10/2026 la planilla manda sobre el libro: un
+      // movimiento sin `sheets_fila` lo vuelve a crear la próxima lectura
+      // cuando alguien anote ese mismo camión allá.
+      const { data: recien } = await admin
+        .from("calidad_movimientos")
+        .select("id, sheets_fila")
+        .eq("odoo_purchase_line_id", lineas[0].id)
+        .maybeSingle<{ id: string; sheets_fila: number | null }>();
+      guardado = recien;
+    }
 
     if (!guardado) {
       return { aviso: "La recepción se cerró, pero no se encontró el movimiento para exportarlo." };
