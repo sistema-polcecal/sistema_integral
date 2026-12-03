@@ -4,6 +4,13 @@
  * Lee los dos bloques de la pestaña y los deja planos: molino, fecha, muestra
  * inicial y los doce retenidos en gramos. Lo que interesa medir es cuántos
  * huecos hay, si alguna fecha se repite y si los gramos suman lo que deberían.
+ *
+ * **No escribe ninguna posición de la planilla**, y ésa es la lección: la primera
+ * versión tenía `hasta: 28` y `hasta: 26`, los anchos correctos el 26/11/2026.
+ * El 25/11 alguien cargó un ensayo en cada molino, la planilla creció dos
+ * columnas, y el 02/12 el script seguía leyendo catorce y trece sin decir nada:
+ * se salteaba justo el ensayo más nuevo. Hoy el layout sale de `leerElLayout` y
+ * la hoja se lee entera, sin rango.
  */
 import { readFileSync } from "node:fs";
 
@@ -21,29 +28,6 @@ const HOJA = "Granulometrías alimentación";
 /** Los doce tamices, en el orden en que están en la columna A. */
 const TAMICES = ["1", "7/8", "5/8", "1/2", "3/8", "4", "12", "20", "50", "100", "200", "325"];
 
-interface Bloque {
-  molino: string;
-  /** Fila de `Fecha:` (base 1). */
-  filaFecha: number;
-}
-
-/**
- * Los dos bloques. **El ancho NO se escribe acá y ésa es la lección**: la
- * primera versión de este script tenía `hasta: 28` y `hasta: 26`, que eran los
- * anchos correctos el 26/11/2026. El 25/11 alguien cargó un ensayo en cada
- * molino, la planilla creció dos columnas, y el 02/12 el script **seguía
- * leyendo catorce y trece sin decir nada**: se salteaba justo el ensayo más
- * nuevo. Es el mismo modo de falla que el promedio ponderado de la planilla
- * —un ancho enumerado a mano que nadie extiende— y por eso el ancho se deriva.
- */
-const BLOQUES: Bloque[] = [
-  { molino: "Filler 1", filaFecha: 4 },
-  { molino: "Filler 2", filaFecha: 22 },
-];
-
-/** Una celda del renglón de fechas que es una fecha y no `Promedio` ni vacío. */
-const esFecha = (celda: unknown) => /^\d{1,2}\/\d{1,2}\/\d{4}$/.test(String(celda ?? "").trim());
-
 const numero = (celda: unknown): number | null => {
   const t = String(celda ?? "").trim();
   if (t === "") return null;
@@ -51,10 +35,21 @@ const numero = (celda: unknown): number | null => {
   return Number.isFinite(n) ? n : null;
 };
 
-// El rango es ancho a propósito: la tablita de los seis números vive a la
-// derecha de los dos bloques y se corre cada vez que alguien agrega un ensayo.
-const filas = await leerValores(ID, `${HOJA}!A1:BZ60`);
+// Sin rango, a propósito: una pestaña sin `!A1:…` devuelve todas las celdas con
+// datos. Un rango fijo corta el borde derecho sin avisar —una fila de fechas que
+// creciera más allá terminaría ahí para `leerElLayout`, que no tiene cómo ver lo
+// que no llegó— y es el mismo defecto de siempre entrando por la lectura.
+const filas = await leerValores(ID, HOJA);
 const celda = (fila: number, col: number) => (filas[fila - 1] as unknown[] | undefined)?.[col];
+
+const { leerElLayout, ensayosDeLaGrilla, leerLosSeisDeLaPlanilla } = await import(
+  "../lib/calidad/alimentacion/planilla/leer.ts"
+);
+const layout = leerElLayout(filas);
+if ("problema" in layout) {
+  console.error(layout.problema);
+  process.exit(1);
+}
 
 /**
  * `--json`: lo que se congela como fixture. **No re-deriva nada**: el layout, los
@@ -63,14 +58,6 @@ const celda = (fila: number, col: number) => (filas[fila - 1] as unknown[] | und
  * las fechas» son el defecto que este trabajo existe para matar.
  */
 if (process.argv.includes("--json")) {
-  const { leerElLayout, ensayosDeLaGrilla, leerLosSeisDeLaPlanilla } = await import(
-    "../lib/calidad/alimentacion/planilla/leer.ts"
-  );
-  const layout = leerElLayout(filas);
-  if ("problema" in layout) {
-    console.error(layout.problema);
-    process.exit(1);
-  }
   const seis = leerLosSeisDeLaPlanilla(filas);
   if ("problema" in seis) {
     console.error(seis.problema);
@@ -92,16 +79,14 @@ const PIEDRA = [0, 1, 2, 3];
 const BINDER = [4];
 const ARENA = [5, 6, 7, 8, 9, 10, 11];
 
-for (const b of BLOQUES) {
+for (const b of layout.bloques) {
   console.log(`\n=== ${b.molino} ===`);
   const vistas = new Map<string, number>();
   const reparto: { fecha: string; piedra: number; binder: number; arena: number }[] = [];
 
-  // El ancho sale de la planilla: se avanza de a dos columnas mientras el
-  // renglón de fechas siga trayendo una fecha. La primera que no lo sea
-  // —`Promedio`— es el final del bloque.
-  for (let c = 1; esFecha(celda(b.filaFecha, c)); c += 2) {
-    const fecha = String(celda(b.filaFecha, c) ?? "").trim();
+  // El ancho y las fechas salen de `leerElLayout`: este script no escribe
+  // ninguna posición.
+  for (const { iso: fecha, columna: c } of b.fechas) {
 
     const inicial = numero(celda(b.filaFecha + 1, c));
     const gramos = TAMICES.map((_, i) => numero(celda(b.filaFecha + 3 + i, c)));
