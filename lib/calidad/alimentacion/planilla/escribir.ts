@@ -38,23 +38,65 @@
  *    defensa de mentira.
  * 3. **El freno**: las fechas que la planilla tiene y el sistema no son las que
  *    una redibujada borraría. Si hay alguna, no se escribe nada y se las nombra.
+ *    Y aparte, **un molino que en el sistema quedó sin ningún ensayo**: ése no
+ *    se puede resolver ni confirmando, porque el dibujo saltea el bloque vacío
+ *    en vez de vaciarlo (ver abajo).
  * 4. Recién entonces se dibuja, se asegura que la pestaña tenga las columnas
  *    que se van a escribir —Google rechaza el `batchUpdate` **entero** si una
- *    celda cae fuera de la grilla— y se escribe rectángulo por rectángulo.
+ *    celda cae fuera de la grilla— y se escribe rectángulo por rectángulo,
+ *    **de derecha a izquierda**, que es lo que hace recuperable una escritura
+ *    cortada por la mitad (ver abajo).
  * 5. **Un fallo de Google vuelve con su texto sin traducir.** Un diagnóstico
  *    que no se distingue de otro no es un diagnóstico: eso costó una tarde
  *    entera en este repo.
  *
+ * ── POR QUÉ SE ESCRIBE DE DERECHA A IZQUIERDA ───────────────────────────────
+ *
+ * Que el dibujo sea **completo** —los dos bloques enteros, sus resúmenes y la
+ * tablita, nunca un delta— hace falta para que una escritura cortada se cure
+ * sola, pero **no alcanza**, y creer que sí era un error con nombre y apellido:
+ *
+ * `leer.ts` no encuentra el resumen por su columna sino **por su rótulo**,
+ * `Malla (mm)`, buscando hacia la derecha desde donde terminan las fechas. Y el
+ * cuerpo de un bloque se rellena con blancos hasta la columna anterior al
+ * resumen nuevo, que está **más a la derecha** que el viejo cada vez que entra
+ * un ensayo —que es la única razón por la que alguien corre esto—. O sea que
+ * escribir el cuerpo **borra el `Malla` viejo**: medido el 03/12/2026, el
+ * cuerpo de Filler 1 llega hasta la columna 32 y el `Malla` de su resumen viejo
+ * está en la 31. Con el cuerpo primero, un fallo entre el cuerpo y su resumen
+ * deja la planilla sin un solo `Malla`, y **todas las redibujadas siguientes se
+ * niegan en el paso 2** hasta que una persona escriba ese rótulo a mano, cosa
+ * que nada le dice. La promesa de «se cura sola» habría sido exactamente al
+ * revés de lo que pasa.
+ *
+ * Escribiendo de derecha a izquierda, **el ancla nueva existe antes de que se
+ * borre la vieja**: si se corta en el medio quedan las dos y `leerElLayout`
+ * encuentra la de más a la izquierda, lee un `anchoResumen` más grande y la
+ * redibujada siguiente tapa todo. Vale igual para la tablita, que se busca por
+ * `Tamaño aproximado` y también se corre hacia la derecha. **Reordenar es seguro
+ * por construcción**: `dibujar.ts` sólo blanquea celdas que ningún otro
+ * rectángulo cubre, así que el estado final no depende del orden — lo único que
+ * depende son los estados intermedios, que es justo lo que esto arregla.
+ *
+ * No se mandan los rectángulos en un solo `values:batchUpdate` —que los haría
+ * todo-o-nada y volvería imposible el estado intermedio— porque eso pide una
+ * primitiva nueva en `lib/core/sheets.ts` y sumarla a `PRIMITIVAS` del
+ * verificador de exportaciones: dos archivos compartidos tocados para un
+ * problema que el orden ya deja recuperable. Si alguna vez hay una
+ * `escribirBloques`, acá hay que usarla.
+ *
  * ── UN FALLO SE CURA SOLO; UNA NEGATIVA DEL FRENO, NO ───────────────────────
  *
- * Lo que se escribe es el **dibujo completo**: los dos bloques enteros, sus dos
- * resúmenes y la tablita, nunca un delta. Así que una escritura que falla a la
- * mitad no deja un estado que haya que reparar a mano — la próxima que salga
- * bien vuelve a escribir todo, incluido lo que la anterior dejó por la mitad. Es
- * la estrategia `cola` del registro de `scripts/revisar-exportaciones.mjs`: lo
- * que no llegó queda marcado en `calidad_alimentacion_ensayos.sheets_pendiente`
- * —lo anota la ruta, que es la que tiene la fila delante— y el reintento no
- * necesita saber qué falló.
+ * Con el orden de arriba, una escritura que falla a la mitad no deja un estado
+ * que haya que reparar a mano: lo que llegó es válido y la próxima que salga
+ * bien vuelve a escribir todo. Lo que no llegó lo anota **quien llama** —la
+ * ruta, que es la que tiene la fila delante— en
+ * `calidad_alimentacion_ensayos.sheets_pendiente`, y el reintento no necesita
+ * saber qué falló. Por eso en el registro de `scripts/revisar-exportaciones.mjs`
+ * esto es **`delega` y no `cola`**: `cola` quiere decir que el módulo anota él
+ * mismo, y el script no propaga desde un `cola` justamente por eso — declararlo
+ * así dejaría a la ruta que lo llame sin que nadie le pregunte qué la protege,
+ * que es el agujero que ese script existe para tapar.
  *
  * **La negativa del freno es lo contrario y por eso se devuelve distinta.** No
  * se cura reintentando: mientras la planilla tenga una fecha que el sistema no
@@ -80,6 +122,27 @@
  * quien la corra la primera vez no tiene que frenarla por la mitad, que es el
  * único modo de dejar la planilla en un estado que ninguna de las dos reglas
  * describe.
+ *
+ * **Y lo segundo que hay que mirar esa primera vez: el formato de las celdas
+ * nuevas.** Este módulo escribe **valores y nada más** —ni acá ni en
+ * `dibujar.ts` hay una línea que formatee—, y una celda que nunca tuvo formato
+ * de fecha muestra el serial tal cual (`46212`) y una que nunca tuvo formato de
+ * porcentaje muestra la fracción (`0,2291` en vez de `22,91%`). En las columnas
+ * que la planilla ya usaba el formato está puesto desde siempre y no se nota;
+ * el problema son **las que el dibujo coloniza**: el par separador de ayer, la
+ * columna donde estaba el resumen viejo, y la tablita el día que se corra.
+ * Medido el 03/12/2026: Filler 2 tiene 14 ensayos y su resumen viejo arranca en
+ * la columna 29, así que **su ensayo número 15 va a caer justo ahí**, sobre una
+ * celda que hoy dice `Malla (mm)`.
+ *
+ * De vuelta hacia adentro eso es inofensivo para las fechas —`fechaDeSheets`
+ * acepta el serial— pero **no para la tablita**: `leerLosSeisDeLaPlanilla` le
+ * saca el `%` y lee el número, así que una celda con formato de porcentaje da
+ * `45,08` y una sin formato da `0,4508`. Cien veces menos, sin un error, **y
+ * justo en el camino que existe para contrastar la cuenta del sistema contra lo
+ * que la planilla muestra.** No se agregó código de formato porque desde acá no
+ * se puede comprobar cómo lo dibuja Google: es el límite conocido de este
+ * módulo y lo primero que hay que mirar en la primera corrida de verdad.
  */
 import { hayCredencialesGoogle } from "@/lib/core/google";
 import { letraDeColumna } from "@/lib/core/columnaDeSheets";
@@ -121,6 +184,15 @@ const texto = (e: unknown): string => (e instanceof Error ? e.message : String(e
  * función que destruye algo a propósito: con él, las fechas que la planilla
  * tiene y el sistema no se borran. Va sólo donde una persona haya visto la lista
  * que devuelve la negativa.
+ *
+ * **Lo que no puede hacer, ni confirmando: vaciar el bloque de un molino.**
+ * `dibujar.ts` saltea el molino que no tiene ningún ensayo —pisarlo con blancos
+ * borraría lo que la planilla tiene, y esa regla suya está bien—, así que
+ * confirmar el encogimiento de un molino que quedó en cero no borraría nada: se
+ * redibujaría el otro, la columna del vacío en la tablita saldría en blanco y
+ * sus ensayos seguirían en la planilla, haciendo que la corrida siguiente se
+ * niegue con la misma lista para siempre. Un pedido que no se puede cumplir se
+ * dice, no se acepta a medias.
  */
 export async function redibujarLaPlanilla(
   ensayos: Ensayo[],
@@ -168,17 +240,40 @@ export async function redibujarLaPlanilla(
     };
   }
 
+  // Un molino que en el sistema quedó sin ningún ensayo: el dibujo lo saltea en
+  // vez de vaciarlo, así que esto no se arregla confirmando y hay que decirlo.
+  // Va después del freno a propósito: sin confirmar, la lista de fechas que
+  // aquél devuelve es más útil que esto.
+  const vaciados = layout.bloques.filter((b) => !ensayos.some((e) => e.molino === b.molino));
+  if (vaciados.length > 0) {
+    return {
+      ok: false,
+      error:
+        `${vaciados.map((b) => `${b.molino} (${b.fechas.length} en la planilla)`).join(" y ")}: ` +
+        `el sistema no tiene ningún ensayo de ${vaciados.length === 1 ? "ese molino" : "esos molinos"}, ` +
+        `y el bloque entero de un molino el sistema no lo vacía —escribirlo en blanco borraría lo ` +
+        `que la planilla tiene—. Si de verdad hay que dejarlo vacío, esas columnas se borran a mano ` +
+        `en la planilla. No se escribió nada.`,
+    };
+  }
+
   // `tablita` va sí o sí: es cómo el dibujo sabe dónde estaba la tablita vieja
   // para blanquearla. Sin ella sobreviviría una copia de los seis números a la
   // izquierda de la nueva, y `leerLosSeisDeLaPlanilla` —que la busca por su
   // rótulo, en la columna que esté— leería la vieja.
+  // Hoy esto no puede pasar: el único caso en que el dibujo no devuelve nada es
+  // que los dos molinos estén sin ensayos, y eso ya lo paró `vaciados`. Queda
+  // porque lo que sigue calcula un máximo sobre la lista —con la lista vacía da
+  // `-Infinity`, `asegurarColumnas` no agrega nada y se contestaría `ok` sin
+  // haber escrito una celda, que es la peor manera de fallar.
   const rectangulos = dibujarLaPlanilla(ensayos, layout.bloques, layout.tablita);
   if (rectangulos.length === 0) {
     return {
       ok: false,
       error:
-        `No hay ningún ensayo en el sistema para dibujar, así que la planilla quedó como ` +
-        `estaba: escribirla vacía borraría lo que todavía tiene.`,
+        `El dibujo no devolvió ningún bloque para escribir, así que la planilla quedó como ` +
+        `estaba. No debería pasar: hay ensayos de los dos molinos y la planilla trajo los dos ` +
+        `bloques.`,
     };
   }
 
@@ -199,7 +294,15 @@ export async function redibujarLaPlanilla(
     };
   }
 
-  for (const [i, rectangulo] of rectangulos.entries()) {
+  // De derecha a izquierda: el rótulo que ancla cada cosa —`Malla (mm)` del
+  // resumen, `Tamaño aproximado` de la tablita— se corre hacia la derecha cuando
+  // entra un ensayo, y lo que borra el de ayer es lo que se escribe a su
+  // izquierda. Escribiendo primero lo de más a la derecha, el ancla nueva existe
+  // antes de que se borre la vieja y una escritura cortada por la mitad se puede
+  // volver a leer. El porqué largo está en el encabezado.
+  const enOrden = [...rectangulos].sort((a, b) => b.columnaInicial - a.columnaInicial);
+
+  for (const [i, rectangulo] of enOrden.entries()) {
     try {
       await escribirBloque(
         planilla,
@@ -216,9 +319,10 @@ export async function redibujarLaPlanilla(
       return {
         ok: false,
         error:
-          `La planilla quedó a medio redibujar: de ${rectangulos.length} bloques falló el ` +
-          `${i + 1}, el que arranca en ${celda}. La próxima redibujada que salga bien la deja ` +
-          `completa. ${texto(e)}`,
+          `La planilla quedó a medio redibujar: de ${enOrden.length} bloques falló el ${i + 1}, ` +
+          `el que arranca en ${celda}. Se escriben de derecha a izquierda, así que lo que quedó ` +
+          `es legible —puede verse el resumen nuevo al lado del viejo— y la próxima redibujada ` +
+          `que salga bien la deja completa. ${texto(e)}`,
       };
     }
   }
