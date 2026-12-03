@@ -1,0 +1,1670 @@
+{
+  "leidoEl": "2026-12-03",
+  "ensayos": [
+    {
+      "id": "planilla-Filler 1-2026-07-08",
+      "molino": "Filler 1",
+      "fecha": "2026-07-08",
+      "muestra_inicial_g": 200.41,
+      "observaciones": null,
+      "retenidos": [
+        {
+          "abertura_mm": 25.4,
+          "retenido_g": 32.98
+        },
+        {
+          "abertura_mm": 22.6,
+          "retenido_g": 0
+        },
+        {
+          "abertura_mm": 16,
+          "retenido_g": 45.31
+        },
+        {
+          "abertura_mm": 12.7,
+          "retenido_g": 23.85
+        },
+        {
+          "abertura_mm": 9.51,
+          "retenido_g": 30.47
+        },
+        {
+          "abertura_mm": 4.76,
+          "retenido_g": 36.87
+        },
+        {
+          "abertura_mm": 1.68,
+          "retenido_g": 7.94
+        },
+        {
+          "abertura_mm": 0.841,
+          "retenido_g": 0.17
+        },
+        {
+          "abertura_mm": 0.297,
+          "retenido_g": 0.12
+        },
+        {
+          "abertura_mm": 0.149,
+          "retenido_g": 0.08
+        },
+        {
+          "abertura_mm": 0.074,
+          "retenido_g": 0.17
+        },
+        {
+          "abertura_mm": 0.044,
+          "retenido_g": 0.15
+        }
+      ]
+    },
+    {
+      "id": "planilla-Filler 1-2026-07-10",
+      "molino": "Filler 1",
+      "fecha": "2026-07-10",
+      "muestra_inicial_g": 300.2,
+      "observaciones": null,
+      "retenidos": [
+        {
+          "abertura_mm": 25.4,
+          "retenido_g": 97.53
+        },
+        {
+          "abertura_mm": 22.6,
+          "retenido_g": 0
+        },
+        {
+          "abertura_mm": 16,
+          "retenido_g": 78.05
+        },
+        {
+          "abertura_mm": 12.7,
+          "retenido_g": 59.23
+        },
+        {
+          "abertura_mm": 9.51,
+          "retenido_g": 26.28
+        },
+        {
+          "abertura_mm": 4.76,
+          "retenido_g": 33.12
+        },
+        {
+          "abertura_mm": 1.68,
+          "retenido_g": 2.76
+        },
+        {
+          "abertura_mm": 0.841,
+          "retenido_g": 0
+        },
+        {
+          "abertura_mm": 0.297,
+          "retenido_g": 0
+        },
+        {
+          "abertura_mm": 0.149,
+          "retenido_g": 0
+        },
+        {
+          "abertura_mm": 0.074,
+          "retenido_g": 0.21
+        },
+        {
+          "abertura_mm": 0.044,
+          "retenido_g": 0.31
+        }
+      ]
+    },
+    {
+      "id": "planilla-Filler 1-2026-07-13",
+      "molino": "Filler 1",
+      "fecha": "2026-07-13",
+      "muestra_inicial_g": 299.74,
+      "observaciones": null,
+      "retenidos": [
+        {
+          "abertura_mm": 25.4,
+          "retenido_g": 36.07
+        },
+        {
+          "abertura_mm": 22.6,
+          "retenido_g": 58.87
+        },
+        {
+          "abertura_mm": 16,
+          "retenido_g": 47.1
+        },
+        {
+          "abertura_mm": 12.7,
+          "retenido_g": 63.9
+        },
+        {
+          "abertura_mm": 9.51,
+          "retenido_g": 23.02
+        },
+        {
+          "abertura_mm": 4.76,
+          "retenido_g": 45.73
+        },
+        {
+          "abertura_mm": 1.68,
+          "retenido_g": 8.11
+        },
+        {
+          "abertura_mm": 0.841,
+          "retenido_g": 0.51
+        },
+        {
+          "abertura_mm": 0.297,
+          "retenido_g": 0.53
+        },
+        {
+          "abertura_mm": 0.149,
+          "retenido_g": 0.3
+        },
+        {
+          "abertura_mm": 0.074,
+          "retenido_g": 0.44
+        },
+        {
+          "abertura_mm": 0.044,
+          "retenido_g": 0.4
+        }
+      ]
+    },
+    {
+      "id": "planilla-Filler 1-2026-07-28",
+      "molino": "Filler 1",
+      "fecha": "2026-07-28",
+      "muestra_inicial_g": 373.67,
+      "observaciones": null,
+      "retenidos": [
+        {
+          "abertura_mm": 25.4,
+          "retenido_g": 111.44
+        },
+        {
+          "abertura_mm": 22.6,
+          "retenido_g": 40.43
+        },
+        {
+          "abertura_mm": 16,
+          "retenido_g": 90.99
+        },
+        {
+          "abertura_mm": 12.7,
+          "retenido_g": 41.05
+        },
+        {
+          "abertura_mm": 9.51,
+          "retenido_g": 32.46
+        },
+        {
+          "abertura_mm": 4.76,
+          "retenido_g": 49.22
+        },
+        {
+          "abertura_mm": 1.68,
+          "retenido_g": 3.74
+        },
+        {
+          "abertura_mm": 0.841,
+          "retenido_g": 0.24
+        },
+        {
+          "abertura_mm": 0.297,
+          "retenido_g": 0.24
+        },
+        {
+          "abertura_mm": 0.149,
+          "retenido_g": 0.23
+        },
+        {
+          "abertura_mm": 0.074,
+          "retenido_g": 0.39
+        },
+        {
+          "abertura_mm": 0.044,
+          "retenido_g": 1.25
+        }
+      ]
+    },
+    {
+      "id": "planilla-Filler 1-2026-08-07",
+      "molino": "Filler 1",
+      "fecha": "2026-08-07",
+      "muestra_inicial_g": 305.42,
+      "observaciones": null,
+      "retenidos": [
+        {
+          "abertura_mm": 25.4,
+          "retenido_g": 0.56
+        },
+        {
+          "abertura_mm": 22.6,
+          "retenido_g": 0
+        },
+        {
+          "abertura_mm": 16,
+          "retenido_g": 48.29
+        },
+        {
+          "abertura_mm": 12.7,
+          "retenido_g": 19.15
+        },
+        {
+          "abertura_mm": 9.51,
+          "retenido_g": 24.45
+        },
+        {
+          "abertura_mm": 4.76,
+          "retenido_g": 31.84
+        },
+        {
+          "abertura_mm": 1.68,
+          "retenido_g": 1.82
+        },
+        {
+          "abertura_mm": 0.841,
+          "retenido_g": 0.08
+        },
+        {
+          "abertura_mm": 0.297,
+          "retenido_g": 0.118
+        },
+        {
+          "abertura_mm": 0.149,
+          "retenido_g": 0.21
+        },
+        {
+          "abertura_mm": 0.074,
+          "retenido_g": 0.33
+        },
+        {
+          "abertura_mm": 0.044,
+          "retenido_g": 0.18
+        }
+      ]
+    },
+    {
+      "id": "planilla-Filler 1-2026-08-11",
+      "molino": "Filler 1",
+      "fecha": "2026-08-11",
+      "muestra_inicial_g": 377.82,
+      "observaciones": null,
+      "retenidos": [
+        {
+          "abertura_mm": 25.4,
+          "retenido_g": 187.17
+        },
+        {
+          "abertura_mm": 22.6,
+          "retenido_g": 0
+        },
+        {
+          "abertura_mm": 16,
+          "retenido_g": 44.77
+        },
+        {
+          "abertura_mm": 12.7,
+          "retenido_g": 47.43
+        },
+        {
+          "abertura_mm": 9.51,
+          "retenido_g": 35.3
+        },
+        {
+          "abertura_mm": 4.76,
+          "retenido_g": 46.79
+        },
+        {
+          "abertura_mm": 1.68,
+          "retenido_g": 11.7
+        },
+        {
+          "abertura_mm": 0.841,
+          "retenido_g": 0.64
+        },
+        {
+          "abertura_mm": 0.297,
+          "retenido_g": 0.5
+        },
+        {
+          "abertura_mm": 0.149,
+          "retenido_g": 0.22
+        },
+        {
+          "abertura_mm": 0.074,
+          "retenido_g": 0.3
+        },
+        {
+          "abertura_mm": 0.044,
+          "retenido_g": 0.28
+        }
+      ]
+    },
+    {
+      "id": "planilla-Filler 1-2026-08-19",
+      "molino": "Filler 1",
+      "fecha": "2026-08-19",
+      "muestra_inicial_g": 314.16,
+      "observaciones": null,
+      "retenidos": [
+        {
+          "abertura_mm": 25.4,
+          "retenido_g": 48.31
+        },
+        {
+          "abertura_mm": 22.6,
+          "retenido_g": 42.88
+        },
+        {
+          "abertura_mm": 16,
+          "retenido_g": 17.24
+        },
+        {
+          "abertura_mm": 12.7,
+          "retenido_g": 39.81
+        },
+        {
+          "abertura_mm": 9.51,
+          "retenido_g": 29.86
+        },
+        {
+          "abertura_mm": 4.76,
+          "retenido_g": 98.64
+        },
+        {
+          "abertura_mm": 1.68,
+          "retenido_g": 34.87
+        },
+        {
+          "abertura_mm": 0.841,
+          "retenido_g": 0.16
+        },
+        {
+          "abertura_mm": 0.297,
+          "retenido_g": 0.1
+        },
+        {
+          "abertura_mm": 0.149,
+          "retenido_g": 0.07
+        },
+        {
+          "abertura_mm": 0.074,
+          "retenido_g": 0.17
+        },
+        {
+          "abertura_mm": 0.044,
+          "retenido_g": 0.18
+        }
+      ]
+    },
+    {
+      "id": "planilla-Filler 1-2026-08-27",
+      "molino": "Filler 1",
+      "fecha": "2026-08-27",
+      "muestra_inicial_g": 359.92,
+      "observaciones": null,
+      "retenidos": [
+        {
+          "abertura_mm": 25.4,
+          "retenido_g": 133.12
+        },
+        {
+          "abertura_mm": 22.6,
+          "retenido_g": 75.24
+        },
+        {
+          "abertura_mm": 16,
+          "retenido_g": 70.29
+        },
+        {
+          "abertura_mm": 12.7,
+          "retenido_g": 31.6
+        },
+        {
+          "abertura_mm": 9.51,
+          "retenido_g": 16.99
+        },
+        {
+          "abertura_mm": 4.76,
+          "retenido_g": 26.13
+        },
+        {
+          "abertura_mm": 1.68,
+          "retenido_g": 2.83
+        },
+        {
+          "abertura_mm": 0.841,
+          "retenido_g": 0.26
+        },
+        {
+          "abertura_mm": 0.297,
+          "retenido_g": 0.32
+        },
+        {
+          "abertura_mm": 0.149,
+          "retenido_g": 0.18
+        },
+        {
+          "abertura_mm": 0.074,
+          "retenido_g": 0.29
+        },
+        {
+          "abertura_mm": 0.044,
+          "retenido_g": 0.2
+        }
+      ]
+    },
+    {
+      "id": "planilla-Filler 1-2026-09-03",
+      "molino": "Filler 1",
+      "fecha": "2026-09-03",
+      "muestra_inicial_g": 350.08,
+      "observaciones": null,
+      "retenidos": [
+        {
+          "abertura_mm": 25.4,
+          "retenido_g": 219.52
+        },
+        {
+          "abertura_mm": 22.6,
+          "retenido_g": 0
+        },
+        {
+          "abertura_mm": 16,
+          "retenido_g": 64.46
+        },
+        {
+          "abertura_mm": 12.7,
+          "retenido_g": 23.57
+        },
+        {
+          "abertura_mm": 9.51,
+          "retenido_g": 11.79
+        },
+        {
+          "abertura_mm": 4.76,
+          "retenido_g": 23.09
+        },
+        {
+          "abertura_mm": 1.68,
+          "retenido_g": 6.29
+        },
+        {
+          "abertura_mm": 0.841,
+          "retenido_g": 0.29
+        },
+        {
+          "abertura_mm": 0.297,
+          "retenido_g": 0.17
+        },
+        {
+          "abertura_mm": 0.149,
+          "retenido_g": 0.21
+        },
+        {
+          "abertura_mm": 0.074,
+          "retenido_g": 0.07
+        },
+        {
+          "abertura_mm": 0.044,
+          "retenido_g": 0.06
+        }
+      ]
+    },
+    {
+      "id": "planilla-Filler 1-2026-09-17",
+      "molino": "Filler 1",
+      "fecha": "2026-09-17",
+      "muestra_inicial_g": 357.05,
+      "observaciones": null,
+      "retenidos": [
+        {
+          "abertura_mm": 25.4,
+          "retenido_g": 120.66
+        },
+        {
+          "abertura_mm": 22.6,
+          "retenido_g": 24.91
+        },
+        {
+          "abertura_mm": 16,
+          "retenido_g": 70.27
+        },
+        {
+          "abertura_mm": 12.7,
+          "retenido_g": 53.24
+        },
+        {
+          "abertura_mm": 9.51,
+          "retenido_g": 34.7
+        },
+        {
+          "abertura_mm": 4.76,
+          "retenido_g": 46.23
+        },
+        {
+          "abertura_mm": 1.68,
+          "retenido_g": 3.23
+        },
+        {
+          "abertura_mm": 0.841,
+          "retenido_g": 0.21
+        },
+        {
+          "abertura_mm": 0.297,
+          "retenido_g": 0.27
+        },
+        {
+          "abertura_mm": 0.149,
+          "retenido_g": 0.13
+        },
+        {
+          "abertura_mm": 0.074,
+          "retenido_g": 0.29
+        },
+        {
+          "abertura_mm": 0.044,
+          "retenido_g": 0.38
+        }
+      ]
+    },
+    {
+      "id": "planilla-Filler 1-2026-09-23",
+      "molino": "Filler 1",
+      "fecha": "2026-09-23",
+      "muestra_inicial_g": 373.17,
+      "observaciones": null,
+      "retenidos": [
+        {
+          "abertura_mm": 25.4,
+          "retenido_g": 130.04
+        },
+        {
+          "abertura_mm": 22.6,
+          "retenido_g": 53.25
+        },
+        {
+          "abertura_mm": 16,
+          "retenido_g": 39.86
+        },
+        {
+          "abertura_mm": 12.7,
+          "retenido_g": 91.4
+        },
+        {
+          "abertura_mm": 9.51,
+          "retenido_g": 27.2
+        },
+        {
+          "abertura_mm": 4.76,
+          "retenido_g": 42.11
+        },
+        {
+          "abertura_mm": 1.68,
+          "retenido_g": 9.83
+        },
+        {
+          "abertura_mm": 0.841,
+          "retenido_g": 1.76
+        },
+        {
+          "abertura_mm": 0.297,
+          "retenido_g": 1.61
+        },
+        {
+          "abertura_mm": 0.149,
+          "retenido_g": 0.82
+        },
+        {
+          "abertura_mm": 0.074,
+          "retenido_g": 2.76
+        },
+        {
+          "abertura_mm": 0.044,
+          "retenido_g": 2.2
+        }
+      ]
+    },
+    {
+      "id": "planilla-Filler 1-2026-10-27",
+      "molino": "Filler 1",
+      "fecha": "2026-10-27",
+      "muestra_inicial_g": 364.24,
+      "observaciones": null,
+      "retenidos": [
+        {
+          "abertura_mm": 25.4,
+          "retenido_g": 113.36
+        },
+        {
+          "abertura_mm": 22.6,
+          "retenido_g": 39.35
+        },
+        {
+          "abertura_mm": 16,
+          "retenido_g": 122.56
+        },
+        {
+          "abertura_mm": 12.7,
+          "retenido_g": 28.2
+        },
+        {
+          "abertura_mm": 9.51,
+          "retenido_g": 14.94
+        },
+        {
+          "abertura_mm": 4.76,
+          "retenido_g": 36.14
+        },
+        {
+          "abertura_mm": 1.68,
+          "retenido_g": 5.2
+        },
+        {
+          "abertura_mm": 0.841,
+          "retenido_g": 0.56
+        },
+        {
+          "abertura_mm": 0.297,
+          "retenido_g": 0.5
+        },
+        {
+          "abertura_mm": 0.149,
+          "retenido_g": 0.16
+        },
+        {
+          "abertura_mm": 0.074,
+          "retenido_g": 0.48
+        },
+        {
+          "abertura_mm": 0.044,
+          "retenido_g": null
+        }
+      ]
+    },
+    {
+      "id": "planilla-Filler 1-2026-11-06",
+      "molino": "Filler 1",
+      "fecha": "2026-11-06",
+      "muestra_inicial_g": 367.64,
+      "observaciones": null,
+      "retenidos": [
+        {
+          "abertura_mm": 25.4,
+          "retenido_g": 73.68
+        },
+        {
+          "abertura_mm": 22.6,
+          "retenido_g": 79.26
+        },
+        {
+          "abertura_mm": 16,
+          "retenido_g": 66.93
+        },
+        {
+          "abertura_mm": 12.7,
+          "retenido_g": 51.11
+        },
+        {
+          "abertura_mm": 9.51,
+          "retenido_g": 13.77
+        },
+        {
+          "abertura_mm": 4.76,
+          "retenido_g": 45.46
+        },
+        {
+          "abertura_mm": 1.68,
+          "retenido_g": null
+        },
+        {
+          "abertura_mm": 0.841,
+          "retenido_g": 23.82
+        },
+        {
+          "abertura_mm": 0.297,
+          "retenido_g": 3.87
+        },
+        {
+          "abertura_mm": 0.149,
+          "retenido_g": 1.35
+        },
+        {
+          "abertura_mm": 0.074,
+          "retenido_g": 1.42
+        },
+        {
+          "abertura_mm": 0.044,
+          "retenido_g": null
+        }
+      ]
+    },
+    {
+      "id": "planilla-Filler 1-2026-11-18",
+      "molino": "Filler 1",
+      "fecha": "2026-11-18",
+      "muestra_inicial_g": 367.33,
+      "observaciones": null,
+      "retenidos": [
+        {
+          "abertura_mm": 25.4,
+          "retenido_g": 46.67
+        },
+        {
+          "abertura_mm": 22.6,
+          "retenido_g": 20.26
+        },
+        {
+          "abertura_mm": 16,
+          "retenido_g": 89.73
+        },
+        {
+          "abertura_mm": 12.7,
+          "retenido_g": 50.42
+        },
+        {
+          "abertura_mm": 9.51,
+          "retenido_g": 59.43
+        },
+        {
+          "abertura_mm": 4.76,
+          "retenido_g": 66.63
+        },
+        {
+          "abertura_mm": 1.68,
+          "retenido_g": 26.59
+        },
+        {
+          "abertura_mm": 0.841,
+          "retenido_g": 2.11
+        },
+        {
+          "abertura_mm": 0.297,
+          "retenido_g": 1.19
+        },
+        {
+          "abertura_mm": 0.149,
+          "retenido_g": 0.49
+        },
+        {
+          "abertura_mm": 0.074,
+          "retenido_g": 0.57
+        },
+        {
+          "abertura_mm": 0.044,
+          "retenido_g": null
+        }
+      ]
+    },
+    {
+      "id": "planilla-Filler 1-2026-11-25",
+      "molino": "Filler 1",
+      "fecha": "2026-11-25",
+      "muestra_inicial_g": 377.45,
+      "observaciones": null,
+      "retenidos": [
+        {
+          "abertura_mm": 25.4,
+          "retenido_g": 170.16
+        },
+        {
+          "abertura_mm": 22.6,
+          "retenido_g": 45.49
+        },
+        {
+          "abertura_mm": 16,
+          "retenido_g": 29.66
+        },
+        {
+          "abertura_mm": 12.7,
+          "retenido_g": 35.9
+        },
+        {
+          "abertura_mm": 9.51,
+          "retenido_g": 4.76
+        },
+        {
+          "abertura_mm": 4.76,
+          "retenido_g": 29.52
+        },
+        {
+          "abertura_mm": 1.68,
+          "retenido_g": 32.56
+        },
+        {
+          "abertura_mm": 0.841,
+          "retenido_g": 8.7
+        },
+        {
+          "abertura_mm": 0.297,
+          "retenido_g": 7.77
+        },
+        {
+          "abertura_mm": 0.149,
+          "retenido_g": 2.2
+        },
+        {
+          "abertura_mm": 0.074,
+          "retenido_g": 1.87
+        },
+        {
+          "abertura_mm": 0.044,
+          "retenido_g": null
+        }
+      ]
+    },
+    {
+      "id": "planilla-Filler 2-2026-07-08",
+      "molino": "Filler 2",
+      "fecha": "2026-07-08",
+      "muestra_inicial_g": 205.97,
+      "observaciones": null,
+      "retenidos": [
+        {
+          "abertura_mm": 25.4,
+          "retenido_g": 47.08
+        },
+        {
+          "abertura_mm": 22.6,
+          "retenido_g": 22.1
+        },
+        {
+          "abertura_mm": 16,
+          "retenido_g": 35.93
+        },
+        {
+          "abertura_mm": 12.7,
+          "retenido_g": 12.88
+        },
+        {
+          "abertura_mm": 9.51,
+          "retenido_g": 27.45
+        },
+        {
+          "abertura_mm": 4.76,
+          "retenido_g": 47.01
+        },
+        {
+          "abertura_mm": 1.68,
+          "retenido_g": 7.78
+        },
+        {
+          "abertura_mm": 0.841,
+          "retenido_g": 0.29
+        },
+        {
+          "abertura_mm": 0.297,
+          "retenido_g": 0.39
+        },
+        {
+          "abertura_mm": 0.149,
+          "retenido_g": 0.33
+        },
+        {
+          "abertura_mm": 0.074,
+          "retenido_g": 0.48
+        },
+        {
+          "abertura_mm": 0.044,
+          "retenido_g": 0.33
+        }
+      ]
+    },
+    {
+      "id": "planilla-Filler 2-2026-07-10",
+      "molino": "Filler 2",
+      "fecha": "2026-07-10",
+      "muestra_inicial_g": 300.85,
+      "observaciones": null,
+      "retenidos": [
+        {
+          "abertura_mm": 25.4,
+          "retenido_g": 69.48
+        },
+        {
+          "abertura_mm": 22.6,
+          "retenido_g": 51.39
+        },
+        {
+          "abertura_mm": 16,
+          "retenido_g": 71.8
+        },
+        {
+          "abertura_mm": 12.7,
+          "retenido_g": 28.19
+        },
+        {
+          "abertura_mm": 9.51,
+          "retenido_g": 19.34
+        },
+        {
+          "abertura_mm": 4.76,
+          "retenido_g": 35.18
+        },
+        {
+          "abertura_mm": 1.68,
+          "retenido_g": 13.52
+        },
+        {
+          "abertura_mm": 0.841,
+          "retenido_g": 2.07
+        },
+        {
+          "abertura_mm": 0.297,
+          "retenido_g": 2.26
+        },
+        {
+          "abertura_mm": 0.149,
+          "retenido_g": 0.76
+        },
+        {
+          "abertura_mm": 0.074,
+          "retenido_g": 1.17
+        },
+        {
+          "abertura_mm": 0.044,
+          "retenido_g": 0.7
+        }
+      ]
+    },
+    {
+      "id": "planilla-Filler 2-2026-07-31",
+      "molino": "Filler 2",
+      "fecha": "2026-07-31",
+      "muestra_inicial_g": 350.74,
+      "observaciones": null,
+      "retenidos": [
+        {
+          "abertura_mm": 25.4,
+          "retenido_g": 169.59
+        },
+        {
+          "abertura_mm": 22.6,
+          "retenido_g": 20.97
+        },
+        {
+          "abertura_mm": 16,
+          "retenido_g": 33.45
+        },
+        {
+          "abertura_mm": 12.7,
+          "retenido_g": 22.51
+        },
+        {
+          "abertura_mm": 9.51,
+          "retenido_g": 11.39
+        },
+        {
+          "abertura_mm": 4.76,
+          "retenido_g": 36.63
+        },
+        {
+          "abertura_mm": 1.68,
+          "retenido_g": 45.56
+        },
+        {
+          "abertura_mm": 0.841,
+          "retenido_g": 2.52
+        },
+        {
+          "abertura_mm": 0.297,
+          "retenido_g": 1.62
+        },
+        {
+          "abertura_mm": 0.149,
+          "retenido_g": 0.5
+        },
+        {
+          "abertura_mm": 0.074,
+          "retenido_g": 0.57
+        },
+        {
+          "abertura_mm": 0.044,
+          "retenido_g": 0.37
+        }
+      ]
+    },
+    {
+      "id": "planilla-Filler 2-2026-08-07",
+      "molino": "Filler 2",
+      "fecha": "2026-08-07",
+      "muestra_inicial_g": 300.7,
+      "observaciones": null,
+      "retenidos": [
+        {
+          "abertura_mm": 25.4,
+          "retenido_g": 0
+        },
+        {
+          "abertura_mm": 22.6,
+          "retenido_g": 0
+        },
+        {
+          "abertura_mm": 16,
+          "retenido_g": 86.57
+        },
+        {
+          "abertura_mm": 12.7,
+          "retenido_g": 38.92
+        },
+        {
+          "abertura_mm": 9.51,
+          "retenido_g": 9.84
+        },
+        {
+          "abertura_mm": 4.76,
+          "retenido_g": 102.21
+        },
+        {
+          "abertura_mm": 1.68,
+          "retenido_g": 52.21
+        },
+        {
+          "abertura_mm": 0.841,
+          "retenido_g": 2.76
+        },
+        {
+          "abertura_mm": 0.297,
+          "retenido_g": 1.64
+        },
+        {
+          "abertura_mm": 0.149,
+          "retenido_g": 0.49
+        },
+        {
+          "abertura_mm": 0.074,
+          "retenido_g": 0.67
+        },
+        {
+          "abertura_mm": 0.044,
+          "retenido_g": 0.89
+        }
+      ]
+    },
+    {
+      "id": "planilla-Filler 2-2026-08-11",
+      "molino": "Filler 2",
+      "fecha": "2026-08-11",
+      "muestra_inicial_g": 385.73,
+      "observaciones": null,
+      "retenidos": [
+        {
+          "abertura_mm": 25.4,
+          "retenido_g": 144.93
+        },
+        {
+          "abertura_mm": 22.6,
+          "retenido_g": 41.13
+        },
+        {
+          "abertura_mm": 16,
+          "retenido_g": 46.44
+        },
+        {
+          "abertura_mm": 12.7,
+          "retenido_g": 36.61
+        },
+        {
+          "abertura_mm": 9.51,
+          "retenido_g": 29.94
+        },
+        {
+          "abertura_mm": 4.76,
+          "retenido_g": 62.55
+        },
+        {
+          "abertura_mm": 1.68,
+          "retenido_g": 21.1
+        },
+        {
+          "abertura_mm": 0.841,
+          "retenido_g": 0.45
+        },
+        {
+          "abertura_mm": 0.297,
+          "retenido_g": 0.21
+        },
+        {
+          "abertura_mm": 0.149,
+          "retenido_g": 0.12
+        },
+        {
+          "abertura_mm": 0.074,
+          "retenido_g": 0.28
+        },
+        {
+          "abertura_mm": 0.044,
+          "retenido_g": 0.46
+        }
+      ]
+    },
+    {
+      "id": "planilla-Filler 2-2026-08-21",
+      "molino": "Filler 2",
+      "fecha": "2026-08-21",
+      "muestra_inicial_g": 319.52,
+      "observaciones": null,
+      "retenidos": [
+        {
+          "abertura_mm": 25.4,
+          "retenido_g": 44.83
+        },
+        {
+          "abertura_mm": 22.6,
+          "retenido_g": 0
+        },
+        {
+          "abertura_mm": 16,
+          "retenido_g": 65.8
+        },
+        {
+          "abertura_mm": 12.7,
+          "retenido_g": 55.28
+        },
+        {
+          "abertura_mm": 9.51,
+          "retenido_g": 24.4
+        },
+        {
+          "abertura_mm": 4.76,
+          "retenido_g": 89.55
+        },
+        {
+          "abertura_mm": 1.68,
+          "retenido_g": 30.39
+        },
+        {
+          "abertura_mm": 0.841,
+          "retenido_g": 1.39
+        },
+        {
+          "abertura_mm": 0.297,
+          "retenido_g": 1.08
+        },
+        {
+          "abertura_mm": 0.149,
+          "retenido_g": 0.41
+        },
+        {
+          "abertura_mm": 0.074,
+          "retenido_g": 0.82
+        },
+        {
+          "abertura_mm": 0.044,
+          "retenido_g": 0.88
+        }
+      ]
+    },
+    {
+      "id": "planilla-Filler 2-2026-08-27",
+      "molino": "Filler 2",
+      "fecha": "2026-08-27",
+      "muestra_inicial_g": 361.59,
+      "observaciones": null,
+      "retenidos": [
+        {
+          "abertura_mm": 25.4,
+          "retenido_g": 88.65
+        },
+        {
+          "abertura_mm": 22.6,
+          "retenido_g": 16.51
+        },
+        {
+          "abertura_mm": 16,
+          "retenido_g": 95.55
+        },
+        {
+          "abertura_mm": 12.7,
+          "retenido_g": 72.3
+        },
+        {
+          "abertura_mm": 9.51,
+          "retenido_g": 15.84
+        },
+        {
+          "abertura_mm": 4.76,
+          "retenido_g": 59.62
+        },
+        {
+          "abertura_mm": 1.68,
+          "retenido_g": 7.8
+        },
+        {
+          "abertura_mm": 0.841,
+          "retenido_g": 0.79
+        },
+        {
+          "abertura_mm": 0.297,
+          "retenido_g": 0.68
+        },
+        {
+          "abertura_mm": 0.149,
+          "retenido_g": 0.27
+        },
+        {
+          "abertura_mm": 0.074,
+          "retenido_g": 0.44
+        },
+        {
+          "abertura_mm": 0.044,
+          "retenido_g": 0.18
+        }
+      ]
+    },
+    {
+      "id": "planilla-Filler 2-2026-09-03",
+      "molino": "Filler 2",
+      "fecha": "2026-09-03",
+      "muestra_inicial_g": 353.96,
+      "observaciones": null,
+      "retenidos": [
+        {
+          "abertura_mm": 25.4,
+          "retenido_g": 119.82
+        },
+        {
+          "abertura_mm": 22.6,
+          "retenido_g": 0
+        },
+        {
+          "abertura_mm": 16,
+          "retenido_g": 103.41
+        },
+        {
+          "abertura_mm": 12.7,
+          "retenido_g": 13.67
+        },
+        {
+          "abertura_mm": 9.51,
+          "retenido_g": 9.05
+        },
+        {
+          "abertura_mm": 4.76,
+          "retenido_g": 84.67
+        },
+        {
+          "abertura_mm": 1.68,
+          "retenido_g": 20.16
+        },
+        {
+          "abertura_mm": 0.841,
+          "retenido_g": 0.14
+        },
+        {
+          "abertura_mm": 0.297,
+          "retenido_g": 0.1
+        },
+        {
+          "abertura_mm": 0.149,
+          "retenido_g": 0.06
+        },
+        {
+          "abertura_mm": 0.074,
+          "retenido_g": 0.19
+        },
+        {
+          "abertura_mm": 0.044,
+          "retenido_g": 0.25
+        }
+      ]
+    },
+    {
+      "id": "planilla-Filler 2-2026-09-17",
+      "molino": "Filler 2",
+      "fecha": "2026-09-17",
+      "muestra_inicial_g": 361.97,
+      "observaciones": null,
+      "retenidos": [
+        {
+          "abertura_mm": 25.4,
+          "retenido_g": 52.2
+        },
+        {
+          "abertura_mm": 22.6,
+          "retenido_g": 17.14
+        },
+        {
+          "abertura_mm": 16,
+          "retenido_g": 88.39
+        },
+        {
+          "abertura_mm": 12.7,
+          "retenido_g": 35.98
+        },
+        {
+          "abertura_mm": 9.51,
+          "retenido_g": 9.62
+        },
+        {
+          "abertura_mm": 4.76,
+          "retenido_g": 35.42
+        },
+        {
+          "abertura_mm": 1.68,
+          "retenido_g": 63.83
+        },
+        {
+          "abertura_mm": 0.841,
+          "retenido_g": 16.47
+        },
+        {
+          "abertura_mm": 0.297,
+          "retenido_g": 14.62
+        },
+        {
+          "abertura_mm": 0.149,
+          "retenido_g": 4.17
+        },
+        {
+          "abertura_mm": 0.074,
+          "retenido_g": 5.7
+        },
+        {
+          "abertura_mm": 0.044,
+          "retenido_g": 5.52
+        }
+      ]
+    },
+    {
+      "id": "planilla-Filler 2-2026-09-23",
+      "molino": "Filler 2",
+      "fecha": "2026-09-23",
+      "muestra_inicial_g": 372.07,
+      "observaciones": null,
+      "retenidos": [
+        {
+          "abertura_mm": 25.4,
+          "retenido_g": 49.64
+        },
+        {
+          "abertura_mm": 22.6,
+          "retenido_g": 108.26
+        },
+        {
+          "abertura_mm": 16,
+          "retenido_g": 75.83
+        },
+        {
+          "abertura_mm": 12.7,
+          "retenido_g": 25.2
+        },
+        {
+          "abertura_mm": 9.51,
+          "retenido_g": 35.2
+        },
+        {
+          "abertura_mm": 4.76,
+          "retenido_g": 45
+        },
+        {
+          "abertura_mm": 1.68,
+          "retenido_g": 18.18
+        },
+        {
+          "abertura_mm": 0.841,
+          "retenido_g": 3.42
+        },
+        {
+          "abertura_mm": 0.297,
+          "retenido_g": 2.71
+        },
+        {
+          "abertura_mm": 0.149,
+          "retenido_g": 1.66
+        },
+        {
+          "abertura_mm": 0.074,
+          "retenido_g": 1.66
+        },
+        {
+          "abertura_mm": 0.044,
+          "retenido_g": 1.23
+        }
+      ]
+    },
+    {
+      "id": "planilla-Filler 2-2026-10-27",
+      "molino": "Filler 2",
+      "fecha": "2026-10-27",
+      "muestra_inicial_g": 363.1,
+      "observaciones": null,
+      "retenidos": [
+        {
+          "abertura_mm": 25.4,
+          "retenido_g": 31.37
+        },
+        {
+          "abertura_mm": 22.6,
+          "retenido_g": 0
+        },
+        {
+          "abertura_mm": 16,
+          "retenido_g": 88.14
+        },
+        {
+          "abertura_mm": 12.7,
+          "retenido_g": 67.47
+        },
+        {
+          "abertura_mm": 9.51,
+          "retenido_g": 54.24
+        },
+        {
+          "abertura_mm": 4.76,
+          "retenido_g": 73.27
+        },
+        {
+          "abertura_mm": 1.68,
+          "retenido_g": 37.99
+        },
+        {
+          "abertura_mm": 0.841,
+          "retenido_g": 2.29
+        },
+        {
+          "abertura_mm": 0.297,
+          "retenido_g": 1.5
+        },
+        {
+          "abertura_mm": 0.149,
+          "retenido_g": 0.86
+        },
+        {
+          "abertura_mm": 0.074,
+          "retenido_g": 1.23
+        },
+        {
+          "abertura_mm": 0.044,
+          "retenido_g": null
+        }
+      ]
+    },
+    {
+      "id": "planilla-Filler 2-2026-11-06",
+      "molino": "Filler 2",
+      "fecha": "2026-11-06",
+      "muestra_inicial_g": 363.8,
+      "observaciones": null,
+      "retenidos": [
+        {
+          "abertura_mm": 25.4,
+          "retenido_g": 80.2
+        },
+        {
+          "abertura_mm": 22.6,
+          "retenido_g": 0
+        },
+        {
+          "abertura_mm": 16,
+          "retenido_g": 76.3
+        },
+        {
+          "abertura_mm": 12.7,
+          "retenido_g": 81.01
+        },
+        {
+          "abertura_mm": 9.51,
+          "retenido_g": 16
+        },
+        {
+          "abertura_mm": 4.76,
+          "retenido_g": 77.79
+        },
+        {
+          "abertura_mm": 1.68,
+          "retenido_g": null
+        },
+        {
+          "abertura_mm": 0.841,
+          "retenido_g": 24.39
+        },
+        {
+          "abertura_mm": 0.297,
+          "retenido_g": 1.25
+        },
+        {
+          "abertura_mm": 0.149,
+          "retenido_g": 0.68
+        },
+        {
+          "abertura_mm": 0.074,
+          "retenido_g": 1.04
+        },
+        {
+          "abertura_mm": 0.044,
+          "retenido_g": null
+        }
+      ]
+    },
+    {
+      "id": "planilla-Filler 2-2026-11-17",
+      "molino": "Filler 2",
+      "fecha": "2026-11-17",
+      "muestra_inicial_g": 367.4,
+      "observaciones": null,
+      "retenidos": [
+        {
+          "abertura_mm": 25.4,
+          "retenido_g": 0
+        },
+        {
+          "abertura_mm": 22.6,
+          "retenido_g": 0
+        },
+        {
+          "abertura_mm": 16,
+          "retenido_g": 95.45
+        },
+        {
+          "abertura_mm": 12.7,
+          "retenido_g": 62.68
+        },
+        {
+          "abertura_mm": 9.51,
+          "retenido_g": 65.77
+        },
+        {
+          "abertura_mm": 4.76,
+          "retenido_g": 78.83
+        },
+        {
+          "abertura_mm": 1.68,
+          "retenido_g": 54.79
+        },
+        {
+          "abertura_mm": 0.841,
+          "retenido_g": 4.73
+        },
+        {
+          "abertura_mm": 0.297,
+          "retenido_g": 3.35
+        },
+        {
+          "abertura_mm": 0.149,
+          "retenido_g": 1.14
+        },
+        {
+          "abertura_mm": 0.074,
+          "retenido_g": 1.75
+        },
+        {
+          "abertura_mm": 0.044,
+          "retenido_g": null
+        }
+      ]
+    },
+    {
+      "id": "planilla-Filler 2-2026-11-25",
+      "molino": "Filler 2",
+      "fecha": "2026-11-25",
+      "muestra_inicial_g": 377.56,
+      "observaciones": null,
+      "retenidos": [
+        {
+          "abertura_mm": 25.4,
+          "retenido_g": 79.12
+        },
+        {
+          "abertura_mm": 22.6,
+          "retenido_g": 0
+        },
+        {
+          "abertura_mm": 16,
+          "retenido_g": 35.42
+        },
+        {
+          "abertura_mm": 12.7,
+          "retenido_g": 52.78
+        },
+        {
+          "abertura_mm": 9.51,
+          "retenido_g": 51.66
+        },
+        {
+          "abertura_mm": 4.76,
+          "retenido_g": 103.85
+        },
+        {
+          "abertura_mm": 1.68,
+          "retenido_g": 29.96
+        },
+        {
+          "abertura_mm": 0.841,
+          "retenido_g": 4.55
+        },
+        {
+          "abertura_mm": 0.297,
+          "retenido_g": 4.78
+        },
+        {
+          "abertura_mm": 0.149,
+          "retenido_g": 1.73
+        },
+        {
+          "abertura_mm": 0.074,
+          "retenido_g": 2.32
+        },
+        {
+          "abertura_mm": 0.044,
+          "retenido_g": null
+        }
+      ]
+    }
+  ],
+  "seisDeLaPlanilla": {
+    "Filler 1": {
+      "piedra": 69.25,
+      "binder": 7.84,
+      "arena": 22.91
+    },
+    "Filler 2": {
+      "piedra": 59.6,
+      "binder": 8,
+      "arena": 32.4
+    }
+  }
+}

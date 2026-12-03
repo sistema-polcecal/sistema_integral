@@ -164,6 +164,69 @@ export function ensayosDeLaGrilla(grilla: unknown[][], bloques: BloqueLeido[]): 
 }
 
 /**
+ * Los seis números que la planilla mostraba en su tablita `Tamaño aproximado`:
+ * piedra, binder y arena de cada molino. Es lo único que gerencia lee, y por eso
+ * es contra lo que se ata la cuenta del sistema: el esperado sale de las celdas
+ * y no de una cuenta nuestra, que sería circular.
+ *
+ * La tablita se encuentra **por su rótulo y en la columna que esté**, igual que
+ * todo lo demás de este archivo: se corre cada vez que la planilla crece, y una
+ * letra escrita acá sería el mismo defecto de siempre. Los renglones se
+ * reconocen por la primera palabra (`Piedra`, `Binder`, `Arena`) y no por el
+ * paréntesis que trae el rango, que alguien puede retocar.
+ *
+ * Que falte algo es un problema y no un cero: seis ceros se leerían como una
+ * planilla vacía.
+ */
+export function leerLosSeisDeLaPlanilla(
+  grilla: unknown[][]
+): Record<Molino, { piedra: number; binder: number; arena: number }> | { problema: string } {
+  const norm = (v: unknown) => String(v ?? "").trim().toLowerCase();
+
+  let filaRotulo = -1;
+  let columnaRotulo = -1;
+  grilla.some((fila, f) => {
+    const c = (fila ?? []).findIndex((v) => norm(v) === "tamaño aproximado");
+    if (c === -1) return false;
+    filaRotulo = f + 1;
+    columnaRotulo = c;
+    return true;
+  });
+  if (filaRotulo === -1) {
+    return { problema: "No encontré la tablita «Tamaño aproximado» en la planilla." };
+  }
+
+  const renglonDeMolinos = (grilla[filaRotulo - 1] as unknown[]) ?? [];
+  const resultado = {} as Record<Molino, { piedra: number; binder: number; arena: number }>;
+
+  for (const molino of MOLINOS) {
+    const columna = renglonDeMolinos.findIndex((v, c) => c > columnaRotulo && norm(v) === norm(molino));
+    if (columna === -1) {
+      return { problema: `La tablita «Tamaño aproximado» no trae la columna de ${molino}.` };
+    }
+
+    const valores: Partial<Record<"piedra" | "binder" | "arena", number>> = {};
+    // Unos pocos renglones debajo del rótulo: lo que hay más abajo ya no es la tablita.
+    for (let f = filaRotulo + 1; f <= filaRotulo + 6; f++) {
+      const palabra = norm(celda(grilla, f, columnaRotulo)).split(/[\s(]/)[0];
+      if (palabra !== "piedra" && palabra !== "binder" && palabra !== "arena") continue;
+      const n = numeroDeCelda(String(celda(grilla, f, columna) ?? "").replace("%", ""));
+      if (n === null) {
+        return { problema: `En la tablita, ${palabra} de ${molino} no es un número legible.` };
+      }
+      valores[palabra] = n;
+    }
+
+    if (valores.piedra === undefined || valores.binder === undefined || valores.arena === undefined) {
+      return { problema: `A la tablita le falta algún renglón de piedra, binder o arena (${molino}).` };
+    }
+    resultado[molino] = { piedra: valores.piedra, binder: valores.binder, arena: valores.arena };
+  }
+
+  return resultado;
+}
+
+/**
  * Las fechas que la planilla tiene y el sistema no, que son las que una
  * redibujada **borraría**. Es el freno: antes de pisar la planilla hay que
  * poder decir qué se perdería.

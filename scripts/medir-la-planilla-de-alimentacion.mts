@@ -51,8 +51,41 @@ const numero = (celda: unknown): number | null => {
   return Number.isFinite(n) ? n : null;
 };
 
-const filas = await leerValores(ID, `${HOJA}!A1:AP40`);
+// El rango es ancho a propósito: la tablita de los seis números vive a la
+// derecha de los dos bloques y se corre cada vez que alguien agrega un ensayo.
+const filas = await leerValores(ID, `${HOJA}!A1:BZ60`);
 const celda = (fila: number, col: number) => (filas[fila - 1] as unknown[] | undefined)?.[col];
+
+/**
+ * `--json`: lo que se congela como fixture. **No re-deriva nada**: el layout, los
+ * ensayos y los seis de la tablita salen de `lib/calidad/alimentacion/planilla`,
+ * que es donde se decide dónde está cada cosa. Dos derivaciones de «dónde están
+ * las fechas» son el defecto que este trabajo existe para matar.
+ */
+if (process.argv.includes("--json")) {
+  const { leerElLayout, ensayosDeLaGrilla, leerLosSeisDeLaPlanilla } = await import(
+    "../lib/calidad/alimentacion/planilla/leer.ts"
+  );
+  const layout = leerElLayout(filas);
+  if ("problema" in layout) {
+    console.error(layout.problema);
+    process.exit(1);
+  }
+  const seis = leerLosSeisDeLaPlanilla(filas);
+  if ("problema" in seis) {
+    console.error(seis.problema);
+    process.exit(1);
+  }
+  const hoy = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Argentina/Buenos_Aires" });
+  console.log(
+    JSON.stringify(
+      { leidoEl: hoy, ensayos: ensayosDeLaGrilla(filas, layout.bloques), seisDeLaPlanilla: seis },
+      null,
+      2
+    )
+  );
+  process.exit(0);
+}
 
 /** Los tres baldes, por índice en TAMICES. El pasante va con la arena. */
 const PIEDRA = [0, 1, 2, 3];
