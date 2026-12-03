@@ -7,6 +7,8 @@ import dynamic from "next/dynamic";
 import type { FilaSerieMensual } from "@/lib/cantera/informe";
 import { COLOR, mostrar, resolverCelda, type InformeCompleto, type Tabla } from "@/lib/cantera/informeTablas";
 import Select from "@/components/Select";
+import { graficosAPng } from "@/lib/cantera/graficosPng";
+import { GRAFICOS_DEL_INFORME } from "@/lib/cantera/informePeriodo";
 
 const esqueleto = () => <div className="h-full w-full animate-pulse rounded-lg bg-slate-100" />;
 const TendenciaToneladas = dynamic(() => import("./GraficosCantera").then((m) => m.TendenciaToneladas), { ssr: false, loading: esqueleto });
@@ -106,10 +108,52 @@ export default function InformeClient({
   const [d, setD] = useState(desde);
   const [h, setH] = useState(hasta);
   const [canteraGrafico, setCanteraGrafico] = useState("");
+  const [generandoDoc, setGenerandoDoc] = useState(false);
+  const [doc, setDoc] = useState<{ url: string; nombre: string; sobrescrito: boolean; desde: string; hasta: string } | null>(null);
+  const [errorDoc, setErrorDoc] = useState<string | null>(null);
 
   function generar() {
     if (!d || !h) return;
     router.push(`/cantera/informes?desde=${d}&hasta=${h}`);
+  }
+
+  /**
+   * Arma el informe como Google Doc. Los gráficos se dibujan acá, en el
+   * navegador, y viajan como PNG: el servidor no tiene tipografías para
+   * dibujarlos (ver `lib/cantera/graficosPng.ts`).
+   */
+  async function generarEnDocs() {
+    if (!informe || generandoDoc) return;
+    setGenerandoDoc(true);
+    setDoc(null);
+    setErrorDoc(null);
+    // La pestaña se abre ahora, mientras el clic todavía cuenta: si se abriera recién al
+    // terminar, el navegador la bloquearía por no venir de un gesto. Después se le pone el Doc.
+    const pestana = window.open("", "_blank");
+    if (pestana) pestana.document.title = "Generando informe…";
+    try {
+      const graficos = graficosAPng(informe.graficos.filter((g) => (GRAFICOS_DEL_INFORME as readonly string[]).includes(g.id)));
+      const res = await fetch("/api/cantera/informes/docs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ desde: informe.desde, hasta: informe.hasta, graficos }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error ?? `No se pudo generar el documento (${res.status})`);
+      setDoc({
+        url: json.url,
+        nombre: json.nombre,
+        sobrescrito: Boolean(json.sobrescrito),
+        desde: informe.desde,
+        hasta: informe.hasta,
+      });
+      if (pestana) pestana.location.href = json.url;
+    } catch (e) {
+      pestana?.close();
+      setErrorDoc(e instanceof Error ? e.message : "No se pudo generar el documento");
+    } finally {
+      setGenerandoDoc(false);
+    }
   }
 
   const serie = canteraGrafico ? (seriePorCantera[canteraGrafico] ?? []) : serieTodas;
@@ -148,7 +192,9 @@ export default function InformeClient({
       <section className="mt-8 card p-4">
         <h2 className="text-sm font-semibold text-slate-700">Generar informe por fecha</h2>
         <p className="mt-1 text-xs text-slate-500">
-          Arma las mismas tablas y gráficos de la hoja INFORME del Sheets, para el período que elijas. El Excel exportado trae los mismos.
+          Arma las mismas tablas y gráficos de la hoja INFORME del Sheets, para el período que elijas. «Generar en Google Docs» arma el
+          encabezado, las tablas y los gráficos en un documento con el formato del informe mensual; el texto lo escribís vos. Si ya había
+          uno de ese mes en la carpeta, le reemplaza el contenido.
         </p>
         <div className="mt-3 flex flex-wrap items-end gap-2">
           <label className="text-xs text-slate-600">
@@ -167,14 +213,26 @@ export default function InformeClient({
             Generar informe
           </button>
           {informe && (
-            <a
-              href={`/api/cantera/informes/export?desde=${informe.desde}&hasta=${informe.hasta}`}
-              className="rounded-lg border border-slate-300 px-4 py-2 text-sm"
+            <button
+              disabled={generandoDoc}
+              onClick={generarEnDocs}
+              className="rounded-lg border border-slate-300 px-4 py-2 text-sm disabled:opacity-50"
             >
-              Exportar a Excel
-            </a>
+              {generandoDoc ? "Generando documento…" : "Generar en Google Docs"}
+            </button>
           )}
         </div>
+        {/* El link es del período con el que se generó: si se genera otro informe, deja de mostrarse. */}
+        {doc && informe && doc.desde === informe.desde && doc.hasta === informe.hasta && (
+          <p className="mt-3 text-sm text-slate-700">
+            Documento listo (si no se abrió solo):{" "}
+            <a href={doc.url} target="_blank" rel="noopener noreferrer" className="font-medium text-emerald-700 underline">
+              abrir «{doc.nombre}» en Google Docs →
+            </a>
+            {doc.sobrescrito && <span className="text-slate-500"> · se actualizó el que ya estaba; lo anterior queda en el historial de versiones</span>}
+          </p>
+        )}
+        {errorDoc && <p className="mt-3 text-sm text-red-600">{errorDoc}</p>}
       </section>
 
       {informe && (
