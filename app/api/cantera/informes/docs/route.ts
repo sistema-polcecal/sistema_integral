@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { tieneAccesoCantera } from "@/lib/cantera/auth";
-import { traerDatosParaInforme } from "@/lib/cantera/consultas";
+import { traerDatosParaInforme, traerTablasDeAcarreo } from "@/lib/cantera/consultas";
 import { armarInforme } from "@/lib/cantera/informe";
 import { armarInformeCompleto } from "@/lib/cantera/informeTablas";
 import { armarDocxDelInforme } from "@/lib/cantera/informeDocx";
@@ -85,7 +85,7 @@ export async function POST(request: Request) {
   }
 
   const ahora = new Date();
-  const completo = armarInformeCompleto(informe, ahora);
+  const completo = { ...armarInformeCompleto(informe, ahora), acarreo: await traerTablasDeAcarreo(supabase, desde, hasta) };
   const vigencia = ahora.toLocaleDateString("es-AR", {
     timeZone: "America/Argentina/Buenos_Aires",
     day: "2-digit",

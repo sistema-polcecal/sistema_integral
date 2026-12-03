@@ -98,6 +98,10 @@ interface Diseno {
   margenTitulo: number;
   /** Tamaño de letra del encabezado de columnas, en puntos. */
   letraEncabezado: number;
+  /** Letra de los datos, en puntos: 10 salvo en las tablas anchas. */
+  letraDatos?: number;
+  /** Margen de las celdas del encabezado y los datos: 100 salvo en las tablas anchas. */
+  margenCelda?: number;
   /** Cómo se alinean las celdas de datos. */
   alineacion: "centrada" | "textoIzquierdaNumerosDerecha";
 }
@@ -132,6 +136,23 @@ const DISENO: Record<string, Diseno> = {
     ancho: 10395, sangria: -620, columnas: [1005, 1095, 1035, 990, 1125, 960, 990, 1095, 1005, 1095],
     alturaTitulo: 564, alturaEncabezado: 300, alturaFila: 300, alturaTotal: 300,
     margenTitulo: 40, letraEncabezado: 9, alineacion: "centrada",
+  },
+  // El acarreo no está en el informe hecho a mano: se dimensiona con el mismo criterio que las tablas 2 y 5.
+  "acarreo-origen": {
+    ancho: 9930, sangria: 0, columnas: [4630, 2800, 2500],
+    alturaTitulo: 500, alturaEncabezado: 530, alturaFila: 440, alturaTotal: 530,
+    margenTitulo: 100, letraEncabezado: 10, alineacion: "centrada",
+  },
+  "acarreo-material": {
+    ancho: 9930, sangria: 0, columnas: [4630, 2800, 2500],
+    alturaTitulo: 500, alturaEncabezado: 530, alturaFila: 440, alturaTotal: 530,
+    margenTitulo: 100, letraEncabezado: 10, alineacion: "centrada",
+  },
+  // Una columna por origen (hasta nueve): igual de ancha que la tabla 6, con letra y márgenes más chicos
+  "acarreo-matriz": {
+    ancho: 10395, sangria: -620, columnas: [1850],
+    alturaTitulo: 564, alturaEncabezado: 300, alturaFila: 360, alturaTotal: 360,
+    margenTitulo: 40, letraEncabezado: 9, letraDatos: 9, margenCelda: 60, alineacion: "centrada",
   },
 };
 
@@ -255,7 +276,7 @@ export function tablaDelDoc(tabla: Tabla, periodo: Periodo): Table {
     cantSplit: true,
     height: alturaMinima(d.alturaEncabezado),
     children: tabla.columnas.map((c, i) =>
-      celda({ texto: c.titulo, ancho: anchos[i], fondo: color, color: "FFFFFF", negrita: true, letra: d.letraEncabezado }),
+      celda({ texto: c.titulo, ancho: anchos[i], fondo: color, color: "FFFFFF", negrita: true, letra: d.letraEncabezado, margen: d.margenCelda }),
     ),
   });
 
@@ -290,7 +311,16 @@ export function tablaDelDoc(tabla: Tabla, periodo: Periodo): Table {
         const alineacion =
           d.alineacion === "centrada" ? AlignmentType.CENTER : i < 2 ? AlignmentType.LEFT : AlignmentType.RIGHT;
 
-        return celda({ texto: mostrar(v, f), ancho: anchos[i], fondo, color: colorTexto, negrita: enNegrita, letra: 10, alineacion });
+        return celda({
+          texto: mostrar(v, f),
+          ancho: anchos[i],
+          fondo,
+          color: colorTexto,
+          negrita: enNegrita,
+          letra: d.letraDatos ?? 10,
+          margen: d.margenCelda,
+          alineacion,
+        });
       }),
     });
   });
@@ -507,11 +537,22 @@ const saltoDeHoja = () =>
     children: [],
   });
 
-/** Una tabla seguida de un renglón vacío (Word pega dos tablas consecutivas en una). */
-const conAire = (t: Table): (Table | Paragraph)[] => [t, new Paragraph({ spacing: { after: 160 }, children: [] })];
+/** La advertencia sobre datos dudosos de una tabla, en chico y en cursiva, pegada debajo de ella. */
+const avisoDeTabla = (texto: string) =>
+  new Paragraph({
+    spacing: { before: 0, after: 160 },
+    children: [new TextRun({ text: `Aviso: ${texto}`, font: FUENTE, size: pt(9), italics: true, color: "888888" })],
+  });
+
+/** Una tabla, su aviso si lo tiene, y un renglón vacío (Word pega dos tablas consecutivas en una). */
+const conAire = (t: Table, aviso?: string): (Table | Paragraph)[] => [
+  t,
+  ...(aviso ? [avisoDeTabla(aviso)] : []),
+  new Paragraph({ spacing: { after: 160 }, children: [] }),
+];
 
 type Elemento =
-  | { tipo: "seccion"; texto: string; hojaNueva: boolean; lugarParaEscribir?: boolean }
+  | { tipo: "seccion"; texto: string; hojaNueva: boolean; lugarParaEscribir?: boolean; soloConAcarreo?: boolean }
   | { tipo: "subseccion"; texto: string; hojaNueva: boolean }
   | { tipo: "subseccionEscrita"; texto: string; hojaNueva: boolean }
   | { tipo: "tabla"; id: string; hojaNueva: boolean }
@@ -541,6 +582,10 @@ const ORDEN: Elemento[] = [
   { tipo: "grafico", id: "composicion", hojaNueva: true },
   { tipo: "tabla", id: "indicadores", hojaNueva: true },
   { tipo: "grafico", id: "usd-por-ton", hojaNueva: false },
+  { tipo: "seccion", texto: "Acarreo", hojaNueva: true, soloConAcarreo: true },
+  { tipo: "tabla", id: "acarreo-origen", hojaNueva: false },
+  { tipo: "tabla", id: "acarreo-material", hojaNueva: false },
+  { tipo: "tabla", id: "acarreo-matriz", hojaNueva: false },
   { tipo: "seccion", texto: "Conclusión", hojaNueva: true, lugarParaEscribir: true },
 ];
 
@@ -553,6 +598,9 @@ export async function armarDocxDelInforme(entrada: EntradaDelDocx): Promise<Buff
     // Una hoja nueva no se pide en el primer elemento del documento: dejaría una hoja en blanco.
     const salto = el.hojaNueva && hijos.length > 0;
 
+    // Sin las tablas de acarreo no hay sección: un título solo, sin nada abajo, parecería un acarreo vacío.
+    if (el.tipo === "seccion" && el.soloConAcarreo && !completo.acarreo) continue;
+
     if (el.tipo === "seccion") {
       hijos.push(seccion(el.texto, salto));
       // El renglón libre para escribir, donde el modelo lleva el párrafo
@@ -562,10 +610,11 @@ export async function armarDocxDelInforme(entrada: EntradaDelDocx): Promise<Buff
     } else if (el.tipo === "subseccionEscrita") {
       hijos.push(subseccionEscrita(el.texto, salto));
     } else if (el.tipo === "tabla") {
-      const t = completo.tablas.find((x) => x.id === el.id);
+      const t = [...completo.tablas, ...(completo.acarreo ?? [])].find((x) => x.id === el.id);
       if (!t) continue;
       if (salto) hijos.push(saltoDeHoja());
-      hijos.push(...conAire(tablaDelDoc(t, periodo)));
+      // Sólo las advertencias sobre datos dudosos viajan al Doc; las aclaraciones (`nota`) quedan en pantalla.
+      hijos.push(...conAire(tablaDelDoc(t, periodo), t.filas.length > 0 ? t.aviso : undefined));
     } else {
       const png = graficos[el.id];
       if (!png) continue;

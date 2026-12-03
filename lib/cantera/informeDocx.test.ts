@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import JSZip from "jszip";
 import { armarInforme, type BochonParaInforme, type VoladuraParaInforme } from "./informe";
 import { armarInformeCompleto } from "./informeTablas";
+import { armarTablasDeAcarreo } from "./informeAcarreo";
 import { armarDocxDelInforme } from "./informeDocx";
 import { LOGO_BASE64 } from "./logoInforme";
 
@@ -24,7 +25,7 @@ const PNG = Buffer.from(
 );
 const IDS_DE_GRAFICOS = ["ton-por-metro", "toneladas", "costo-total", "composicion", "usd-por-ton"];
 
-async function armar(opciones: { graficos?: string[]; conDatos?: boolean } = {}) {
+async function armar(opciones: { graficos?: string[]; conDatos?: boolean; acarreo?: boolean } = {}) {
   const informe = armarInforme(
     "2026-10-01", "2026-10-31",
     opciones.conDatos === false
@@ -32,7 +33,24 @@ async function armar(opciones: { graficos?: string[]; conDatos?: boolean } = {})
       : [voladura({ codigo: "V20D126", cantera: "D1" }), voladura({ codigo: "V05C126", cantera: "C1", toneladas: 416 })],
     opciones.conDatos === false ? [] : [bochon]
   );
-  const completo = armarInformeCompleto(informe, new Date("2026-11-11T15:00:00Z"));
+  const base = armarInformeCompleto(informe, new Date("2026-11-11T15:00:00Z"));
+  const completo = opciones.acarreo
+    ? {
+        ...base,
+        acarreo: armarTablasDeAcarreo(
+          [
+            { fecha: "2026-10-10", tipo: "dolomita_d1", origen: "D1", toneladas: 8342.2 },
+            { fecha: "2026-10-11", tipo: "caliza", origen: "L NEGRA", toneladas: 1213.5 },
+            { fecha: "2026-10-12", tipo: "dolomita_d1", origen: null, toneladas: 18.2 },
+            { fecha: "2026-10-13", tipo: null, origen: "C3", toneladas: 8.3 },
+          ],
+          [{ fecha: "2026-10-14", tipo: "pezucchi", cantidad: 63.66 }],
+          "2026-10-01",
+          "2026-10-31",
+          "mes"
+        ),
+      }
+    : base;
   // Cada gráfico con bytes propios: el .docx guarda una sola copia de las imágenes idénticas.
   const graficos = Object.fromEntries((opciones.graficos ?? IDS_DE_GRAFICOS).map((id) => [id, Buffer.concat([PNG, Buffer.from(id)])]));
   const buffer = await armarDocxDelInforme({ completo, graficos, vigencia: "11/11/2026" });
@@ -200,5 +218,42 @@ describe("armarDocxDelInforme", () => {
   it("un período sin datos no se cae: las tablas dicen que no hay nada", async () => {
     const { cuerpo } = await armar({ conDatos: false, graficos: [] });
     expect(soloTexto(cuerpo)).toContain("Sin datos en el período seleccionado.");
+  });
+
+  describe("con el acarreo", () => {
+    it("agrega la sección «Acarreo» con las tablas 7, 8 y 9, antes de la conclusión", async () => {
+      const { cuerpo } = await armar({ acarreo: true });
+      const t = soloTexto(cuerpo);
+      for (const n of [7, 8, 9]) expect(t, `Tabla ${n}`).toContain(`Tabla ${n}.`);
+      expect(t.indexOf("Tabla 6.")).toBeLessThan(t.indexOf("Tabla 7."));
+      expect(t.indexOf("Tabla 9.")).toBeLessThan(t.lastIndexOf("Conclusión"));
+      const titulos = [...cuerpo.matchAll(/<w:p>(?:(?!<\/w:p>)[\s\S])*?<w:numPr>(?:(?!<\/w:p>)[\s\S])*?<\/w:p>/g)].map((m) => soloTexto(m[0]).trim());
+      expect(titulos).toEqual([
+        "Introducción", "Resumen ejecutivo (KPIs Gerenciales)", "Detalles de operaciones", "Perforaciones", "Voladuras",
+        "Resumen de costos por cantera.", "Acarreo", "Conclusión",
+      ]);
+    });
+
+    it("las cifras de acarreo están en las tablas", async () => {
+      const t = soloTexto((await armar({ acarreo: true })).cuerpo);
+      expect(t).toContain("8.342,2"); // D1
+      expect(t).toContain("63,7"); // Pezucchi cargado a mano
+      expect(t).toContain("Loma Negra");
+      expect(t).toContain("Caliza de Loma Negra");
+    });
+
+    it("sólo las advertencias de datos dudosos viajan al Doc; las aclaraciones no", async () => {
+      const t = soloTexto((await armar({ acarreo: true })).cuerpo);
+      expect(t).toContain("18,2 t de pesadas no tienen origen cargado"); // advertencia
+      expect(t).toContain("8,3 t de pesadas no tienen tipo de material cargado"); // advertencia
+      expect(t).not.toContain("Pezucchi incluye"); // aclaración: queda en pantalla
+      expect(t).not.toContain("Pavone y Serjen van juntos");
+    });
+
+    it("sin las tablas de acarreo no hay sección ni título suelto", async () => {
+      const t = soloTexto((await armar()).cuerpo);
+      expect(t).not.toContain("Acarreo");
+      expect(t).not.toContain("Tabla 7.");
+    });
   });
 });

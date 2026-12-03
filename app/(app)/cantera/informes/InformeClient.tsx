@@ -85,6 +85,7 @@ function TablaDelInforme({ tabla }: { tabla: Tabla }) {
         </div>
       )}
       {tabla.nota && tabla.filas.length > 0 && <p className="px-3 py-2 text-xs italic text-slate-500">{tabla.nota}</p>}
+      {tabla.aviso && tabla.filas.length > 0 && <p className="px-3 py-2 text-xs font-medium text-amber-700">⚠ {tabla.aviso}</p>}
     </section>
   );
 }
@@ -247,7 +248,7 @@ export default function InformeClient({
 
           <div className="p-4">
             {/* ── Las siete tablas, en el orden de la planilla ── */}
-            {informe.tablas.map((t) => <TablaDelInforme key={t.id} tabla={t} />)}
+            {[...informe.tablas, ...(informe.acarreo ?? [])].map((t) => <TablaDelInforme key={t.id} tabla={t} />)}
 
             {/* ── Los seis gráficos, debajo de las tablas, de a dos ── */}
             {informe.graficos.some((g) => g.datos.filas.length > 0) && (
