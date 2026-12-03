@@ -250,6 +250,33 @@ Vercel no se puede comprobar leyéndola —las variables del proyecto son
 *sensitive* y `vercel env pull` las devuelve vacías—. Sin ella la recepción se
 cierra igual —la orden se crea— pero queda con `sheets_pendiente`.
 
+### Y desde el 03/12, una recepción abierta se puede cancelar
+
+El camión que se fue sin descargar, o el que se cargó por error. Es un `DELETE`
+de verdad sobre `despacho_recepciones`, no un estado.
+
+Tres cosas que no se deducen del código:
+
+- **La línea es la orden de Odoo, y no el pesaje** (`sePuedeCancelarLaRecepcion`).
+  Mientras está abierta, la recepción no existe en ningún otro lado: no hay
+  orden, ni remito, ni fila en la planilla, ni movimiento en el libro de
+  carbonilla, así que borrarla no deja nada huérfano. Una **cerrada** se niega
+  con un 409 porque arrastra las cuatro cosas y borrar la fila no deshace
+  ninguna — las deja sin el único registro que las ataba. **Eso ya pasó el
+  01/12/2026** y costó una tarde de rastrear ids huérfanos en una planilla de
+  producción. Son dos candados: además la foreign key de `calidad_movimientos`
+  haría fallar el borrado.
+- **Se mira `odoo_purchase_order_id` y nunca el nombre.** El `P#####` llega
+  recién al confirmar, así que una orden creada cuya confirmación falló tiene id
+  y no tiene nombre — y existe lo mismo.
+- **Se audita con `borrar` y el registro va antes del borrado**: si no entra, no
+  se borra. Acá eso pesa más que en otros circuitos porque **el pesaje no está
+  en ningún otro lugar** —ni Odoo ni la planilla guardan el bruto y la tara—,
+  así que los dos van en el `contexto` y esa fila de auditoría pasa a ser lo
+  único que queda de lo que pesó ese camión. El motivo es **opcional**:
+  `borrar` no está en `EXIGEN_MOTIVO` —que son sólo `denegar` y `ajustar`— y con
+  un camión esperando, una pantalla que obliga a escribir es una que se esquiva.
+
 ### Y desde el 01/12, el papel se baja desde la balanza
 
 Dos botones —`Ver orden` y `Descargar`— en la fila de una recepción **ya

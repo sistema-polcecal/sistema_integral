@@ -171,6 +171,30 @@ export default function RecepcionesClient({
     }
   }
 
+  /**
+   * Cancelar una recepción abierta: el camión que se fue sin descargar.
+   *
+   * Pide confirmación nombrando al proveedor y el peso, porque es lo único que
+   * se pierde — ni Odoo ni la planilla guardan el bruto y la tara, así que
+   * después de esto ese pesaje sólo queda en la auditoría.
+   */
+  async function cancelar(id: string, proveedor: string, bruto: number | null) {
+    const pesaje = bruto === null ? "sin pesar todavía" : `con ${bruto} kg de bruto`;
+    if (!confirm(`¿Cancelar la recepción de ${proveedor}, ${pesaje}? No se puede deshacer.`)) return;
+
+    setOcupado(id);
+    setError("");
+    setAvisos([]);
+    const res = await fetch(`/api/despacho/recepciones/${id}`, { method: "DELETE" });
+    const json = await res.json().catch(() => ({}));
+    setOcupado(null);
+    if (!res.ok) {
+      setError(json.error ?? "No se pudo cancelar la recepción.");
+      return;
+    }
+    router.refresh();
+  }
+
   async function cerrar(id: string) {
     setOcupado(id);
     const json = await llamar(`/api/despacho/recepciones/${id}`, "PATCH", { accion: "cerrar" });
@@ -424,22 +448,43 @@ export default function RecepcionesClient({
                     </div>
                   )}
 
+                  {/*
+                    * Los dos botones de una recepción abierta, juntos: el del
+                    * próximo paso y el de cancelar. Van en su propio contenedor
+                    * porque la fila es `justify-between` y sueltos se irían uno
+                    * a cada punta, con «Cancelar» pegado al borde.
+                    *
+                    * Cancelar existe sólo mientras `paso` no es null, que es lo
+                    * mismo que decir que todavía no tiene orden en Odoo. Una
+                    * cerrada arrastra orden, remito, fila de planilla y
+                    * movimiento de stock, y la ruta la rechaza con un 409
+                    * aunque alguien llegue por otro lado.
+                    */}
                   {puedeEditar && paso && (
-                    <button
-                      onClick={() =>
-                        paso === "lista"
-                          ? cerrar(recepcion.id)
-                          : (setPesando({
-                              id: recepcion.id,
-                              campo: paso === "esperando_bruto" ? "peso_bruto_kg" : "peso_tara_kg",
-                            }),
-                            setPeso(""))
-                      }
-                      disabled={ocupado === recepcion.id}
-                      className="rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-semibold text-white hover:bg-[var(--primary-dark)] disabled:opacity-50"
-                    >
-                      {ocupado === recepcion.id ? "Guardando…" : ETIQUETA_DEL_BOTON[paso]}
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        onClick={() =>
+                          paso === "lista"
+                            ? cerrar(recepcion.id)
+                            : (setPesando({
+                                id: recepcion.id,
+                                campo: paso === "esperando_bruto" ? "peso_bruto_kg" : "peso_tara_kg",
+                              }),
+                              setPeso(""))
+                        }
+                        disabled={ocupado === recepcion.id}
+                        className="rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-semibold text-white hover:bg-[var(--primary-dark)] disabled:opacity-50"
+                      >
+                        {ocupado === recepcion.id ? "Guardando…" : ETIQUETA_DEL_BOTON[paso]}
+                      </button>
+                      <button
+                        onClick={() => cancelar(recepcion.id, proveedor, recepcion.peso_bruto_kg)}
+                        disabled={ocupado === recepcion.id}
+                        className="btn-secondary"
+                      >
+                        Cancelar
+                      </button>
+                    </div>
                   )}
                 </div>
 
