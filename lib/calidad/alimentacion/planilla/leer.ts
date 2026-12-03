@@ -16,7 +16,7 @@
  * (gramos, después porcentaje) y un resumen a la derecha de la última.
  *
  * **Las filas van en base 1 y las columnas en base 0**, que es lo que esperan
- * `escribirBloque()` y `letraDeColumna()`. No es un detalle: `letraDeColumna`
+ * `escribirBloque` y `letraDeColumna`. No es un detalle: `letraDeColumna`
  * es 0-based y el 21/10/2026 un script le pasó un `6` creyendo que era la F,
  * escribió en la G y dejó seis OT diciendo «EQUIPO: Planta filler 1». La grilla
  * en sí es un arreglo común, así que la fila `n` está en `grilla[n - 1]`.
