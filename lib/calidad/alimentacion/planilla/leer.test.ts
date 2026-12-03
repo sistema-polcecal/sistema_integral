@@ -58,7 +58,20 @@ describe("leerElLayout", () => {
     const r = leerElLayout(g);
     if ("problema" in r) throw new Error(r.problema);
     expect(r.bloques[0].fechas).toHaveLength(1);
-    expect(r.bloques[0].columnaResumen).toBe(3);
+    // El resumen se encuentra por su encabezado, no por donde cortó el renglón de fechas.
+    expect(r.bloques[0].columnaResumen).toBe(5);
+  });
+
+  it("el resumen se encuentra aunque haya columnas en blanco entre la última fecha y él", () => {
+    // Es como lo deja el dibujante: la última fecha ocupa las columnas 1 y 2 y el resumen empieza en la 5.
+    const g = grilla();
+    g[3] = ["Fecha:", "8/7/2026", "", "", "", "Promedio"];
+    g[5] = ["Tamiz", "Retenido (g)", "Retenido (%)", "", "", "Malla (mm)", "Retenido (%)", "Retenido (%)"];
+    const r = leerElLayout(g);
+    if ("problema" in r) throw new Error(r.problema);
+    expect(r.bloques[0].fechas).toHaveLength(1);
+    expect(r.bloques[0].columnaResumen).toBe(5);
+    expect(r.bloques[0].anchoResumen).toBe(3);
   });
 
   it("un hueco en el medio del renglón de fechas es un problema, no un bloque truncado", () => {

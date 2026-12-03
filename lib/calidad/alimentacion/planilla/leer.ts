@@ -39,7 +39,10 @@ export interface BloqueLeido {
   filaPrimerTamiz: number;
   /** Cada fecha con la columna de sus gramos (base 0); el porcentaje va en la siguiente. */
   fechas: { iso: string; columna: number }[];
-  /** La primera columna después de la última fecha, en base 0: donde arranca el resumen. */
+  /**
+   * La columna donde arranca el resumen, en base 0: la del encabezado `Malla`.
+   * Puede haber columnas en blanco entre la última fecha y ella.
+   */
   columnaResumen: number;
   /**
    * Cuántas columnas tiene el resumen, contadas desde `columnaResumen` mientras
@@ -163,24 +166,40 @@ export function leerElLayout(
     }
 
     const filaPrimerTamiz = filaFecha + FILAS_ENTRE_FECHA_Y_TAMIZ;
-    // El renglón de encabezados está justo encima del primer tamiz.
-    let anchoResumen = 0;
-    while (hayAlgo(celda(grilla, filaPrimerTamiz - 1, columna + anchoResumen))) anchoResumen++;
-    if (anchoResumen === 0) {
+
+    // El resumen no arranca necesariamente pegado a la última fecha: lo que el
+    // sistema dibuja deja un par de columnas en blanco antes. Se lo busca por su
+    // rótulo —`Malla (mm)`, en el renglón de encabezados que está justo encima
+    // del primer tamiz— a partir de donde terminan las fechas, y ahí arranca.
+    // Es el mismo criterio de todo este archivo (encontrar por rótulo y no por
+    // posición) y obliga a que lo que dibujar escribe se pueda leer: ver
+    // `ida-y-vuelta.test.ts`.
+    const encabezados = (grilla[filaPrimerTamiz - 2] as unknown[] | undefined) ?? [];
+    let columnaResumen = -1;
+    for (let c = columna; c < encabezados.length; c++) {
+      if (String(encabezados[c] ?? "").trim().toLowerCase().startsWith("malla")) {
+        columnaResumen = c;
+        break;
+      }
+    }
+    if (columnaResumen === -1) {
       return {
         problema:
-          `En el bloque de ${molino} no encontré los encabezados del resumen en la columna ${letraDeColumna(columna)}. ` +
-          `Sin ellos no se sabe hasta dónde llegan las celdas viejas, y redibujar dejaría restos. ` +
-          `Si la planilla se está recalculando, volvé a intentar; si no, alguien tiene que revisarla.`,
+          `En el bloque de ${molino} no encontré el encabezado del resumen (Malla) a la derecha de las fechas, ` +
+          `desde la columna ${letraDeColumna(columna)}. Sin él no se sabe hasta dónde llegan las celdas viejas, ` +
+          `y redibujar dejaría restos. Si la planilla se está recalculando, volvé a intentar; ` +
+          `si no, alguien tiene que revisarla.`,
       };
     }
+    let anchoResumen = 0;
+    while (hayAlgo(encabezados[columnaResumen + anchoResumen])) anchoResumen++;
 
     bloques.push({
       molino,
       filaFecha,
       filaPrimerTamiz,
       fechas,
-      columnaResumen: columna,
+      columnaResumen,
       anchoResumen,
     });
   }
