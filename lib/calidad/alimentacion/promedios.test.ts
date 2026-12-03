@@ -43,8 +43,8 @@ describe("los dos promedios", () => {
     retenidos: TAMICES.map((t) => ({ abertura_mm: t.abertura_mm, retenido_g: t.abertura_mm in gramos ? gramos[t.abertura_mm] : 0,
     })),
   });
-  const en = (p: { abertura_mm: number; porcentaje: number }[], mm: number) =>
-    p.find((x) => x.abertura_mm === mm)!.porcentaje;
+  const en = (p: { abertura_mm: number; porcentaje: number | null }[], mm: number) =>
+    p.find((x) => x.abertura_mm === mm)!.porcentaje as number;
 
   it("el simple promedia el porcentaje de cada fecha, y un tamiz sin pesar no cuenta como cero", () => {
     // A: 100 g de muestra. B: 200 g, y no se pesó el 7/8".
@@ -81,9 +81,24 @@ describe("los dos promedios", () => {
     expect(en(promedioPonderado([a, b, c]), 25.4)).toBeCloseTo(30, 9); // 150/500
   });
 
+  it("un tamiz que ninguna fecha pesó da null en los dos promedios, y un cero pesado da cero", () => {
+    // `0` afirmaría una medición que nadie hizo: es el mismo «no se pesó» contra
+    // «pesó cero» del ensayo, un nivel más arriba.
+    const a = ensayo(100, { 25.4: 10, 22.6: null, 16: 0 });
+    const b = ensayo(200, { 25.4: 30, 22.6: null, 16: 0 });
+    for (const r of [promedioSimple([a, b]), promedioPonderado([a, b])]) {
+      expect(r.find((x) => x.abertura_mm === 22.6)!.porcentaje).toBeNull();
+      expect(r.find((x) => x.abertura_mm === 16)!.porcentaje).toBe(0);
+      expect(r.find((x) => x.abertura_mm === 25.4)!.porcentaje).not.toBeNull();
+    }
+    // Sin ensayos no se pesó nada en ningún tamiz.
+    expect(promedioSimple([]).every((x) => x.porcentaje === null)).toBe(true);
+    expect(promedioPonderado([]).every((x) => x.porcentaje === null)).toBe(true);
+  });
+
   it("los dos promedios no son el mismo número", () => {
-    expect(promedioSimple(de("Filler 1"))[0].porcentaje).not.toBeCloseTo(
-      promedioPonderado(de("Filler 1"))[0].porcentaje,
+    expect(promedioSimple(de("Filler 1"))[0].porcentaje as number).not.toBeCloseTo(
+      promedioPonderado(de("Filler 1"))[0].porcentaje as number,
       6
     );
   });

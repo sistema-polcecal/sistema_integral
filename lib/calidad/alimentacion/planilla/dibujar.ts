@@ -30,7 +30,7 @@ import { TAMICES } from "../tamices";
 import { losSeis, promedioPonderado, promedioSimple } from "../promedios";
 import { repartoDe } from "../reparto";
 import type { Ensayo, Molino } from "../tipos";
-import type { BloqueLeido } from "./leer";
+import type { BloqueLeido, TablitaLeida } from "./leer";
 
 export interface Rectangulo {
   /** En base 0. */
@@ -58,9 +58,6 @@ const ROTULOS = {
 /** El par en blanco que separa el cuerpo de un bloque de su resumen. */
 const COLUMNAS_DE_SEPARACION = 2;
 
-/** Malla, promedio simple y promedio ponderado. */
-const ANCHO_DEL_RESUMEN = 3;
-
 /** Cuánto después del resumen arranca la tablita, que es donde ya está en la planilla. */
 const COLUMNAS_HASTA_LA_TABLITA = 6;
 
@@ -83,9 +80,15 @@ const enBlanco = (n: number): string[] => Array.from({ length: n }, () => "");
  * bloque se achicó (un ensayo borrado), el resumen viejo quedaba a la derecha de
  * donde cae el nuevo y sus celdas sobrevivirían junto a las nuevas sin que nada
  * dijera cuáles son de cuándo. Por eso el resumen se rellena con vacíos hasta el
- * borde que tenía.
+ * borde que tenía —el ancho viejo lo trae `bloques` (`anchoResumen`, leído del
+ * encabezado)—. `tablitaVieja` es lo mismo para la tablita de los seis números:
+ * donde estaba y no queda cubierta, se blanquea.
  */
-export function dibujarLaPlanilla(ensayos: Ensayo[], bloques: BloqueLeido[]): Rectangulo[] {
+export function dibujarLaPlanilla(
+  ensayos: Ensayo[],
+  bloques: BloqueLeido[],
+  tablitaVieja: TablitaLeida | null = null
+): Rectangulo[] {
   const porMolino = MOLINOS.map((molino) => ({
     molino,
     bloque: bloques.find((b) => b.molino === molino),
@@ -131,20 +134,26 @@ export function dibujarLaPlanilla(ensayos: Ensayo[], bloques: BloqueLeido[]): Re
     // Resumen, rellenado hasta el borde del que había si el bloque se achicó.
     const simple = promedioSimple(delMolino);
     const ponderado = promedioPonderado(delMolino);
-    const bordeViejo = bloque!.columnaResumen + ANCHO_DEL_RESUMEN - 1;
-    const relleno = Math.max(0, bordeViejo - (columnaResumen + ANCHO_DEL_RESUMEN - 1));
-    const conRelleno = (fila: (string | number)[]) => [...fila, ...enBlanco(relleno)];
+    const resumen: (string | number)[][] = [
+      ["", "Promedio", "Promedio"],
+      ["", "Simple", "Ponderado"],
+      ["Malla (mm)", "Retenido (%)", "Retenido (%)"],
+      // Un tamiz que ningún ensayo pesó va vacío y no cero: el cero afirmaría una medición.
+      ...TAMICES.map((t, k): (string | number)[] => [
+        t.abertura_mm,
+        simple[k].porcentaje === null ? "" : fraccion(simple[k].porcentaje),
+        ponderado[k].porcentaje === null ? "" : fraccion(ponderado[k].porcentaje),
+      ]),
+    ];
+    // El ancho nuevo es el de lo que se escribe; el viejo, el que se leyó. Nada
+    // de la geometría de la planilla está escrito acá.
+    const anchoNuevo = resumen[0].length;
+    const bordeViejo = bloque!.columnaResumen + bloque!.anchoResumen - 1;
+    const relleno = Math.max(0, bordeViejo - (columnaResumen + anchoNuevo - 1));
     rectangulos.push({
       columnaInicial: columnaResumen,
       filaInicial: filaFecha,
-      filas: [
-        conRelleno(["", "Promedio", "Promedio"]),
-        conRelleno(["", "Simple", "Ponderado"]),
-        conRelleno(["Malla (mm)", "Retenido (%)", "Retenido (%)"]),
-        ...TAMICES.map((t, k) =>
-          conRelleno([t.abertura_mm, fraccion(simple[k].porcentaje), fraccion(ponderado[k].porcentaje)])
-        ),
-      ],
+      filas: resumen.map((fila) => [...fila, ...enBlanco(relleno)]),
     });
   }
 
@@ -167,6 +176,34 @@ export function dibujarLaPlanilla(ensayos: Ensayo[], bloques: BloqueLeido[]): Re
       ]),
     ],
   });
+
+  // La tablita de antes, si quedó en otro lado, se blanquea. Cada ensayo nuevo
+  // la empuja dos columnas a la derecha y la copia vieja sobreviviría a la
+  // izquierda: `leerLosSeisDeLaPlanilla` la encuentra por su rótulo en la columna
+  // que sea, así que podría leer los seis números de antes y no los nuevos. Sólo
+  // se blanquea lo que ningún otro rectángulo cubre: pisar con vacíos una celda
+  // que otro escribe depende del orden en que se escriban, y eso no se declara.
+  if (tablitaVieja !== null) {
+    const cubierta = (fila: number, columna: number) =>
+      rectangulos.some(
+        (r) =>
+          fila >= r.filaInicial &&
+          fila < r.filaInicial + r.filas.length &&
+          columna >= r.columnaInicial &&
+          columna < r.columnaInicial + r.filas[0].length
+      );
+    for (let fila = tablitaVieja.fila; fila < tablitaVieja.fila + tablitaVieja.alto; fila++) {
+      let tramo: number | null = null;
+      for (let columna = tablitaVieja.columna; columna <= tablitaVieja.columna + tablitaVieja.ancho; columna++) {
+        const libre = columna < tablitaVieja.columna + tablitaVieja.ancho && !cubierta(fila, columna);
+        if (libre && tramo === null) tramo = columna;
+        if (!libre && tramo !== null) {
+          rectangulos.push({ columnaInicial: tramo, filaInicial: fila, filas: [enBlanco(columna - tramo)] });
+          tramo = null;
+        }
+      }
+    }
+  }
 
   return rectangulos;
 }
