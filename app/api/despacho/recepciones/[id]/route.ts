@@ -14,7 +14,7 @@ import { espejarRecepcion } from "@/lib/despacho/espejoRecepcion";
 import type { Recepcion } from "@/lib/despacho/types";
 
 const COLUMNAS =
-  "id, fecha, empresa_id, proveedor_id, odoo_product_id, odoo_product_nombre, peso_bruto_kg, peso_tara_kg, lugar_descarga, notas, odoo_purchase_order_id, odoo_purchase_name, odoo_picking_id, odoo_error, odoo_error_en, sheets_fila, sheets_pendiente, sheets_pendiente_en, cargado_por, cargado_en, actualizado_por, actualizado_en";
+  "id, fecha, empresa_id, proveedor_id, odoo_product_id, odoo_product_nombre, peso_bruto_kg, peso_tara_kg, lugar_descarga, notas, odoo_purchase_order_id, odoo_purchase_name, odoo_picking_id, odoo_error, odoo_error_en, sheets_fila, sheets_pendiente, sheets_pendiente_en, stock_error, stock_error_en, cargado_por, cargado_en, actualizado_por, actualizado_en";
 
 /**
  * Los pasos de una recepción: el bruto, la tara, y cerrar.

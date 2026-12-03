@@ -102,6 +102,12 @@ export interface Recepcion {
   sheets_fila: number | null;
   sheets_pendiente: string | null;
   sheets_pendiente_en: string | null;
+  /**
+   * Por qué este camión no entró al stock de carbonilla de Calidad, sin
+   * traducir. **En null quiere decir que entró.**
+   */
+  stock_error: string | null;
+  stock_error_en: string | null;
   cargado_por: string | null;
   cargado_en: string;
   actualizado_por: string | null;

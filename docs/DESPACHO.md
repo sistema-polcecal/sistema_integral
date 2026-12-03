@@ -354,6 +354,39 @@ se usa sólo si cae en esa misma fecha **mirada desde Argentina**: un camión de
 las 22:30 ya es del día siguiente en UTC, y comparar en UTC le haría perder la
 hora real a todos los camiones de la noche. Ese caso está fijado con un test.
 
+### El camión que no entró al stock de carbonilla (03/12/2026)
+
+Cerrar una recepción tiene un cuarto paso además de los tres de Odoo: anotar el
+camión en el libro de carbonilla de Calidad. Va después de confirmar la orden y
+antes de validar el picking, y **nunca bloquea el cierre** — hay un camión
+afuera esperando el papel.
+
+Lo que cambió el 03/12 es que **el motivo queda escrito**. Antes el aviso se
+mostraba una vez, vivía en un `useState` y se iba con el refresh; eso alcanzaba
+mientras el sector cargaba igual esas entradas a mano en la planilla, porque el
+camión entraba por la otra puerta. Desde el 02/12 la recepción es la única
+entrada de esos proveedores, y desde el 13/10 el cron de Calidad controla pero
+**no inserta**, así que un camión que no entra deja el saldo corto y nada avisa.
+
+- `stock_error` **en null quiere decir que el camión entró.** Cualquier texto es
+  el motivo sin traducir, igual que `odoo_error`.
+- El botón «Reintentar stock» llama a `POST /api/despacho/recepciones/[id]/stock`
+  y **no vuelve a cerrar la recepción**: la orden ya está creada y confirmada en
+  Odoo, y cerrar de nuevo crearía una segunda. Es el último tramo y nada más.
+- **Es seguro apretarlo dos veces**: el upsert va con `ignoreDuplicates` sobre
+  `odoo_purchase_line_id` y la planilla sólo se escribe si al movimiento le
+  falta `sheets_fila`.
+- **No se audita**, a diferencia de cerrar: lo irreversible —la orden y el
+  remito validado en Odoo— ya pasó al cerrar, y eso sí está auditado.
+- Los datos los arma `datosParaElStock()` en `lib/despacho/recepcionAlStock.ts`,
+  y no cada llamador: el cierre y el reintento tienen que armar **los mismos**.
+  Es pura y tiene tests, que es lo que las rutas no tienen.
+
+El motivo más probable es «este proveedor no está declarado como carbonillero»,
+y ése no lo arregla quien está en la balanza: se declara en Calidad. Quién llega
+y quién no lo dice
+`npx tsx --env-file=.env.local scripts/declarar-carbonilleros-de-recepcion.mts`.
+
 ## Cómo está armado
 
 | | |
