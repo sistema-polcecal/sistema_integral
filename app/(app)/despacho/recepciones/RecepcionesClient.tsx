@@ -171,12 +171,77 @@ export default function RecepcionesClient({
     }
   }
 
+  /**
+   * Cancelar una recepción abierta: el camión que se fue sin descargar.
+   *
+   * Pide confirmación nombrando al proveedor y el peso, porque es lo único que
+   * se pierde — ni Odoo ni la planilla guardan el bruto y la tara, así que
+   * después de esto ese pesaje sólo queda en la auditoría.
+   */
+  async function cancelar(id: string, proveedor: string, bruto: number | null) {
+    const pesaje = bruto === null ? "sin pesar todavía" : `con ${bruto} kg de bruto`;
+    if (!confirm(`¿Cancelar la recepción de ${proveedor}, ${pesaje}? No se puede deshacer.`)) return;
+
+    setOcupado(id);
+    setError("");
+    setAvisos([]);
+    const res = await fetch(`/api/despacho/recepciones/${id}`, { method: "DELETE" });
+    const json = await res.json().catch(() => ({}));
+    setOcupado(null);
+    if (!res.ok) {
+      setError(json.error ?? "No se pudo cancelar la recepción.");
+      return;
+    }
+    router.refresh();
+  }
+
   async function cerrar(id: string) {
     setOcupado(id);
     const json = await llamar(`/api/despacho/recepciones/${id}`, "PATCH", { accion: "cerrar" });
     setOcupado(null);
     if (json) {
       setOrdenReciente(json.orden ?? null);
+      router.refresh();
+    }
+  }
+
+  /**
+   * Volver a anotar en el stock de carbonilla un camión que no entró.
+   *
+   * No vuelve a cerrar la recepción: la orden de compra ya está creada y
+   * confirmada en Odoo, y cerrar de nuevo crearía una segunda. Lo que falta es
+   * sólo el último tramo, el del libro de Calidad.
+   */
+  async function reintentarStock(id: string) {
+    /*
+     * La pregunta no es ceremonia. El anti-duplicado reconoce lo que escribió
+     * el sistema —el id de la línea de Odoo y el id del movimiento en la
+     * columna `K`—, y una fila tipeada a mano en la planilla no tiene ninguna
+     * de las dos: no choca con nada. Si alguien del sector vio el saldo corto y
+     * cargó el camión allá, este botón mete el **segundo**, y un saldo inflado
+     * no se nota nunca, al revés que uno corto.
+     *
+     * Y el caso es probable, no teórico: el motivo más común lo arregla
+     * Calidad, así que entre el fallo y este botón suele pasar más de un día.
+     */
+    if (
+      !window.confirm(
+        "Antes de reintentar: ¿alguien cargó este camión a mano en la planilla de carbonilla?\n\n" +
+          "Si ya está cargado allá, esto lo mete por segunda vez y el saldo queda inflado.\n\n" +
+          "Aceptar sólo si NO está cargado a mano."
+      )
+    ) {
+      return;
+    }
+
+    setOcupado(id);
+    const json = await llamar(`/api/despacho/recepciones/${id}/stock`, "POST", {});
+    setOcupado(null);
+    if (json) {
+      // `llamar()` ya muestra `json.aviso` si quedó un motivo. Lo que falta
+      // decir es cuando salió bien: sin esto, apretar el botón y que funcione
+      // se ve igual que apretarlo y que no pase nada.
+      if (!json.aviso && json.mensaje) setAvisos([json.mensaje]);
       router.refresh();
     }
   }
@@ -319,6 +384,17 @@ export default function RecepcionesClient({
                         Planilla: {recepcion.sheets_pendiente}
                       </div>
                     )}
+                    {/*
+                      * El camión que no entró al stock de carbonilla. Esto
+                      * tiene que verse: desde que la recepción es la única
+                      * entrada de esos proveedores, nadie más lo levanta, y
+                      * un saldo corto no se nota hasta que falta material.
+                      */}
+                    {recepcion.stock_error && (
+                      <div className="mt-1 text-xs text-red-700">
+                        Stock: {recepcion.stock_error}
+                      </div>
+                    )}
                     {neto.problema && (
                       <div className="mt-1 text-xs text-red-700">{neto.problema}</div>
                     )}
@@ -354,25 +430,61 @@ export default function RecepcionesClient({
                           ? "Generando…"
                           : "Descargar"}
                       </button>
+                      {/*
+                        * Sólo si quedó algo por anotar. La regla de arriba —un
+                        * solo botón por fila mientras el camión se pesa— no se
+                        * rompe: una recepción con `stock_error` ya está
+                        * cerrada, así que acá no le quita el lugar a nada.
+                        */}
+                      {puedeEditar && recepcion.stock_error && (
+                        <button
+                          onClick={() => reintentarStock(recepcion.id)}
+                          disabled={ocupado === recepcion.id}
+                          className="btn-secondary"
+                        >
+                          {ocupado === recepcion.id ? "Reintentando…" : "Reintentar stock"}
+                        </button>
+                      )}
                     </div>
                   )}
 
+                  {/*
+                    * Los dos botones de una recepción abierta, juntos: el del
+                    * próximo paso y el de cancelar. Van en su propio contenedor
+                    * porque la fila es `justify-between` y sueltos se irían uno
+                    * a cada punta, con «Cancelar» pegado al borde.
+                    *
+                    * Cancelar existe sólo mientras `paso` no es null, que es lo
+                    * mismo que decir que todavía no tiene orden en Odoo. Una
+                    * cerrada arrastra orden, remito, fila de planilla y
+                    * movimiento de stock, y la ruta la rechaza con un 409
+                    * aunque alguien llegue por otro lado.
+                    */}
                   {puedeEditar && paso && (
-                    <button
-                      onClick={() =>
-                        paso === "lista"
-                          ? cerrar(recepcion.id)
-                          : (setPesando({
-                              id: recepcion.id,
-                              campo: paso === "esperando_bruto" ? "peso_bruto_kg" : "peso_tara_kg",
-                            }),
-                            setPeso(""))
-                      }
-                      disabled={ocupado === recepcion.id}
-                      className="rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-semibold text-white hover:bg-[var(--primary-dark)] disabled:opacity-50"
-                    >
-                      {ocupado === recepcion.id ? "Guardando…" : ETIQUETA_DEL_BOTON[paso]}
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        onClick={() =>
+                          paso === "lista"
+                            ? cerrar(recepcion.id)
+                            : (setPesando({
+                                id: recepcion.id,
+                                campo: paso === "esperando_bruto" ? "peso_bruto_kg" : "peso_tara_kg",
+                              }),
+                              setPeso(""))
+                        }
+                        disabled={ocupado === recepcion.id}
+                        className="rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-semibold text-white hover:bg-[var(--primary-dark)] disabled:opacity-50"
+                      >
+                        {ocupado === recepcion.id ? "Guardando…" : ETIQUETA_DEL_BOTON[paso]}
+                      </button>
+                      <button
+                        onClick={() => cancelar(recepcion.id, proveedor, recepcion.peso_bruto_kg)}
+                        disabled={ocupado === recepcion.id}
+                        className="btn-secondary"
+                      >
+                        Cancelar
+                      </button>
+                    </div>
                   )}
                 </div>
 

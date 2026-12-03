@@ -4,7 +4,7 @@
 > Lo escrito a mano —para qué sirve cada módulo, cómo está armada una ruta y
 > las trampas— está en [API.md](API.md). Acá sólo hay lo que sale del código.
 
-Al 2026-12-02: **335 rutas** y **519 handlers** en 25 carpetas.
+Al 2026-12-03: **337 rutas** y **522 handlers** en 25 carpetas.
 
 ## Cómo leer la columna «guarda»
 
@@ -42,7 +42,7 @@ de PostgREST en 1000 filas; `zod` es que valida el cuerpo con el helper.
 | secreto del cron | 21 |
 | secreto propio | 3 |
 | token contra la base | 1 |
-| permiso de módulo | 221 |
+| permiso de módulo | 223 |
 | sesión | 34 |
 | el proxy | 55 |
 | **ABIERTA** | 0 |
@@ -101,7 +101,7 @@ de PostgREST en 1000 filas; `zod` es que valida el cuerpo con el helper.
 | `/api/calidad/productos` | GET, POST | permiso de módulo · `tieneAccesoCalidad` | `calidad_odoo_sin_reconocer`, `calidad_productos_odoo` | — |
 | `/api/calidad/sincronizar` | POST | permiso de módulo · `puedeEditarCalidad` | — | admin · 300s |
 
-## cantera (18)
+## cantera (19)
 
 | Ruta | Métodos | Guarda | Tablas | Marcas |
 |---|---|---|---|---|
@@ -116,6 +116,7 @@ de PostgREST en 1000 filas; `zod` es que valida el cuerpo con el helper.
 | `/api/cantera/destape` | GET, POST, PATCH, DELETE | permiso de módulo · `tieneAccesoCantera` | `cantera_acarreos`, `cantera_destape`, `cantera_fleteros` | — |
 | `/api/cantera/finanzas` | POST, DELETE | permiso de módulo · `esAdminCantera` | `cantera_finanzas` | — |
 | `/api/cantera/fleteros` | GET, POST, PATCH | permiso de módulo · `tieneAccesoCantera` | `cantera_fleteros` | — |
+| `/api/cantera/informes/docs` | POST | permiso de módulo · `tieneAccesoCantera` | — | zod · 60s |
 | `/api/cantera/informes/export` | GET | permiso de módulo · `tieneAccesoCantera` | — | — |
 | `/api/cantera/insumos` | GET, POST, PATCH | permiso de módulo · `tieneAccesoCantera` | `cantera_insumos` | — |
 | `/api/cantera/tarifas-acarreo` | GET, POST | permiso de módulo · `tieneAccesoCantera` | `cantera_tarifas_acarreo` | — |
@@ -192,7 +193,7 @@ de PostgREST en 1000 filas; `zod` es que valida el cuerpo con el helper.
 | `/api/cron/taller-vial-partes-sync` | GET | secreto del cron | — | 300s |
 | `/api/cron/taller-vial-sync` | GET | secreto del cron | — | 300s |
 
-## despacho (9)
+## despacho (10)
 
 | Ruta | Métodos | Guarda | Tablas | Marcas |
 |---|---|---|---|---|
@@ -201,7 +202,8 @@ de PostgREST en 1000 filas; `zod` es que valida el cuerpo con el helper.
 | `/api/despacho/ordenes` | POST | permiso de módulo · `puedeEditarDespacho` | `despacho_ordenes_carga` | — |
 | `/api/despacho/productos` | GET, POST, PATCH | permiso de módulo · `tieneAccesoDespacho` | `productos` | — |
 | `/api/despacho/recepciones/[id]/pdf` | GET | permiso de módulo · `tieneAccesoDespacho` | `despacho_recepciones` | admin · 60s |
-| `/api/despacho/recepciones/[id]` | PATCH | permiso de módulo · `puedeEditarDespacho` | `despacho_recepcion_proveedores`, `despacho_recepciones`, `proveedores`, `usuarios` | admin · audita |
+| `/api/despacho/recepciones/[id]` | PATCH, DELETE | permiso de módulo · `puedeEditarDespacho` | `despacho_recepcion_proveedores`, `despacho_recepciones`, `proveedores`, `usuarios` | admin · audita |
+| `/api/despacho/recepciones/[id]/stock` | POST | permiso de módulo · `puedeEditarDespacho` | `despacho_recepciones` | admin |
 | `/api/despacho/recepciones/proveedores` | PUT | permiso de módulo · `esAdminDespacho` | `despacho_recepcion_proveedores` | — |
 | `/api/despacho/recepciones` | GET, POST | permiso de módulo · `tieneAccesoDespacho` | `despacho_recepcion_proveedores`, `despacho_recepciones` | — |
 | `/api/despacho/remitos` | GET | permiso de módulo · `tieneAccesoDespacho` | — | — |
@@ -554,6 +556,7 @@ tabla puede tocar seis a través de un módulo compartido.
 | `/api/cantera/destape` | `lib/cantera/auth`, `lib/cantera/consultas`, `lib/cantera/destape`, `lib/cantera/numero`, `lib/core/cuerpo`, `lib/supabase/server` |
 | `/api/cantera/finanzas` | `lib/cantera/auth`, `lib/supabase/server` |
 | `/api/cantera/fleteros` | `lib/cantera/auth`, `lib/cantera/consultas`, `lib/core/cuerpo`, `lib/supabase/server` |
+| `/api/cantera/informes/docs` | `lib/cantera/auth`, `lib/cantera/consultas`, `lib/cantera/informe`, `lib/cantera/informeDocx`, `lib/cantera/informePeriodo`, `lib/cantera/informeTablas`, `lib/core/cuerpo`, `lib/core/driveDocs`, `lib/core/google`, `lib/core/validar`, `lib/supabase/server` |
 | `/api/cantera/informes/export` | `lib/cantera/auth`, `lib/cantera/consultas`, `lib/cantera/informe`, `lib/cantera/informeExcel`, `lib/cantera/informeTablas`, `lib/supabase/server` |
 | `/api/cantera/insumos` | `lib/cantera/auth`, `lib/cantera/consultas`, `lib/cantera/vocabulario`, `lib/core/cuerpo`, `lib/supabase/server` |
 | `/api/cantera/tarifas-acarreo` | `lib/cantera/acarreo`, `lib/cantera/auth`, `lib/cantera/consultas`, `lib/core/cuerpo`, `lib/supabase/server` |
@@ -625,6 +628,7 @@ tabla puede tocar seis a través de un módulo compartido.
 | `/api/despacho/productos` | `lib/core/cuerpo`, `lib/core/productos`, `lib/core/types`, `lib/despacho/auth`, `lib/despacho/consultas`, `lib/supabase/server` |
 | `/api/despacho/recepciones/[id]/pdf` | `lib/core/descarga`, `lib/despacho/auth`, `lib/odoo/client`, `lib/odoo/pdfDeOrden`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/despacho/recepciones/[id]` | `lib/core/auditoria`, `lib/core/cuerpo`, `lib/despacho/auth`, `lib/despacho/espejoRecepcion`, `lib/despacho/pushRecepcion`, `lib/despacho/recepcion`, `lib/despacho/types`, `lib/supabase/admin`, `lib/supabase/server` |
+| `/api/despacho/recepciones/[id]/stock` | `lib/despacho/auth`, `lib/despacho/recepcionAlStock`, `lib/despacho/types`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/despacho/recepciones/proveedores` | `lib/core/cuerpo`, `lib/despacho/auth`, `lib/supabase/server` |
 | `/api/despacho/recepciones` | `lib/core/cuerpo`, `lib/core/fechas`, `lib/despacho/auth`, `lib/despacho/consultas`, `lib/despacho/recepcion`, `lib/supabase/server` |
 | `/api/despacho/remitos` | `lib/core/fechas`, `lib/despacho/auth`, `lib/despacho/consultas`, `lib/despacho/odoo`, `lib/odoo/client`, `lib/supabase/server` |

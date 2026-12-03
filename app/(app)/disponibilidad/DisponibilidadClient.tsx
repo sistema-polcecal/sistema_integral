@@ -362,8 +362,29 @@ function Grilla({ ausentes, dias }: { ausentes: Ausente[]; dias: string[] }) {
   const maximo = Math.max(...porDia);
 
   return (
+    /* La tabla de abajo usa `border-separate` y no `border-collapse`, que es
+       lo que decía. La columna «Persona» es `sticky left-0` y ésta es la única
+       tabla del proyecto que junta las dos cosas: con los bordes colapsados,
+       WebKit recorta la celda y la columna fija deja de quedarse quieta, así
+       que al scrollear de costado —que en un teléfono de 375 px es siempre— se
+       pierden los nombres y la grilla queda ilegible. En Chrome funciona, que
+       es por qué no se ve desde acá.
+
+       `border-spacing-0` va pegado: sin él, el modelo separado abre 2 px entre
+       celda y celda. Y las líneas de fila se mudaron del `<tr>` a sus `<td>`
+       porque un borde declarado en la fila **no pinta** fuera del modelo
+       colapsado — en ningún navegador. Ésa es la parte que se rompe en
+       silencio si alguien agrega una columna y se olvida del borde.
+
+       El comentario va acá arriba y no entre el contenedor y la tabla, y no
+       nombra a la etiqueta con sus signos: `revisar-responsive` busca el
+       contenedor con scroll en las doce líneas de arriba de cada tabla, y lo
+       hace con un `grep` que no saca los comentarios. Catorce renglones de
+       prosa en el medio se lo tapan, y escribir la etiqueta entera en la
+       prosa le inventa una tabla más. Las dos cosas daban MIRAR 1 sobre una
+       tabla que sí tiene su contenedor. */
     <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
-      <table className="w-full border-collapse text-sm">
+      <table className="w-full border-separate border-spacing-0 text-sm">
         <thead>
           <tr className="bg-slate-50">
             <th className="sticky left-0 bg-slate-50 px-3 py-2 text-left text-xs font-semibold text-slate-500">
@@ -393,36 +414,38 @@ function Grilla({ ausentes, dias }: { ausentes: Ausente[]; dias: string[] }) {
         </thead>
         <tbody>
           {filas.map((f) => (
-            <tr key={f.empleadoId} className="border-t border-slate-100">
-              <td className="sticky left-0 bg-white px-3 py-1.5">
+            <tr key={f.empleadoId}>
+              <td className="sticky left-0 border-t border-slate-100 bg-white px-3 py-1.5">
                 <span className="block whitespace-nowrap text-slate-900">{f.nombre}</span>
                 <span className="block text-[10px] text-slate-400">{f.sector ?? SIN_SECTOR}</span>
               </td>
               {f.falta.map((falta, i) => (
                 <td
                   key={dias[i]}
-                  className={`text-center ${falta ? "bg-slate-700 text-white" : ""}`}
+                  className={`border-t border-slate-100 text-center ${falta ? "bg-slate-700 text-white" : ""}`}
                   title={falta ? `${f.nombre} · ${comoSeLee(dias[i])}` : undefined}
                 >
                   {falta ? "●" : ""}
                 </td>
               ))}
-              <td className="px-2 text-center font-medium text-slate-700">{f.total}</td>
+              <td className="border-t border-slate-100 px-2 text-center font-medium text-slate-700">{f.total}</td>
             </tr>
           ))}
-          <tr className="border-t border-slate-200 bg-slate-50">
-            <td className="sticky left-0 bg-slate-50 px-3 py-1.5 text-xs text-slate-500">Por día</td>
+          <tr className="bg-slate-50">
+            <td className="sticky left-0 border-t border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-500">
+              Por día
+            </td>
             {porDia.map((n, i) => (
               <td
                 key={dias[i]}
-                className={`px-1 text-center text-xs ${
+                className={`border-t border-slate-200 px-1 text-center text-xs ${
                   n === 0 ? "text-slate-300" : n === maximo ? "font-bold text-amber-700" : "text-slate-600"
                 }`}
               >
                 {n === 0 ? "—" : n}
               </td>
             ))}
-            <td className="px-2 text-center text-xs font-semibold text-slate-500">
+            <td className="border-t border-slate-200 px-2 text-center text-xs font-semibold text-slate-500">
               {porDia.reduce((s, n) => s + n, 0)}
             </td>
           </tr>

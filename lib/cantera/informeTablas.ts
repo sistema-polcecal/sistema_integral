@@ -75,6 +75,12 @@ export interface Tabla {
   vacio: string;
   /** Una nota al pie, como la de los indicadores. */
   nota?: string;
+  /**
+   * Una advertencia sobre datos dudosos de esta tabla (pesadas sin origen, sin
+   * tipo…). A diferencia de `nota`, que es una aclaración, ésta va también al
+   * Google Doc: sin ella el total parecería más completo de lo que es.
+   */
+  aviso?: string;
   /** Las tablas de indicadores llevan la primera columna en negrita. */
   negritaPrimeraColumna?: boolean;
 }
@@ -111,6 +117,12 @@ export interface InformeCompleto {
   subtitulo: string;
   tablas: Tabla[];
   graficos: GraficoDelInforme[];
+  /**
+   * Las tablas de acarreo (7, 8 y 9, `informeAcarreo.ts`). Van aparte de `tablas`
+   * porque salen de otra consulta (la balanza, no las voladuras) y porque el
+   * Excel y la planilla no las tienen; la pantalla y el Doc las muestran.
+   */
+  acarreo?: Tabla[];
 }
 
 // ── Fechas ───────────────────────────────────────────────────

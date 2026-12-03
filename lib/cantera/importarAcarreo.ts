@@ -41,8 +41,17 @@ const PERIODOS_DE_TARIFA = [
   { columna: 1, desde: "2026-07-01", hasta: null as string | null }, // julio-agosto, vigente
 ];
 
+/**
+ * Nombres con los que la planilla de balanza todavía llama a un tipo que en el
+ * sistema se llama de otra manera. "Materiales Pezzuchi" es el renglón de su
+ * pestaña "Tarifas"; en el sistema es "Caliza (Pezucchi)" (02/12/2026). Sin esto
+ * esa tarifa quedaría en `etiquetasSinTipo` y dejaría de traerse, sin error.
+ */
+const ALIAS_DE_ETIQUETA: Record<string, string> = { "materiales pezzuchi": "pezucchi" };
+
 function tipoDeEtiqueta(etiqueta: string): string | null {
   const norm = etiqueta.trim().toLowerCase();
+  if (ALIAS_DE_ETIQUETA[norm]) return ALIAS_DE_ETIQUETA[norm];
   return TIPOS_DE_ACARREO.find((t) => t.etiqueta.trim().toLowerCase() === norm)?.codigo ?? null;
 }
 

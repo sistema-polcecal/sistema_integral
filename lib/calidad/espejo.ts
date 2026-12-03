@@ -150,6 +150,31 @@ export async function exportarMovimiento(
       .from("calidad_movimientos")
       .update({ sheets_fila: r.fila, sheets_pendiente: null, sheets_pendiente_en: null })
       .eq("id", movimientoId);
+
+    /*
+     * Si este movimiento vino de una recepción de Despacho, su fallo quedó
+     * anotado en DOS lados: acá, en `sheets_pendiente`, y allá en
+     * `despacho_recepciones.stock_error`. Reintentar desde Calidad limpia el
+     * de acá; sin esto el de allá queda para siempre, con su cartel rojo y su
+     * botón «Reintentar stock» al lado, cuando el camión ya está en el libro y
+     * en la planilla.
+     *
+     * Y ese botón no es inocuo: volver a apretarlo cuando ya está todo bien es
+     * el camino por el que alguien termina mirando si lo carga a mano. Un
+     * pendiente que ya no existe no se deja encendido.
+     *
+     * Sí, esto hace que Calidad toque una tabla de Despacho, que es lo que el
+     * resto del módulo evita. La alternativa era que Despacho preguntara el
+     * estado real en cada pantallazo; **la condición se apagó acá, así que la
+     * marca se apaga acá**.
+     */
+    if (m.despacho_recepcion_id) {
+      await supabase
+        .from("despacho_recepciones")
+        .update({ stock_error: null, stock_error_en: null })
+        .eq("id", m.despacho_recepcion_id);
+    }
+
     return { aviso: null };
   }
 

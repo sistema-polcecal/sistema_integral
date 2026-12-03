@@ -250,6 +250,33 @@ Vercel no se puede comprobar leyéndola —las variables del proyecto son
 *sensitive* y `vercel env pull` las devuelve vacías—. Sin ella la recepción se
 cierra igual —la orden se crea— pero queda con `sheets_pendiente`.
 
+### Y desde el 03/12, una recepción abierta se puede cancelar
+
+El camión que se fue sin descargar, o el que se cargó por error. Es un `DELETE`
+de verdad sobre `despacho_recepciones`, no un estado.
+
+Tres cosas que no se deducen del código:
+
+- **La línea es la orden de Odoo, y no el pesaje** (`sePuedeCancelarLaRecepcion`).
+  Mientras está abierta, la recepción no existe en ningún otro lado: no hay
+  orden, ni remito, ni fila en la planilla, ni movimiento en el libro de
+  carbonilla, así que borrarla no deja nada huérfano. Una **cerrada** se niega
+  con un 409 porque arrastra las cuatro cosas y borrar la fila no deshace
+  ninguna — las deja sin el único registro que las ataba. **Eso ya pasó el
+  01/12/2026** y costó una tarde de rastrear ids huérfanos en una planilla de
+  producción. Son dos candados: además la foreign key de `calidad_movimientos`
+  haría fallar el borrado.
+- **Se mira `odoo_purchase_order_id` y nunca el nombre.** El `P#####` llega
+  recién al confirmar, así que una orden creada cuya confirmación falló tiene id
+  y no tiene nombre — y existe lo mismo.
+- **Se audita con `borrar` y el registro va antes del borrado**: si no entra, no
+  se borra. Acá eso pesa más que en otros circuitos porque **el pesaje no está
+  en ningún otro lugar** —ni Odoo ni la planilla guardan el bruto y la tara—,
+  así que los dos van en el `contexto` y esa fila de auditoría pasa a ser lo
+  único que queda de lo que pesó ese camión. El motivo es **opcional**:
+  `borrar` no está en `EXIGEN_MOTIVO` —que son sólo `denegar` y `ajustar`— y con
+  un camión esperando, una pantalla que obliga a escribir es una que se esquiva.
+
 ### Y desde el 01/12, el papel se baja desde la balanza
 
 Dos botones —`Ver orden` y `Descargar`— en la fila de una recepción **ya
@@ -326,6 +353,39 @@ porque la fecha es contra lo que se concilia la planilla—. Por eso el instante
 se usa sólo si cae en esa misma fecha **mirada desde Argentina**: un camión de
 las 22:30 ya es del día siguiente en UTC, y comparar en UTC le haría perder la
 hora real a todos los camiones de la noche. Ese caso está fijado con un test.
+
+### El camión que no entró al stock de carbonilla (03/12/2026)
+
+Cerrar una recepción tiene un cuarto paso además de los tres de Odoo: anotar el
+camión en el libro de carbonilla de Calidad. Va después de confirmar la orden y
+antes de validar el picking, y **nunca bloquea el cierre** — hay un camión
+afuera esperando el papel.
+
+Lo que cambió el 03/12 es que **el motivo queda escrito**. Antes el aviso se
+mostraba una vez, vivía en un `useState` y se iba con el refresh; eso alcanzaba
+mientras el sector cargaba igual esas entradas a mano en la planilla, porque el
+camión entraba por la otra puerta. Desde el 02/12 la recepción es la única
+entrada de esos proveedores, y desde el 13/10 el cron de Calidad controla pero
+**no inserta**, así que un camión que no entra deja el saldo corto y nada avisa.
+
+- `stock_error` **en null quiere decir que el camión entró.** Cualquier texto es
+  el motivo sin traducir, igual que `odoo_error`.
+- El botón «Reintentar stock» llama a `POST /api/despacho/recepciones/[id]/stock`
+  y **no vuelve a cerrar la recepción**: la orden ya está creada y confirmada en
+  Odoo, y cerrar de nuevo crearía una segunda. Es el último tramo y nada más.
+- **Es seguro apretarlo dos veces**: el upsert va con `ignoreDuplicates` sobre
+  `odoo_purchase_line_id` y la planilla sólo se escribe si al movimiento le
+  falta `sheets_fila`.
+- **No se audita**, a diferencia de cerrar: lo irreversible —la orden y el
+  remito validado en Odoo— ya pasó al cerrar, y eso sí está auditado.
+- Los datos los arma `datosParaElStock()` en `lib/despacho/recepcionAlStock.ts`,
+  y no cada llamador: el cierre y el reintento tienen que armar **los mismos**.
+  Es pura y tiene tests, que es lo que las rutas no tienen.
+
+El motivo más probable es «este proveedor no está declarado como carbonillero»,
+y ése no lo arregla quien está en la balanza: se declara en Calidad. Quién llega
+y quién no lo dice
+`npx tsx --env-file=.env.local scripts/declarar-carbonilleros-de-recepcion.mts`.
 
 ## Cómo está armado
 

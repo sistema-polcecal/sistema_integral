@@ -75,6 +75,11 @@ export default async function ReportePage({
           limites
         ),
         producto: { id: producto.id, nombre: producto.nombre, orden: producto.orden },
+        // Si ese producto tiene algún límite cargado. Acá y no adentro de
+        // `evaluarMuestra`, porque lo que esa función devuelve es el valor ya
+        // evaluado y «no había contra qué evaluarlo» no es una propiedad del
+        // valor sino del producto.
+        tieneLimites: limites.some((l) => l.producto_id === producto.id),
       };
     })
     .filter((d): d is MuestraDelDia => d !== null);

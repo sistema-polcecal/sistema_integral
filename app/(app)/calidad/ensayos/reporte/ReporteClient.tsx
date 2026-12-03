@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import {
   comoSeEscribe,
   fechaDelReporte,
+  pieDelReporte,
   tituloDelJuego,
   type Reporte,
   type TablaDelReporte,
@@ -22,6 +23,11 @@ import {
  * **El guión es un dato.** Donde dice `-` es que esa determinación no se midió,
  * y un cero ahí se leería como que dio cero — es la distinción que el archivo
  * de Excel perdía escribiéndola de seis formas distintas.
+ *
+ * **Y el pie dice contra qué se comparó cada columna**, por el mismo motivo:
+ * una columna de un producto sin límites se ve igual que una que pasó el
+ * control, y quien recibe el PDF concluye que está todo bien. Al 03/12/2026 son
+ * dos productos con límites de 22 — ver `pieDelReporte`.
  *
  * Los estilos de la tabla van en `style` y no en clases de Tailwind: `html2pdf`
  * rasteriza el nodo con `html2canvas`, y los colores de fondo puestos por
@@ -131,6 +137,43 @@ function Tabla({ tabla, fecha }: { tabla: TablaDelReporte; fecha: string }) {
   );
 }
 
+/**
+ * Qué se comparó y qué no.
+ *
+ * **Nunca dice «está todo bien».** Dice contra qué se comparó, que es lo único
+ * que el reporte sabe: afirmar que algo pasó un control que no existe es el
+ * error que esto viene a sacar.
+ */
+function Pie({ reporte }: { reporte: Reporte }) {
+  const { sinLimites, hayComparacion } = pieDelReporte(reporte);
+  if (!hayComparacion && sinLimites.length === 0) return null;
+
+  return (
+    <div
+      style={{
+        marginTop: 14,
+        fontSize: 11,
+        fontFamily: "Calibri, Arial, sans-serif",
+        color: "#475569",
+        lineHeight: 1.5,
+      }}
+    >
+      {hayComparacion && (
+        <div>
+          <span style={{ color: "#B91C1C", fontWeight: 600 }}>En rojo</span>, lo que quedó fuera
+          de los límites cargados para ese producto.
+        </div>
+      )}
+      {sinLimites.length > 0 && (
+        <div>
+          <strong>Sin límites cargados, así que no se comparó contra nada:</strong>{" "}
+          {sinLimites.join(" · ")}.
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function ReporteClient({ reporte }: { reporte: Reporte }) {
   const router = useRouter();
   const contenido = useRef<HTMLDivElement>(null);
@@ -208,6 +251,12 @@ export default function ReporteClient({ reporte }: { reporte: Reporte }) {
                 <Tabla tabla={tabla} fecha={reporte.fecha} />
               </div>
             ))}
+
+            {/*
+              El pie entra al PDF junto con las tablas, y no afuera: lo que se
+              reparte es el PDF, y ahí es donde hace falta.
+            */}
+            <Pie reporte={reporte} />
           </div>
         </div>
       )}

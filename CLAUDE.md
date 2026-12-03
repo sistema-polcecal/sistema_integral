@@ -1022,6 +1022,69 @@ pantalla que lo contiene: en `EquipoDetalle`, vivir arriba dejaba el modal
 reabriendo con el estado **anterior** preseleccionado, y un clic revertía el
 equipo.
 
+## Y en el iPhone se rompen tres cosas que no se ven desde acá
+
+La cuarta de la misma familia, y la más difícil de atrapar: estas tres **no
+rompen nada y además se ven bien en Chrome y en Android**, así que no las ve
+`tsc`, ni el build, ni `revisar-responsive`, ni nadie que pruebe en la
+computadora. Fallan sólo en WebKit — Safari, y en el iPhone también Chrome,
+que usa el mismo motor. Arregladas el 03/12/2026 y fijadas en
+[lib/core/safariEnElTelefono.test.ts](lib/core/safariEnElTelefono.test.ts),
+que lee los archivos de verdad como `botonesDeshabilitados.test.ts`.
+
+**Un campo de menos de 16px hace que iOS agrande la página solo**, y no la
+devuelve al soltarlo: queda en ~114%, el contenido deja de entrar en la
+pantalla y hay que arrastrarla de costado para leer el resto del formulario.
+`.input` declaraba 14px, o sea que el zoom saltaba en los 278 usos de esa
+clase repartidos en 52 archivos — y en `/login`, que es la primera pantalla
+que ve cualquiera que entre desde el teléfono. Lo arregla un `@media (pointer:
+coarse)` en `globals.css`, con dos cosas que no se deducen leyéndolo: va por
+**puntero y no por ancho**, porque la condición es el aparato y no la ventana
+—con el breakpoint `md` quedaban afuera el iPad y el iPhone acostado, que
+zoomean igual—, y **nombra `.input` además de las etiquetas**, porque un
+`input` pelado pesa (0,0,1) y pierde por especificidad contra el `font-size`
+de esa clase: la regla quedaría escrita y sin efecto, que es peor que no
+estar. Lo que **no** se hace es `maximum-scale=1` en el viewport: apaga el
+zoom en vez de no provocarlo, y le saca el gesto de agrandar a quien lo
+necesita para leer.
+
+**Y `viewportFit: "cover"` obliga a descontar los bordes del aparato.** Está
+declarado en `app/layout.tsx`, que es lo que deja que la app llegue hasta el
+borde físico de la pantalla — y con la app instalada (`display: "standalone"`)
+no hay barra del navegador que separe. Hasta esa fecha el **único** lugar de
+todo el sistema que miraba un `safe-area-inset` era `BarraInstalar`, que
+devuelve `null` justo cuando hace falta: si la app ya está instalada no hay
+nada que ofrecer, y la app instalada es la que corre a pantalla completa. O
+sea que en el iPhone instalado el botón del menú y el logo quedaban **abajo
+del reloj y la isla dinámica**, y el último renglón de cada pantalla abajo de
+la raya del gesto. Hoy son cuatro lugares y cada uno por su motivo: el
+**encabezado** descuenta el de arriba —y por eso es `min-h-14` y no `h-14`,
+para poder crecer en vez de comerse su propio contenido—, el **`<main>`** el
+de abajo, el **armazón** los dos costados (la muesca se come 44 px con el
+teléfono acostado) y el **cajón del menú** los suyos, porque al ser `fixed` se
+mide contra la pantalla y el `env()` del armazón no lo alcanza. Si agregás
+algo `fixed` al armazón, le toca traerse los suyos.
+
+**Y una columna `sticky` no convive con `border-collapse`.** WebKit recorta la
+celda en esa combinación y la columna fija deja de quedarse quieta, así que en
+una tabla que scrollea de costado —que en 375 px son todas— se pierden los
+rótulos de fila. La grilla de Disponibilidad era la única del proyecto que
+juntaba las dos cosas; va con `border-separate border-spacing-0`. Y lo que se
+rompe en silencio al copiar ese patrón: **fuera del modelo colapsado, un borde
+declarado en el `<tr>` no pinta en ningún navegador**, así que las líneas de
+fila viven en los `<td>`. Honestidad sobre esta tercera: las fuentes son
+secundarias y no hay un bug abierto que lo diga con todas las letras, y desde
+este repo no se puede probar en Safari. El modelo separado es correcto en los
+tres motores igual, así que en el peor caso el cambio no hace nada.
+
+Y una trampa que no es de Safari sino del escaneo, y que muerde justo al
+documentar esto en el código: `revisar-responsive` busca el contenedor con
+scroll en las **doce** líneas de arriba de cada tabla, con un `grep` que no
+saca los comentarios. Un comentario largo entre el `<div>` y la tabla la deja
+sin contenedor a los ojos del script, y nombrar la etiqueta entera con sus
+signos dentro de la prosa le inventa una tabla más. Las dos cosas dan MIRAR
+sobre tablas que están bien, y las dos pasaron escribiendo esto.
+
 ## Un aviso nuevo sale por dos lados, y hay un tercero que se gana aparte
 
 Desde el 18/10/2026 el SdG manda **un resumen por push**: una notificación por

@@ -137,6 +137,14 @@ export interface ColumnaDelReporte {
   detalle: string | null;
   /** Alineada con las `filas` de su tabla. `null` es "no se midió". */
   celdas: (ValorEvaluado | null)[];
+  /**
+   * Si su producto tiene algún límite cargado.
+   *
+   * **No es lo mismo que no estar en rojo.** Una columna sin límites se ve
+   * exactamente igual que una que pasó el control, y eso es lo que el pie del
+   * reporte existe para deshacer.
+   */
+  tieneLimites: boolean;
 }
 
 export interface TablaDelReporte {
@@ -160,6 +168,16 @@ export interface MuestraDelDia {
   muestra: Muestra;
   evaluada: MuestraEvaluada;
   producto: { id: string; nombre: string; orden: number };
+  /**
+   * Si ese producto tiene algún límite cargado. Lo decide quien arma la lista,
+   * que es el único que tiene la tabla de límites a mano.
+   *
+   * **Es obligatorio y no tiene valor por omisión a propósito.** Un `?: boolean`
+   * que se lea como `false` marcaría «sin comparar» a un producto que sí tiene
+   * límites, y uno que se lea como `true` afirmaría un control que no pasó: las
+   * dos formas de equivocarse son peores que obligar a contestar.
+   */
+  tieneLimites: boolean;
 }
 
 function celdaDe(fila: FilaDelReporte, evaluada: MuestraEvaluada): ValorEvaluado | null {
@@ -218,6 +236,7 @@ function columnaDe(d: MuestraDelDia, filas: FilaDelReporte[]): ColumnaDelReporte
     producto: d.producto.nombre,
     detalle: d.muestra.observaciones?.trim() || null,
     celdas: filas.map((f) => celdaDe(f, d.evaluada)),
+    tieneLimites: d.tieneLimites,
   };
 }
 
@@ -300,6 +319,55 @@ export function comoSeEscribe(fila: FilaDelReporte, celda: ValorEvaluado | null)
     return celda.valor.toLocaleString("es-AR", { maximumFractionDigits: 0 });
   }
   return celda.valor.toLocaleString("es-AR", { maximumFractionDigits: 1 });
+}
+
+export interface PieDelReporte {
+  /** Los productos cuyas columnas no se compararon contra nada, sin repetir. */
+  sinLimites: string[];
+  /** Si al menos una columna sí se comparó, y entonces el rojo significa algo. */
+  hayComparacion: boolean;
+}
+
+/**
+ * Contra qué se comparó cada columna, para poder decirlo al pie.
+ *
+ * **Por qué hace falta.** La tabla pinta en rojo lo que quedó fuera de
+ * especificación, y eso ya andaba. Lo que no decía en ningún lado es cuándo esa
+ * comprobación no pudo ocurrir: una columna de un producto sin límites se ve
+ * **exactamente igual** que una que pasó el control. Quien recibe el PDF ve
+ * números en negro y concluye que está todo bien.
+ *
+ * Y no es un caso de borde. Medido el 03/12/2026 sobre los 22 productos
+ * activos: **dos tienen límites** —Filler 1 con dos y Cal con uno— y veinte no
+ * tienen ninguno. En el reporte del 17/11, de cinco columnas, **tres no se
+ * compararon contra nada**.
+ *
+ * Es la misma regla que el guión de una determinación que no se midió: la
+ * ausencia de un dato se dice, no se deja parecer un cero. Y la misma que la
+ * pantalla de límites, que ya avisa cuando un producto no tiene ninguno — sólo
+ * que a esa pantalla no entra quien recibe el reporte.
+ *
+ * `hayComparacion` existe para no afirmar un control que no pasó: si **ninguna**
+ * columna tiene límites, el pie no puede decir «en rojo lo que se fue», porque
+ * nada se midió contra nada.
+ */
+export function pieDelReporte(reporte: Reporte): PieDelReporte {
+  const sinLimites: string[] = [];
+  let hayComparacion = false;
+
+  for (const tabla of reporte.tablas) {
+    for (const columna of tabla.columnas) {
+      if (columna.tieneLimites) {
+        hayComparacion = true;
+      } else if (!sinLimites.includes(columna.producto)) {
+        // Un producto con dos muestras el mismo día —el caso real son los
+        // despachos— se nombra una sola vez.
+        sinLimites.push(columna.producto);
+      }
+    }
+  }
+
+  return { sinLimites, hayComparacion };
 }
 
 /** La fecha como se lee en el encabezado: `06/10/2026`. */

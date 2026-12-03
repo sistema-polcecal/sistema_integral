@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactElement } from "react";
+import { useEffect, useState, useSyncExternalStore, type ReactElement } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { NAV, puedeVerItem, estaDentroDe, type NavItem } from "@/lib/core/nav";
@@ -9,6 +9,13 @@ import { useNavMovil } from "./NavMovil";
 import type { Modulo, Rol } from "@/lib/core/types";
 
 const COLAPSADO_KEY = "sdg-sidebar-colapsado";
+
+/**
+ * El mismo `md` de Tailwind, que es donde el panel deja de ser un cajón y
+ * vuelve a ser una columna del layout. Escrito acá porque lo necesita el
+ * JavaScript y no sólo el CSS — ver `esEscritorio` más abajo.
+ */
+const ESCRITORIO = "(min-width: 768px)";
 
 /** Compara contra pathname+query si el href trae `?...`, si no, solo pathname. */
 function esRutaActiva(href: string, pathname: string, search: string): boolean {
@@ -166,7 +173,43 @@ export function Sidebar({
   const { abierto: abiertoMovil, cerrar: cerrarMovil } = useNavMovil();
   const [abierto, setAbierto] = useState<string | null>(null);
   const [abiertoSub, setAbiertoSub] = useState<string | null>(null);
-  const [colapsado, setColapsado] = useState(false);
+  const [colapsadoGuardado, setColapsadoGuardado] = useState(false);
+
+  /**
+   * Colapsar el panel es una preferencia **de escritorio**, y hasta el
+   * 03/12/2026 se aplicaba en todos los anchos. Eso dejaba el cajón del
+   * teléfono inservible y sin salida: con la preferencia puesta, el menú se
+   * abría con **sólo los íconos** —`{!colapsado && <span>}` se come los
+   * rótulos— y los catorce grupos dejaban de desplegarse, porque la rama
+   * `if (colapsado)` devuelve un `<Link>` pelado que navega a la primera
+   * página del sector en vez del botón que abre los sub-ítems. O sea: un
+   * menú de iconitos mudos donde no se puede elegir.
+   *
+   * Y no había cómo deshacerlo desde el teléfono, que es lo que lo volvía
+   * grave en vez de molesto: el botón que lo desarma es `hidden md:flex`, así
+   * que abajo de `md` no existe. La preferencia se pone en la computadora y
+   * se sufre en el teléfono, sin que nada la relacione.
+   *
+   * `useSyncExternalStore` y no un efecto: esto es exactamente suscribirse a
+   * un almacén externo del navegador, y así no suma un `set-state-in-effect`
+   * más —el de abajo sigue siendo el único del repo— ni necesita el
+   * `eslint-disable` que lo acompaña. El tercer argumento es el del servidor,
+   * donde no hay ventana: asume escritorio, que es lo mismo que asume el
+   * primer render del cliente, así que no hay desajuste de hidratación.
+   */
+  const esEscritorio = useSyncExternalStore(
+    (avisar) => {
+      const consulta = window.matchMedia(ESCRITORIO);
+      consulta.addEventListener("change", avisar);
+      return () => consulta.removeEventListener("change", avisar);
+    },
+    () => window.matchMedia(ESCRITORIO).matches,
+    () => true,
+  );
+
+  // Lo que mira el render. La preferencia se guarda igual —al volver a la
+  // computadora el panel sigue como lo dejaron—, pero abajo de `md` no manda.
+  const colapsado = colapsadoGuardado && esEscritorio;
 
   /**
    * Se lee en un efecto y no en el `useState` porque en el servidor no hay
@@ -182,7 +225,7 @@ export function Sidebar({
   useEffect(() => {
     try {
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      setColapsado(localStorage.getItem(COLAPSADO_KEY) === "1");
+      setColapsadoGuardado(localStorage.getItem(COLAPSADO_KEY) === "1");
     } catch {
       // Modo privado: queda desplegado, que es el default.
     }
@@ -201,7 +244,7 @@ export function Sidebar({
    * persona, no de que el estado tenga cierto valor: va en el handler.
    */
   const alternarColapsado = () => {
-    setColapsado((v) => {
+    setColapsadoGuardado((v) => {
       const nuevo = !v;
       try {
         localStorage.setItem(COLAPSADO_KEY, nuevo ? "1" : "0");
@@ -267,10 +310,17 @@ export function Sidebar({
           // En un teléfono es un cajón: encima del contenido, y sólo cuando se
           // lo pide. Sin esto se comía 240 de los 375 px de pantalla.
           "fixed inset-y-0 left-0 z-50 w-72",
+          // El cajón es `fixed`, o sea que se mide contra la pantalla y no
+          // contra el armazón: el `env()` que el layout le pone a los costados
+          // no lo alcanza, y tiene que traerse el suyo. Sin esto, en la app
+          // instalada el botón de cerrar queda debajo del reloj y el último
+          // módulo de la lista debajo de la raya del gesto.
+          "pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]",
           abiertoMovil ? "flex" : "hidden",
           // De `md` para arriba vuelve a ser lo de siempre: parte del layout,
-          // colapsable con su botón.
-          "md:static md:z-auto md:flex",
+          // colapsable con su botón — y ahí el `env()` lo pone el armazón, así
+          // que acá se saca para no contarlo dos veces.
+          "md:static md:z-auto md:flex md:p-0",
           colapsado ? "md:w-[68px]" : "md:w-60",
         ].join(" ")}
         style={{ background: "linear-gradient(165deg, var(--sidebar-bg) 0%, var(--sidebar-bg-dark) 100%)", borderRight: "1px solid var(--sidebar-border)" }}
