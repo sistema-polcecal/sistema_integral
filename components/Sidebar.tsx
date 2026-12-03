@@ -267,10 +267,17 @@ export function Sidebar({
           // En un teléfono es un cajón: encima del contenido, y sólo cuando se
           // lo pide. Sin esto se comía 240 de los 375 px de pantalla.
           "fixed inset-y-0 left-0 z-50 w-72",
+          // El cajón es `fixed`, o sea que se mide contra la pantalla y no
+          // contra el armazón: el `env()` que el layout le pone a los costados
+          // no lo alcanza, y tiene que traerse el suyo. Sin esto, en la app
+          // instalada el botón de cerrar queda debajo del reloj y el último
+          // módulo de la lista debajo de la raya del gesto.
+          "pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)]",
           abiertoMovil ? "flex" : "hidden",
           // De `md` para arriba vuelve a ser lo de siempre: parte del layout,
-          // colapsable con su botón.
-          "md:static md:z-auto md:flex",
+          // colapsable con su botón — y ahí el `env()` lo pone el armazón, así
+          // que acá se saca para no contarlo dos veces.
+          "md:static md:z-auto md:flex md:p-0",
           colapsado ? "md:w-[68px]" : "md:w-60",
         ].join(" ")}
         style={{ background: "linear-gradient(165deg, var(--sidebar-bg) 0%, var(--sidebar-bg-dark) 100%)", borderRight: "1px solid var(--sidebar-border)" }}

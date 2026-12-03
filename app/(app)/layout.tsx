@@ -97,7 +97,25 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           No lleva reserva a `100vh`: Tailwind 4 ya exige Safari 16.4+, y `dvh`
           existe desde la 15.4, así que no hay navegador soportado sin él —
           Lightning CSS borra la reserva por muerta, medido. */}
-      <div className="flex h-dvh flex-col">
+      {/* Los costados son el otro borde físico, y se ven sólo con el teléfono
+          acostado: ahí la muesca del iPhone se come los 44 px de la izquierda,
+          que es justo donde cae el panel lateral —de `md` para arriba vuelve a
+          ser una columna fija, y 844 px de un iPhone horizontal ya son `md`—.
+          Va en el armazón y no en cada hijo porque el recorte es de la pantalla
+          y no de un componente: así quedan cubiertos el encabezado, el panel,
+          el `<main>` y la barra de instalar de una vez.
+
+          El fondo oscuro es para esas dos franjas y nada más —los hijos tapan
+          todo lo demás—: sin él se vería el gris claro del `<body>` al lado del
+          encabezado oscuro, que parece un error de pintado. Con el verde del
+          panel se lee como el marco del aparato.
+
+          En vertical, en la computadora y en Safari como pestaña, `env()` vale
+          0 y esto no cambia un píxel. */}
+      <div
+        className="flex h-dvh flex-col pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]"
+        style={{ background: "var(--sidebar-bg)" }}
+      >
         <Header
           usuarioNombre={`${usuario.nombre} ${usuario.apellido}`.trim()}
           asistenteHabilitado={puedeUsarAsistente({ rol, puede_usar_asistente: usuario.puede_usar_asistente })}
@@ -146,7 +164,22 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           {/* En un teléfono cada píxel de ancho cuenta: 24 de padding por lado
               eran 48 de los 375 que hay. `min-w-0` es lo que deja que las
               tablas scrolleen adentro en vez de estirar la página entera. */}
-          <main className="min-w-0 flex-1 overflow-auto p-4 md:p-6">{children}</main>
+          {/* El `pb` con `max()` es el borde de abajo del iPhone con gesto: la
+              raya del sistema flota encima de la página, así que sin esto el
+              último renglón de cualquier pantalla —o el botón «Guardar»— queda
+              debajo de ella. Lo resolvía `BarraInstalar`, que trae su propio
+              `safe-area-inset-bottom`, pero esa barra devuelve `null` justo
+              cuando hace falta: si la app está instalada no hay nada que
+              ofrecer, y la app instalada es la que corre a pantalla completa.
+              Era el único lugar del sistema que miraba el `env()` de abajo.
+
+              Cuando la barra sí se dibuja, el `max()` deja ~34 px de aire de
+              más al final del scroll. Es el final del contenido y no tapa
+              nada; la alternativa era que el layout adivinara desde el
+              servidor algo que la barra decide en el teléfono. */}
+          <main className="min-w-0 flex-1 overflow-auto p-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:p-6 md:pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+            {children}
+          </main>
         </div>
 
         {/* La ofrece a quien todavía no la instaló. Se dibuja sola o no se

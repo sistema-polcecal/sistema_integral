@@ -22,8 +22,30 @@ export function Header({
 
   return (
     <header
-      className="no-print flex h-14 shrink-0 items-center gap-2 px-3 md:gap-4 md:px-4"
-      style={{ background: "linear-gradient(165deg, var(--sidebar-bg) 0%, var(--sidebar-bg-dark) 100%)", borderBottom: "1px solid var(--sidebar-border)" }}
+      // `min-h-14` y no `h-14`: el alto base sigue siendo 56 px, pero la barra
+      // tiene que poder crecer lo que mida la franja del sistema (ver abajo).
+      // Con `h-14` fijo el padding se comería el contenido en vez de correrlo.
+      className="no-print flex min-h-14 shrink-0 items-center gap-2 px-3 md:gap-4 md:px-4"
+      style={{
+        background: "linear-gradient(165deg, var(--sidebar-bg) 0%, var(--sidebar-bg-dark) 100%)",
+        borderBottom: "1px solid var(--sidebar-border)",
+        // La franja del reloj y la batería del iPhone.
+        //
+        // `app/layout.tsx` declara `viewportFit: "cover"`, que es lo que deja
+        // que la app llegue hasta el borde físico de la pantalla — y en la app
+        // instalada (`display: "standalone"` en el manifest) no hay barra del
+        // navegador que separe. Sin este padding, el botón del menú, el logo y
+        // el buscador quedan **debajo del reloj y la isla dinámica**.
+        //
+        // Va acá y no en el armazón a propósito: así el degradé oscuro sigue
+        // pintando hasta el borde de arriba y el contenido baja. Puesto en el
+        // contenedor de afuera, la franja del reloj mostraría el fondo claro
+        // de la página con el texto del sistema encima.
+        //
+        // En la computadora, y en Safari como pestaña, `env()` vale 0 y esto
+        // no cambia un píxel.
+        paddingTop: "env(safe-area-inset-top)",
+      }}
     >
       <BotonMenu />
 
