@@ -4127,6 +4127,56 @@ Tres cosas que no se deducen del código:
   corra, no que lo que genera tenga sentido. Lo que cambió es que ahora el
   generador se niega.
 
+### Las madres de más: la hija que nació el día del corte (03/12/2026)
+
+Hidratación otra vez, y otra vez madres de más: la **3255**, la **3296** y la
+**3298**, las tres «Cambio de Martillos — las 3 rotaciones están hechas».
+**No es el defecto del 24/11**: el orden está bien y el guardrail hizo lo suyo,
+porque nació **una sola por vez**. Lo que nadie cortaba era el lazo — cada vez
+que alguien cerraba la madre de más, nacía la siguiente. Dicho por quien lo vio:
+«cuando cierro la de las 3 rotaciones están hechas y requiere cambio de
+martillo, se vuelve a abrir, la misma en una OT nueva».
+
+**La causa: el corte es un día y las OT nacen a una hora.** La hija 3 —la OT
+3231— nació el 02/12 a las 13:32 y de su cierre salió la madre 3255, nacida ese
+mismo 02/12 a las 16:43 y cerrada ese día. El corte se movió a 2026-12-02, que
+es correcto. Y ahí la madre queda excluida —su cierre empata con el corte, que
+es la regla que impide que congele el ciclo— pero **la hija 3 no**, porque el
+recorte era `created_at_app >= desde`, por día, y ella nació ese mismo 02/12.
+Sin la madre, la última en rango volvía a ser la hija 3; y después de la hija 3
+viene la madre.
+
+**El arreglo**: `laUltimaEnRango` ya no excluye a la madre del corte sola sino a
+**todo lo nacido hasta ella**, por instante — la vuelta que esa madre cerró
+incluye a sus hijas. De las madres que empatan con el corte se toma **la más
+nueva**: con la más vieja, la duplicada se queda en rango siendo una madre
+cerrada, que es el congelamiento del defecto vecino por la otra punta.
+
+Cuatro cosas que no se deducen del código:
+
+- **Lo que lo volvió visible fue cerrar la orden, no esperar.** Con el guardrail
+  puesto el ciclo crea una y espera, así que el lazo sólo avanza cuando una
+  persona cierra la de más. Por eso fueron tres en dos días y no 426 en cuatro
+  — y por eso el síntoma se describe como «se vuelve a abrir» y no como una
+  avalancha.
+- **El predictor sirvió de prueba, pero no preguntándole por hoy.**
+  `npx tsx scripts/que-haria-el-ciclo.mts` decía «espera a que se cierre la
+  3298» —correcto y mudo—; lo que delató el lazo fue preguntarle qué haría **si
+  esa orden se cerrara**, que devolvía `crear vuelta 0` con fecha 2026-12-04:
+  exactamente la 3298 que ya existía. Un ciclo con este defecto se ve sano
+  mientras nadie cierre nada.
+- **Esto arregla la decisión, no la pertenencia.** Una hija vieja que quedó
+  colgando de un ciclo que ya no es el suyo deja de mover la decisión, pero
+  sigue contando en cualquier cuenta por `ciclo_id`. Por eso
+  `lasQueSalenDelCiclo` —la del botón «Fue un cambio»— no queda de más.
+- **Las madres de más se limpian cancelándolas y sacándolas del ciclo.** Medido
+  con el simulador sobre los datos reales: cancelarlas y dejarlas colgando deja
+  el ciclo **trabado** («se destraba reiniciando el ciclo»), y cerrarlas
+  registraría dos cambios de martillos que no se hicieron. Cancelarlas **y**
+  poner su `ciclo_id` en null deja el ciclo diciendo lo único correcto: crear la
+  rotación 1 para el 05/12, tres días después del cambio de verdad, que es la
+  3255.
+
 ## La rotación que resultó ser un cambio (26/11/2026)
 
 El ciclo pide rotar los martillos a la 3ª cara. En la máquina no se rota: se
