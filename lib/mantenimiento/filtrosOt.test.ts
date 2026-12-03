@@ -4,6 +4,7 @@ import {
   columnaDeFecha, FILTROS_VACIOS, type FiltrosOt,
   TIPOS_DE_OT, QUIENES_DE_OT, ETIQUETA_DE_TIPO, ETIQUETA_DE_QUIEN,
   ordenDelListado, ORDENES_DEL_LISTADO,
+  equiposQueSeOfrecen, equiposQueSobreviven,
 } from "./filtrosOt";
 import { leerPaginaDeLaUrl } from "@/lib/core/filtrosUrl";
 
@@ -386,5 +387,92 @@ describe("el filtro «atrasada»", () => {
   });
   it("no es un estado: no entra al vocabulario de la planilla", () => {
     expect(leer("estado=ATRASADA").estado).toEqual([]);
+  });
+});
+
+/**
+ * Pedido el 03/12/2026: el desplegable de equipos traia los 269 activos aunque
+ * al lado dijera «Planta de trituracion 1», que tiene 25.
+ */
+describe("el desplegable de equipos escucha al de sectores", () => {
+  const equipos = [
+    { id: "e-tri1-a", sector_id: "s-tri1" },
+    { id: "e-tri1-b", sector_id: "s-tri1" },
+    { id: "e-filler2", sector_id: "s-filler2" },
+    // Hoy no hay ninguno asi —0 de 269 el 03/12/2026— pero la columna es
+    // nullable y una fila nueva puede entrar sin sector.
+    { id: "e-huerfano", sector_id: null },
+  ];
+
+  it("sin sector elegido se ofrecen todos, el huerfano incluido", () => {
+    expect(equiposQueSeOfrecen(equipos, [], [])).toEqual(equipos);
+  });
+
+  it("con un sector elegido, solo los de ese sector", () => {
+    expect(equiposQueSeOfrecen(equipos, ["s-tri1"], []).map((e) => e.id))
+      .toEqual(["e-tri1-a", "e-tri1-b"]);
+  });
+
+  it("con varios sectores, los de todos ellos", () => {
+    expect(equiposQueSeOfrecen(equipos, ["s-tri1", "s-filler2"], []).map((e) => e.id))
+      .toEqual(["e-tri1-a", "e-tri1-b", "e-filler2"]);
+  });
+
+  /**
+   * El estado que hay que poder ver: un enlace escrito a mano con un equipo de
+   * otro sector. Sigue dando cero filas, como siempre, pero el equipo tiene
+   * que seguir en la lista — si no, `MultiSelect` cae en su texto de «vacio» y
+   * el desplegable **dice «Todo equipo» mientras filtra por uno**.
+   */
+  it("lo tildado no se esconde aunque no sea del sector", () => {
+    expect(equiposQueSeOfrecen(equipos, ["s-tri1"], ["e-filler2"]).map((e) => e.id))
+      .toEqual(["e-tri1-a", "e-tri1-b", "e-filler2"]);
+  });
+
+  it("y no se duplica si ademas es del sector", () => {
+    expect(equiposQueSeOfrecen(equipos, ["s-tri1"], ["e-tri1-a"]).map((e) => e.id))
+      .toEqual(["e-tri1-a", "e-tri1-b"]);
+  });
+
+  it("el huerfano se esconde al elegir un sector, que es lo que el dato dice", () => {
+    expect(equiposQueSeOfrecen(equipos, ["s-tri1"], []).map((e) => e.id))
+      .not.toContain("e-huerfano");
+  });
+
+  it("el orden de la lista no se toca", () => {
+    const alReves = [...equipos].reverse();
+    expect(equiposQueSeOfrecen(alReves, ["s-tri1", "s-filler2"], []).map((e) => e.id))
+      .toEqual(["e-filler2", "e-tri1-b", "e-tri1-a"]);
+  });
+});
+
+describe("cambiar de sector poda los equipos tildados", () => {
+  const equipos = [
+    { id: "e-tri1-a", sector_id: "s-tri1" },
+    { id: "e-filler2", sector_id: "s-filler2" },
+    { id: "e-huerfano", sector_id: null },
+  ];
+
+  it("saca el que ya no es de ninguno de los sectores", () => {
+    expect(equiposQueSobreviven(equipos, ["s-tri1"], ["e-tri1-a", "e-filler2"]))
+      .toEqual(["e-tri1-a"]);
+  });
+
+  it("quedarse sin sectores no poda nada", () => {
+    expect(equiposQueSobreviven(equipos, [], ["e-tri1-a", "e-filler2"]))
+      .toEqual(["e-tri1-a", "e-filler2"]);
+  });
+
+  it("sin nada tildado no hay nada que podar", () => {
+    expect(equiposQueSobreviven(equipos, ["s-tri1"], [])).toEqual([]);
+  });
+
+  it("un equipo sin sector no sobrevive a elegir uno", () => {
+    expect(equiposQueSobreviven(equipos, ["s-tri1"], ["e-huerfano"])).toEqual([]);
+  });
+
+  /** Un id que no existe en el catalogo tampoco: no hay con que decir que sí. */
+  it("un id desconocido se poda", () => {
+    expect(equiposQueSobreviven(equipos, ["s-tri1"], ["e-que-no-esta"])).toEqual([]);
   });
 });
