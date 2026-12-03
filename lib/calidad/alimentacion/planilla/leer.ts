@@ -27,6 +27,7 @@
  * peor, dejar que el sistema piense que la planilla no tiene nada que importar.
  */
 import { fechaDeSheets } from "@/lib/core/fechaDeSheets";
+import { letraDeColumna } from "@/lib/core/columnaDeSheets";
 import { TAMICES } from "../tamices";
 import type { Ensayo, Molino } from "../tipos";
 
@@ -86,6 +87,26 @@ export function leerElLayout(grilla: unknown[][]): { bloques: BloqueLeido[] } | 
       if (iso === null) break;
       fechas.push({ iso, columna });
       columna += 2;
+    }
+
+    // Cortar en la primera celda que no es fecha encuentra dónde terminan las
+    // fechas, pero no distingue «terminaron» de «hay un hueco en el medio y
+    // siguen más a la derecha». Lo segundo truncaría el bloque en silencio, y
+    // una redibujada pisaría columnas con ensayos de verdad sin que el freno
+    // los viera. Por eso se mira el resto del renglón: si todavía hay una
+    // fecha, es la planilla la que está mal y lo tiene que ver una persona.
+    const renglon = (grilla[filaFecha - 1] as unknown[] | undefined) ?? [];
+    for (let c = columna + 1; c < renglon.length; c++) {
+      const suelta = fechaDeSheets(renglon[c]);
+      if (suelta !== null) {
+        return {
+          problema:
+            `En el bloque de ${molino}, la fila de fechas se corta en la columna ${letraDeColumna(columna)} ` +
+            `pero hay otra fecha (${suelta}) más a la derecha, en la ${letraDeColumna(c)}. ` +
+            `Alguien tiene que revisar la planilla —una columna insertada o una fecha borrada—; ` +
+            `volver a intentar no lo arregla. No se importa ni se escribe nada hasta entonces.`,
+        };
+      }
     }
 
     if (fechas.length === 0) {

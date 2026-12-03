@@ -1,6 +1,7 @@
 // lib/calidad/alimentacion/planilla/leer.test.ts
 import { describe, expect, it } from "vitest";
-import { leerElLayout, loQueLaPlanillaTieneDeMas } from "./leer";
+import { ensayosDeLaGrilla, leerElLayout, loQueLaPlanillaTieneDeMas } from "./leer";
+import { TAMICES } from "../tamices";
 import type { Ensayo } from "../tipos";
 
 /** Una grilla mínima con los dos bloques y dos fechas en el primero. */
@@ -51,12 +52,27 @@ describe("leerElLayout", () => {
     expect(r.bloques[0].fechas[0].iso).toBe("2026-07-08");
   });
 
-  it("una celda del renglón de fechas que no es fecha corta el bloque, no lo adivina", () => {
+  it("una celda que no es fecha cierra el bloque cuando a su derecha no queda ninguna fecha", () => {
     const g = grilla();
-    g[3] = ["Fecha:", "8/7/2026", "", "basura", "", "25/11/2026"];
+    g[3] = ["Fecha:", "8/7/2026", "", "basura", "", "Promedio"];
     const r = leerElLayout(g);
     if ("problema" in r) throw new Error(r.problema);
     expect(r.bloques[0].fechas).toHaveLength(1);
+    expect(r.bloques[0].columnaResumen).toBe(3);
+  });
+
+  it("un hueco en el medio del renglón de fechas es un problema, no un bloque truncado", () => {
+    // Truncar en silencio haría que la redibujada pisara ensayos reales sin
+    // que el freno los viera. Se cambió el fixture de «basura» con una fecha a
+    // la derecha, que describía justo este caso, para no afirmar dos cosas
+    // opuestas de la misma grilla.
+    for (const hueco of ["", "basura"]) {
+      const g = grilla();
+      g[3] = ["Fecha:", "8/7/2026", "", hueco, "", "25/11/2026"];
+      const r = leerElLayout(g);
+      expect(r).toMatchObject({ problema: expect.stringMatching(/25\/11|2026-11-25/) });
+      expect(r).toMatchObject({ problema: expect.stringMatching(/revis/i) });
+    }
   });
 
   it("una grilla sin ninguna fecha es un problema, no un bloque vacío", () => {
@@ -72,6 +88,52 @@ describe("leerElLayout", () => {
   it("una grilla sin los dos molinos es un problema", () => {
     expect(leerElLayout([[]])).toMatchObject({
       problema: expect.stringMatching(/molino|bloque/i),
+    });
+  });
+});
+
+describe("ensayosDeLaGrilla", () => {
+  /** La grilla de arriba con los gramos de los doce tamices cargados en el primer bloque. */
+  const conGramos = (): unknown[][] => {
+    const g = grilla();
+    // El primer tamiz del bloque 1 está en la fila 7 (índice 6): filaFecha 4 + 3.
+    for (let i = 0; i < 12; i++) g[6 + i] = ["tamiz", i + 1, "", (i + 1) * 10];
+    return g;
+  };
+  const leer = (g: unknown[][]) => {
+    const r = leerElLayout(g);
+    if ("problema" in r) throw new Error(r.problema);
+    return r.bloques;
+  };
+
+  it("lee los doce gramos de cada fecha en el orden de los tamices", () => {
+    const g = conGramos();
+    const e = ensayosDeLaGrilla(g, leer(g)).find((x) => x.molino === "Filler 1" && x.fecha === "2026-11-25")!;
+    expect(e.muestra_inicial_g).toBe(377.45);
+    expect(e.retenidos).toHaveLength(12);
+    expect(e.retenidos.map((r) => r.retenido_g)).toEqual([10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120]);
+    expect(e.retenidos.map((r) => r.abertura_mm)).toEqual(TAMICES.map((t) => t.abertura_mm));
+  });
+
+  it("deja null donde la celda está vacía, que no es cero", () => {
+    const g = conGramos();
+    (g[8] as unknown[])[1] = "";
+    const e = ensayosDeLaGrilla(g, leer(g)).find((x) => x.molino === "Filler 1" && x.fecha === "2026-07-08")!;
+    expect(e.retenidos[2].retenido_g).toBeNull();
+    expect(e.retenidos[1].retenido_g).toBe(2);
+  });
+
+  it("una fecha sin muestra inicial legible no entra, pero sigue en los bloques", () => {
+    const g = conGramos();
+    (g[4] as unknown[])[3] = "";
+    const bloques = leer(g);
+    const ensayos = ensayosDeLaGrilla(g, bloques);
+    expect(ensayos.some((x) => x.molino === "Filler 1" && x.fecha === "2026-11-25")).toBe(false);
+    expect(bloques[0].fechas.map((f) => f.iso)).toContain("2026-11-25");
+    // Y como sigue en los bloques, el freno no la pierde de vista.
+    expect(loQueLaPlanillaTieneDeMas(bloques, ensayos)).toContainEqual({
+      molino: "Filler 1",
+      fecha: "2026-11-25",
     });
   });
 });
