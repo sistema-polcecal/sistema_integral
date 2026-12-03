@@ -105,17 +105,16 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           y no de un componente: así quedan cubiertos el encabezado, el panel,
           el `<main>` y la barra de instalar de una vez.
 
-          El fondo oscuro es para esas dos franjas y nada más —los hijos tapan
-          todo lo demás—: sin él se vería el gris claro del `<body>` al lado del
-          encabezado oscuro, que parece un error de pintado. Con el verde del
-          panel se lee como el marco del aparato.
+          Acá hubo un `background` verde, para que esas dos franjas no mostraran
+          el gris claro del `<body>` al lado del encabezado oscuro. Se sacó el
+          03/12/2026 a pedido: el usuario no quiere que esto cambie ningún
+          color, y el arreglo de verdad es el padding. Si algún día molesta el
+          gris al costado de la muesca, es un problema de pintura de dos
+          franjas de 44 px en horizontal, no de este padding.
 
           En vertical, en la computadora y en Safari como pestaña, `env()` vale
           0 y esto no cambia un píxel. */}
-      <div
-        className="flex h-dvh flex-col pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]"
-        style={{ background: "var(--sidebar-bg)" }}
-      >
+      <div className="flex h-dvh flex-col pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
         <Header
           usuarioNombre={`${usuario.nombre} ${usuario.apellido}`.trim()}
           asistenteHabilitado={puedeUsarAsistente({ rol, puede_usar_asistente: usuario.puede_usar_asistente })}
