@@ -33,6 +33,8 @@ const base: Recepcion = {
   sheets_fila: null,
   sheets_pendiente: null,
   sheets_pendiente_en: null,
+  stock_error: null,
+  stock_error_en: null,
   cargado_por: "u1",
   cargado_en: "2026-09-11T10:00:00Z",
   actualizado_por: null,

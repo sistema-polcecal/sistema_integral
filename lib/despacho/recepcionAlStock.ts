@@ -1,5 +1,6 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { netoDeLaRecepcion } from "./recepcion";
-import type { RecepcionParaElStock } from "@/lib/calidad/desdeLaRecepcion";
+import { anotarLaRecepcionEnElStock, type RecepcionParaElStock } from "@/lib/calidad/desdeLaRecepcion";
 import type { Recepcion } from "./types";
 
 /**
@@ -13,7 +14,9 @@ import type { Recepcion } from "./types";
  * Es la misma razón por la que `repartirRegistroDeOT` salió de su ruta: las
  * rutas no tienen tests, las funciones puras sí.
  *
- * Función pura: no habla con Supabase ni con Odoo.
+ * El archivo tiene las dos mitades y conviene no mezclarlas: `datosParaElStock()`
+ * es pura y tiene tests; `anotarYRecordar()` habla con la base y no los tiene,
+ * y por eso no decide nada — delega en la pura y guarda lo que pasó.
  *
  * Spec: docs/superpowers/specs/2026-12-02-despacho-recepcion-al-stock-de-carbonilla-design.md
  */
@@ -69,4 +72,53 @@ export function datosParaElStock(r: FilaParaElStock): DatosDelStock {
       cargadoPor: r.actualizado_por ?? r.cargado_por,
     },
   };
+}
+
+/* ────────────────────────────────────────────────────────────────────────── */
+
+/**
+ * Anotar el camión en el stock de Calidad y **dejar escrito si entró**.
+ *
+ * `stock_error` en null quiere decir que entró. Cualquier texto es el motivo
+ * sin traducir, igual que `odoo_error`: un diagnóstico que no se distingue de
+ * otro no es un diagnóstico.
+ *
+ * **POR QUÉ HACE FALTA GUARDARLO.** Hasta el 03/12/2026 el aviso se devolvía y
+ * nada más: lo mostraba la pantalla de la balanza en un `useState` y se iba con
+ * el refresh. Eso alcanzaba mientras el sector cargaba igual esas entradas a
+ * mano en la planilla, porque el camión entraba por la otra puerta. Desde el
+ * 02/12/2026 la recepción es la **única entrada** de esos proveedores, y desde
+ * el 13/10/2026 `controlarContraOdoo` **no inserta**, así que no hay nadie que
+ * lo levante: un camión que no entra deja el saldo corto y nada avisa.
+ *
+ * **Nunca lanza.** Un fallo al guardar el motivo no puede voltear una recepción
+ * que ya está cerrada y con su orden creada en la contabilidad de otros: se
+ * devuelve el aviso igual, que es lo que ve quien la cerró.
+ */
+export async function anotarYRecordar(
+  admin: SupabaseClient,
+  r: FilaParaElStock
+): Promise<{ aviso: string | null }> {
+  const paraElStock = datosParaElStock(r);
+
+  const { aviso } =
+    "falta" in paraElStock
+      ? { aviso: paraElStock.falta }
+      : await anotarLaRecepcionEnElStock(admin, paraElStock.datos);
+
+  try {
+    await admin
+      .from("despacho_recepciones")
+      .update(
+        aviso === null
+          ? { stock_error: null, stock_error_en: null }
+          : { stock_error: aviso, stock_error_en: new Date().toISOString() }
+      )
+      .eq("id", r.id);
+  } catch {
+    // Si ni siquiera se pudo anotar el motivo, el aviso sigue siendo el que
+    // vale: se devuelve y lo ve quien cerró la recepción.
+  }
+
+  return { aviso };
 }

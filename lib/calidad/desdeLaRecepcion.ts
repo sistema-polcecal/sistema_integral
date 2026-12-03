@@ -16,8 +16,18 @@ import { exportarMovimiento } from "./espejo";
  * por qué conocer la forma de las tablas de Calidad. Lo llama y sigue.
  *
  * **Nunca lanza y nunca bloquea el cierre de la recepción.** Hay un camión
- * afuera esperando el papel; el stock puede esperar a la próxima corrida del
- * cron. Devuelve el aviso para que quien cerró se entere.
+ * afuera esperando el papel. Devuelve el aviso, y quien la llama
+ * —`anotarYRecordar()` de `lib/despacho/recepcionAlStock.ts`— lo deja escrito
+ * en `despacho_recepciones.stock_error` para que se pueda reintentar desde la
+ * pantalla de recepciones.
+ *
+ * **OJO, QUE ACÁ HABÍA UNA PROMESA QUE DEJÓ DE SER CIERTA.** Hasta el
+ * 03/12/2026 este encabezado decía que «el stock puede esperar a la próxima
+ * corrida del cron». Eso valía hasta el 13/10/2026, cuando
+ * `sincronizarCarbonillaConOdoo` se reemplazó por `controlarContraOdoo`, que
+ * compara contra Odoo y **no inserta ni borra nada**. Desde entonces no hay
+ * ninguna corrida que levante un camión que no entró: si no queda anotado acá,
+ * no queda en ningún lado.
  *
  * Spec: docs/superpowers/specs/2026-09-16-calidad-stock-de-carbonilla-design.md
  */
@@ -72,8 +82,9 @@ export async function anotarLaRecepcionEnElStock(
 
     // NO SE INVENTA. Sin carbonillero declarado no se sabe el tipo de carbón, y
     // el tipo es lo único que no se puede deducir de ningún lado. La recepción
-    // se cierra igual y la línea queda para que el cron la levante —o la ponga
-    // en la bandeja con el nombre del proveedor, que es desde donde se declara—.
+    // se cierra igual, el motivo queda en `stock_error` y se declara el
+    // carbonillero —`scripts/declarar-carbonilleros-de-recepcion.mts` dice
+    // quiénes llegan y quiénes no— antes de reintentar.
     if (!carbonillero) {
       return {
         aviso:
@@ -95,7 +106,7 @@ export async function anotarLaRecepcionEnElStock(
         aviso:
           `La recepción se cerró, pero la orden ${d.odooPurchaseName ?? d.odooPurchaseOrderId} ` +
           `tiene ${lineas.length} líneas en Odoo y no una, así que el camión no entró al stock. ` +
-          "Lo va a levantar la sincronización.",
+          "Hay que dejar una sola línea en esa orden y reintentar desde la pantalla de recepciones.",
       };
     }
 
