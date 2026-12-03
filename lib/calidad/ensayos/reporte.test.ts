@@ -5,6 +5,7 @@ import {
   fechaDelReporte,
   filasParaMallas,
   FILAS_DEL_REPORTE,
+  pieDelReporte,
   tituloDelJuego,
   type MuestraDelDia,
 } from "./reporte";
@@ -15,6 +16,11 @@ const FILLER1 = { id: "p1", nombre: "Filler 1", orden: 1 };
 const CALCIO01 = { id: "p4", nombre: "Calcio 0-1", orden: 4 };
 const CALCIO02 = { id: "p5", nombre: "Calcio 0-2", orden: 5 };
 const KARTONSEC = { id: "p8", nombre: "Despacho a Kartonsec", orden: 8 };
+
+/** Un limite cualquiera de Filler 1: alcanza con que exista para que haya comparacion. */
+const CON_LIMITES: Limite[] = [
+  { id: "l1", producto_id: FILLER1.id, determinacion: "humedad", malla: null, minimo: null, maximo: 2 },
+];
 
 function muestra(parcial: Partial<Muestra> & { id: string; producto_id: string }): Muestra {
   return {
@@ -42,7 +48,12 @@ function conDatos(
   retenidos: Retenido[] = [],
   limites: Limite[] = []
 ): MuestraDelDia {
-  return { muestra: m, evaluada: evaluarMuestra(m, retenidos, limites), producto };
+  return {
+    muestra: m,
+    evaluada: evaluarMuestra(m, retenidos, limites),
+    producto,
+    tieneLimites: limites.length > 0,
+  };
 }
 
 /** Una muestra tamizada sobre 100 g, que es lo que vuelve comprobables los %. */
@@ -50,7 +61,8 @@ function tamizada(
   id: string,
   producto: { id: string; nombre: string; orden: number },
   retenidos: Record<number, number>,
-  extra: Partial<Muestra> = {}
+  extra: Partial<Muestra> = {},
+  limites: Limite[] = []
 ): MuestraDelDia {
   const m = muestra({ id, producto_id: producto.id, granulometria_peso_muestra_g: 100, ...extra });
   return conDatos(
@@ -60,7 +72,8 @@ function tamizada(
       muestra_id: id,
       malla: Number(malla),
       retenido_g: g,
-    }))
+    })),
+    limites
   );
 }
 
@@ -453,5 +466,64 @@ describe("comoSeEscribe", () => {
 describe("fechaDelReporte", () => {
   it("va en d/m/a, como todo el sistema", () => {
     expect(fechaDelReporte("2026-10-06")).toBe("06/10/2026");
+  });
+});
+
+/**
+ * El pie del reporte: contra que se comparo cada columna.
+ *
+ * Medido el 03/12/2026 sobre los 22 productos activos: **solo dos tienen
+ * limites cargados**, Filler 1 con dos y Cal con uno. Los otros veinte,
+ * ninguno. En la tabla del 17/11 eso quiere decir que Filler 2 y los dos
+ * despachos no se compararon contra nada y se ven exactamente igual que una
+ * columna que paso el control.
+ */
+describe("pieDelReporte", () => {
+  it("nombra las columnas que no se compararon contra nada", () => {
+    const r = armarReporte("2026-10-06", [
+      tamizada("m1", FILLER1, { 50: 1, 100: 2, 200: 3 }, {}, CON_LIMITES),
+      tamizada("m2", KARTONSEC, { 50: 1, 100: 2, 200: 3 }),
+    ]);
+    expect(pieDelReporte(r)).toEqual({
+      sinLimites: ["Despacho a Kartonsec"],
+      hayComparacion: true,
+    });
+  });
+
+  it("si ninguna tiene limites no dice que hubo comparacion", () => {
+    // Decir «en rojo lo que se fue» cuando nada se comparo es peor que no
+    // decir nada: afirma un control que no ocurrio.
+    const r = armarReporte("2026-10-06", [tamizada("m1", KARTONSEC, { 50: 1 })]);
+    expect(pieDelReporte(r)).toEqual({
+      sinLimites: ["Despacho a Kartonsec"],
+      hayComparacion: false,
+    });
+  });
+
+  it("si todas tienen limites el pie no nombra a nadie", () => {
+    const r = armarReporte("2026-10-06", [
+      tamizada("m1", FILLER1, { 50: 1 }, {}, CON_LIMITES),
+    ]);
+    expect(pieDelReporte(r)).toEqual({ sinLimites: [], hayComparacion: true });
+  });
+
+  it("un producto con dos muestras en el dia se nombra una sola vez", () => {
+    // El caso real son los despachos: uno al mediodia y otro a la tarde.
+    const r = armarReporte("2026-10-06", [
+      tamizada("m1", KARTONSEC, { 50: 1 }, { observaciones: "mañana" }),
+      tamizada("m2", KARTONSEC, { 50: 2 }, { observaciones: "tarde" }),
+    ]);
+    expect(pieDelReporte(r).sinLimites).toEqual(["Despacho a Kartonsec"]);
+  });
+
+  it("mira todas las tablas y no solo la primera", () => {
+    // Un Calcio tamiza desde #6, asi que cae en su propia tabla. Si el pie
+    // mirara solo la del formato, esa columna quedaria sin declarar.
+    const r = armarReporte("2026-10-06", [
+      tamizada("m1", FILLER1, { 50: 1 }, {}, CON_LIMITES),
+      tamizada("m2", CALCIO02, { 6: 1, 200: 2 }),
+    ]);
+    expect(r.tablas.length).toBe(2);
+    expect(pieDelReporte(r).sinLimites).toEqual(["Calcio 0-2"]);
   });
 });
