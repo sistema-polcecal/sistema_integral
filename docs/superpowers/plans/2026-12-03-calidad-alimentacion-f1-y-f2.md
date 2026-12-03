@@ -421,22 +421,22 @@ describe("validarEnsayo", () => {
   });
 
   it("pide el molino, y sólo acepta los dos que existen", () => {
-    expect(validarEnsayo({ ...bueno, molino: undefined })).toMatchObject({ problema: /molino/i });
-    expect(validarEnsayo({ ...bueno, molino: "Filler 3" })).toMatchObject({ problema: /molino/i });
+    expect(validarEnsayo({ ...bueno, molino: undefined })).toMatchObject({ problema: expect.stringMatching(/molino/i) });
+    expect(validarEnsayo({ ...bueno, molino: "Filler 3" })).toMatchObject({ problema: expect.stringMatching(/molino/i) });
   });
 
   it("pide la fecha en formato ISO", () => {
-    expect(validarEnsayo({ ...bueno, fecha: "25/11/2026" })).toMatchObject({ problema: /fecha/i });
+    expect(validarEnsayo({ ...bueno, fecha: "25/11/2026" })).toMatchObject({ problema: expect.stringMatching(/fecha/i) });
   });
 
   it("pide una muestra inicial positiva", () => {
-    expect(validarEnsayo({ ...bueno, muestra_inicial_g: 0 })).toMatchObject({ problema: /muestra inicial/i });
-    expect(validarEnsayo({ ...bueno, muestra_inicial_g: -3 })).toMatchObject({ problema: /muestra inicial/i });
+    expect(validarEnsayo({ ...bueno, muestra_inicial_g: 0 })).toMatchObject({ problema: expect.stringMatching(/muestra inicial/i) });
+    expect(validarEnsayo({ ...bueno, muestra_inicial_g: -3 })).toMatchObject({ problema: expect.stringMatching(/muestra inicial/i) });
   });
 
   it("rechaza una abertura que no es de los doce tamices", () => {
     const r = validarEnsayo({ ...bueno, retenidos: [{ abertura_mm: 9.9, retenido_g: 1 }] });
-    expect(r).toMatchObject({ problema: /tamiz|abertura/i });
+    expect(r).toMatchObject({ problema: expect.stringMatching(/tamiz|abertura/i) });
   });
 
   it("vacío y cero son dos cosas distintas y las conserva", () => {
@@ -461,7 +461,7 @@ describe("validarEnsayo", () => {
   it("rechaza un retenido negativo", () => {
     expect(
       validarEnsayo({ ...bueno, retenidos: [{ abertura_mm: 25.4, retenido_g: -1 }] })
-    ).toMatchObject({ problema: /negativ/i });
+    ).toMatchObject({ problema: expect.stringMatching(/negativ/i) });
   });
 });
 ```
@@ -582,11 +582,11 @@ describe("leerElLayout", () => {
     const g = grilla();
     g[3] = ["Fecha:"];
     g[21] = ["Fecha:"];
-    expect(leerElLayout(g)).toMatchObject({ problema: /recalculando|sin fechas|no trajo/i });
+    expect(leerElLayout(g)).toMatchObject({ problema: expect.stringMatching(/recalculando|sin fechas|no trajo/i) });
   });
 
   it("una grilla sin los dos molinos es un problema", () => {
-    expect(leerElLayout([[]])).toMatchObject({ problema: /molino|bloque/i });
+    expect(leerElLayout([[]])).toMatchObject({ problema: expect.stringMatching(/molino|bloque/i) });
   });
 });
 
