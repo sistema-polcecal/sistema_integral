@@ -221,12 +221,12 @@ describe("armarDocxDelInforme", () => {
   });
 
   describe("con el acarreo", () => {
-    it("agrega la sección «Acarreo» con las tablas 7, 8 y 9, antes de la conclusión", async () => {
+    it("agrega la sección «Acarreo» con la Tabla 7, antes de la conclusión", async () => {
       const { cuerpo } = await armar({ acarreo: true });
       const t = soloTexto(cuerpo);
-      for (const n of [7, 8, 9]) expect(t, `Tabla ${n}`).toContain(`Tabla ${n}.`);
+      expect(t).toContain("Tabla 7. Toneladas acarreadas en el mes, por tipo de material.");
       expect(t.indexOf("Tabla 6.")).toBeLessThan(t.indexOf("Tabla 7."));
-      expect(t.indexOf("Tabla 9.")).toBeLessThan(t.lastIndexOf("Conclusión"));
+      expect(t.indexOf("Tabla 7.")).toBeLessThan(t.lastIndexOf("Conclusión"));
       const titulos = [...cuerpo.matchAll(/<w:p>(?:(?!<\/w:p>)[\s\S])*?<w:numPr>(?:(?!<\/w:p>)[\s\S])*?<\/w:p>/g)].map((m) => soloTexto(m[0]).trim());
       expect(titulos).toEqual([
         "Introducción", "Resumen ejecutivo (KPIs Gerenciales)", "Detalles de operaciones", "Perforaciones", "Voladuras",
@@ -234,20 +234,25 @@ describe("armarDocxDelInforme", () => {
       ]);
     });
 
-    it("las cifras de acarreo están en las tablas", async () => {
+    it("es una sola tabla de acarreo: ni la de orígenes ni la matriz", async () => {
       const t = soloTexto((await armar({ acarreo: true })).cuerpo);
-      expect(t).toContain("8.342,2"); // D1
-      expect(t).toContain("63,7"); // Pezucchi cargado a mano
-      expect(t).toContain("Loma Negra");
-      expect(t).toContain("Caliza de Loma Negra");
+      expect(t).not.toContain("Tabla 8.");
+      expect(t).not.toContain("Tabla 9.");
+      expect(t).not.toContain("por origen");
     });
 
-    it("sólo las advertencias de datos dudosos viajan al Doc; las aclaraciones no", async () => {
+    it("las cifras de acarreo están en la tabla, con las variantes por origen", async () => {
       const t = soloTexto((await armar({ acarreo: true })).cuerpo);
-      expect(t).toContain("18,2 t de pesadas no tienen origen cargado"); // advertencia
+      expect(t).toContain("8.360,4"); // Dolomita D1: 8.342,2 de D1 más 18,2 sin origen, que ya no abre una fila aparte
+      expect(t).toContain("63,7"); // Caliza (Pezucchi), cargada a mano
+      expect(t).toContain("Caliza de Loma Negra");
+      expect(t).toContain("TOTAL ACARREADO");
+    });
+
+    it("sólo la advertencia de datos dudosos viaja al Doc; la aclaración no", async () => {
+      const t = soloTexto((await armar({ acarreo: true })).cuerpo);
       expect(t).toContain("8,3 t de pesadas no tienen tipo de material cargado"); // advertencia
       expect(t).not.toContain("Pezucchi incluye"); // aclaración: queda en pantalla
-      expect(t).not.toContain("Pavone y Serjen van juntos");
     });
 
     it("sin las tablas de acarreo no hay sección ni título suelto", async () => {

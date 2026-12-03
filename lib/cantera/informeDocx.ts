@@ -98,10 +98,6 @@ interface Diseno {
   margenTitulo: number;
   /** Tamaño de letra del encabezado de columnas, en puntos. */
   letraEncabezado: number;
-  /** Letra de los datos, en puntos: 10 salvo en las tablas anchas. */
-  letraDatos?: number;
-  /** Margen de las celdas del encabezado y los datos: 100 salvo en las tablas anchas. */
-  margenCelda?: number;
   /** Cómo se alinean las celdas de datos. */
   alineacion: "centrada" | "textoIzquierdaNumerosDerecha";
 }
@@ -138,21 +134,10 @@ const DISENO: Record<string, Diseno> = {
     margenTitulo: 40, letraEncabezado: 9, alineacion: "centrada",
   },
   // El acarreo no está en el informe hecho a mano: se dimensiona con el mismo criterio que las tablas 2 y 5.
-  "acarreo-origen": {
-    ancho: 9930, sangria: 0, columnas: [4630, 2800, 2500],
-    alturaTitulo: 500, alturaEncabezado: 530, alturaFila: 440, alturaTotal: 530,
-    margenTitulo: 100, letraEncabezado: 10, alineacion: "centrada",
-  },
   "acarreo-material": {
     ancho: 9930, sangria: 0, columnas: [4630, 2800, 2500],
     alturaTitulo: 500, alturaEncabezado: 530, alturaFila: 440, alturaTotal: 530,
     margenTitulo: 100, letraEncabezado: 10, alineacion: "centrada",
-  },
-  // Una columna por origen (hasta nueve): igual de ancha que la tabla 6, con letra y márgenes más chicos
-  "acarreo-matriz": {
-    ancho: 10395, sangria: -620, columnas: [1850],
-    alturaTitulo: 564, alturaEncabezado: 300, alturaFila: 360, alturaTotal: 360,
-    margenTitulo: 40, letraEncabezado: 9, letraDatos: 9, margenCelda: 60, alineacion: "centrada",
   },
 };
 
@@ -276,7 +261,7 @@ export function tablaDelDoc(tabla: Tabla, periodo: Periodo): Table {
     cantSplit: true,
     height: alturaMinima(d.alturaEncabezado),
     children: tabla.columnas.map((c, i) =>
-      celda({ texto: c.titulo, ancho: anchos[i], fondo: color, color: "FFFFFF", negrita: true, letra: d.letraEncabezado, margen: d.margenCelda }),
+      celda({ texto: c.titulo, ancho: anchos[i], fondo: color, color: "FFFFFF", negrita: true, letra: d.letraEncabezado }),
     ),
   });
 
@@ -317,8 +302,7 @@ export function tablaDelDoc(tabla: Tabla, periodo: Periodo): Table {
           fondo,
           color: colorTexto,
           negrita: enNegrita,
-          letra: d.letraDatos ?? 10,
-          margen: d.margenCelda,
+          letra: 10,
           alineacion,
         });
       }),
@@ -583,9 +567,7 @@ const ORDEN: Elemento[] = [
   { tipo: "tabla", id: "indicadores", hojaNueva: true },
   { tipo: "grafico", id: "usd-por-ton", hojaNueva: false },
   { tipo: "seccion", texto: "Acarreo", hojaNueva: true, soloConAcarreo: true },
-  { tipo: "tabla", id: "acarreo-origen", hojaNueva: false },
   { tipo: "tabla", id: "acarreo-material", hojaNueva: false },
-  { tipo: "tabla", id: "acarreo-matriz", hojaNueva: false },
   { tipo: "seccion", texto: "Conclusión", hojaNueva: true, lugarParaEscribir: true },
 ];
 
