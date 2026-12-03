@@ -4,8 +4,12 @@ import type { Ensayo } from "./tipos";
 
 export interface PromedioPorTamiz {
   abertura_mm: number;
-  /** Un número de porcentaje (12,71 quiere decir 12,71 %), no una fracción. */
-  porcentaje: number;
+  /**
+   * Un número de porcentaje (12,71 quiere decir 12,71 %), no una fracción.
+   * `null` es que **ningún ensayo pesó ese tamiz**: no es lo mismo que cero, que
+   * afirmaría una medición que nadie tomó.
+   */
+  porcentaje: number | null;
 }
 
 /**
@@ -24,7 +28,7 @@ export function promedioSimple(ensayos: Ensayo[]): PromedioPorTamiz[] {
       .filter((p): p is number => p !== null);
     return {
       abertura_mm: t.abertura_mm,
-      porcentaje: valores.length === 0 ? 0 : valores.reduce((a, p) => a + p, 0) / valores.length,
+      porcentaje: valores.length === 0 ? null : valores.reduce((a, p) => a + p, 0) / valores.length,
     };
   });
 }
@@ -42,11 +46,11 @@ export function promedioSimple(ensayos: Ensayo[]): PromedioPorTamiz[] {
 export function promedioPonderado(ensayos: Ensayo[]): PromedioPorTamiz[] {
   const total = ensayos.reduce((a, e) => a + e.muestra_inicial_g, 0);
   return TAMICES.map((t) => {
-    const gramos = ensayos.reduce(
-      (a, e) => a + (e.retenidos.find((r) => r.abertura_mm === t.abertura_mm)?.retenido_g ?? 0),
-      0
-    );
-    return { abertura_mm: t.abertura_mm, porcentaje: total > 0 ? (gramos / total) * 100 : 0 };
+    const pesados = ensayos
+      .map((e) => e.retenidos.find((r) => r.abertura_mm === t.abertura_mm)?.retenido_g ?? null)
+      .filter((g): g is number => g !== null);
+    if (pesados.length === 0 || !(total > 0)) return { abertura_mm: t.abertura_mm, porcentaje: null };
+    return { abertura_mm: t.abertura_mm, porcentaje: (pesados.reduce((a, g) => a + g, 0) / total) * 100 };
   });
 }
 
@@ -64,7 +68,8 @@ export function losSeis(ensayos: Ensayo[]): { piedra: number; binder: number; ar
 
   const baldes = { piedra: 0, binder: 0, arena: 0 };
   promedioSimple(ensayos).forEach((p, i) => {
-    baldes[TAMICES[i].balde] += p.porcentaje;
+    // Un tamiz que nadie pesó aporta cero a la suma, como siempre hizo la planilla.
+    baldes[TAMICES[i].balde] += p.porcentaje ?? 0;
   });
   baldes.arena += 100 - (baldes.piedra + baldes.binder + baldes.arena);
 

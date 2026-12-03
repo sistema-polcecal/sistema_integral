@@ -92,6 +92,48 @@ describe("leerElLayout", () => {
   });
 });
 
+describe("leerElLayout: lo que dibujar necesita saber de lo que ya hay", () => {
+  const leer = (g: unknown[][]) => {
+    const r = leerElLayout(g);
+    if ("problema" in r) throw new Error(r.problema);
+    return r;
+  };
+
+  it("el ancho del resumen sale de su renglón de encabezados y no de un número escrito", () => {
+    const g = grilla();
+    g[5] = ["Tamiz", "Retenido (g)", "Retenido (%)", "Retenido (g)", "Retenido (%)", "Malla (mm)", "Retenido (%)", "Retenido (%)"];
+    expect(leer(g).bloques[0].anchoResumen).toBe(3);
+
+    // Si alguien le suma una columna al resumen, el ancho la cuenta.
+    g[5] = [...(g[5] as unknown[]), "Desvío"];
+    expect(leer(g).bloques[0].anchoResumen).toBe(4);
+  });
+
+  it("un resumen sin encabezados es un problema y no un ancho cero", () => {
+    const g = grilla();
+    g[5] = ["Tamiz", "Retenido (g)", "Retenido (%)", "Retenido (g)", "Retenido (%)"];
+    expect(leerElLayout(g)).toMatchObject({ problema: expect.stringMatching(/resumen/i) });
+  });
+
+  it("encuentra la tablita donde esté, con su ancho y su alto", () => {
+    const g = grilla();
+    g[3][12] = "Tamaño aproximado";
+    g[3][13] = "Filler 1";
+    g[3][14] = "Filler 2";
+    g[4][12] = "Arena (0 a 6mm)";
+    g[4][13] = 0.2291;
+    g[5][12] = "Binder (6 a 10mm)";
+    g[6][12] = "Piedra (mayor a 12)";
+    // La fila de suma de la planilla no lleva rótulo y no es parte de la tablita.
+    g[7][13] = 1;
+    expect(leer(g).tablita).toEqual({ fila: 4, columna: 12, ancho: 3, alto: 4 });
+  });
+
+  it("sin tablita no hay problema: dice que no hay", () => {
+    expect(leer(grilla()).tablita).toBeNull();
+  });
+});
+
 describe("ensayosDeLaGrilla", () => {
   /** La grilla de arriba con los gramos de los doce tamices cargados en el primer bloque. */
   const conGramos = (): unknown[][] => {

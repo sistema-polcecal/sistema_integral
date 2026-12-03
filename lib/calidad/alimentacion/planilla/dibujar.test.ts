@@ -31,7 +31,23 @@ function bloque(molino: Molino, filaFecha: number, nFechas: number): BloqueLeido
     filaPrimerTamiz: filaFecha + 3,
     fechas: Array.from({ length: nFechas }, (_, i) => ({ iso: `2026-07-${String(8 + i).padStart(2, "0")}`, columna: 1 + 2 * i })),
     columnaResumen: 1 + 2 * nFechas,
+    anchoResumen: 3,
   };
+}
+
+/** Todas las celdas que escriben los rectángulos. Dos rectángulos que pisan la misma celda es un defecto: gana el que se escriba último. */
+function celdasDe(rs: Rectangulo[]): Map<string, string | number> {
+  const celdas = new Map<string, string | number>();
+  for (const r of rs) {
+    r.filas.forEach((fila, i) =>
+      fila.forEach((valor, j) => {
+        const clave = `${r.filaInicial + i},${r.columnaInicial + j}`;
+        if (celdas.has(clave)) throw new Error(`La celda ${clave} está en dos rectángulos`);
+        celdas.set(clave, valor);
+      })
+    );
+  }
+  return celdas;
 }
 
 const BLOQUES_DE_HOY = [bloque("Filler 1", 4, 15), bloque("Filler 2", 22, 14)];
@@ -161,11 +177,66 @@ describe("dibujarLaPlanilla", () => {
     TAMICES.forEach((t, i) => {
       const fila = resumen.filas[3 + i];
       expect(fila[0]).toBe(t.abertura_mm);
-      expect(fila[1]).toBeCloseTo(simple[i].porcentaje / 100, 12);
-      expect(fila[2]).toBeCloseTo(ponderado[i].porcentaje / 100, 12);
+      expect(fila[1]).toBeCloseTo((simple[i].porcentaje as number) / 100, 12);
+      expect(fila[2]).toBeCloseTo((ponderado[i].porcentaje as number) / 100, 12);
     });
     // Que los dos no sean el mismo número es lo que hace que la prueba mida algo.
-    expect(simple[0].porcentaje).not.toBeCloseTo(ponderado[0].porcentaje, 6);
+    expect(simple[0].porcentaje as number).not.toBeCloseTo(ponderado[0].porcentaje as number, 6);
+  });
+
+  describe("la tablita vieja", () => {
+    // Dos ensayos en Filler 1: el cuerpo ocupa las columnas 1 a 6, el resumen la
+    // 7 a la 9 y la tablita nueva la 13 a la 15, filas 4 a 7.
+    const f1 = ensayos("Filler 1", 2);
+    const bloques = [bloque("Filler 1", 4, 2)];
+
+    it("una copia que quedó en el hueco que abre el layout nuevo se blanquea", () => {
+      // Es lo que pasa en cuanto entra un ensayo: la tablita se corre y la vieja
+      // quedaría a su izquierda, y el lector la encuentra por su rótulo.
+      const vieja = { fila: 4, columna: 10, ancho: 3, alto: 4 };
+      const celdas = celdasDe(dibujarLaPlanilla(f1, bloques, vieja));
+      for (let f = 4; f <= 7; f++) {
+        for (let c = 10; c <= 12; c++) expect(celdas.get(`${f},${c}`)).toBe("");
+      }
+      // Y la nueva sigue en su sitio.
+      expect(celdas.get("4,13")).toBe("Tamaño aproximado");
+    });
+
+    it("lo que la copia vieja compartía con el resumen nuevo no se pisa con vacíos", () => {
+      const vieja = { fila: 4, columna: 8, ancho: 3, alto: 4 }; // columnas 8 a 10
+      const celdas = celdasDe(dibujarLaPlanilla(f1, bloques, vieja));
+      // La 8 y la 9 son del resumen nuevo (la malla del primer tamiz y su par); la 10 es de nadie.
+      expect(celdas.get("7,7")).toBe(TAMICES[0].abertura_mm);
+      expect(celdas.get("7,8")).not.toBe("");
+      expect(celdas.get("7,9")).not.toBe("");
+      expect(celdas.get("4,10")).toBe("");
+    });
+
+    it("sin copia vieja, o con la copia en su lugar, no agrega rectángulos", () => {
+      const sin = dibujarLaPlanilla(f1, bloques);
+      const enSuLugar = dibujarLaPlanilla(f1, bloques, { fila: 4, columna: 13, ancho: 3, alto: 4 });
+      expect(enSuLugar).toEqual(sin);
+      expect(dibujarLaPlanilla(f1, bloques, null)).toEqual(sin);
+    });
+  });
+
+  it("el relleno del resumen sale del ancho leído y no de uno escrito", () => {
+    // Un resumen viejo de cuatro columnas en vez de tres: el relleno tiene que
+    // llegar a su borde. Con un ancho escrito a mano quedaría una columna fantasma.
+    const viejo = { ...bloque("Filler 1", 4, 4), anchoResumen: 4 };
+    const resumen = resumenDe(dibujarLaPlanilla(ensayos("Filler 1", 2), [viejo]), 4, 7);
+    expect(resumen.columnaInicial + resumen.filas[0].length - 1).toBe(9 + 4 - 1);
+  });
+
+  it("un tamiz que ninguna fecha pesó va vacío en el resumen y no cero", () => {
+    const gramos: (number | null)[] = TAMICES.map(() => 10);
+    gramos[5] = null;
+    const sinPesar = [ensayo("Filler 1", "2026-07-08", gramos), ensayo("Filler 1", "2026-07-09", gramos)];
+    expect(promedioSimple(sinPesar)[5].porcentaje).toBeNull();
+    const resumen = resumenDe(dibujarLaPlanilla(sinPesar, [bloque("Filler 1", 4, 2)]), 4, 7);
+    expect(resumen.filas[3 + 5]).toEqual([TAMICES[5].abertura_mm, "", ""]);
+    // Y el de al lado, que sí se pesó, lleva su número.
+    expect(resumen.filas[3 + 4][1]).toBe(0.05);
   });
 
   it("sin ensayos de un molino no dibuja ese bloque", () => {

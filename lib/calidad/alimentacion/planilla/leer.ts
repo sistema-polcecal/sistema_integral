@@ -41,6 +41,27 @@ export interface BloqueLeido {
   fechas: { iso: string; columna: number }[];
   /** La primera columna después de la última fecha, en base 0: donde arranca el resumen. */
   columnaResumen: number;
+  /**
+   * Cuántas columnas tiene el resumen, contadas desde `columnaResumen` mientras
+   * el renglón de encabezados (el de `Malla (mm)`) siga trayendo algo. Se lee y
+   * no se escribe: es lo que dice hasta dónde llegan las celdas viejas que una
+   * redibujada tiene que cubrir.
+   */
+  anchoResumen: number;
+}
+
+/**
+ * Dónde está la tablita `Tamaño aproximado` hoy: fila en base 1, columna en base
+ * 0. Hace falta para borrarla cuando se corre de lugar —cada ensayo nuevo la
+ * empuja dos columnas a la derecha—, porque este mismo lector la encuentra **por
+ * su rótulo, en la columna que esté**: una copia vieja a la izquierda es una
+ * coincidencia perfecta y se leerían los seis números de antes.
+ */
+export interface TablitaLeida {
+  fila: number;
+  columna: number;
+  ancho: number;
+  alto: number;
 }
 
 /** Los molinos, en el orden en que están apilados. Son los dos de `Molino`. */
@@ -64,7 +85,31 @@ function numeroDeCelda(valor: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-export function leerElLayout(grilla: unknown[][]): { bloques: BloqueLeido[] } | { problema: string } {
+const hayAlgo = (valor: unknown): boolean => String(valor ?? "").trim() !== "";
+
+/**
+ * La tablita por su rótulo, con el ancho de su renglón de encabezados y el alto
+ * de los renglones con rótulo debajo. La fila de suma que la planilla trae al
+ * final no lleva rótulo, así que no entra: no es nuestra para borrarla.
+ */
+function leerLaTablita(grilla: unknown[][]): TablitaLeida | null {
+  for (let f = 1; f <= grilla.length; f++) {
+    const renglon = (grilla[f - 1] as unknown[] | undefined) ?? [];
+    const c = renglon.findIndex((v) => String(v ?? "").trim().toLowerCase() === "tamaño aproximado");
+    if (c === -1) continue;
+
+    let ancho = 0;
+    while (hayAlgo(renglon[c + ancho])) ancho++;
+    let alto = 1;
+    while (hayAlgo(celda(grilla, f + alto, c))) alto++;
+    return { fila: f, columna: c, ancho, alto };
+  }
+  return null;
+}
+
+export function leerElLayout(
+  grilla: unknown[][]
+): { bloques: BloqueLeido[]; tablita: TablitaLeida | null } | { problema: string } {
   const bloques: BloqueLeido[] = [];
 
   for (const molino of MOLINOS) {
@@ -117,16 +162,30 @@ export function leerElLayout(grilla: unknown[][]): { bloques: BloqueLeido[] } | 
       };
     }
 
+    const filaPrimerTamiz = filaFecha + FILAS_ENTRE_FECHA_Y_TAMIZ;
+    // El renglón de encabezados está justo encima del primer tamiz.
+    let anchoResumen = 0;
+    while (hayAlgo(celda(grilla, filaPrimerTamiz - 1, columna + anchoResumen))) anchoResumen++;
+    if (anchoResumen === 0) {
+      return {
+        problema:
+          `En el bloque de ${molino} no encontré los encabezados del resumen en la columna ${letraDeColumna(columna)}. ` +
+          `Sin ellos no se sabe hasta dónde llegan las celdas viejas, y redibujar dejaría restos. ` +
+          `Si la planilla se está recalculando, volvé a intentar; si no, alguien tiene que revisarla.`,
+      };
+    }
+
     bloques.push({
       molino,
       filaFecha,
-      filaPrimerTamiz: filaFecha + FILAS_ENTRE_FECHA_Y_TAMIZ,
+      filaPrimerTamiz,
       fechas,
       columnaResumen: columna,
+      anchoResumen,
     });
   }
 
-  return { bloques };
+  return { bloques, tablita: leerLaTablita(grilla) };
 }
 
 /**
