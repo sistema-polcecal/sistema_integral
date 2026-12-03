@@ -1,6 +1,6 @@
 // lib/calidad/alimentacion/planilla/leer.test.ts
 import { describe, expect, it } from "vitest";
-import { ensayosDeLaGrilla, leerElLayout, loQueLaPlanillaTieneDeMas } from "./leer";
+import { ensayosDeLaGrilla, leerElLayout, leerLosSeisDeLaPlanilla, loQueLaPlanillaTieneDeMas } from "./leer";
 import { TAMICES } from "../tamices";
 import type { Ensayo } from "../tipos";
 
@@ -173,5 +173,41 @@ describe("loQueLaPlanillaTieneDeMas", () => {
       unEnsayo("Filler 2", "2026-12-01"),
     ];
     expect(loQueLaPlanillaTieneDeMas(r.bloques, todos)).toEqual([]);
+  });
+});
+
+describe("leerLosSeisDeLaPlanilla", () => {
+  /** La tablita en la columna que se pida: no está en una letra fija. */
+  const conTablita = (columna: number): unknown[][] => {
+    const g = grilla();
+    const poner = (fila: number, valores: unknown[]) => {
+      const r = (g[fila - 1] ??= []);
+      valores.forEach((v, i) => (r[columna + i] = v));
+    };
+    poner(4, ["Tamaño aproximado", "Filler 1", "Filler 2"]);
+    poner(5, ["Arena (0 a 6mm)", "22,91%", "32,4%"]);
+    poner(6, ["Binder (6 a 10mm)", "7,84%", "8,0%"]);
+    poner(7, ["Piedra (mayor a 12)", "69,25%", "59,6%"]);
+    poner(8, ["", "100,00%", "100,0%"]);
+    return g;
+  };
+
+  it("lee los seis por el rótulo, y da lo mismo en cualquier columna", () => {
+    const esperado = {
+      "Filler 1": { piedra: 69.25, binder: 7.84, arena: 22.91 },
+      "Filler 2": { piedra: 59.6, binder: 8, arena: 32.4 },
+    };
+    expect(leerLosSeisDeLaPlanilla(conTablita(39))).toEqual(esperado);
+    expect(leerLosSeisDeLaPlanilla(conTablita(12))).toEqual(esperado);
+  });
+
+  it("sin la tablita es un problema y no seis ceros", () => {
+    expect("problema" in leerLosSeisDeLaPlanilla(grilla())).toBe(true);
+  });
+
+  it("si falta un renglón, lo dice en vez de inventarlo", () => {
+    const g = conTablita(39);
+    g[5][39] = "Otra cosa";
+    expect("problema" in leerLosSeisDeLaPlanilla(g)).toBe(true);
   });
 });
