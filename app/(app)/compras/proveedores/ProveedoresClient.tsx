@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { moneda } from "@/lib/compras/constants";
 import type { Proveedor } from "@/lib/compras/types";
+import type { EnlaceDeEmpresa } from "@/lib/compras/enlacesDeOdoo";
 import Select from "@/components/Select";
 import { Modal, PieDeModal } from "@/components/Modal";
 
@@ -19,10 +20,14 @@ export default function ProveedoresClient({
   proveedores: Proveedor[];
   estadisticas: Record<string, Estadistica>;
   /** Las dos empresas del grupo, que en Odoo son dos perfiles separados. */
-  empresas: { id: string; nombre: string }[];
+  empresas: { id: string; nombre: string; odoo_company_id: number | null }[];
   canEdit: boolean;
   /** Admin del núcleo: es el único que entra a fusionar duplicados. */
   puedeFusionar: boolean;
+  /** proveedor_id → sus enlaces a Odoo, uno por empresa. Sin clave: sin enlace. */
+  enlacesOdoo: Record<string, EnlaceDeEmpresa[]>;
+  /** Quién puede enlazar: el mismo criterio que `puedeFusionar`. */
+  puedeEnlazar: boolean;
 }) {
   const router = useRouter();
   const [busqueda, setBusqueda] = useState("");

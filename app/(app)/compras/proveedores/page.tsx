@@ -4,6 +4,7 @@ import { usuarioActual } from "@/lib/core/sesion";
 import { traerTodo } from "@/lib/core/paginado";
 import { permisosComprasActuales } from "@/lib/compras/sesion";
 import { esAdminDelNucleo } from "@/lib/core/access";
+import { enlacesPorProveedor, type FilaDeEnlaceOdoo } from "@/lib/compras/enlacesDeOdoo";
 import ProveedoresClient from "./ProveedoresClient";
 import type { Proveedor } from "@/lib/compras/types";
 
@@ -36,8 +37,21 @@ export default async function ProveedoresPage() {
     };
   }
 
+  // `odoo_company_id` viaja con la empresa: Odoo habla de ids de `res.company` y
+  // el SdG de uuids de `empresas`, y quien razone sobre un candidato necesita los dos.
   const { data: empresas } = await supabase
-    .from("empresas").select("id, nombre").eq("activo", true).order("nombre");
+    .from("empresas").select("id, nombre, odoo_company_id").eq("activo", true).order("nombre");
+
+  // Los enlaces ya guardados, leídos de la base y no de Odoo: un Odoo caído no
+  // puede impedir ver lo que ya está enlazado. Paginado porque la tabla crece
+  // con cada enlace nuevo.
+  const filasDeEnlace = await traerTodo<FilaDeEnlaceOdoo>((desde, hasta) =>
+    supabase
+      .from("proveedores_odoo")
+      .select("proveedor_id, empresa_id, odoo_partner_id, cuit")
+      .range(desde, hasta)
+  );
+  const enlacesOdoo = enlacesPorProveedor(filasDeEnlace, empresas ?? []);
 
   const { nivel } = await permisosComprasActuales();
 
@@ -45,6 +59,7 @@ export default async function ProveedoresPage() {
   // pantalla es de admin del núcleo —mueve 19 tablas de seis módulos— y no de
   // edición de Compras, así que mostrarlo a los demás es ofrecer un redirect.
   const { data: quien } = await supabase.from("usuarios").select("rol").eq("id", user.id).single();
+  const esAdmin = esAdminDelNucleo(quien?.rol);
 
   return (
     <ProveedoresClient
@@ -52,7 +67,9 @@ export default async function ProveedoresPage() {
       estadisticas={estadisticas}
       empresas={empresas ?? []}
       canEdit={nivel === "edicion" || nivel === "admin"}
-      puedeFusionar={esAdminDelNucleo(quien?.rol)}
+      puedeFusionar={esAdmin}
+      enlacesOdoo={enlacesOdoo}
+      puedeEnlazar={esAdmin}
     />
   );
 }
