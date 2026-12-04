@@ -79,6 +79,9 @@ export default function UsuariosClient({
   const [modalNuevo, setModalNuevo] = useState(false);
   const [editando, setEditando] = useState<Usuario | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // El aviso vive acá y no en el modal porque el modal se cierra al guardar:
+  // dibujarlo adentro es calcularlo para nadie.
+  const [aviso, setAviso] = useState<string | null>(null);
 
   async function recargar() {
     const res = await fetch("/api/administracion/usuarios");
@@ -117,6 +120,7 @@ export default function UsuariosClient({
       </div>
 
       {error && <p className="text-sm text-red-600">{error}</p>}
+      {aviso && <p className="text-sm text-amber-700">{aviso}</p>}
 
       {/*
         Callar acá sería afirmar que todas las casillas están bien, que es la
@@ -205,7 +209,7 @@ export default function UsuariosClient({
           usuario={editando}
           areas={areas}
           onClose={() => setEditando(null)}
-          onSaved={() => { setEditando(null); recargar(); }}
+          onSaved={(avisoDelGuardado) => { setEditando(null); setAviso(avisoDelGuardado); recargar(); }}
         />
       )}
     </div>
@@ -357,7 +361,8 @@ function EditarUsuarioModal({
   usuario: Usuario;
   areas: Area[];
   onClose: () => void;
-  onSaved: () => void;
+  /** El aviso que devolvió el `PUT`, si lo hubo: lo dibuja la pantalla de atrás. */
+  onSaved: (aviso: string | null) => void;
 }) {
   const [form, setForm] = useState({
     nombre: usuario.nombre,
@@ -398,12 +403,16 @@ function EditarUsuarioModal({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(form),
     });
+    const delUsuario = await resUsuario.json().catch(() => ({}));
     if (!resUsuario.ok) {
       setGuardando(false);
-      const data = await resUsuario.json().catch(() => ({}));
-      setError(data.error ?? "No se pudo actualizar el usuario");
+      setError(delUsuario.error ?? "No se pudo actualizar el usuario");
       return;
     }
+    // El `PUT` devuelve `aviso` cuando reactivó a alguien y no pudo comprobar
+    // su casilla contra Google. Se lo lleva la pantalla de atrás porque este
+    // modal se cierra en `onSaved`.
+    const aviso: string | null = delUsuario.aviso ?? null;
 
     const grantsList = MODULOS.filter((m) => grants[m]).map((m) => ({ modulo: m, nivel: grants[m] }));
     const resModulos = await fetch(`/api/administracion/usuarios/${usuario.id}/modulos`, {
@@ -424,7 +433,7 @@ function EditarUsuarioModal({
       body: JSON.stringify({ areas: areasElegidas }),
     });
     setGuardando(false);
-    if (resAreas.ok) onSaved();
+    if (resAreas.ok) onSaved(aviso);
     else {
       const data = await resAreas.json().catch(() => ({}));
       setError(data.error ?? "No se pudieron actualizar las áreas");

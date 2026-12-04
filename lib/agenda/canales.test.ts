@@ -12,6 +12,7 @@ import {
   elBaldeQueCorresponde,
   conteoVacio, fraseDePendienteDivergido, resumenDelConteo, veredictoDeCeroEventos, limitesDeLaCorrida,
   PRESUPUESTO_DE_LA_CORRIDA_MS,
+  RESERVA_PARA_LA_REVISION_MS,
   ANTICIPO_DE_RENOVACION_MS,
 } from "./canales";
 import { baseEnMemoria, type Fila } from "./baseEnMemoria.testhelper";
@@ -564,6 +565,25 @@ describe("ponerAlDiaLosCanales y la casilla sin buzon", () => {
     expect(r.sinBuzon).toEqual([MALA]);
   });
 
+  it("dos usuarios activos con la MISMA casilla mala siguen siendo todo el padron", async () => {
+    // El denominador son casillas y no filas de `usuarios`. Con dos filas
+    // compartiendo la unica casilla, contar filas da 1 >= 2 falso: el porton
+    // diria "dato", `fallos` quedaria vacio y la fase saldria en VERDE con la
+    // Agenda ciega, que es el anti-objetivo exacto.
+    const base = baseEnMemoria({
+      usuarios: [
+        { id: "umalo", email: MALA, activo: true },
+        { id: "umalo2", email: MALA.toUpperCase() + " ", activo: true },
+      ],
+    });
+    vi.mocked(abrirCanal).mockRejectedValue(new Error(TEXTO_SIN_BUZON));
+
+    const r = await ponerAlDiaLosCanales(base.cliente, APP, AHORA);
+
+    expect(r.sinBuzon).toEqual([]);
+    expect(r.fallos).toHaveLength(1);
+  });
+
   it("otra falla de Google sigue siendo un fallo aunque sea una sola casilla", async () => {
     const base = padron(true);
     vi.mocked(abrirCanal).mockImplementation(async (casilla) => {
@@ -725,6 +745,22 @@ describe("el barrido y la casilla sin buzon", () => {
     expect(r.sinBuzon).toEqual([MALA]);
     expect(r.fallos).toEqual([]);
     expect(r.conBuzon).toEqual(["sano0@polcecal.com"]);
+  });
+
+  it("dos usuarios con la misma casilla no apagan el porton del barrido", async () => {
+    const base = baseEnMemoria({
+      usuarios: [
+        { id: "umalo", email: MALA, activo: true },
+        { id: "umalo2", email: MALA.toUpperCase() + " ", activo: true },
+      ],
+      agenda_eventos: [futuro("e1", MALA)],
+    });
+    vi.mocked(leerEvento).mockRejectedValue(new Error(TEXTO_SIN_BUZON));
+
+    const r = await barrerLasCasillas(base.cliente, AHORA);
+
+    expect(r.sinBuzon).toEqual([]);
+    expect(r.fallos).toHaveLength(1);
   });
 
   it("si fallan asi todas las casillas del padron, el barrido vuelve a decir fallo", async () => {
@@ -1058,6 +1094,16 @@ describe("limitesDeLaCorrida", () => {
     // `agenda / pendientes` no llegaría a escribirse.
     const cincoLlamadas = 5 * 30_000;
     expect(limitesDeLaCorrida(0).pendientes + cincoLlamadas).toBeLessThan(300_000);
+  });
+
+  it("despues de la peor corrida de los pendientes todavia entra el cuarto paso", () => {
+    // El cuarto paso (`agenda/revision-de-casillas`) corre DESPUES de las tres
+    // fases y es el latido que dice que el cron vive. Con el presupuesto en
+    // 140 s, 140 + 150 da los 300 s justos: no le queda ni un ms y Vercel mata
+    // la funcion antes de que escriba su fila.
+    const cincoLlamadas = 5 * 30_000;
+    expect(limitesDeLaCorrida(0).pendientes + cincoLlamadas + RESERVA_PARA_LA_REVISION_MS)
+      .toBeLessThan(300_000);
   });
 
   it("las tres fases terminan antes de los 300 s aun en el peor caso de cada una", () => {

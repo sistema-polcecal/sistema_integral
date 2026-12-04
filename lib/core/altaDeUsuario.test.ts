@@ -134,6 +134,17 @@ describe("el alta de un chofer de Remises", () => {
     expect((await r.json()).error).toContain("chofer@polcecal.com");
     expect(adminAuth.createUser).not.toHaveBeenCalled();
   });
+
+  it("si Google no contesta, la cuenta se crea y la respuesta trae el aviso", async () => {
+    // El tercer final tiene que LLEGAR a alguien: un aviso que la ruta calcula
+    // y nadie dibuja es el mismo silencio que esta rama vino a sacar.
+    vi.mocked(obtenerToken).mockRejectedValue(new Error("timeout"));
+
+    const r = await crearCuentaDeChofer(pedido({ email: "chofer@polcecal.com" }), conId("e1"));
+
+    expect(r.status).toBe(200);
+    expect((await r.json()).aviso).toContain("No se pudo comprobar");
+  });
 });
 
 describe("el PUT que reactiva", () => {

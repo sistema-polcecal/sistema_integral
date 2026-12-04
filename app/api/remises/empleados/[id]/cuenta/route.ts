@@ -42,6 +42,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
   const admin = createAdminClient();
 
+  let aviso: string | null = null;
+
   const { data: yaVinculado } = await supabase.from("usuarios").select("id").eq("email", email).maybeSingle();
   if (!yaVinculado) {
     /*
@@ -56,9 +58,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
      * padrón no lo vuelve activo, y si su casilla fuera mala el cron ya lo
      * habría nombrado.
      */
-    if ((await comprobarElBuzon(email)) === "no-existe") {
+    const buzon = await comprobarElBuzon(email);
+    if (buzon === "no-existe") {
       return NextResponse.json({ error: elCartelDeLaCasillaQueNoExiste(email) }, { status: 400 });
     }
+    // El tercer final tiene que llegar a alguien: un aviso que la ruta calcula
+    // y ninguna pantalla dibuja es el mismo silencio que esto vino a sacar.
+    if (buzon === "no-se-pudo-comprobar") aviso = AVISO_SIN_COMPROBAR;
     const { data: nuevoAuth, error: errorAuth } = await admin.auth.admin.createUser({ email, email_confirm: true });
     if (errorAuth || !nuevoAuth.user) {
       return NextResponse.json({ error: errorAuth?.message ?? "No se pudo crear la cuenta" }, { status: 400 });
@@ -79,5 +85,5 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const { error: errorLink } = await supabase.auth.resetPasswordForEmail(email);
   if (errorLink) return NextResponse.json({ error: `Cuenta creada pero no se pudo enviar el link de acceso: ${errorLink.message}` }, { status: 500 });
 
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, aviso });
 }

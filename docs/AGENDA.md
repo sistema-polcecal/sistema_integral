@@ -193,9 +193,14 @@ no tenía ni un evento, así que `barrido` nunca llegó a pedirle un token.
 empresa y le borran el buzón le queda el canal vivo, así que `canalesARenovar`
 no lo devuelve hasta 48 h antes de que venza: `canales` no lo detecta en días
 mientras `barrido` falla cada diez minutos. La fase que detecta rápido es justo
-la que un arreglo hecho sólo en `canales` dejaría afuera. Medido el 03/12/2026
-hay 10 eventos futuros en 2 casillas, así que hoy el agujero es angosto — lo
-que dice que todavía no mordió, no que esté cerrado.
+la que un arreglo hecho sólo en `canales` dejaría afuera.
+
+**Y esa rapidez no es general, lo que conviene no leer de más:** el barrido sólo
+le pide un token a una casilla que **tiene eventos futuros**, y medidos el
+03/12/2026 son 10 eventos en **2** casillas de 18. Para las otras dieciséis la
+detección sigue dependiendo de que a `canales` le toque renovar. O sea que hoy
+el agujero es angosto por los dos lados — lo que dice que todavía no mordió, no
+que esté cerrado.
 
 Por eso la clasificación vive en `esCasillaQueNoExiste` de
 [lib/core/google.ts](../lib/core/google.ts), al lado de `obtenerToken`, que es

@@ -4,7 +4,7 @@ import type { EventoParaGoogle } from "@/lib/core/calendar";
 import { anotarEnLaFila } from "./cargar";
 import { escribirEnGoogle, columnasDespuesDeEscribir } from "./escribirEnGoogle";
 import { eventoParaGoogle } from "./pedido";
-import { casillasActivas, elBaldeQueCorresponde } from "./canales";
+import { casillasActivas, comoCasilla, cuantasCasillasActivas, elBaldeQueCorresponde } from "./canales";
 import { esCasillaQueNoExiste } from "@/lib/core/google";
 
 /**
@@ -221,17 +221,37 @@ export async function reintentarLosPendientes(
   }
 
   // El portón, con el mismo denominador que las otras dos fases: el padrón
-  // entero. Ver `elBaldeQueCorresponde` en `canales.ts`.
+  // entero, contado en casillas. Ver `elBaldeQueCorresponde` en `canales.ts`.
   if (candidatos.length > 0) {
     const activas = await casillasActivas(supabase);
-    const casillasMalas = [...new Set(candidatos.map((c) => c.casilla))];
-    if (elBaldeQueCorresponde(casillasMalas, activas.length) === "sistemico") {
+    const delPadron = new Set(activas.map((u) => comoCasilla(u.email)));
+    const casillasMalas = [...new Set(candidatos.map((c) => comoCasilla(c.casilla)))];
+    if (elBaldeQueCorresponde(casillasMalas, cuantasCasillasActivas(activas)) === "sistemico") {
       for (const c of candidatos) {
         r.siguen++;
         r.fallos.push(c.frase);
       }
     } else {
-      r.sinBuzon.push(...casillasMalas);
+      /*
+       * ESTA FASE ES LA ÚNICA DE LAS TRES QUE NO ITERA EL PADRÓN.
+       *
+       * Lee `agenda_eventos` por `google_pendiente`, así que puede toparse con
+       * la casilla de alguien **ya desactivado** —al que le borraron el buzón
+       * al irse—. A ése `laTablaQueQueda` no le escribe fila, porque la tabla
+       * habla de usuarios activos; mandarlo igual a `sinBuzon` lo sacaría de
+       * **todas** las superficies a la vez y dejaría una escritura encolada
+       * atascada para siempre, en silencio. Antes de esta rama era un `fallos`
+       * ruidoso, y eso es lo que tiene que seguir siendo.
+       */
+      for (const c of candidatos) {
+        if (delPadron.has(comoCasilla(c.casilla))) continue;
+        r.siguen++;
+        r.fallos.push(
+          `${c.frase} Y esa casilla ya no está en el padrón, así que nadie más la va a nombrar: ` +
+            `el pendiente queda encolado hasta que alguien lo resuelva a mano.`
+        );
+      }
+      r.sinBuzon.push(...casillasMalas.filter((c) => delPadron.has(c)));
     }
   }
   return r;

@@ -25,9 +25,13 @@
 -- primera es la que dice si alguien lo viene ignorando. Con una sola columna,
 -- un problema de diez días se vería siempre recién nacido.
 --
--- `detalle` guarda lo que dijo Google SIN TRADUCIR, que es la regla de la casa
--- para todo fallo de un servicio ajeno: un diagnóstico que no se distingue de
--- otro no es un diagnóstico.
+-- `detalle` guarda **la firma de Google tal cual**, sin traducir — que es la
+-- regla de la casa para todo fallo de un servicio ajeno: un diagnóstico que no
+-- se distingue de otro no es un diagnóstico. Y hay que leerlo con precisión:
+-- es la firma reconocida y no el texto capturado de esa corrida. Una fila
+-- llega acá **porque** `esCasillaQueNoExiste` reconoció esa firma exacta, así
+-- que las dos cosas coinciden; lo que la columna no guarda es de qué fase
+-- vino, que no agrega nada sobre el buzón.
 --
 -- QUÉ SE ROMPE SI EL CÓDIGO SE MERGEA SIN ESTO
 --

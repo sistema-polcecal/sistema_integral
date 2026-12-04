@@ -272,6 +272,48 @@ describe("los pendientes y la casilla sin buzon", () => {
     expect(r.fallos).toHaveLength(1);
   });
 
+  it("dos usuarios con la misma casilla no apagan el porton de los pendientes", async () => {
+    const base = baseEnMemoria({
+      usuarios: [
+        { id: "umalo", email: MALA, activo: true },
+        { id: "umalo2", email: MALA.toUpperCase() + " ", activo: true },
+      ],
+      agenda_eventos: [pendiente("1", { casilla: MALA })],
+      agenda_invitados: [],
+    });
+    vi.mocked(escribirEnGoogle).mockResolvedValue({ pendiente: TEXTO_SIN_BUZON });
+
+    const r = await reintentarLosPendientes(base.cliente, AHORA);
+
+    expect(r.sinBuzon).toEqual([]);
+    expect(r.fallos).toHaveLength(1);
+  });
+
+  it("un pendiente de una casilla que ya no esta en el padron sigue siendo un fallo", async () => {
+    // Esta fase es la unica de las tres que NO itera el padron: lee
+    // `agenda_eventos` por `google_pendiente`, asi que puede encontrar la
+    // casilla de alguien ya desactivado. `laTablaQueQueda` no le va a escribir
+    // fila (la tabla habla de usuarios activos), con lo cual mandarla a
+    // `sinBuzon` la borraria de TODAS las superficies: la escritura quedaria
+    // atascada para siempre sin una sola senal.
+    const sanos = Array.from({ length: 17 }, (_, i) => ({
+      id: `u${i}`, email: `sano${i}@polcecal.com`, activo: true,
+    }));
+    const base = baseEnMemoria({
+      usuarios: sanos,
+      agenda_eventos: [pendiente("1", { casilla: MALA })],
+      agenda_invitados: [],
+    });
+    vi.mocked(escribirEnGoogle).mockResolvedValue({ pendiente: TEXTO_SIN_BUZON });
+
+    const r = await reintentarLosPendientes(base.cliente, AHORA);
+
+    expect(r.sinBuzon).toEqual([]);
+    expect(r.siguen).toBe(1);
+    expect(r.fallos).toHaveLength(1);
+    expect(r.fallos[0]).toContain(MALA);
+  });
+
   it("un pendiente que entra bien deja su casilla en conBuzon", async () => {
     const base = baseEnMemoria({
       usuarios: [{ id: "u1", email: "mantenimiento@polcecal.com", activo: true }],
