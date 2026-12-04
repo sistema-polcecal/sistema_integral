@@ -30,6 +30,8 @@ export interface ConteosParaAvisos {
   syhSinCompletar: number;
   syhFotosSinRespaldar: number;
   agendaDivergencias: number;
+  /** Usuarios activos cuyo email no es un buzón del Workspace. Ver el aviso. */
+  casillasSinBuzon: number;
   mensajesMencionesSinLeer: number;
 }
 
@@ -194,6 +196,32 @@ const AVISOS: { clave: keyof ConteosParaAvisos; id: string; titulo: string; href
    * `avisarAQuienDecide()`: una mención no frena nada hasta que alguien decida.
    */
   { clave: "mensajesMencionesSinLeer", id: "mensajes-menciones-sin-leer", titulo: "Menciones sin leer en conversaciones del sistema", modulo: null, href: "/mis-menciones" },
+  /*
+   * LA CASILLA QUE NO ES UN BUZÓN DEL WORKSPACE, y la **tercera forma** que
+   * puede tener una entrada de esta tabla.
+   *
+   * Hasta acá había dos: con `modulo`, o sin `modulo` y en `ES_POR_PERSONA`.
+   * Ésta no es ninguna de las dos, y las dos mitades importan:
+   *
+   * - **`modulo: null`** porque el padrón de usuarios no es un módulo de
+   *   `MODULOS_ORDEN`. Si llevara uno, el instantáneo se lo mandaría a quien
+   *   tenga ese módulo, que no es quien lo arregla.
+   * - **NO va en `ES_POR_PERSONA`**, y confundirlo sería el error caro: el
+   *   número no depende de quién mira —es uno solo para todo el sistema—, así
+   *   que entra en la foto diaria y en el movimiento. Ponerlo ahí lo dejaría
+   *   llegando **sólo los lunes**, y lo que esto viene a arreglar llevaba 9,6
+   *   días sin que nadie lo conectara con su causa.
+   *
+   * Lo que lo acota a `admin_sistema` es `DE_UNA_LISTA` en
+   * `avisosDeUsuario.ts`, igual que `syh-fotos-sin-respaldar`: esto lo
+   * arregla quien edita el padrón, y a nadie más le sirve saberlo.
+   *
+   * El `href` es `/administracion/usuarios` **y no `/agenda`**: la Agenda es
+   * dónde se nota y el padrón es dónde se arregla. Y como el email no se
+   * puede editar, lo que la pantalla dice es que hay que desactivar y volver
+   * a crear.
+   */
+  { clave: "casillasSinBuzon", id: "agenda-casillas-sin-buzon", titulo: "Usuarios activos sin casilla en el Workspace", modulo: null, href: "/administracion/usuarios" },
 ];
 
 /**
@@ -220,10 +248,12 @@ export const ES_POR_PERSONA: ReadonlySet<string> = new Set(["agenda-divergencias
 /**
  * De qué módulo es cada aviso, por id.
  *
- * `null` es **transversal y no un olvido**: la Agenda y la mensajería no están
- * en `MODULOS_ORDEN` y las ve cualquiera con sesión. Son exactamente las dos de
- * `ES_POR_PERSONA`, y `lib/home/moduloDelAviso.test.ts` fija ese invariante:
- * toda entrada declara su módulo salvo las que son de una persona.
+ * `null` es **transversal y no un olvido**: la Agenda, la mensajería y el
+ * padrón de usuarios no están en `MODULOS_ORDEN`. Un `null` se justifica de
+ * **dos** maneras y `lib/home/moduloDelAviso.test.ts` fija ese invariante:
+ * estar en `ES_POR_PERSONA` —el número depende de quién mira— o estar
+ * acotado por `DE_UNA_LISTA` —el número es uno solo pero sólo lo puede
+ * atender una lista de gente—, que es el caso de `agenda-casillas-sin-buzon`.
  *
  * **Este mapa no son todos los avisos que circulan, y creerlo costó una fuga.**
  * Tiene sólo las entradas de `AVISOS`; los ids que se arman en el momento

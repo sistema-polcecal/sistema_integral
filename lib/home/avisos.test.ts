@@ -454,3 +454,20 @@ describe("el aviso de las OT atrasadas lleva al mismo lugar en la campana y en e
     expect(aviso?.href).toBe(URL_ATRASADAS);
   });
 });
+
+describe("el aviso de las casillas sin buzon", () => {
+  it("lleva a la pantalla donde se arregla y no a la Agenda", () => {
+    expect(avisosDeConteos({ casillasSinBuzon: 1 })).toEqual([
+      {
+        id: "agenda-casillas-sin-buzon",
+        titulo: "Usuarios activos sin casilla en el Workspace",
+        cantidad: 1,
+        href: "/administracion/usuarios",
+      },
+    ]);
+  });
+
+  it("con cero no avisa, que es lo normal", () => {
+    expect(avisosDeConteos({ casillasSinBuzon: 0 })).toEqual([]);
+  });
+});

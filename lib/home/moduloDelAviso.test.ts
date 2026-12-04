@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, it, expect } from "vitest";
 import { moduloDelAviso, soloDeSusModulos, PREFIJOS_DECLARADOS } from "./moduloDelAviso";
 import { MODULO_POR_AVISO, ES_POR_PERSONA } from "./avisos";
+import { DE_UNA_LISTA } from "./avisosDeUsuario";
 import type { Notificacion } from "./notificaciones";
 
 const aviso = (id: string): Notificacion => ({ id, titulo: id, cantidad: 1, href: "/" });
@@ -55,14 +56,37 @@ describe("moduloDelAviso", () => {
    * pone en rojo. Si agrega uno transversal, tiene que decidir a proposito
    * ponerlo en `ES_POR_PERSONA`.
    */
-  it("toda entrada declara su modulo, salvo las que son de una persona", () => {
+  it("toda entrada declara su modulo, salvo las de una persona y las que acota DE_UNA_LISTA", () => {
     for (const [id, modulo] of MODULO_POR_AVISO) {
       if (modulo === null) {
-        expect(ES_POR_PERSONA.has(id), `${id} no tiene modulo y no es de una persona`).toBe(true);
+        expect(
+          ES_POR_PERSONA.has(id) || id in DE_UNA_LISTA,
+          `${id} no tiene modulo, no es de una persona y no esta acotado por DE_UNA_LISTA`
+        ).toBe(true);
       } else {
         expect(moduloDelAviso(id), id).toBe(modulo);
       }
     }
+  });
+
+  /*
+   * LA TERCERA FORMA, Y POR QUE EL CONTRATO TUVO QUE ENSANCHARSE.
+   *
+   * Hasta el 04/12/2026 habia dos: con modulo, o sin modulo y en
+   * `ES_POR_PERSONA`. `agenda-casillas-sin-buzon` no es ninguna de las dos --
+   * no es de un modulo (el padron de usuarios no esta en `MODULOS_ORDEN`) y
+   * su numero NO depende de quien mira: es uno solo para todo el sistema, asi
+   * que entra en la foto diaria y en el movimiento, que es justo lo que
+   * `ES_POR_PERSONA` apagaria.
+   *
+   * Lo que lo acota es `DE_UNA_LISTA`, igual que `syh-fotos-sin-respaldar`.
+   * Lo que sigue poniendose en rojo es lo mismo que antes: una entrada sin
+   * modulo que no este en ninguna de las dos listas.
+   */
+  it("la casilla sin buzon es la tercera forma: sin modulo, no por persona, acotada por lista", () => {
+    expect(MODULO_POR_AVISO.get("agenda-casillas-sin-buzon")).toBeNull();
+    expect(ES_POR_PERSONA.has("agenda-casillas-sin-buzon")).toBe(false);
+    expect("agenda-casillas-sin-buzon" in DE_UNA_LISTA).toBe(true);
   });
 
   it("el contrato mira todas las entradas y no una lista escrita a mano", () => {
