@@ -125,20 +125,46 @@
  * Quién saca un ancla vieja lo decide `dibujar.ts` (`conLasAnclasAlFinal`), que
  * es el que sabe dónde estaban: acá eso no se puede deducir mirando las celdas,
  * porque lo que llega es un rectángulo de vacíos igual a cualquier otro. Los
- * marcados van **últimos**. Lo que se acepta a cambio: si la corrida se corta
- * antes de ellos, sobreviven celdas del resumen viejo a la **derecha** del
- * nuevo —un `Malla` fantasma incluido—, que el lector nunca mira porque se
- * queda con el de más a la izquierda.
+ * marcados van **últimos**.
+ *
+ * **Lo que se acepta a cambio, dicho como pasa y no como conviene.** Si la
+ * corrida se corta antes de esos marcados, sobreviven celdas del resumen viejo a
+ * la **derecha** del nuevo, un `Malla (mm)` suelto incluido. El lector no lo lee
+ * mal —se queda con el de más a la izquierda y lo que mide es el ancho del
+ * resumen nuevo—, pero **tampoco lo limpia**: la redibujada siguiente, completa
+ * y sin fallos, deja esas celdas donde estaban, porque el relleno del resumen
+ * llega hasta el borde del resumen que el lector ve, y el viejo quedó más allá.
+ * Medido el 03/12/2026 cortando justo antes del último grupo, con k = 6, 7 y 9
+ * ensayos de menos por molino: el `Malla` suelto sobrevive a la redibujada
+ * completa en los tres. Son celdas de basura que hay que **borrar a mano**; no
+ * son una lectura equivocada, y por eso no se ensanchó el relleno para
+ * alcanzarlas —cambiar de comportamiento al final de una cadena de arreglos
+ * pide otra ronda de medir—.
  *
  * **Dos cosas que este orden no compra, medidas y no supuestas.** Una: el mismo
  * pedazo de vacíos suele tapar fechas viejas, que hay que sacar **temprano**,
  * así que `dibujar.ts` lo parte por filas —si no, k = 7 y k = 8 dejaban seis de
  * once estados intermedios ilegibles, cambiando una jaula por otra más larga—.
  * La otra: cuando el ancla vieja la tapa **contenido** y no un vacío, este
- * orden no puede hacer nada, y con k = 4 y k = 5 pasa —la tablita nueva cae
- * justo encima del `Malla` viejo—. Esos dos achiques dejan **un** estado
- * intermedio ilegible: si Google falla justo ahí, la planilla queda pidiendo
- * una mano. Es el límite conocido de todo esto y no está arreglado.
+ * orden no puede hacer nada —la tablita nueva cae justo encima del `Malla`
+ * viejo— y queda **un** estado intermedio ilegible: si Google falla justo ahí,
+ * la planilla queda pidiendo una mano. Es el límite conocido de todo esto y no
+ * está arreglado.
+ *
+ * **En qué k pasa depende de la geometría de la que se parte**, y quien confíe
+ * en estos números tiene que saber contra cuál se midieron. Partiendo del
+ * layout que **dibuja el sistema** —el resumen dos columnas después de la última
+ * fecha, que es el de toda redibujada posterior a la primera— el estado
+ * ilegible aparece con **k = 3 y k = 4** ensayos de menos por molino, o sea que
+ * un achique de **tres** ya lo toca. Partiendo del layout **anterior a la
+ * primera redibujada** —el resumen pegado a la última fecha— aparece con
+ * k = 4 y k = 5. En los dos casos es **un** estado, con el mismo resultado con
+ * el orden de ahora y con el de dos grupos. Y el pedazo marcado que deja el
+ * `Malla` suelto de arriba sólo existe desde k = 5 en el layout dibujado y
+ * k = 6 en el pegado. Los dos medidos con `medir-k-dos-layouts.mts`, en
+ * `.superpowers/sdd/2026-12-03-calidad-alimentacion-f1-y-f2/`, sobre una
+ * planilla de 15 y 14 ensayos; la tablita del layout pegado se puso donde la
+ * tiene la planilla real, ocho columnas después de su resumen.
  *
  * No se mandan los rectángulos en un solo `values:batchUpdate` —que los haría
  * todo-o-nada y volvería imposible el estado intermedio— porque eso pide una
@@ -147,11 +173,15 @@
  * problema que el orden ya deja recuperable. Si alguna vez hay una
  * `escribirBloques`, acá hay que usarla.
  *
- * ── UN FALLO SE CURA SOLO; UNA NEGATIVA DEL FRENO, NO ───────────────────────
+ * ── UN FALLO SE CURA CASI SIEMPRE; UNA NEGATIVA DEL FRENO, NO ───────────────
  *
- * Con el orden de arriba, una escritura que falla a la mitad no deja un estado
- * que haya que reparar a mano: lo que llegó es válido y la próxima que salga
- * bien vuelve a escribir todo. Lo que no llegó lo anota **quien llama** —la
+ * Con el orden de arriba, una escritura que falla a la mitad casi nunca deja un
+ * estado que haya que reparar a mano: lo que llegó es válido y la próxima que
+ * salga bien vuelve a escribir todo. **Casi**: hay dos excepciones, ambas de la
+ * sección anterior —cortar en el último grupo deja celdas del resumen viejo que
+ * ninguna redibujada limpia, y con k = 3 o 4 (layout dibujado) el corte puede
+ * dejar la planilla sin un `Malla` legible—, y el mensaje de error las dice en
+ * vez de prometer una cura que no llega. Lo que no llegó lo anota **quien llama** —la
  * ruta, que es la que tiene la fila delante— en
  * `calidad_alimentacion_ensayos.sheets_pendiente`, y el reintento no necesita
  * saber qué falló. Por eso en el registro de `scripts/revisar-exportaciones.mjs`
@@ -168,6 +198,16 @@
  * que invita a reintentar donde reintentar no sirve enseña a apretar sin leer, y
  * lo que hay del otro lado de este freno es el borrado de un ensayo que nadie
  * cargó en ningún otro lado.
+ *
+ * **Por eso el resultado dice `reintentable`, y son tres casos y no dos.**
+ * `reintentable: true` es un fallo —Google, una pestaña calculando— donde volver
+ * a intentar puede alcanzar. `reintentable: false` con `fechasQueSobran` es la
+ * negativa del freno: lo que se perdería, para que una persona decida. Y
+ * `reintentable: false` por **vaciar un molino** es el tercero, que antes salía
+ * sin lista de fechas y quedaba anotado como pendiente, con lo que cada reintento
+ * fallaba igual: no se resuelve confirmando ni reintentando sino a mano en la
+ * planilla, y lleva también las fechas que esas columnas tienen, que es lo que
+ * se perdería si alguien las borrara.
  *
  * ── LA PRIMERA REDIBUJADA MUEVE COSAS, Y ESTÁ BIEN ──────────────────────────
  *
@@ -231,7 +271,18 @@ export type ResultadoDeLaRedibujada =
   | {
       ok: false;
       error: string;
-      /** Sólo cuando el que se negó fue el freno: las que se perderían. */
+      /**
+       * `false`: reintentar no lo arregla y lo destraba una persona —el freno o un
+       * molino vaciado—. **Ausente quiere decir que sí se puede reintentar**: es lo
+       * que dicen los fallos de Google y los que arma `redibujar.ts` sin pasar por
+       * acá, que no lo declaran.
+       */
+      reintentable?: boolean;
+      /**
+       * Sólo cuando no se reintenta: lo que la planilla tiene y se perdería. En la
+       * negativa del freno son las fechas que el sistema no tiene; en el molino
+       * vaciado, las que tienen esas columnas.
+       */
       fechasQueSobran?: { molino: Molino; fecha: string }[];
     };
 
@@ -293,6 +344,7 @@ export async function redibujarLaPlanilla(
   if (sobran.length > 0 && !opciones.confirmarEncogimiento) {
     return {
       ok: false,
+      reintentable: false,
       fechasQueSobran: sobran,
       error:
         `La planilla tiene ensayos que el sistema no, y redibujarla los borraría: ` +
@@ -310,6 +362,10 @@ export async function redibujarLaPlanilla(
   if (vaciados.length > 0) {
     return {
       ok: false,
+      // No es un fallo de la red: reintentar da lo mismo y confirmar tampoco lo
+      // resuelve. Lleva lo que esas columnas tienen, que es lo que se perdería.
+      reintentable: false,
+      fechasQueSobran: vaciados.flatMap((b) => b.fechas.map((f) => ({ molino: b.molino, fecha: f.iso }))),
       error:
         `${vaciados.map((b) => `${b.molino} (${b.fechas.length} en la planilla)`).join(" y ")}: ` +
         `el sistema no tiene ningún ensayo de ${vaciados.length === 1 ? "ese molino" : "esos molinos"}, ` +
@@ -377,16 +433,29 @@ export async function redibujarLaPlanilla(
       );
     } catch (e) {
       // Decir en cuál se cortó es lo que separa «no se escribió nada» de «quedó
-      // a medias»: son dos estados distintos de la planilla y el segundo se ve
-      // raro hasta la próxima redibujada, que lo arregla sola.
+      // a medias». Y decir **qué queda**, que no es siempre lo mismo: la
+      // redibujada siguiente repone lo que falta, pero si el corte cayó antes de
+      // los rectángulos que sacan un ancla vieja, el resumen viejo sobrevive a la
+      // derecha del nuevo y ninguna redibujada lo limpia (ver el encabezado).
       const celda = `${letraDeColumna(rectangulo.columnaInicial)}${rectangulo.filaInicial}`;
+      // Sólo hay un fantasma si el `Malla` nuevo ya está puesto: antes de eso el
+      // más a la izquierda sigue siendo el viejo y no sobra nada.
+      const yaEstaElNuevo = enOrden.slice(0, i).some((r) => r.filas.some((f) => f.includes("Malla (mm)")));
+      const quedaResumenViejo = yaEstaElNuevo && enOrden.slice(i).some((r) => r.sacaUnAnclaVieja === true);
       return {
         ok: false,
         error:
           `La planilla quedó a medio redibujar: de ${enOrden.length} bloques falló el ${i + 1}, ` +
-          `el que arranca en ${celda}. El orden está pensado para que lo que quedó sea legible ` +
-          `—puede verse el resumen nuevo al lado del viejo— y la próxima redibujada que salga ` +
-          `bien la deja completa. ${texto(e)}`,
+          `el que arranca en ${celda}. El orden está pensado para que lo que quedó siga siendo ` +
+          `legible —puede verse el resumen nuevo al lado del viejo— y la próxima redibujada que ` +
+          `salga bien repone lo que falte. ` +
+          (quedaResumenViejo
+            ? `Pero este corte dejó sin borrar celdas del resumen viejo, a la derecha del nuevo ` +
+              `—un «Malla (mm)» suelto incluido—: el sistema no las lee, y tampoco las limpia ` +
+              `ninguna redibujada, así que hay que borrarlas a mano en la planilla. `
+            : ``) +
+          `Si la redibujada siguiente se niega diciendo que no encuentra el encabezado del ` +
+          `resumen (Malla), es por este corte y hay que escribir ese rótulo a mano. ${texto(e)}`,
       };
     }
   }

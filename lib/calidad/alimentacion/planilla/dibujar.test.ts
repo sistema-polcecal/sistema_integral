@@ -185,6 +185,39 @@ describe("dibujarLaPlanilla", () => {
     expect(elNuevo[0].sacaUnAnclaVieja).toBeUndefined();
   });
 
+  it("el corte por filas: sólo la del `Malla` viejo se marca y las demás del mismo pedazo quedan sin marcar", () => {
+    // Mismo escenario que el anterior. El pedazo de vacíos de la 16 a la 19 abarca
+    // las filas 4 a 18: tapa fechas viejas (fila 4), la muestra inicial (5), el
+    // `Malla` viejo (6) y el primer tamiz (7). Sólo la 6 puede ir al final; las
+    // demás hay que sacarlas TEMPRANO, porque una fecha suelta a la derecha hace
+    // que el lector se niegue igual que si faltara el ancla. Si todo el pedazo
+    // se marcara, las fechas viejas viajarían al final con el ancla.
+    const rs = dibujarLaPlanilla(ensayos("Filler 1", 2), [bloque("Filler 1", 4, 8)]);
+
+    const marcados = rs.filter((r) => r.sacaUnAnclaVieja === true);
+    expect(marcados).toHaveLength(1);
+    expect(marcados[0].filaInicial).toBe(6);
+    expect(marcados[0].filas).toHaveLength(1);
+    expect(marcados[0].columnaInicial).toBeLessThanOrEqual(17);
+    expect(marcados[0].columnaInicial + marcados[0].filas[0].length).toBeGreaterThan(17);
+
+    // El corte sólo existe donde la tablita nueva parte el resumen, o sea en las
+    // filas 4 a 7; de la 8 para abajo el relleno va en el mismo rectángulo que el
+    // contenido y no hay nada que separar. Las demás filas de esa franja, en la
+    // columna 17, son vacíos y NO están marcados.
+    const cubre = (r: Rectangulo, fila: number, columna: number) =>
+      fila >= r.filaInicial &&
+      fila < r.filaInicial + r.filas.length &&
+      columna >= r.columnaInicial &&
+      columna < r.columnaInicial + r.filas[0].length;
+    for (const fila of [4, 5, 7]) {
+      const duenos = rs.filter((r) => cubre(r, fila, 17));
+      expect(duenos, `la fila ${fila}`).toHaveLength(1);
+      expect(duenos[0].filas.flat().every((v) => v === ""), `la fila ${fila} es de vacíos`).toBe(true);
+      expect(duenos[0].sacaUnAnclaVieja, `la fila ${fila} no se marca`).toBeUndefined();
+    }
+  });
+
   it("todas las filas de un rectángulo tienen el mismo largo", () => {
     const rs = dibujarLaPlanilla(ensayos("Filler 1", 2), [bloque("Filler 1", 4, 4)]);
     for (const r of rs) {

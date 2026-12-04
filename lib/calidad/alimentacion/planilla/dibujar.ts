@@ -171,7 +171,8 @@ function sinPisarse(rectangulos: Rectangulo[]): Rectangulo[] {
  * que pone la nueva, y si no puede ser la misma, va después*.
  *
  * Esto hace falta porque `sinPisarse` puede separar esas dos mitades. Con el
- * bloque achicado siete ensayos o más, el resumen se parte en el contenido (que
+ * bloque achicado cinco ensayos o más sobre el layout que dibuja el sistema
+ * (seis sobre el pegado), el resumen se parte en el contenido (que
  * trae el `Malla` nuevo) y un pedazo de puros vacíos **a su derecha** que tapa
  * el `Malla` viejo. Mirando sólo sus celdas, ese pedazo es indistinguible del
  * borrado de la tablita vieja, que sí va primero y por una razón medida.
@@ -188,12 +189,20 @@ function sinPisarse(rectangulos: Rectangulo[]): Rectangulo[] {
  *
  * **Lo que esto no arregla, y conviene saberlo antes de confiar de más.** Sólo
  * mira los rectángulos de puros vacíos. Cuando el ancla vieja la tapa
- * **contenido** —con k = 4 y k = 5 la tablita nueva cae justo encima del
- * `Malla` viejo— no se puede mandar al final sin romper otra cosa: la tablita
- * se lee por su propio rótulo y partirla dejaría los seis números viejos abajo
- * del rótulo nuevo, que es el engaño que el orden de `escribir.ts` existe para
- * evitar. Esos dos achiques dejan **un** estado intermedio ilegible, medido, y
- * se aceptan así.
+ * **contenido** —la tablita nueva cae justo encima del `Malla` viejo— no se
+ * puede mandar al final sin romper otra cosa: la tablita se lee por su propio
+ * rótulo y partirla dejaría los seis números viejos abajo del rótulo nuevo, que
+ * es el engaño que el orden de `escribir.ts` existe para evitar. Esos achiques
+ * dejan **un** estado intermedio ilegible, medido, y se aceptan así.
+ *
+ * **En qué k pasa depende del layout del que se parte**, y es lo que hay que
+ * leer antes de fiarse del número. Sobre el layout que **dibuja el sistema**
+ * (resumen dos columnas después de la última fecha, el de toda redibujada
+ * posterior a la primera) es con k = 3 y k = 4 ensayos de menos por molino: un
+ * achique de **tres** ya lo toca. Sobre el layout anterior a la primera
+ * redibujada (resumen pegado a la última fecha, que es el que arma el helper
+ * `bloque()` de los tests) es con k = 4 y k = 5. Medido el 03/12/2026 con
+ * `medir-k-dos-layouts.mts`; el detalle, en `escribir.ts`.
  */
 function conLasAnclasAlFinal(rectangulos: Rectangulo[], anclas: Set<string>): Rectangulo[] {
   return rectangulos.flatMap((r) => {
