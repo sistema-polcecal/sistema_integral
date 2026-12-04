@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { abrirCanal, cerrarCanal, leerEvento } from "@/lib/core/calendar";
+import { esCasillaQueNoExiste } from "@/lib/core/google";
 import { traerTodo } from "@/lib/core/paginado";
 import { queDivergio, type Divergencia } from "./divergencia";
 import { parDivergencia } from "./escribirEnGoogle";
@@ -263,6 +264,41 @@ export interface DeLosCanales {
   renovados: string[];
   /** Una frase por fallo, **con la casilla nombrada**. Vacío si todo quedó en pie. */
   fallos: string[];
+  /**
+   * Las casillas que Google dice que no son buzones del Workspace. **No son
+   * fallos**: es un hecho sobre un dato, y de acá sale la fila que nombra al
+   * usuario en vez de un recurso en rojo que no explica nada.
+   */
+  sinBuzon: string[];
+  /**
+   * Las casillas que en esta corrida **probaron** que su buzón existe. Sólo
+   * ésas: una casilla que la fase ni consultó no prueba nada, y confundir las
+   * dos cosas borraría la fila de alguien que sigue estando mal.
+   */
+  conBuzon: string[];
+}
+
+/**
+ * De qué habla un `sinBuzon`: de los datos, o de la credencial.
+ *
+ * EL DENOMINADOR ES EL PADRÓN ENTERO Y NO LO QUE LA FASE CONSULTÓ
+ *
+ * Parece un detalle y es la diferencia entre arreglar el problema y
+ * reproducirlo. En una corrida normal `ponerAlDiaLosCanales` le pregunta a
+ * Google por **una sola** casilla —las otras diecisiete tienen canal vivo y no
+ * se renuevan—, así que «todas las que consulté fallaron» sería 1 de 1 y el
+ * portón se dispararía justo en el caso de todos los días. Contra el padrón,
+ * 1 de 18 es un dato y 18 de 18 es la delegación rota.
+ *
+ * Con cero casillas en el balde la respuesta es `"dato"` y no `"sistemico"`:
+ * nada falló, y 0 de 0 no puede leerse como «fallaron todas».
+ */
+export function elBaldeQueCorresponde(
+  sinBuzon: string[],
+  cuantasActivas: number
+): "dato" | "sistemico" {
+  if (sinBuzon.length === 0) return "dato";
+  return sinBuzon.length >= cuantasActivas ? "sistemico" : "dato";
 }
 
 const textoDe = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -280,7 +316,7 @@ async function abrirUno(
   casilla: string,
   url: string,
   existente: { canal_id: string; recurso_id: string } | null
-): Promise<{ error: string | null; avisoDelViejo: string | null }> {
+): Promise<{ error: string | null; avisoDelViejo: string | null; sinBuzon: boolean }> {
   const canalId = randomUUID();
   const secreto = randomBytes(32).toString("hex");
 
@@ -288,7 +324,14 @@ async function abrirUno(
   try {
     abierto = await abrirCanal(casilla, canalId, secreto, url);
   } catch (e) {
-    return { error: `No se pudo abrir el canal de ${casilla}: ${textoDe(e)}`, avisoDelViejo: null };
+    const texto = textoDe(e);
+    // Sólo acá se mira la firma. El `catch` de `cerrarCanal`, más abajo, no:
+    // que no se pueda cerrar el canal viejo no dice nada del buzón.
+    return {
+      error: `No se pudo abrir el canal de ${casilla}: ${texto}`,
+      avisoDelViejo: null,
+      sinBuzon: esCasillaQueNoExiste(texto),
+    };
   }
 
   const { error } = await supabase.from("agenda_canales").upsert(
@@ -306,27 +349,40 @@ async function abrirUno(
     return {
       error: `Se abrió el canal de ${casilla} pero no se pudo anotar (${error.message}), así que no sirve.${cierre}`,
       avisoDelViejo: null,
+      sinBuzon: false,
     };
   }
 
-  if (!existente) return { error: null, avisoDelViejo: null };
+  if (!existente) return { error: null, avisoDelViejo: null, sinBuzon: false };
   try {
     await cerrarCanal(casilla, existente.canal_id, existente.recurso_id);
-    return { error: null, avisoDelViejo: null };
+    return { error: null, avisoDelViejo: null, sinBuzon: false };
   } catch (e) {
     return {
       error: null,
       avisoDelViejo: `El canal nuevo de ${casilla} quedó en pie, pero no se pudo cerrar el anterior (${existente.canal_id}): ${textoDe(e)}`,
+      sinBuzon: false,
     };
   }
 }
 
-/** Las casillas de los usuarios activos: los calendarios que la Agenda mira. */
-async function casillasActivas(supabase: SupabaseClient): Promise<string[]> {
-  const usuarios = await traerTodo<{ email: string | null }>((desde, hasta) =>
-    supabase.from("usuarios").select("email").eq("activo", true).order("id").range(desde, hasta)
+/**
+ * Las casillas de los usuarios activos: los calendarios que la Agenda mira.
+ *
+ * Trae el `id` además del email porque la tabla de casillas sin buzón es por
+ * usuario y no por casilla —dos personas activas pueden compartir una, y la
+ * pantalla marca filas del padrón—. Y su largo es el denominador de
+ * `elBaldeQueCorresponde`: ver el porqué en ese docstring.
+ */
+export async function casillasActivas(
+  supabase: SupabaseClient
+): Promise<{ id: string; email: string }[]> {
+  const usuarios = await traerTodo<{ id: string; email: string | null }>((desde, hasta) =>
+    supabase.from("usuarios").select("id, email").eq("activo", true).order("id").range(desde, hasta)
   );
-  return usuarios.map((u) => u.email ?? "").filter((e) => e.trim() !== "");
+  return usuarios
+    .map((u) => ({ id: u.id, email: u.email ?? "" }))
+    .filter((u) => u.email.trim() !== "");
 }
 
 /**
@@ -348,9 +404,10 @@ export async function ponerAlDiaLosCanales(
   ahora: Date = new Date(),
   limiteEnMsDeEpoca: number = Infinity
 ): Promise<DeLosCanales> {
-  const r: DeLosCanales = { abiertos: [], renovados: [], fallos: [] };
+  const r: DeLosCanales = { abiertos: [], renovados: [], fallos: [], sinBuzon: [], conBuzon: [] };
 
-  const casillas = await casillasActivas(supabase);
+  const activas = await casillasActivas(supabase);
+  const casillas = activas.map((u) => u.email);
 
   const canales = await traerTodo<{ casilla: string; canal_id: string; recurso_id: string; vence: string }>(
     (desde, hasta) =>
@@ -368,6 +425,8 @@ export async function ponerAlDiaLosCanales(
   }
 
   const actuales = new Map(canales.map((c) => [comoCasilla(c.casilla), c]));
+  /** Lo que parece una casilla sin buzón, con la frase que iría a `fallos` si el portón dice que no. */
+  const candidatos: { casilla: string; frase: string }[] = [];
   for (let i = 0; i < hoy.length; i++) {
     const { casilla, motivo } = hoy[i];
     if (Date.now() >= limiteEnMsDeEpoca) {
@@ -381,22 +440,32 @@ export async function ponerAlDiaLosCanales(
       break;
     }
     const existente = actuales.get(casilla) ?? null;
-    const { error, avisoDelViejo } = await abrirUno(
+    const { error, avisoDelViejo, sinBuzon } = await abrirUno(
       supabase,
       casilla,
       destino.url,
       existente ? { canal_id: existente.canal_id, recurso_id: existente.recurso_id } : null
     );
     if (error) {
-      r.fallos.push(
+      const frase =
         motivo === "vence pronto"
           ? `${error} El canal actual vence ${existente?.vence ?? "en fecha desconocida"}: después de eso esa casilla deja de avisar.`
-          : error
-      );
+          : error;
+      if (sinBuzon) candidatos.push({ casilla, frase });
+      else r.fallos.push(frase);
       continue;
     }
     (motivo === "no existe" ? r.abiertos : r.renovados).push(casilla);
+    r.conBuzon.push(casilla);
     if (avisoDelViejo) r.fallos.push(avisoDelViejo);
+  }
+
+  // El portón, al final y no por casilla: con una sola no se puede distinguir
+  // un dato de la credencial rota, y el denominador es el padrón entero.
+  if (elBaldeQueCorresponde(candidatos.map((c) => c.casilla), activas.length) === "sistemico") {
+    for (const c of candidatos) r.fallos.push(c.frase);
+  } else {
+    for (const c of candidatos) r.sinBuzon.push(c.casilla);
   }
   return r;
 }
@@ -810,7 +879,7 @@ export async function barrerLasCasillas(
   ahora: Date = new Date(),
   limiteEnMsDeEpoca: number = Infinity
 ): Promise<DelBarrido> {
-  const casillas = [...new Set((await casillasActivas(supabase)).map(comoCasilla))];
+  const casillas = [...new Set((await casillasActivas(supabase)).map((u) => comoCasilla(u.email)))];
   const r: DelBarrido = { casillas: 0, divergencias: [], fallos: [], conteo: conteoVacio(), ceroEventos: null };
 
   for (let i = 0; i < casillas.length; i++) {

@@ -9,6 +9,7 @@ vi.mock("@/lib/core/calendar", () => ({
 import { abrirCanal, cerrarCanal, leerEvento } from "@/lib/core/calendar";
 import {
   canalesARenovar, tokenValido, urlDelWebhook, revisarLaCasilla, ponerAlDiaLosCanales, barrerLasCasillas,
+  elBaldeQueCorresponde,
   conteoVacio, fraseDePendienteDivergido, resumenDelConteo, veredictoDeCeroEventos, limitesDeLaCorrida,
   PRESUPUESTO_DE_LA_CORRIDA_MS,
   ANTICIPO_DE_RENOVACION_MS,
@@ -16,6 +17,9 @@ import {
 import { baseEnMemoria, type Fila } from "./baseEnMemoria.testhelper";
 
 const AHORA = new Date("2026-11-03T05:00:00.000Z");
+/** El texto que Google contesto los 9,6 dias del 24/11 al 03/12 de 2026. */
+const TEXTO_SIN_BUZON = 'Google OAuth: {"error":"invalid_grant","error_description":"Invalid email or User ID"}';
+const MALA = "prueba.compras@polcecal.com";
 const enHoras = (h: number) => new Date(AHORA.getTime() + h * 3_600_000).toISOString();
 
 describe("canalesARenovar", () => {
@@ -341,7 +345,9 @@ describe("ponerAlDiaLosCanales", () => {
 
     const r = await ponerAlDiaLosCanales(base.cliente, APP, AHORA);
 
-    expect(r).toEqual({ abiertos: ["ana@polcecal.com"], renovados: [], fallos: [] });
+    expect(r).toEqual({
+      abiertos: ["ana@polcecal.com"], renovados: [], fallos: [], sinBuzon: [], conBuzon: ["ana@polcecal.com"],
+    });
     const [casilla, canalId, secreto, url] = vi.mocked(abrirCanal).mock.calls[0];
     expect(casilla).toBe("ana@polcecal.com");
     expect(url).toBe(URL_WEBHOOK);
@@ -360,7 +366,7 @@ describe("ponerAlDiaLosCanales", () => {
       agenda_canales: [{ id: "c1", casilla: "ana@polcecal.com", canal_id: "x", recurso_id: "y", vence: enHoras(24 * 6) }],
     });
     const r = await ponerAlDiaLosCanales(base.cliente, APP, AHORA);
-    expect(r).toEqual({ abiertos: [], renovados: [], fallos: [] });
+    expect(r).toEqual({ abiertos: [], renovados: [], fallos: [], sinBuzon: [], conBuzon: [] });
     expect(abrirCanal).not.toHaveBeenCalled();
   });
 
@@ -471,7 +477,105 @@ describe("ponerAlDiaLosCanales", () => {
       usuarios: [{ id: "u1", email: "ana@polcecal.com", activo: true }],
       agenda_canales: [{ id: "c1", casilla: "ana@polcecal.com", canal_id: "x", recurso_id: "y", vence: enHoras(24 * 6) }],
     });
-    expect(await ponerAlDiaLosCanales(base.cliente, undefined, AHORA)).toEqual({ abiertos: [], renovados: [], fallos: [] });
+    expect(await ponerAlDiaLosCanales(base.cliente, undefined, AHORA)).toEqual({
+      abiertos: [], renovados: [], fallos: [], sinBuzon: [], conBuzon: [],
+    });
+  });
+});
+
+/**
+ * El porton sistemico.
+ *
+ * `sinBuzon` separa un hecho sobre UN dato de una falla de la credencial. Lo
+ * que decide cual es no es el texto -- ese ya lo decidio
+ * `esCasillaQueNoExiste` -- sino cuantas casillas del PADRON cayeron: si
+ * fallan asi todas, no falta un usuario, se rompio la delegacion.
+ */
+describe("elBaldeQueCorresponde", () => {
+  it("una casilla mala de dieciocho es un error de dato", () => {
+    expect(elBaldeQueCorresponde(["x@y.com"], 18)).toBe("dato");
+  });
+
+  it("todas las activas es sistemico", () => {
+    expect(elBaldeQueCorresponde(Array.from({ length: 18 }, (_, i) => `u${i}@y.com`), 18)).toBe("sistemico");
+  });
+
+  it("ninguna es un dato, no un sistemico de cero contra cero", () => {
+    expect(elBaldeQueCorresponde([], 0)).toBe("dato");
+    expect(elBaldeQueCorresponde([], 18)).toBe("dato");
+  });
+});
+
+describe("ponerAlDiaLosCanales y la casilla sin buzon", () => {
+  /** Dieciocho activos: el malo y diecisiete sanos, estos con canal fresco. */
+  const padron = (conCanalFresco: boolean) => {
+    const sanos = Array.from({ length: 17 }, (_, i) => ({
+      id: `u${i}`, email: `sano${i}@polcecal.com`, activo: true,
+    }));
+    return baseEnMemoria({
+      usuarios: [...sanos, { id: "umalo", email: MALA, activo: true }],
+      agenda_canales: conCanalFresco
+        ? sanos.map((u, i) => ({
+            id: `c${i}`, casilla: u.email, canal_id: `x${i}`, recurso_id: `y${i}`, vence: enHoras(24 * 6),
+          }))
+        : [],
+    });
+  };
+
+  it("una casilla sin buzon no ensucia fallos y los demas canales quedan en pie", async () => {
+    const base = padron(true);
+    vi.mocked(abrirCanal).mockImplementation(async (casilla) => {
+      if (casilla === MALA) throw new Error(TEXTO_SIN_BUZON);
+      return { recursoId: "rn", vence: enHoras(24 * 7) };
+    });
+
+    const r = await ponerAlDiaLosCanales(base.cliente, APP, AHORA);
+
+    expect(r.fallos).toEqual([]);
+    expect(r.sinBuzon).toEqual([MALA]);
+    expect(r.abiertos).toEqual([]);
+    // Los diecisiete siguen con su canal vivo: nadie los toco.
+    expect(base.tablas.agenda_canales).toHaveLength(17);
+  });
+
+  it("si fallan asi todas las activas, vuelve a ser un fallo", async () => {
+    const base = padron(false);
+    vi.mocked(abrirCanal).mockRejectedValue(new Error(TEXTO_SIN_BUZON));
+
+    const r = await ponerAlDiaLosCanales(base.cliente, APP, AHORA);
+
+    expect(r.sinBuzon).toEqual([]);
+    expect(r.fallos).toHaveLength(18);
+    expect(r.fallos[0]).toContain(TEXTO_SIN_BUZON);
+  });
+
+  it("una casilla que abre bien queda en conBuzon", async () => {
+    const base = padron(true);
+    vi.mocked(abrirCanal).mockImplementation(async (casilla) => {
+      if (casilla === MALA) throw new Error(TEXTO_SIN_BUZON);
+      return { recursoId: "rn", vence: enHoras(24 * 7) };
+    });
+    // El sano0 tambien entra a renovar: se le vence el canal.
+    base.tablas.agenda_canales[0].vence = enHoras(1);
+
+    const r = await ponerAlDiaLosCanales(base.cliente, APP, AHORA);
+
+    expect(r.conBuzon).toEqual(["sano0@polcecal.com"]);
+    expect(r.sinBuzon).toEqual([MALA]);
+  });
+
+  it("otra falla de Google sigue siendo un fallo aunque sea una sola casilla", async () => {
+    const base = padron(true);
+    vi.mocked(abrirCanal).mockImplementation(async (casilla) => {
+      if (casilla === MALA) throw new Error('Google OAuth: {"error":"unauthorized_client"}');
+      return { recursoId: "rn", vence: enHoras(24 * 7) };
+    });
+
+    const r = await ponerAlDiaLosCanales(base.cliente, APP, AHORA);
+
+    expect(r.sinBuzon).toEqual([]);
+    expect(r.fallos).toHaveLength(1);
+    expect(r.fallos[0]).toContain("unauthorized_client");
   });
 });
 
