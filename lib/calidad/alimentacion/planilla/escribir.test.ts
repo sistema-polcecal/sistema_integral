@@ -160,7 +160,7 @@ describe("lo que dice el resultado cuando algo no sale", () => {
     const resultado = await redibujarLaPlanilla(DOS_POR_MOLINO); // sin confirmar: sobran seis fechas por molino
     expect(resultado.ok).toBe(false);
     if (resultado.ok) return;
-    expect(resultado.reintentable).toBe(false);
+    expect(resultado.fechasQueSobran!.length).toBeGreaterThan(0);
     expect(resultado.fechasQueSobran).toContainEqual({ molino: "Filler 1", fecha: "2026-07-08" });
     expect(escribirBloque).not.toHaveBeenCalled();
   });
@@ -170,8 +170,13 @@ describe("lo que dice el resultado cuando algo no sale", () => {
     const resultado = await redibujarLaPlanilla(soloFiller2, { confirmarEncogimiento: true });
     expect(resultado.ok).toBe(false);
     if (resultado.ok) return;
-    expect(resultado.reintentable).toBe(false);
     expect(resultado.error).toMatch(/Filler 1 \(8 en la planilla\)/);
+    // No manda a borrar las columnas a mano —dejaría un bloque sin fechas, que el
+    // lector se niega a leer— y dice por qué, y qué se ve mientras tanto.
+    expect(resultado.error).not.toMatch(/se borran a mano/);
+    expect(resultado.error).toMatch(/No conviene borrar esas columnas a mano/);
+    expect(resultado.error).toMatch(/por sus fechas/);
+    expect(resultado.error).toMatch(/seguirá mostrando lo último/);
     // Las ocho fechas del bloque que se vaciaría, y de ningún otro.
     expect(resultado.fechasQueSobran).toHaveLength(8);
     expect(resultado.fechasQueSobran!.every((f) => f.molino === "Filler 1")).toBe(true);
@@ -183,7 +188,6 @@ describe("lo que dice el resultado cuando algo no sale", () => {
     const resultado = await redibujarLaPlanilla(DOS_POR_MOLINO, { confirmarEncogimiento: true });
     expect(resultado.ok).toBe(false);
     if (resultado.ok) return;
-    expect(resultado.reintentable).not.toBe(false);
     expect(resultado.fechasQueSobran).toBeUndefined();
     expect(resultado.error).toContain("Google dijo: 503");
   });

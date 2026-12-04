@@ -199,15 +199,18 @@
  * lo que hay del otro lado de este freno es el borrado de un ensayo que nadie
  * cargó en ningún otro lado.
  *
- * **Por eso el resultado dice `reintentable`, y son tres casos y no dos.**
- * `reintentable: true` es un fallo —Google, una pestaña calculando— donde volver
- * a intentar puede alcanzar. `reintentable: false` con `fechasQueSobran` es la
- * negativa del freno: lo que se perdería, para que una persona decida. Y
- * `reintentable: false` por **vaciar un molino** es el tercero, que antes salía
- * sin lista de fechas y quedaba anotado como pendiente, con lo que cada reintento
- * fallaba igual: no se resuelve confirmando ni reintentando sino a mano en la
- * planilla, y lleva también las fechas que esas columnas tienen, que es lo que
- * se perdería si alguien las borrara.
+ * **Por eso el resultado distingue dos cosas, y la señal es una sola: la lista
+ * `fechasQueSobran`.** Sin lista es un fallo —Google, una pestaña calculando,
+ * un `problema` del lector— donde volver a intentar puede alcanzar (algunos
+ * textos de layout dicen que no, y siguen contando como reintentables: el ensayo
+ * queda marcado pendiente, que es lo correcto). Con lista es una negativa: el
+ * freno, o el **molino vaciado**, y cada una trae lo que la planilla tiene y se
+ * perdería, para que una persona decida. Quien llama (`anotarLaPlanilla`)
+ * ramifica sólo por la lista. Hubo un campo `reintentable` en este resultado y
+ * se sacó: nadie lo leía, y un flag que parece gobernar algo y no gobierna es el
+ * que la próxima persona prende esperando un efecto —además de fallar abierto,
+ * porque ausente quería decir «reintentable»—. Una negativa nueva tiene que traer
+ * su lista, o se la trata como un fallo de Google.
  *
  * ── LA PRIMERA REDIBUJADA MUEVE COSAS, Y ESTÁ BIEN ──────────────────────────
  *
@@ -272,16 +275,10 @@ export type ResultadoDeLaRedibujada =
       ok: false;
       error: string;
       /**
-       * `false`: reintentar no lo arregla y lo destraba una persona —el freno o un
-       * molino vaciado—. **Ausente quiere decir que sí se puede reintentar**: es lo
-       * que dicen los fallos de Google y los que arma `redibujar.ts` sin pasar por
-       * acá, que no lo declaran.
-       */
-      reintentable?: boolean;
-      /**
-       * Sólo cuando no se reintenta: lo que la planilla tiene y se perdería. En la
-       * negativa del freno son las fechas que el sistema no tiene; en el molino
-       * vaciado, las que tienen esas columnas.
+       * **Es la única señal de «esto no se arregla reintentando»**: presente y no
+       * vacía, es una negativa que destraba una persona. Ausente, un fallo que sí
+       * puede ceder. En la negativa del freno son las fechas que el sistema no
+       * tiene; en el molino vaciado, las que tienen esas columnas.
        */
       fechasQueSobran?: { molino: Molino; fecha: string }[];
     };
@@ -358,7 +355,6 @@ export async function redibujarLaPlanilla(
   if (sobran.length > 0 && !opciones.confirmarEncogimiento) {
     return {
       ok: false,
-      reintentable: false,
       fechasQueSobran: sobran,
       error:
         `La planilla tiene ensayos que el sistema no, y redibujarla los borraría: ` +
@@ -377,15 +373,20 @@ export async function redibujarLaPlanilla(
     return {
       ok: false,
       // No es un fallo de la red: reintentar da lo mismo y confirmar tampoco lo
-      // resuelve. Lleva lo que esas columnas tienen, que es lo que se perdería.
-      reintentable: false,
+      // resuelve. Lleva lo que esas columnas tienen, que es lo que se perdería. La
+      // lista nunca llega vacía: un bloque sin fechas ya lo paró el lector.
       fechasQueSobran: vaciados.flatMap((b) => b.fechas.map((f) => ({ molino: b.molino, fecha: f.iso }))),
       error:
         `${vaciados.map((b) => `${b.molino} (${b.fechas.length} en la planilla)`).join(" y ")}: ` +
         `el sistema no tiene ningún ensayo de ${vaciados.length === 1 ? "ese molino" : "esos molinos"}, ` +
-        `y el bloque entero de un molino el sistema no lo vacía —escribirlo en blanco borraría lo ` +
-        `que la planilla tiene—. Si de verdad hay que dejarlo vacío, esas columnas se borran a mano ` +
-        `en la planilla. No se escribió nada.`,
+        `y el bloque entero de un molino no se vacía —escribirlo en blanco borraría lo que la ` +
+        `planilla tiene—. No conviene borrar esas columnas a mano: el sistema encuentra ` +
+        `cada bloque por sus fechas, y un bloque sin ninguna no se puede distinguir de una planilla ` +
+        `que está recalculando, así que se negaría a leerlo y a escribirlo; desde entonces no se ` +
+        `podría redibujar nada ni cargar un ensayo nuevo de ningún molino. Mientras el sistema no ` +
+        `tenga un ensayo de ${vaciados.length === 1 ? "ese molino" : "esos molinos"}, ` +
+        `${vaciados.length === 1 ? "su bloque" : "sus bloques"} seguirá mostrando lo último que ` +
+        `tuvo; se actualiza solo cuando se cargue otro. No se escribió nada.`,
     };
   }
 

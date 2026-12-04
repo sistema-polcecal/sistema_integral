@@ -181,7 +181,6 @@ type ResultadoDelEscritor =
   | {
       ok: false;
       error: string;
-      reintentable?: boolean;
       fechasQueSobran?: { molino: Molino; fecha: string }[];
     };
 
@@ -209,7 +208,7 @@ export type AMarcar = readonly string[] | "todos";
  *    corrida había dejado sin escribir también quedó escrito.
  *  - Falló por otra cosa (Google, credenciales, una pestaña calculando): se
  *    prende en `aMarcar`, y el texto sale **sin traducir**.
- *  - Lo negó el freno (`reintentable: false`): **no se anota**. No es un pendiente
+ *  - Lo negó el freno o un molino vaciado (vuelve con `fechasQueSobran`): **no se anota**. No es un pendiente
  *    que reintentar sino una decisión que tiene que tomar una persona, y un cartel
  *    de «reintentar» ahí enseña a apretar sin leer. **Salvo** que quien llama diga
  *    `marcarAunqueNoSeaReintentable`: el borrado del último ensayo de un molino
@@ -233,7 +232,9 @@ export async function anotarLaPlanilla(
     return { ok: true };
   }
 
-  const frenado = resultado.reintentable === false || (resultado.fechasQueSobran?.length ?? 0) > 0;
+  // La única señal de una negativa es la lista de fechas: `redibujarLaPlanilla` no
+  // lleva un flag aparte, y uno que nadie lea sería decoración.
+  const frenado = (resultado.fechasQueSobran?.length ?? 0) > 0;
   let error = resultado.error;
 
   if (!frenado || opciones.marcarAunqueNoSeaReintentable) {
