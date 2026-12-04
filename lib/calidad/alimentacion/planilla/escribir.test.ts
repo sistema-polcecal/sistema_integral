@@ -172,11 +172,25 @@ describe("lo que dice el resultado cuando algo no sale", () => {
     if (resultado.ok) return;
     expect(resultado.error).toMatch(/Filler 1 \(8 en la planilla\)/);
     // No manda a borrar las columnas a mano —dejaría un bloque sin fechas, que el
-    // lector se niega a leer— y dice por qué, y qué se ve mientras tanto.
+    // lector se niega a leer— y dice por qué.
     expect(resultado.error).not.toMatch(/se borran a mano/);
     expect(resultado.error).toMatch(/No conviene borrar esas columnas a mano/);
     expect(resultado.error).toMatch(/por sus fechas/);
-    expect(resultado.error).toMatch(/seguirá mostrando lo último/);
+    /*
+     * Y no promete que esto se arregle solo, que es lo que decía antes y era
+     * falso: cargar un ensayo nuevo de ese molino vuelve a chocar con el freno,
+     * porque las fechas viejas siguen sobrando y nadie pasa
+     * `confirmarEncogimiento`. O sea que «se actualiza solo cuando se cargue
+     * otro» mandaba a alguien a repetir para siempre una acción que no destraba
+     * nada.
+     *
+     * La regla de la casa es que un diagnóstico que promete de más es peor que
+     * el silencio: cuesta una tarde. Así que el mensaje dice las dos salidas
+     * que existen de verdad, y las dos las hace una persona.
+     */
+    expect(resultado.error).toMatch(/tampoco lo va a destrabar solo/);
+    expect(resultado.error).toMatch(/volver a cargar en el sistema/);
+    expect(resultado.error).toMatch(/escribir la fecha\s+nueva encima de la vieja/);
     // Las ocho fechas del bloque que se vaciaría, y de ningún otro.
     expect(resultado.fechasQueSobran).toHaveLength(8);
     expect(resultado.fechasQueSobran!.every((f) => f.molino === "Filler 1")).toBe(true);

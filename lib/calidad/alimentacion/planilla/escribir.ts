@@ -383,10 +383,13 @@ export async function redibujarLaPlanilla(
         `planilla tiene—. No conviene borrar esas columnas a mano: el sistema encuentra ` +
         `cada bloque por sus fechas, y un bloque sin ninguna no se puede distinguir de una planilla ` +
         `que está recalculando, así que se negaría a leerlo y a escribirlo; desde entonces no se ` +
-        `podría redibujar nada ni cargar un ensayo nuevo de ningún molino. Mientras el sistema no ` +
-        `tenga un ensayo de ${vaciados.length === 1 ? "ese molino" : "esos molinos"}, ` +
-        `${vaciados.length === 1 ? "su bloque" : "sus bloques"} seguirá mostrando lo último que ` +
-        `tuvo; se actualiza solo cuando se cargue otro. No se escribió nada.`,
+        `podría redibujar nada ni cargar un ensayo nuevo de ningún molino. ` +
+        `${vaciados.length === 1 ? "Su bloque" : "Sus bloques"} va a seguir mostrando lo último ` +
+        `que tuvo, y cargar un ensayo nuevo de ${vaciados.length === 1 ? "ese molino" : "esos molinos"} ` +
+        `tampoco lo va a destrabar solo: esas fechas viejas van a seguir sobrando y el freno se ` +
+        `va a negar igual. Para salir hay dos caminos y los dos los hace una persona: volver a ` +
+        `cargar en el sistema los ensayos que la planilla todavía muestra, o escribir la fecha ` +
+        `nueva encima de la vieja en la planilla. No se escribió nada.`,
     };
   }
 
