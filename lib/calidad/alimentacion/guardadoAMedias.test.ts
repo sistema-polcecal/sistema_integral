@@ -47,8 +47,40 @@ describe("textoDeLoInconsistente", () => {
     expect(t).toContain("connection reset");
   });
 
-  it("cambió la muestra y los pesos son los viejos: los porcentajes son falsos, y se dice", () => {
-    expect(textoDeLoInconsistente(base)).toMatch(/son falsos/);
+  it("que no se haya podido devolver el encabezado no prueba que no se devolviera: se dice en duda", () => {
+    // Es el mismo razonamiento que obligó a devolver las dos mitades: un error no es
+    // prueba de que el `update` no se haya confirmado. Afirmar que quedó cambiado es
+    // afirmar de más, igual que afirmarlo de los pesos.
+    const t = textoDeLoInconsistente(base);
+    expect(t).not.toMatch(/Quedaron cambiados/);
+    expect(t).toMatch(/puede tener el valor nuevo o el de antes/);
+  });
+
+  it("cambió la muestra: los porcentajes PUEDEN ser falsos, nunca «son falsos»", () => {
+    // Con el encabezado en duda, la falsedad también lo está: el encabezado pudo volver
+    // a la muestra de antes, que es la que va con los pesos que quedaron.
+    expect(textoDeLoInconsistente(base)).toMatch(/pueden ser falsos/);
+    expect(textoDeLoInconsistente(base)).not.toMatch(/son falsos\./);
+  });
+
+  it("con varios campos cambiados el verbo va en plural", () => {
+    expect(textoDeLoInconsistente({ ...base, cambios: ["molino", "fecha"] })).toMatch(
+      /pueden tener los valores nuevos o los de antes/
+    );
+  });
+
+  it("si lo único que cambió fue el texto de observaciones, no dice que el ensayo quedó inconsistente", () => {
+    // Los pesos se devolvieron y la muestra inicial no se tocó: los doce pesos y la
+    // muestra con que se dividen son los mismos de siempre. Lo que quedó en duda es un
+    // texto. «Inconsistente» afirma que los números no cierran, y acá cierran.
+    const t = textoDeLoInconsistente({ ...base, cambios: ["observaciones"] });
+    expect(t).not.toMatch(/quedó inconsistente/);
+    expect(t).toMatch(/quedó a medias/);
+    expect(t).not.toMatch(/falsos/);
+  });
+
+  it("sigue diciendo «inconsistente» cuando los números pueden no cerrar", () => {
+    expect(textoDeLoInconsistente(base)).toMatch(/El ensayo quedó inconsistente\./);
   });
 
   it("no afirma que los porcentajes son falsos si la muestra inicial no cambió", () => {
@@ -70,6 +102,24 @@ describe("textoDeLoInconsistente", () => {
     expect(t).toMatch(/pueden ser falsos/);
     // Y no dice que el encabezado quedó cambiado, porque se devolvió.
     expect(t).not.toMatch(/Quedaron cambiados/);
+    // «Tampoco» necesita una negativa antes sobre otra devolución, y acá no la hay.
+    expect(t).not.toMatch(/Tampoco/);
+    expect(t).toMatch(/Y no se pudieron devolver los pesos anteriores/);
+  });
+
+  it("no afirma que los pesos no se guardaron, que es lo que el resto del texto desmiente", () => {
+    // «No se pudieron guardar los doce pesos» y «pueden ser los nuevos o los de antes»
+    // no pueden ser las dos ciertas. Lo que se sabe es que el `upsert` contestó un error,
+    // y eso no prueba que no se haya confirmado: es la misma regla que el resto del texto.
+    const t = textoDeLoInconsistente({ ...base, pesosDevueltos: false, errorAlDevolverLosPesos: "se cayó" });
+    expect(t).not.toMatch(/No se pudieron guardar los doce pesos/);
+    expect(t).toMatch(/El guardado de los doce pesos falló/);
+    expect(t).toMatch(/pueden ser los nuevos o los de antes/);
+  });
+
+  it("«Tampoco» sólo cuando antes se dijo que no se pudo devolver el encabezado", () => {
+    const t = textoDeLoInconsistente({ ...base, pesosDevueltos: false, errorAlDevolverLosPesos: "se cayó" });
+    expect(t).toMatch(/Tampoco se pudieron devolver los pesos anteriores/);
   });
 
   it("si fallaron las dos devoluciones, nombra las dos", () => {
@@ -83,9 +133,13 @@ describe("textoDeLoInconsistente", () => {
     expect(t).toMatch(/pueden ser falsos/);
   });
 
-  it("indica qué hacer y avisa de no usar «Probar de nuevo»", () => {
+  it("indica qué hacer, y al avisar de «Probar de nuevo» dice que el botón no está a la vista pero vuelve", () => {
+    // Este texto se lee con el formulario abierto y con la franja «a medias» detrás, que
+    // esconde el botón (`puedeReintentar: false`). Mandar a no apretar algo que no está
+    // deja a la persona buscándolo; lo cierto es que reaparece al recargar.
     const t = textoDeLoInconsistente(base);
     expect(t).toMatch(/Corregilo de nuevo/);
     expect(t).toMatch(/no uses «Probar de nuevo»/);
+    expect(t).toMatch(/recarg/i);
   });
 });

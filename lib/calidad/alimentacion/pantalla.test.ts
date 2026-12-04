@@ -274,16 +274,43 @@ describe("laFranja: qué se dice de la planilla", () => {
     expect(laFranja(alDia, { ok: false, reintentable: true, error: "x" })?.avisoDeLosMarcados).toBeNull();
   });
 
-  it("tras recargar no se contradice: ni manda a no usar el botón ni dice a la vez que el botón aclara el caso", () => {
-    // Una sola cosa verdadera: el botón vuelve a intentar y dice cuál de las dos causas
-    // conocidas era. No se advierte de un caso raro que desde la base no se distingue.
+  it("tras recargar avisa de no apretar el botón si un guardado quedó a medias: desde la base ese caso no se distingue", () => {
+    // Tras recargar, un ensayo inconsistente queda marcado con la MISMA columna que uno
+    // que sólo espera a la planilla, así que la franja vuelve como «pendiente» y con el
+    // botón. El botón redibuja todo y apaga todas las marcas: publicaría el mezclado. El
+    // aviso va en condicional, que es lo único cierto sin saber cuál es el caso.
     const f = laFranja([pendiente("p1", "Filler 2", "2026-12-01")], null);
+    expect(f?.puedeReintentar).toBe(true);
     expect(f?.explicacion).toMatch(/«Probar de nuevo» vuelve a intentarlo y dice cuál/);
-    expect(f?.explicacion).not.toMatch(/no uses/i);
-    expect(f?.explicacion).not.toMatch(/a medias/);
+    expect(f?.explicacion).toMatch(/no uses «Probar de nuevo»/);
+    expect(f?.explicacion).toMatch(/falló a medias/);
+    expect(f?.explicacion).toMatch(/publicaría/);
+    // Y no promete que el botón distinga ese tercer caso.
+    expect(f?.explicacion).not.toMatch(/dice cuál de los dos casos/);
   });
 
-  it("en el ensayo a medias el marcado es el que está mal, y no dice «pueden estar bien» ni habla de borrados", () => {
+  it("el mismo aviso va en el fallo, que es la otra variante con botón", () => {
+    // Se llega acá tras recargar y guardar otro ensayo: `ultimo` es de esta sesión, pero
+    // el ensayo que quedó a medias antes de recargar sigue marcado y el botón lo publicaría.
+    const f = laFranja([pendiente("p1", "Filler 1", "2026-12-01")], { ok: false, reintentable: true, error: "boom" });
+    expect(f?.tipo).toBe("fallo");
+    expect(f?.puedeReintentar).toBe(true);
+    expect(f?.explicacion).toMatch(/no uses «Probar de nuevo»/);
+  });
+
+  it("el fallo no le echa la culpa a Google: el error puede ser de la lectura de la base", () => {
+    // `redibujarConLoQueHay` devuelve «No se pudieron leer los ensayos…» sin haber
+    // hablado con Google, y el reintento del cliente guarda ahí hasta un fallo de red.
+    const f = laFranja(alDia, {
+      ok: false,
+      reintentable: true,
+      error: "No se pudieron leer los ensayos para redibujar la planilla, así que no se escribió nada.",
+    });
+    expect(f?.tipo).toBe("fallo");
+    expect(f?.explicacion).not.toMatch(/Google/);
+  });
+
+  it("en el ensayo a medias, con un solo marcado se nombra ese y no dice «pueden estar bien» ni habla de borrados", () => {
     const f = laFranja(
       [pendiente("p1", "Filler 1", "2026-09-01")],
       null,
@@ -291,6 +318,20 @@ describe("laFranja: qué se dice de la planilla", () => {
     );
     expect(f?.avisoDeLosMarcados).toMatch(/quedó a medias/);
     expect(f?.avisoDeLosMarcados).not.toMatch(/pueden estar bien|borrado/);
+  });
+
+  it("con varios marcados no dice «el ensayo marcado es el que quedó a medias»: los otros son de antes", () => {
+    // `pendientes` son TODOS los `sheets_pendiente`, y los de un fallo de Google anterior
+    // siguen ahí. El singular los acusaría a todos de estar mezclados.
+    const f = laFranja(
+      [pendiente("p1", "Filler 1", "2026-09-01"), pendiente("p2", "Filler 2", "2026-09-02")],
+      null,
+      { tipo: "a-medias", error: "El ensayo quedó inconsistente." }
+    );
+    expect(f?.avisoDeLosMarcados).not.toMatch(/^El ensayo marcado es el que/);
+    expect(f?.avisoDeLosMarcados).toMatch(/Uno de los marcados/);
+    // Y de los demás se dice lo de siempre: que pueden estar bien.
+    expect(f?.avisoDeLosMarcados).toMatch(/pueden estar bien/);
   });
 
   it("en la sesión, tras un borrado que no llegó a la planilla, dice qué se borró", () => {

@@ -153,7 +153,10 @@ export default function AlimentacionClient({
           <p>{franja.explicacion}</p>
           {franja.tipo === "fallo" && franja.detalle && (
             <p>
-              Lo que dijo Google: <span className="break-words font-mono text-xs">{franja.detalle}</span>
+              {/* No dice «Google»: acá cae también lo que nunca llegó a Google —la lectura
+                  de la base, o un fallo de red del navegador en el reintento—. */}
+              Lo que contestó, sin traducir:{" "}
+              <span className="break-words font-mono text-xs">{franja.detalle}</span>
             </p>
           )}
           {franja.puedeReintentar && puedeEditar && (

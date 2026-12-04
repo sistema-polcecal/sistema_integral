@@ -43,50 +43,72 @@ export interface LoQueSalioMal {
 }
 
 /**
- * El texto de un ensayo que quedó inconsistente. **Dice sólo lo que se sabe:**
+ * El texto de un ensayo que quedó a medias. **Dice sólo lo que se sabe:**
  *
- *  - El encabezado queda cambiado si no se pudo devolver y algún campo cambió.
- *  - Los pesos quedan en duda si no se pudieron devolver: el `upsert` pudo haberse
- *    confirmado aunque la respuesta se perdiera, así que pueden ser los nuevos o los
- *    de antes.
- *  - «Los porcentajes son falsos» sólo se afirma cuando es seguro: la muestra inicial
- *    nueva con los pesos viejos. Si la muestra no cambió, no hay falsedad que afirmar.
+ *  - El encabezado queda **en duda** si no se pudo devolver y algún campo cambió. No
+ *    se afirma que quedó cambiado: un error al devolverlo **no prueba** que el
+ *    `update` no se haya confirmado, que es el mismo razonamiento por el que la ruta
+ *    devuelve siempre las dos mitades. Afirmarlo de los pesos y no del encabezado era
+ *    aplicar la regla a una sola de las dos.
+ *  - Los pesos quedan en duda si no se pudieron devolver, por lo mismo: pueden ser
+ *    los nuevos o los de antes.
+ *  - «Los porcentajes pueden ser falsos» se dice sólo si la muestra inicial cambió.
+ *    Con las dos mitades en duda ya no hay ningún caso donde la falsedad sea segura.
+ *  - **«Inconsistente» se reserva para cuando los números pueden no cerrar**, o sea
+ *    cuando la muestra inicial —el divisor de los doce porcentajes— pudo quedar de
+ *    una tanda y los pesos de la otra. Si lo único en duda es el texto de
+ *    `observaciones`, los doce porcentajes están bien y decir «inconsistente» afirma
+ *    de más; eso es un guardado a medias y nada más.
  */
 export function textoDeLoInconsistente(s: LoQueSalioMal): string {
   const muestraCambio = s.cambios.includes("muestra inicial");
-  const encabezadoQuedoCambiado = s.cambios.length > 0 && !s.encabezadoDevuelto;
-  const partes: string[] = ["El ensayo quedó inconsistente."];
+  const encabezadoEnDuda = s.cambios.length > 0 && !s.encabezadoDevuelto;
+  // Los porcentajes son gramos sobre la muestra inicial: sólo pueden salir mal si esa
+  // muestra pudo quedar de una tanda y los pesos de la otra.
+  const numerosEnDuda = muestraCambio && (encabezadoEnDuda || !s.pesosDevueltos);
+  const partes: string[] = [
+    numerosEnDuda ? "El ensayo quedó inconsistente." : "Este ensayo quedó a medias.",
+  ];
 
-  partes.push(`No se pudieron guardar los doce pesos (${s.errorDeLosPesos}).`);
+  // **Lo que se sabe es que el `upsert` contestó un error, no que no se haya guardado.**
+  // «No se pudieron guardar los doce pesos» afirmaba lo segundo, y dos frases después el
+  // mismo texto decía que pueden ser los nuevos: las dos no pueden ser ciertas.
+  partes.push(`El guardado de los doce pesos falló (${s.errorDeLosPesos}).`);
 
-  if (encabezadoQuedoCambiado) {
+  if (encabezadoEnDuda) {
     partes.push(
-      `Quedaron cambiados: ${s.cambios.join(", ")}, y no se pudo devolver lo anterior` +
+      `No se pudo devolver el encabezado a como estaba` +
         (s.errorAlDevolverElEncabezado ? ` (${s.errorAlDevolverElEncabezado})` : "") +
-        `.`
+        `: ${s.cambios.join(", ")} ` +
+        (s.cambios.length === 1
+          ? `puede tener el valor nuevo o el de antes`
+          : `pueden tener los valores nuevos o los de antes`) +
+        `, según si la vuelta atrás llegó a confirmarse.`
     );
   }
   if (!s.pesosDevueltos) {
+    // «Tampoco» necesita una negativa antes sobre otra devolución. Sin la del
+    // encabezado queda colgado, nombrando algo que el texto nunca dijo.
     partes.push(
-      `Tampoco se pudieron devolver los pesos anteriores` +
+      (encabezadoEnDuda ? `Tampoco se pudieron` : `Y no se pudieron`) +
+        ` devolver los pesos anteriores` +
         (s.errorAlDevolverLosPesos ? ` (${s.errorAlDevolverLosPesos})` : "") +
         `: pueden ser los nuevos o los de antes, según si el guardado llegó a confirmarse.`
     );
   }
 
   if (muestraCambio) {
-    // Falso con certeza sólo si la muestra nueva sigue y los pesos son los viejos.
-    const seguro = encabezadoQuedoCambiado && s.pesosDevueltos;
-    partes.push(
-      seguro
-        ? `Los porcentajes de este ensayo, calculados sobre la muestra inicial, son falsos.`
-        : `Los porcentajes de este ensayo, calculados sobre la muestra inicial, pueden ser falsos.`
-    );
+    partes.push(`Los porcentajes de este ensayo, calculados sobre la muestra inicial, pueden ser falsos.`);
   }
 
+  // El botón **no está a la vista** mientras se lee esto: la franja «a medias» no lo
+  // dibuja. Mandar a no apretar algo que no se ve deja a la persona buscándolo; lo
+  // cierto —y lo peligroso— es que vuelve al recargar, cuando la marca de este ensayo
+  // ya no se distingue de la de cualquier otro pendiente.
   partes.push(
-    `Corregilo de nuevo desde «Corregir» y volvé a guardarlo con sus pesos; no uses «Probar de nuevo», ` +
-      `que publicaría este ensayo tal como está.`
+    `Corregilo de nuevo desde «Corregir» y volvé a guardarlo con sus pesos. Hasta que lo hagas no uses ` +
+      `«Probar de nuevo» —ahora no aparece, pero vuelve al recargar la página—, porque redibuja la planilla ` +
+      `entera y publicaría este ensayo tal como está.`
   );
   return partes.join(" ");
 }
