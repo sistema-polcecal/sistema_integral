@@ -433,6 +433,14 @@ describe("borrar un ensayo", () => {
     expect(escribirBloque).not.toHaveBeenCalled();
     // El ensayo se borró igual, y la auditoría lo dice.
     expect(base.estado.tablas.calidad_alimentacion_ensayos.map((e) => e.id)).not.toContain("e2");
+    // La planilla quedó mostrando algo que el sistema ya no tiene, y no hay fila del
+    // borrado donde dejar la marca: se marcan los que le quedan al molino (e1), que
+    // **no son los que están mal** —la marca dice «no coinciden», no «a éste le falta
+    // algo»—, y no se toca el otro molino.
+    expect(base.estado.tablas.calidad_alimentacion_ensayos.map((e) => [e.id, e.sheets_pendiente])).toEqual([
+      ["e1", true],
+      ["e3", false],
+    ]);
   });
 
   it("lee la pestaña una sola vez: el freno se confirma sólo para la fecha que se sacó, sin una segunda lectura", async () => {

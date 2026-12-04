@@ -210,9 +210,11 @@ export type AMarcar = readonly string[] | "todos";
  *    prende en `aMarcar`, y el texto sale **sin traducir**.
  *  - Lo negó el freno o un molino vaciado (vuelve con `fechasQueSobran`): **también
  *    se anota**, y contesta `reintentable: false`. `sheets_pendiente` quiere decir
- *    «el sistema tiene este ensayo y la planilla no lo muestra bien», y eso es
- *    literalmente cierto después de una negativa: el ensayo se guardó y el redibujo
- *    no pasó. Antes no se anotaba —porque reintentar no la cura, y la destraba una
+ *    «el sistema y la planilla no coinciden en este ensayo», **sin dirección**: tras
+ *    una carga la planilla no muestra algo que el sistema tiene, y tras un borrado
+ *    sigue mostrando algo que el sistema ya no tiene —y ahí la marca cae en los
+ *    ensayos que *quedan*, que están bien—. Por eso la pantalla no puede afirmar
+ *    cuál de los dos fue. Antes no se anotaba —porque reintentar no la cura, y la destraba una
  *    persona—, y la consecuencia era un ensayo invisible para gerencia que tras
  *    recargar no dejaba ninguna huella; además el borrado que dejaba un molino
  *    vacío sí se anotaba, siendo igual de incurable. **La marca no promete que
@@ -240,30 +242,32 @@ export async function anotarLaPlanilla(
   const frenado = (resultado.fechasQueSobran?.length ?? 0) > 0;
   let error = resultado.error;
 
-  {
-    const todos = aMarcar === "todos";
-    if (todos || aMarcar.length > 0) {
-      const base = supabase.from("calidad_alimentacion_ensayos").update({ sheets_pendiente: true });
-      const { data, error: alAnotar } = await (todos ? base.not("id", "is", null) : base.in("id", [...aMarcar])).select("id");
-      if (alAnotar) {
-        error += ` Además no se pudo anotar que quedó pendiente: ${alAnotar.message}`;
-      } else if ((data ?? []).length === 0) {
-        error +=
-          ` Además no queda ningún ensayo en el sistema donde anotar que la planilla quedó ` +
-          `desactualizada: hasta que se cargue uno, ninguna pantalla lo va a decir.`;
-      }
+  // Se anota **siempre**, también cuando lo negó el freno. La marca quiere decir «el
+  // sistema y la planilla no coinciden en estos ensayos», sin dirección: tras una carga
+  // es la planilla la que no muestra algo, y tras un borrado es la que sigue mostrando
+  // algo que ya no existe —y ahí se marcan los que *quedan*, que están bien—.
+  const todos = aMarcar === "todos";
+  if (todos || aMarcar.length > 0) {
+    const base = supabase.from("calidad_alimentacion_ensayos").update({ sheets_pendiente: true });
+    const { data, error: alAnotar } = await (todos ? base.not("id", "is", null) : base.in("id", [...aMarcar])).select("id");
+    if (alAnotar) {
+      error += ` Además no se pudo anotar que quedó pendiente: ${alAnotar.message}`;
+    } else if ((data ?? []).length === 0) {
+      error +=
+        ` Además no queda ningún ensayo en el sistema donde anotar que la planilla quedó ` +
+        `desactualizada: hasta que se cargue uno, ninguna pantalla lo va a decir.`;
     }
-    // Con `aMarcar` vacío **no se marca nada y no se dice nada**, y es a propósito.
-    // Hay dos hechos que se parecen y no son lo mismo:
-    //  - «Nada que marcar»: quien llama pasó `[]` porque el pendiente ya existe. Es el
-    //    reintento (`/planilla`): sólo hay botón de reintento si algún ensayo ya está
-    //    pendiente, así que no hay marca nueva que escribir. No es un problema.
-    //  - «Ningún lugar donde marcar»: el borrado que dejó el sistema sin un solo
-    //    ensayo. Ése sí se le dice a alguien, y sale arriba, del `update` que
-    //    devuelve cero filas, porque ahí quien llama pidió marcar y no se pudo.
-    // Juntarlos pegaba esa frase al error de Google de un reintento común, y la
-    // ruta de reintento existe justamente para mostrarlo sin traducir.
   }
+  // Con `aMarcar` vacío **no se marca nada y no se dice nada**, y es a propósito.
+  // Hay dos hechos que se parecen y no son lo mismo:
+  //  - «Nada que marcar»: quien llama pasó `[]` porque el pendiente ya existe. Es el
+  //    reintento (`/planilla`): sólo hay botón de reintento si algún ensayo ya está
+  //    pendiente, así que no hay marca nueva que escribir. No es un problema.
+  //  - «Ningún lugar donde marcar»: el borrado que dejó el sistema sin un solo
+  //    ensayo. Ése sí se le dice a alguien, y sale arriba, del `update` que
+  //    devuelve cero filas, porque ahí quien llama pidió marcar y no se pudo.
+  // Juntarlos pegaba esa frase al error de Google de un reintento común, y la
+  // ruta de reintento existe justamente para mostrarlo sin traducir.
 
   if (frenado) {
     return {
