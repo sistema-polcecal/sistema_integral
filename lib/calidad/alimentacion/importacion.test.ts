@@ -1,0 +1,208 @@
+// lib/calidad/alimentacion/importacion.test.ts
+import { describe, expect, it } from "vitest";
+import {
+  ROTULOS_DE_LA_COLUMNA_A,
+  compararLosSeis,
+  prepararLaImportacion,
+  problemaDeRotulos,
+} from "./importacion";
+import { leerElLayout } from "./planilla/leer";
+import type { Ensayo } from "./tipos";
+import { TAMICES } from "./tamices";
+
+/**
+ * Una grilla con dos bloques de tamaño parejo. Cada fecha recibe su muestra y
+ * sus doce gramos; los rótulos de la columna A son los que trae la planilla.
+ */
+function grilla(opciones: {
+  filler1: { fecha: string; inicial: number | string; gramos: (number | string)[] }[];
+  rotulos?: unknown[];
+}): unknown[][] {
+  const g: unknown[][] = Array.from({ length: 40 }, () => []);
+  const rotulos = opciones.rotulos ?? ROTULOS_DE_LA_COLUMNA_A;
+
+  const bloque = (nombre: string, filaNombre: number, ensayos: typeof opciones.filler1) => {
+    g[filaNombre - 1] = [nombre];
+    const fechas: unknown[] = ["Fecha:"];
+    const iniciales: unknown[] = ["Muestra inicial (g)"];
+    ensayos.forEach((e, k) => {
+      fechas[1 + 2 * k] = e.fecha;
+      iniciales[1 + 2 * k] = e.inicial;
+    });
+    g[filaNombre] = fechas;
+    g[filaNombre + 1] = iniciales;
+    const ancho = 1 + 2 * ensayos.length;
+    const enc: unknown[] = ["Tamiz"];
+    enc[ancho + 1] = "Malla (mm)";
+    g[filaNombre + 2] = enc;
+    for (let i = 0; i < 12; i++) {
+      const fila: unknown[] = [rotulos[i]];
+      ensayos.forEach((e, k) => (fila[1 + 2 * k] = e.gramos[i]));
+      g[filaNombre + 3 + i] = fila;
+    }
+  };
+
+  bloque("Filler 1", 1, opciones.filler1);
+  bloque("Filler 2", 20, [{ fecha: "8/7/2026", inicial: 200, gramos: [0, 0, 0, 0, 10, 20, 20, 20, 20, 20, 20, 10] }]);
+  return g;
+}
+
+const buenos = [0, 0, 0, 10, 10, 20, 20, 20, 20, 20, 20, 10];
+
+function preparar(g: unknown[][]) {
+  const l = leerElLayout(g);
+  if ("problema" in l) throw new Error(l.problema);
+  return prepararLaImportacion(g, l.bloques);
+}
+
+describe("los rótulos de la columna A", () => {
+  it("los doce que trae la planilla coinciden con el orden de TAMICES", () => {
+    expect(ROTULOS_DE_LA_COLUMNA_A).toHaveLength(TAMICES.length);
+    expect(ROTULOS_DE_LA_COLUMNA_A).toEqual(["1", "7/8", "5/8", "1/2", "3/8", "4", "12", "20", "50", "100", "200", "325"]);
+  });
+
+  it("con los rótulos correctos no hay problema", () => {
+    const g = grilla({ filler1: [{ fecha: "8/7/2026", inicial: 200, gramos: buenos }] });
+    const l = leerElLayout(g);
+    if ("problema" in l) throw new Error(l.problema);
+    expect(problemaDeRotulos(g, l.bloques[0])).toBeNull();
+  });
+
+  it("dos tamices cambiados de lugar se nombran: una abertura mal puesta es peor que un ensayo salteado", () => {
+    const rotulos: unknown[] = [...ROTULOS_DE_LA_COLUMNA_A];
+    [rotulos[1], rotulos[2]] = [rotulos[2], rotulos[1]];
+    const g = grilla({ filler1: [{ fecha: "8/7/2026", inicial: 200, gramos: buenos }], rotulos });
+    const l = leerElLayout(g);
+    if ("problema" in l) throw new Error(l.problema);
+    expect(problemaDeRotulos(g, l.bloques[0])).toMatch(/7\/8/);
+  });
+
+  it("un rótulo que Google leyó como fecha (el serial) NO se adivina: se informa", () => {
+    const rotulos: unknown[] = [...ROTULOS_DE_LA_COLUMNA_A];
+    rotulos[1] = 46241;
+    const g = grilla({ filler1: [{ fecha: "8/7/2026", inicial: 200, gramos: buenos }], rotulos });
+    const l = leerElLayout(g);
+    if ("problema" in l) throw new Error(l.problema);
+    expect(problemaDeRotulos(g, l.bloques[0])).toMatch(/46241/);
+  });
+
+  it("y el bloque con rótulos dudosos no entra a la importación, y se dice por qué", () => {
+    const rotulos: unknown[] = [...ROTULOS_DE_LA_COLUMNA_A];
+    rotulos[1] = 46241;
+    const r = preparar(grilla({ filler1: [{ fecha: "8/7/2026", inicial: 200, gramos: buenos }], rotulos }));
+    expect(r.aInsertar).toEqual([]);
+    expect(r.omitidos.length).toBeGreaterThan(0);
+    expect(r.omitidos[0].motivo).toMatch(/rótulo/i);
+  });
+});
+
+describe("prepararLaImportacion", () => {
+  it("una planilla sana entra entera, con los doce retenidos de cada fecha", () => {
+    const r = preparar(
+      grilla({
+        filler1: [
+          { fecha: "8/7/2026", inicial: 200, gramos: buenos },
+          { fecha: "9/7/2026", inicial: 300, gramos: buenos },
+        ],
+      })
+    );
+    expect(r.aInsertar.filter((e) => e.molino === "Filler 1")).toHaveLength(2);
+    expect(r.aInsertar.every((e) => e.retenidos.length === 12)).toBe(true);
+    expect(r.omitidos).toEqual([]);
+  });
+
+  it("una fecha repetida en un molino no entra NINGUNA de las dos: decide una persona", () => {
+    const r = preparar(
+      grilla({
+        filler1: [
+          { fecha: "8/7/2026", inicial: 200, gramos: buenos },
+          { fecha: "8/7/2026", inicial: 210, gramos: buenos },
+          { fecha: "9/7/2026", inicial: 300, gramos: buenos },
+        ],
+      })
+    );
+    expect(r.aInsertar.filter((e) => e.molino === "Filler 1").map((e) => e.fecha)).toEqual(["2026-07-09"]);
+    expect(r.repetidas).toEqual([{ molino: "Filler 1", fecha: "2026-07-08", veces: 2 }]);
+    expect(r.omitidos.some((o) => /repetida/i.test(o.motivo))).toBe(true);
+  });
+
+  it("una fecha sin muestra inicial legible se saltea y se dice", () => {
+    const r = preparar(
+      grilla({
+        filler1: [
+          { fecha: "8/7/2026", inicial: "", gramos: buenos },
+          { fecha: "9/7/2026", inicial: 300, gramos: buenos },
+        ],
+      })
+    );
+    expect(r.aInsertar.filter((e) => e.molino === "Filler 1")).toHaveLength(1);
+    expect(r.omitidos).toContainEqual(expect.objectContaining({ molino: "Filler 1", fecha: "2026-07-08" }));
+  });
+
+  it("un retenido negativo es un error de carga: la fecha no entra", () => {
+    const g = [...buenos];
+    g[3] = -5;
+    const r = preparar(grilla({ filler1: [{ fecha: "8/7/2026", inicial: 200, gramos: g }] }));
+    expect(r.aInsertar.filter((e) => e.molino === "Filler 1")).toEqual([]);
+    expect(r.omitidos[0].motivo).toMatch(/negativ/i);
+  });
+
+  it("señala, sin sacar del conjunto, el ensayo cuyo retenido pesa más que su muestra", () => {
+    const g = [0, 0, 0, 100, 100, 100, 100, 100, 100, 100, 100, 100];
+    const r = preparar(grilla({ filler1: [{ fecha: "8/7/2026", inicial: 200, gramos: g }] }));
+    expect(r.aInsertar.filter((e) => e.molino === "Filler 1")).toHaveLength(1);
+    expect(r.sumaRara).toContainEqual(expect.objectContaining({ molino: "Filler 1", fecha: "2026-07-08" }));
+  });
+
+  it("un tamiz sin pesar queda en null y no en cero", () => {
+    const g: (number | string)[] = [...buenos];
+    g[11] = "";
+    const r = preparar(grilla({ filler1: [{ fecha: "8/7/2026", inicial: 200, gramos: g }] }));
+    const e = r.aInsertar.find((x) => x.molino === "Filler 1")!;
+    expect(e.retenidos[11].retenido_g).toBeNull();
+  });
+});
+
+describe("compararLosSeis", () => {
+  const ens = (molino: "Filler 1" | "Filler 2", gramos: number[]): Ensayo => ({
+    id: "x",
+    molino,
+    fecha: "2026-01-01",
+    muestra_inicial_g: 100,
+    observaciones: null,
+    retenidos: TAMICES.map((t, i) => ({ abertura_mm: t.abertura_mm, retenido_g: gramos[i] })),
+  });
+  // 0..3 piedra: 10 | binder (3/8): 20 | arena: 30 en #4 + pasante 40
+  const g = [10, 0, 0, 0, 20, 30, 0, 0, 0, 0, 0, 0];
+
+  it("coincide cuando la cuenta da lo mismo que las celdas", () => {
+    const r = compararLosSeis(
+      [ens("Filler 1", g), ens("Filler 2", g)],
+      { "Filler 1": { piedra: 10, binder: 20, arena: 70 }, "Filler 2": { piedra: 10, binder: 20, arena: 70 } }
+    );
+    expect(r.coincide).toBe(true);
+    expect(r.filas).toHaveLength(6);
+    expect(r.diferenciaMaxima).toBeCloseTo(0, 6);
+  });
+
+  it("no coincide cuando algo difiere en más de 0,05, y lo marca en la fila", () => {
+    const r = compararLosSeis(
+      [ens("Filler 1", g), ens("Filler 2", g)],
+      { "Filler 1": { piedra: 10.2, binder: 20, arena: 69.8 }, "Filler 2": { piedra: 10, binder: 20, arena: 70 } }
+    );
+    expect(r.coincide).toBe(false);
+    expect(r.filas.filter((f) => !f.ok).map((f) => `${f.molino}/${f.balde}`)).toEqual([
+      "Filler 1/piedra",
+      "Filler 1/arena",
+    ]);
+  });
+
+  it("un molino sin ensayos que importar NO coincide: ceros contra la planilla es una diferencia", () => {
+    const r = compararLosSeis([ens("Filler 1", g)], {
+      "Filler 1": { piedra: 10, binder: 20, arena: 70 },
+      "Filler 2": { piedra: 10, binder: 20, arena: 70 },
+    });
+    expect(r.coincide).toBe(false);
+  });
+});
+
