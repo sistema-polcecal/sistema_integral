@@ -3,8 +3,9 @@ import { createClient } from "@/lib/supabase/server";
 import { es_admin_check } from "@/lib/core/route-utils";
 import { traerTodo } from "@/lib/core/paginado";
 import { buscarLeer, avisoDeCredencialesFaltantes, hayCredencialesOdoo } from "@/lib/odoo/client";
-import { cruzarProveedores } from "@/lib/odoo/proveedores";
-import type { PartnerDeOdoo, ProveedorSdG } from "@/lib/odoo/proveedores";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { cruzarProveedores, filasParaGuardar, sinLoHechoAMano } from "@/lib/odoo/proveedores";
+import type { EnlaceAMano, PartnerDeOdoo, ProveedorSdG } from "@/lib/odoo/proveedores";
 
 /**
  * Qué pasaría si enlazáramos el padrón de proveedores con Odoo.
@@ -56,6 +57,36 @@ export async function GET() {
 
     const cruce = cruzarProveedores(delSdG, deOdoo);
 
+    /*
+     * Lo que el guardado va a saltear por estar hecho a mano. Se calcula con la
+     * misma función que usa el POST: una vista previa que promete enlazar algo que
+     * el guardado va a respetar miente por el otro lado. Lee con el cliente admin
+     * porque la ruta ya exigió admin y `proveedores_odoo` no es de lectura abierta.
+     */
+    const admin = createAdminClient();
+    const [{ data: empresas }, aMano] = await Promise.all([
+      admin.from("empresas").select("id, odoo_company_id"),
+      traerTodo<EnlaceAMano>((desde, hasta) =>
+        admin
+          .from("proveedores_odoo")
+          .select("proveedor_id, empresa_id, odoo_partner_id")
+          .eq("enlazado_a_mano", true)
+          .order("proveedor_id")
+          .order("empresa_id")
+          .range(desde, hasta)
+      ),
+    ]);
+    const empresaPorOdoo = new Map<number, string>();
+    for (const e of empresas ?? []) {
+      if (e.odoo_company_id !== null) empresaPorOdoo.set(e.odoo_company_id, e.id);
+    }
+    const nombreDe = new Map(delSdG.map((p) => [p.id, p.nombre]));
+    const { respetadasAMano, chocaronConOtro } = sinLoHechoAMano(
+      filasParaGuardar(cruce, empresaPorOdoo).filas,
+      aMano,
+      (id) => nombreDe.get(id)
+    );
+
     const porMotivo = { "sin cuit": 0, "cuit invalido": 0, "no esta en odoo": 0 };
     for (const s of cruce.sinEnlazar) porMotivo[s.motivo]++;
 
@@ -69,6 +100,10 @@ export async function GET() {
         quedarianAfuera: cruce.sinEnlazar.length,
         porMotivo,
         cuitRepetidoEnSdG: cruce.cuitRepetidoEnSdG.length,
+        // `enlazarian` cuenta lo propuesto; de esto, el guardado no escribe lo
+        // respetado ni lo que choca.
+        respetadasAMano,
+        chocaronConOtro,
         // Proveedores que existen en Odoo y no en el padrón del SdG. No es un
         // error: puede ser el camino inverso (traerlos), pero conviene saberlo.
         partnersHuerfanos: cruce.partnersHuerfanos,

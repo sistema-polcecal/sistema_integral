@@ -157,6 +157,69 @@ export function filasParaGuardar(
   };
 }
 
+/** Un enlace que una persona hizo a mano (`enlazado_a_mano = true`). */
+export interface EnlaceAMano {
+  proveedor_id: string;
+  empresa_id: string;
+  odoo_partner_id: number;
+}
+
+export interface ChoqueConUnEnlaceAMano {
+  proveedorId: string;
+  partnerId: number;
+}
+
+/**
+ * Saca de lo que el cruce por CUIT va a escribir lo que una persona ya decidió.
+ *
+ * El enlace a mano existe para los proveedores que el CUIT no puede resolver, así
+ * que lo que el cruce escribiría encima es, por construcción, peor: sin esto, el
+ * botón masivo reemplaza una decisión humana sin dejar rastro, porque el cruce
+ * no audita. Dos cosas se sacan, y las dos se cuentan para que se vean:
+ *
+ * - **Respetadas**: la clave `(proveedor, empresa)` ya la tiene una persona.
+ * - **Chocan**: el cruce quiere el partner P para B, pero P ya es de otro
+ *   proveedor *a mano* en esa empresa. El único `(empresa, partner)` de la tabla
+ *   lo rechazaría con un 23505; se detecta antes para no depender del error, y
+ *   para que la vista previa pueda decirlo sin escribir nada.
+ *
+ * Sólo mira lo hecho a mano: un choque contra un enlace automático lo atrapa la
+ * ruta al guardar, que es donde se puede saber con la tabla en la mano.
+ */
+export function sinLoHechoAMano(
+  filas: FilaDeEnlace[],
+  aMano: EnlaceAMano[],
+  /** Para nombrar en el aviso a quien chocó; si falta, va el id. */
+  nombreDe?: (proveedorId: string) => string | undefined
+): { filas: FilaDeEnlace[]; respetadasAMano: number; chocaronConOtro: { proveedor: string; partnerId: number }[] } {
+  const clavesAMano = new Set(aMano.map((e) => `${e.proveedor_id}|${e.empresa_id}`));
+  const duenoDelPartner = new Map(
+    aMano.map((e) => [`${e.empresa_id}|${e.odoo_partner_id}`, e.proveedor_id])
+  );
+
+  const quedan: FilaDeEnlace[] = [];
+  const chocaron: { proveedor: string; partnerId: number }[] = [];
+  let respetadasAMano = 0;
+
+  for (const fila of filas) {
+    if (clavesAMano.has(`${fila.proveedor_id}|${fila.empresa_id}`)) {
+      respetadasAMano++;
+      continue;
+    }
+    const dueno = duenoDelPartner.get(`${fila.empresa_id}|${fila.odoo_partner_id}`);
+    if (dueno !== undefined && dueno !== fila.proveedor_id) {
+      chocaron.push({
+        proveedor: nombreDe?.(fila.proveedor_id) ?? fila.proveedor_id,
+        partnerId: fila.odoo_partner_id,
+      });
+      continue;
+    }
+    quedan.push(fila);
+  }
+
+  return { filas: quedan, respetadasAMano, chocaronConOtro: chocaron };
+}
+
 /**
  * Cruza los dos padrones por CUIT normalizado.
  *

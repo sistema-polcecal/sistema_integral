@@ -4,8 +4,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { es_admin_check } from "@/lib/core/route-utils";
 import { traerTodo } from "@/lib/core/paginado";
 import { buscarLeer, avisoDeCredencialesFaltantes, hayCredencialesOdoo } from "@/lib/odoo/client";
-import { cruzarProveedores, filasParaGuardar } from "@/lib/odoo/proveedores";
-import type { PartnerDeOdoo, ProveedorSdG } from "@/lib/odoo/proveedores";
+import { cruzarProveedores, filasParaGuardar, sinLoHechoAMano } from "@/lib/odoo/proveedores";
+import type { EnlaceAMano, PartnerDeOdoo, ProveedorSdG } from "@/lib/odoo/proveedores";
 
 /**
  * Guardar los enlaces proveedor del SdG ↔ partner de Odoo.
@@ -38,7 +38,7 @@ export async function POST() {
   const admin = createAdminClient();
 
   try {
-    const [delSdG, deOdoo, { data: empresas }] = await Promise.all([
+    const [delSdG, deOdoo, { data: empresas }, aMano] = await Promise.all([
       traerTodo<ProveedorSdG>((desde, hasta) =>
         admin.from("proveedores").select("id, nombre, cuit").range(desde, hasta)
       ),
@@ -48,6 +48,17 @@ export async function POST() {
         "company_id",
       ], { limite: 2000, orden: "name asc" }),
       admin.from("empresas").select("id, nombre, odoo_company_id"),
+      // Lo que una persona enlazó a mano: el cruce no lo pisa. `traerTodo` porque
+      // esta tabla crece con cada enlace y el corte de 1000 no avisa.
+      traerTodo<EnlaceAMano>((desde, hasta) =>
+        admin
+          .from("proveedores_odoo")
+          .select("proveedor_id, empresa_id, odoo_partner_id")
+          .eq("enlazado_a_mano", true)
+          .order("proveedor_id")
+          .order("empresa_id")
+          .range(desde, hasta)
+      ),
     ]);
 
     // Odoo habla de ids de `res.company`; el SdG, de uuids de `empresas`.
@@ -71,24 +82,44 @@ export async function POST() {
 
     // Las reglas de qué fila va por empresa —y cuál gana cuando hay un partner
     // compartido y otro propio— viven en `filasParaGuardar`, con sus tests.
-    const { filas, empresaDesconocida, compartidoPisado } = filasParaGuardar(
-      cruce,
-      empresaPorOdoo
+    const propuestas = filasParaGuardar(cruce, empresaPorOdoo);
+    const { empresaDesconocida, compartidoPisado } = propuestas;
+
+    // Lo hecho a mano se saca antes de escribir y se cuenta, para que el modal
+    // pueda decir «respeté N» en vez de «enlacé todo».
+    const nombreDe = new Map(delSdG.map((p) => [p.id, p.nombre]));
+    const { filas, respetadasAMano, chocaronConOtro } = sinLoHechoAMano(
+      propuestas.filas,
+      aMano,
+      (id) => nombreDe.get(id)
     );
 
     /*
      * De a lotes: son cientos de filas y un upsert gigante arma una petición que
      * PostgREST puede rechazar sin decir por qué. 200 es el mismo tamaño que usa
      * el resto del repo para los `.in()`.
+     *
+     * Un 23505 (el único `(empresa, partner)`) no tira el lote: choca una fila y
+     * no las otras 199. Se reintenta ese lote fila por fila y las que chocan se
+     * juntan para informarlas.
      */
     let guardadas = 0;
+    // Quiénes quedaron escritos de verdad: no es `cruce.enlaces`, que cuenta lo
+    // propuesto y no lo que se respetó o chocó.
+    const escritos = new Set<string>();
     for (let i = 0; i < filas.length; i += 200) {
       const lote = filas.slice(i, i + 200);
       const { error } = await admin
         .from("proveedores_odoo")
         .upsert(lote, { onConflict: "proveedor_id,empresa_id" });
 
-      if (error) {
+      if (!error) {
+        guardadas += lote.length;
+        for (const f of lote) escritos.add(f.proveedor_id);
+        continue;
+      }
+
+      if (error.code !== "23505") {
         return NextResponse.json(
           {
             error: `Falló el lote que arranca en la fila ${i}: ${error.message}`,
@@ -97,7 +128,29 @@ export async function POST() {
           { status: 500 }
         );
       }
-      guardadas += lote.length;
+
+      for (const fila of lote) {
+        const { error: errorFila } = await admin
+          .from("proveedores_odoo")
+          .upsert(fila, { onConflict: "proveedor_id,empresa_id" });
+        if (!errorFila) {
+          guardadas++;
+          escritos.add(fila.proveedor_id);
+        } else if (errorFila.code === "23505") {
+          chocaronConOtro.push({
+            proveedor: nombreDe.get(fila.proveedor_id) ?? fila.proveedor_id,
+            partnerId: fila.odoo_partner_id,
+          });
+        } else {
+          return NextResponse.json(
+            {
+              error: `Falló la fila de ${nombreDe.get(fila.proveedor_id) ?? fila.proveedor_id}: ${errorFila.message}`,
+              guardadasAntesDeFallar: guardadas,
+            },
+            { status: 500 }
+          );
+        }
+      }
     }
 
     const porMotivo = { "sin cuit": 0, "cuit invalido": 0, "no esta en odoo": 0 };
@@ -105,14 +158,18 @@ export async function POST() {
 
     return NextResponse.json({
       guardadas,
-      proveedoresEnlazados: cruce.enlaces.length,
-      enLasDosEmpresas: cruce.enlaces.filter((e) => e.partners.length > 1).length,
+      proveedoresEnlazados: escritos.size,
+      enLasDosEmpresas: cruce.enlaces.filter((e) => e.partners.length > 1 && escritos.has(e.proveedorId)).length,
       sinEnlazar: cruce.sinEnlazar.length,
       porMotivo,
       cuitRepetidoEnSdG: cruce.cuitRepetidoEnSdG.length,
       empresaDesconocida,
       // Cuántas veces un partner propio de la empresa le ganó al compartido.
       compartidoPisado,
+      // Enlaces que el cruce no escribió porque los puso una persona.
+      respetadasAMano,
+      // Filas que querían un partner que ya es de otro proveedor.
+      chocaronConOtro,
     });
   } catch (e) {
     return NextResponse.json(

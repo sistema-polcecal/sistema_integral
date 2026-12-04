@@ -5,6 +5,7 @@ import {
   elegirPartnerDelEmisor,
   filasParaGuardar,
   normalizarCuit,
+  sinLoHechoAMano,
   type PartnerCandidato,
 } from "./proveedores";
 import type { PartnerDeOdoo, ProveedorSdG } from "./proveedores";
@@ -395,5 +396,60 @@ describe("cuál partner de Odoo es el emisor de la factura", () => {
     const r = elegirPartnerDelEmisor([partner({ id: 10, esContactoDeOtro: true })], 1);
     expect(r.partner).toBeNull();
     expect(r.motivo).toContain("contactos de otro");
+  });
+});
+
+describe("el cruce no pisa lo que decidió una persona", () => {
+  const fila = (p: string, e: string, partner: number) => ({
+    proveedor_id: p,
+    empresa_id: e,
+    odoo_partner_id: partner,
+    cuit: "30708699574",
+  });
+
+  it("saca la clave que ya está hecha a mano y la cuenta", () => {
+    const r = sinLoHechoAMano(
+      [fila("A", "e1", 10), fila("B", "e1", 20)],
+      [{ proveedor_id: "A", empresa_id: "e1", odoo_partner_id: 99 }]
+    );
+    expect(r.filas.map((f) => f.proveedor_id)).toEqual(["B"]);
+    expect(r.respetadasAMano).toBe(1);
+    expect(r.chocaronConOtro).toEqual([]);
+  });
+
+  it("lo hecho a mano en una empresa no frena a la otra", () => {
+    const r = sinLoHechoAMano(
+      [fila("A", "e1", 10), fila("A", "e2", 11)],
+      [{ proveedor_id: "A", empresa_id: "e1", odoo_partner_id: 99 }]
+    );
+    expect(r.filas).toEqual([fila("A", "e2", 11)]);
+    expect(r.respetadasAMano).toBe(1);
+  });
+
+  it("si el partner ya es de otro a mano, no lo escribe y lo nombra", () => {
+    const r = sinLoHechoAMano(
+      [fila("B", "e1", 10)],
+      [{ proveedor_id: "A", empresa_id: "e1", odoo_partner_id: 10 }],
+      (id) => (id === "B" ? "Proveedor B" : undefined)
+    );
+    expect(r.filas).toEqual([]);
+    expect(r.respetadasAMano).toBe(0);
+    expect(r.chocaronConOtro).toEqual([{ proveedor: "Proveedor B", partnerId: 10 }]);
+  });
+
+  it("el mismo partner en otra empresa no es un choque", () => {
+    const r = sinLoHechoAMano(
+      [fila("B", "e2", 10)],
+      [{ proveedor_id: "A", empresa_id: "e1", odoo_partner_id: 10 }]
+    );
+    expect(r.filas).toHaveLength(1);
+    expect(r.chocaronConOtro).toEqual([]);
+  });
+
+  it("sin nada hecho a mano deja pasar todo", () => {
+    const filas = [fila("A", "e1", 10), fila("B", "e1", 20)];
+    const r = sinLoHechoAMano(filas, []);
+    expect(r.filas).toEqual(filas);
+    expect(r.respetadasAMano).toBe(0);
   });
 });

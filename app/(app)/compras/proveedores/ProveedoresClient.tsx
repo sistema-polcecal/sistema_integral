@@ -551,8 +551,12 @@ type Ensayo = {
     quedarianAfuera: number;
     porMotivo: MotivosDeAfuera;
     cuitRepetidoEnSdG: number;
+    respetadasAMano: number;
+    chocaronConOtro: ChoqueConOtro[];
   };
 };
+
+type ChoqueConOtro = { proveedor: string; partnerId: number };
 
 type Guardado = {
   guardadas: number;
@@ -560,7 +564,27 @@ type Guardado = {
   enLasDosEmpresas: number;
   sinEnlazar: number;
   compartidoPisado: number;
+  respetadasAMano: number;
+  chocaronConOtro: ChoqueConOtro[];
 };
+
+/** Los choques, con nombre: es justo lo que alguien querría revisar a mano. */
+function ListaDeChoques({ choques }: { choques: ChoqueConOtro[] }) {
+  if (!choques.length) return null;
+  return (
+    <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+      <p className="font-semibold">
+        {choques.length} {choques.length === 1 ? "no se enlazó" : "no se enlazaron"} porque el partner de Odoo ya
+        es de otro proveedor:
+      </p>
+      <ul className="mt-1 list-disc space-y-0.5 pl-5">
+        {choques.map((c, i) => (
+          <li key={`${c.proveedor}-${c.partnerId}-${i}`}>{c.proveedor} (partner {c.partnerId})</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
 
 /** Cada motivo en las palabras de quien mira la lista, no las de la ruta. */
 const MOTIVO_DE_AFUERA: [keyof MotivosDeAfuera, string][] = [
@@ -642,7 +666,14 @@ function ModalCruceConOdoo({ onClose }: { onClose: (guardo: boolean) => void }) 
                   otro propio de la empresa: se guardó el propio.
                 </li>
               )}
+              {guardado.respetadasAMano > 0 && (
+                <li>
+                  {guardado.respetadasAMano} {guardado.respetadasAMano === 1 ? "enlace se respetó" : "enlaces se respetaron"}{" "}
+                  porque los hizo una persona a mano: el cruce no los toca.
+                </li>
+              )}
             </ul>
+            <ListaDeChoques choques={guardado.chocaronConOtro} />
             <p className="text-xs text-slate-500">
               {guardado.sinEnlazar} proveedores siguen sin enlace: es lo esperado, muchos
               no tienen CUIT cargado y no hay con qué buscarlos.
@@ -658,6 +689,13 @@ function ModalCruceConOdoo({ onClose }: { onClose: (guardo: boolean) => void }) 
               <strong>{r.enlazarian}</strong> proveedores se enlazarían, y {r.deEsos_enLasDosEmpresas}{" "}
               de ellos con las dos empresas.
             </p>
+            {r.respetadasAMano > 0 && (
+              <p className="text-xs text-slate-500">
+                De esos, {r.respetadasAMano} {r.respetadasAMano === 1 ? "enlace ya lo hizo" : "enlaces ya los hizo"} una
+                persona a mano y no se tocan.
+              </p>
+            )}
+            <ListaDeChoques choques={r.chocaronConOtro} />
             <div>
               <p><strong>{r.quedarianAfuera}</strong> quedarían sin enlace:</p>
               <ul className="mt-1 list-disc space-y-0.5 pl-5 text-slate-600">
