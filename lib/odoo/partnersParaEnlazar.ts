@@ -2,9 +2,10 @@
  * Buscar en Odoo los `res.partner` entre los que una persona elige a cuál
  * enlazar un proveedor del SdG. Sólo lee: ninguna función de acá escribe.
  *
- * Vive aparte de la ruta porque la consulta es lo único que ningún test puede
- * cubrir (la contesta Odoo) y un script tiene que poder ejercitarla igual que la
- * ruta, sin una sesión.
+ * La ruta se queda con lo HTTP —permiso, validación, códigos de estado— y este
+ * archivo con la consulta a Odoo y la traducción de un `res.partner` crudo a
+ * `CandidatoParaEnlazar`. Así lo que decide qué se busca y cómo se devuelve vive
+ * en un lugar que se puede probar sin levantar una ruta.
  */
 import { normalizarCuit } from "@/lib/core/cuit";
 import type { CandidatoParaEnlazar } from "@/lib/compras/enlaceAMano";
@@ -41,6 +42,22 @@ export function dominioDeBusqueda(q: string): Dominio {
   return [nombre];
 }
 
+/**
+ * Cuando lo escrito es un CUIT, el partner cuyo `vat` coincide exacto va primero.
+ *
+ * El dominio trae también a los que sólo comparten los últimos seis dígitos y la
+ * lista sale ordenada por nombre, así que con el tope esos podrían empujar al
+ * exacto más allá del corte: el dato correcto desaparecería y sólo lo insinuaría
+ * un `hayMas` que nadie lee como «faltó el bueno». El orden entre el resto no
+ * cambia. Con un `q` que no es CUIT devuelve la lista tal cual.
+ */
+export function conElExactoPrimero<T extends { vat: string | null }>(candidatos: T[], q: string): T[] {
+  const buscado = normalizarCuit(q);
+  if (!buscado) return candidatos;
+  const exactos = candidatos.filter((c) => normalizarCuit(c.vat) === buscado);
+  return [...exactos, ...candidatos.filter((c) => normalizarCuit(c.vat) !== buscado)];
+}
+
 export async function buscarPartnersParaEnlazar(
   q: string
 ): Promise<{ candidatos: CandidatoParaEnlazar[]; hayMas: boolean }> {
@@ -53,7 +70,7 @@ export async function buscarPartnersParaEnlazar(
   });
 
   const hayMas = crudos.length > TOPE_DE_CANDIDATOS;
-  const candidatos = crudos.slice(0, TOPE_DE_CANDIDATOS).map((p) => ({
+  const todos = crudos.map((p) => ({
     id: p.id,
     nombre: p.name,
     vat: p.vat || null,
@@ -62,5 +79,6 @@ export async function buscarPartnersParaEnlazar(
     esContactoDeOtro: idDeRelacion(p.parent_id) !== null,
     usos: Number(p.supplier_rank ?? 0),
   }));
-  return { candidatos, hayMas };
+  // El exacto se sube antes de cortar: si no, el tope podría llevárselo.
+  return { candidatos: conElExactoPrimero(todos, q).slice(0, TOPE_DE_CANDIDATOS), hayMas };
 }
