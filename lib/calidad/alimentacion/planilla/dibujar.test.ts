@@ -153,6 +153,38 @@ describe("dibujarLaPlanilla", () => {
     expect(celdas.get("7,7")).toBe(TAMICES[0].abertura_mm);
   });
 
+  it("el pedazo de puros vacíos que tapa el `Malla` viejo queda marcado, y sólo esa fila", () => {
+    // Ocho fechas en la planilla y dos ensayos: el resumen nuevo cae en la 7, su
+    // relleno llega hasta la 19 —el borde del viejo— y la tablita nueva se le
+    // cruza en la 13 a la 15, filas 4 a 7. El corte deja entonces un pedazo a la
+    // derecha, de la 16 a la 19, que es de puros vacíos y tapa el `Malla (mm)`
+    // viejo, el de la 17. Quien escriba tiene que ponerlo DESPUÉS del pedazo que
+    // trae el `Malla` nuevo: al revés, un corte en el medio deja la planilla sin
+    // ningún `Malla` y la redibujada siguiente ya no puede leerla.
+    // No se pasa por `celdasDe`: con Filler 2 sin ensayos, la tablita deja su
+    // tercera columna vacía y el relleno que pasa de largo la solapa ahí. Son
+    // dos vacíos sobre la misma celda, que no cambia nada —lo que `sinPisarse`
+    // impide es un vacío sobre contenido—.
+    const rs = dibujarLaPlanilla(ensayos("Filler 1", 2), [bloque("Filler 1", 4, 8)]);
+
+    const tapa = (r: Rectangulo, fila: number, columna: number) =>
+      fila >= r.filaInicial &&
+      fila < r.filaInicial + r.filas.length &&
+      columna >= r.columnaInicial &&
+      columna < r.columnaInicial + r.filas[0].length;
+
+    const sobreElViejo = rs.filter((r) => tapa(r, 6, 17));
+    expect(sobreElViejo).toHaveLength(1);
+    expect(sobreElViejo[0].filas.flat().every((v) => v === "")).toBe(true);
+    expect(sobreElViejo[0].sacaUnAnclaVieja).toBe(true);
+
+    // Y el que pone el `Malla` nuevo no está marcado: es contenido, no sobrante.
+    const elNuevo = rs.filter((r) => tapa(r, 6, 7));
+    expect(elNuevo).toHaveLength(1);
+    expect(elNuevo[0].filas[6 - elNuevo[0].filaInicial][7 - elNuevo[0].columnaInicial]).toBe("Malla (mm)");
+    expect(elNuevo[0].sacaUnAnclaVieja).toBeUndefined();
+  });
+
   it("todas las filas de un rectángulo tienen el mismo largo", () => {
     const rs = dibujarLaPlanilla(ensayos("Filler 1", 2), [bloque("Filler 1", 4, 4)]);
     for (const r of rs) {

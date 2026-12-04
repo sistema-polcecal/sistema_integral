@@ -38,6 +38,14 @@ export interface Rectangulo {
   /** En base 1. */
   filaInicial: number;
   filas: (string | number)[][];
+  /**
+   * Este rectángulo **saca un ancla vieja**: tapa con vacíos la celda por la
+   * que `leer.ts` encuentra hoy un resumen (su `Malla (mm)`). Quien escriba
+   * tiene que ponerlo **al final**, después de que el ancla nueva esté puesta:
+   * una planilla sin ninguna no se lee, y de ese estado no se vuelve solo. El
+   * porqué y lo que esto **no** alcanza a cubrir están en `conLasAnclasAlFinal`.
+   */
+  sacaUnAnclaVieja?: true;
 }
 
 /** Los molinos, en el orden en que están apilados y en que van las columnas de la tablita. */
@@ -113,9 +121,13 @@ function enPedazos(r: Rectangulo, sobra: (fila: number, columna: number) => bool
  * Los mismos rectángulos pero sin que **una celda vacía pise una con
  * contenido**, partiendo en pedazos al que haga falta.
  *
- * Es la última pasada y existe para que los rectángulos sean de verdad
- * disjuntos, que es lo que vuelve cierta la frase «el estado final no depende
- * del orden en que se escriban». Era falsa en un caso concreto y caro: cuando
+ * Es la última pasada y existe para volver cierta la frase «el estado final no
+ * depende del orden en que se escriban». Ojo con lo que eso **no** dice: dos
+ * rectángulos pueden seguir solapándose mientras los dos pongan vacío en la
+ * celda compartida —pasa cuando el relleno de un resumen pasa de largo una
+ * tablita a la que le falta la columna de un molino sin ensayos— y eso no
+ * cambia el resultado ni el orden. Lo que no puede pasar es un vacío sobre
+ * contenido, y era lo que pasaba en un caso concreto y caro: cuando
  * el bloque se achica varios ensayos, el relleno del resumen —que llega hasta
  * el borde del resumen viejo— alcanza las columnas de la tablita nueva, y en
  * las mismas filas, porque la tablita va a la altura del primer bloque. Con el
@@ -126,6 +138,9 @@ function enPedazos(r: Rectangulo, sobra: (fila: number, columna: number) => bool
  * El criterio es el mismo que ya protegía a la tablita vieja (`cubierta`),
  * generalizado a cualquier celda vacía: blanquear es decir «acá no va nada», y
  * no vale contra algo que otro rectángulo está poniendo.
+ *
+ * Partir un rectángulo vuelve el estado **final** independiente del orden; de
+ * los estados del medio se ocupa `conLasAnclasAlFinal`, acá abajo.
  */
 function sinPisarse(rectangulos: Rectangulo[]): Rectangulo[] {
   const conContenido = new Set<string>();
@@ -143,6 +158,74 @@ function sinPisarse(rectangulos: Rectangulo[]): Rectangulo[] {
     const hayQueCortar = r.filas.some((fila, i) => fila.some((_, j) => sobra(i, j)));
     return hayQueCortar ? enPedazos(r, sobra) : [r];
   });
+}
+
+/**
+ * Marca los rectángulos de puros vacíos que **tapan un ancla vieja**, para que
+ * quien escriba los deje para el final.
+ *
+ * El ancla es la celda por la que `leer.ts` encuentra un resumen: su
+ * `Malla (mm)`. Una planilla sin ninguna no se puede leer, y de ese estado no
+ * se vuelve solo —la redibujada siguiente se niega en el paso 2 y hace falta
+ * una persona—, así que la regla es *la escritura que saca el ancla vieja es la
+ * que pone la nueva, y si no puede ser la misma, va después*.
+ *
+ * Esto hace falta porque `sinPisarse` puede separar esas dos mitades. Con el
+ * bloque achicado siete ensayos o más, el resumen se parte en el contenido (que
+ * trae el `Malla` nuevo) y un pedazo de puros vacíos **a su derecha** que tapa
+ * el `Malla` viejo. Mirando sólo sus celdas, ese pedazo es indistinguible del
+ * borrado de la tablita vieja, que sí va primero y por una razón medida.
+ *
+ * **Y se corta por filas, que es la mitad que no es obvia.** Ese mismo pedazo
+ * suele tapar también fechas viejas que quedaron a la derecha, y ésas hay que
+ * sacarlas **temprano**: en cuanto otra escritura abre un hueco en el renglón
+ * de fechas, una fecha suelta más a la derecha hace que `leerElLayout` se niegue
+ * igual que si faltara el ancla. Son dos obligaciones opuestas en un solo
+ * rectángulo, así que se parte: la fila del ancla va al final y las demás,
+ * temprano. Medido el 03/12/2026 contra la planilla real, borrando k ensayos de
+ * cada molino: sin este corte, k = 7 y k = 8 dejaban **seis de once** estados
+ * intermedios ilegibles; con él, ninguno.
+ *
+ * **Lo que esto no arregla, y conviene saberlo antes de confiar de más.** Sólo
+ * mira los rectángulos de puros vacíos. Cuando el ancla vieja la tapa
+ * **contenido** —con k = 4 y k = 5 la tablita nueva cae justo encima del
+ * `Malla` viejo— no se puede mandar al final sin romper otra cosa: la tablita
+ * se lee por su propio rótulo y partirla dejaría los seis números viejos abajo
+ * del rótulo nuevo, que es el engaño que el orden de `escribir.ts` existe para
+ * evitar. Esos dos achiques dejan **un** estado intermedio ilegible, medido, y
+ * se aceptan así.
+ */
+function conLasAnclasAlFinal(rectangulos: Rectangulo[], anclas: Set<string>): Rectangulo[] {
+  return rectangulos.flatMap((r) => {
+    if (r.filas.some((fila) => fila.some((v) => v !== ""))) return [r];
+    const saca = (i: number) =>
+      r.filas[i].some((_, j) => anclas.has(`${r.filaInicial + i},${r.columnaInicial + j}`));
+    if (!r.filas.some((_, i) => saca(i))) return [r];
+
+    const pedazos: Rectangulo[] = [];
+    for (let i = 0; i < r.filas.length; ) {
+      const marca = saca(i);
+      let hasta = i + 1;
+      while (hasta < r.filas.length && saca(hasta) === marca) hasta++;
+      pedazos.push({
+        columnaInicial: r.columnaInicial,
+        filaInicial: r.filaInicial + i,
+        filas: r.filas.slice(i, hasta),
+        ...(marca ? { sacaUnAnclaVieja: true as const } : {}),
+      });
+      i = hasta;
+    }
+    return pedazos;
+  });
+}
+
+/**
+ * Dónde están hoy las anclas de los resúmenes: el `Malla (mm)` de cada bloque,
+ * que es por donde `leerElLayout` los encuentra (`filaPrimerTamiz - 1`, que es
+ * el renglón de encabezados, y `columnaResumen`).
+ */
+function anclasDeLosBloques(bloques: BloqueLeido[]): Set<string> {
+  return new Set(bloques.map((b) => `${b.filaPrimerTamiz - 1},${b.columnaResumen}`));
 }
 
 /**
@@ -290,5 +373,5 @@ export function dibujarLaPlanilla(
     }
   }
 
-  return sinPisarse(rectangulos);
+  return conLasAnclasAlFinal(sinPisarse(rectangulos), anclasDeLosBloques(bloques));
 }
