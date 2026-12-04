@@ -178,7 +178,27 @@ export type EstadoDeLaPlanilla =
 /** Lo que devuelve `redibujarLaPlanilla`, sin importarlo. */
 type ResultadoDelEscritor =
   | { ok: true }
-  | { ok: false; error: string; fechasQueSobran?: { molino: Molino; fecha: string }[] };
+  | {
+      ok: false;
+      error: string;
+      reintentable?: boolean;
+      fechasQueSobran?: { molino: Molino; fecha: string }[];
+    };
+
+/**
+ * A quién se le anota que la planilla quedó atrás.
+ *
+ * `sheets_pendiente` es una marca **por ensayo**, y la planilla es una sola: no hay
+ * una fila «de la planilla» donde dejarla. Por eso cuando lo que la dejó desactualizada
+ * es un ensayo que **ya no existe** —el borrado— o una lectura que no se pudo hacer,
+ * no hay un ensayo propio al que marcar, y las dos formas de salir del paso son
+ * marcar a los que quedan del molino o a todos. `"todos"` es el piso: si nadie
+ * quedara del molino, o si ni se pudo leer cuáles son, la planilla sigue
+ * desactualizada y tiene que haber una marca que lo diga. Marcar de más es barato —el
+ * reintento las apaga todas juntas cuando sale bien—; no marcar nada deja a la
+ * pantalla diciendo «al día» sobre una planilla que muestra un ensayo borrado.
+ */
+export type AMarcar = readonly string[] | "todos";
 
 /**
  * Anota en `calidad_alimentacion_ensayos.sheets_pendiente` lo que pasó con la
@@ -186,20 +206,25 @@ type ResultadoDelEscritor =
  *
  *  - Salió bien: **se apaga el pendiente de todos**, no sólo de este ensayo. El
  *    dibujo es completo —siempre lleva todos los ensayos— así que lo que otra
- *    corrida había dejado sin escribir acaba de escribirse también.
+ *    corrida había dejado sin escribir también quedó escrito.
  *  - Falló por otra cosa (Google, credenciales, una pestaña calculando): se
- *    prende en `ids`, y el texto sale **sin traducir**.
- *  - Lo negó el freno: **no se anota**. No es un pendiente que reintentar sino una
- *    decisión que tiene que tomar una persona, y un cartel de «reintentar» ahí
- *    enseña a apretar sin leer.
+ *    prende en `aMarcar`, y el texto sale **sin traducir**.
+ *  - Lo negó el freno (`reintentable: false`): **no se anota**. No es un pendiente
+ *    que reintentar sino una decisión que tiene que tomar una persona, y un cartel
+ *    de «reintentar» ahí enseña a apretar sin leer. **Salvo** que quien llama diga
+ *    `marcarAunqueNoSeaReintentable`: el borrado del último ensayo de un molino
+ *    también vuelve así, y ahí la planilla sí quedó mostrando algo que el sistema ya
+ *    no tiene, y eso tiene que quedar anotado aunque reintentar no lo cure. Sigue
+ *    contestando `reintentable: false`.
  *
- * Si anotar mismo falla, se dice: un fallo que no se distingue de un éxito no es
- * un registro.
+ * Si anotar mismo falla, o no hay ningún ensayo donde anotar, se dice: un fallo que
+ * no se distingue de un éxito no es un registro.
  */
 export async function anotarLaPlanilla(
   supabase: SupabaseClient,
   resultado: ResultadoDelEscritor,
-  ids: readonly string[]
+  aMarcar: AMarcar,
+  opciones: { marcarAunqueNoSeaReintentable?: boolean } = {}
 ): Promise<EstadoDeLaPlanilla> {
   if (resultado.ok) {
     // Si esto falla la planilla igual quedó bien: lo único que sobra es una marca
@@ -208,24 +233,33 @@ export async function anotarLaPlanilla(
     return { ok: true };
   }
 
-  if (resultado.fechasQueSobran && resultado.fechasQueSobran.length > 0) {
+  const frenado = resultado.reintentable === false || (resultado.fechasQueSobran?.length ?? 0) > 0;
+  let error = resultado.error;
+
+  if (!frenado || opciones.marcarAunqueNoSeaReintentable) {
+    const todos = aMarcar === "todos";
+    if (todos || aMarcar.length > 0) {
+      const base = supabase.from("calidad_alimentacion_ensayos").update({ sheets_pendiente: true });
+      const { data, error: alAnotar } = await (todos ? base.not("id", "is", null) : base.in("id", [...aMarcar])).select("id");
+      if (alAnotar) {
+        error += ` Además no se pudo anotar que quedó pendiente: ${alAnotar.message}`;
+      } else if ((data ?? []).length === 0) {
+        error +=
+          ` Además no queda ningún ensayo en el sistema donde anotar que la planilla quedó ` +
+          `desactualizada: hasta que se cargue uno, ninguna pantalla lo va a decir.`;
+      }
+    } else {
+      error += ` Además no hay ningún ensayo donde anotar que la planilla quedó desactualizada.`;
+    }
+  }
+
+  if (frenado) {
     return {
       ok: false,
       reintentable: false,
-      error: resultado.error,
-      fechasQueSobran: resultado.fechasQueSobran,
+      error,
+      fechasQueSobran: resultado.fechasQueSobran ?? [],
     };
-  }
-
-  let error = resultado.error;
-  if (ids.length > 0) {
-    const { error: alAnotar } = await supabase
-      .from("calidad_alimentacion_ensayos")
-      .update({ sheets_pendiente: true })
-      .in("id", [...ids]);
-    if (alAnotar) {
-      error += ` Además no se pudo anotar que quedó pendiente: ${alAnotar.message}`;
-    }
   }
   return { ok: false, reintentable: true, error };
 }

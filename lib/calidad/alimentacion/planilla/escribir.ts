@@ -309,7 +309,18 @@ const texto = (e: unknown): string => (e instanceof Error ? e.message : String(e
  */
 export async function redibujarLaPlanilla(
   ensayos: Ensayo[],
-  opciones: { confirmarEncogimiento?: boolean } = {}
+  opciones: {
+    confirmarEncogimiento?: boolean;
+    /**
+     * Las únicas fechas que el freno deja borrar: las que esta misma operación
+     * acaba de sacar del sistema. Cualquier otra que sobre en la planilla frena
+     * igual. Es el modo angosto de `confirmarEncogimiento`, y se lee **en la misma
+     * pasada** que el resto: una fecha que alguien tipee a mano en la planilla
+     * mientras tanto no está en esta lista y no se borra, que es lo que no podía
+     * prometer volver a leer y confirmar «todo» en una segunda llamada.
+     */
+    puedenSacarse?: readonly { molino: Molino; fecha: string }[];
+  } = {}
 ): Promise<ResultadoDeLaRedibujada> {
   const planilla = planillaDeAlimentacion();
   if (!planilla || !hayCredencialesGoogle()) {
@@ -340,7 +351,10 @@ export async function redibujarLaPlanilla(
     };
   }
 
-  const sobran = loQueLaPlanillaTieneDeMas(layout.bloques, ensayos);
+  const puedenSacarse = opciones.puedenSacarse ?? [];
+  const sobran = loQueLaPlanillaTieneDeMas(layout.bloques, ensayos).filter(
+    (f) => !puedenSacarse.some((p) => p.molino === f.molino && p.fecha === f.fecha)
+  );
   if (sobran.length > 0 && !opciones.confirmarEncogimiento) {
     return {
       ok: false,

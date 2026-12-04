@@ -27,6 +27,9 @@ import { repartoDe } from "./reparto";
 /** Lo que cada test puede cambiar de la base. */
 const reglas: {
   alInsertar?: (tabla: string, fila: Fila) => ErrorDeLaBase | null;
+  alActualizar?: (tabla: string, fila: Fila) => ErrorDeLaBase | null;
+  /** Que la lectura de los ensayos para redibujar falle, como si Supabase se cayera. */
+  fallarLaLecturaDeEnsayos?: boolean;
 } = {};
 
 // El Supabase de mentira no conoce los índices: la regla `unique (molino, fecha)`
@@ -49,24 +52,52 @@ const base = supabaseDeMentira({
   },
   // Lo mismo para un `update` que mueve un ensayo sobre la fecha de otro.
   alActualizar: (tabla, fila, otras) =>
-    tabla === "calidad_alimentacion_ensayos" &&
+    reglas.alActualizar?.(tabla, fila) ??
+    (tabla === "calidad_alimentacion_ensayos" &&
     otras.some((f) => f.molino === fila.molino && f.fecha === fila.fecha)
       ? {
           code: "23505",
           message:
             'duplicate key value violates unique constraint "calidad_alimentacion_ensayos_molino_fecha_key"',
         }
-      : null,
+      : null),
 });
 
+/**
+ * Una consulta que falla en cualquier eslabón: el `select` de `traerEnsayos` —el
+ * único que pide `sheets_pendiente`— cuando el test lo pide.
+ */
+function consultaQueFalla(): unknown {
+  const falla: unknown = new Proxy(() => undefined, {
+    get: (_t, nombre) =>
+      nombre === "then"
+        ? (resolver: (r: unknown) => unknown) => resolver({ data: null, error: { message: "fetch failed" } })
+        : () => falla,
+  });
+  return falla;
+}
+
 /** El cliente que las rutas reciben de `createClient()`. */
-const clienteDeLaRuta = () => ({ from: (tabla: string) => base.admin.from(tabla) }) as never;
+const clienteDeLaRuta = () =>
+  ({
+    from: (tabla: string) => {
+      const consulta = base.admin.from(tabla) as { select: (c: string) => unknown };
+      if (!reglas.fallarLaLecturaDeEnsayos || tabla !== "calidad_alimentacion_ensayos") return consulta;
+      return new Proxy(consulta, {
+        get: (blanco, nombre) =>
+          nombre === "select"
+            ? (c: string) => (c.includes("sheets_pendiente") ? consultaQueFalla() : blanco.select(c))
+            : (blanco as unknown as Record<string, (...a: unknown[]) => unknown>)[nombre as string].bind(blanco),
+      });
+    },
+  }) as never;
 
 /** Quién mira y qué puede. */
 const sesion = { usuario: { id: "ana" } as { id: string } | null, puedeEditar: true };
 
 /** La pestaña tal como la leería Google, con formato: todo texto. */
 let grilla: string[][] = [];
+const leerValores = vi.fn(async (): Promise<string[][]> => grilla);
 const escribirBloque = vi.fn(async (..._args: unknown[]): Promise<void> => undefined);
 const asegurarColumnas = vi.fn(async (..._args: unknown[]): Promise<void> => undefined);
 
@@ -80,7 +111,7 @@ vi.mock("@/lib/calidad/auth", () => ({
 }));
 vi.mock("@/lib/core/google", () => ({ hayCredencialesGoogle: () => true }));
 vi.mock("@/lib/core/sheets", () => ({
-  leerValores: async () => grilla,
+  leerValores: () => leerValores(),
   asegurarColumnas: (...a: unknown[]) => asegurarColumnas(...a),
   escribirBloque: (...a: unknown[]) => escribirBloque(...a),
 }));
@@ -141,6 +172,9 @@ beforeEach(() => {
   sesion.puedeEditar = true;
   grilla = planillaConDosMolinos();
   reglas.alInsertar = undefined;
+  reglas.alActualizar = undefined;
+  reglas.fallarLaLecturaDeEnsayos = false;
+  leerValores.mockClear();
   escribirBloque.mockClear();
   escribirBloque.mockImplementation(async () => undefined);
   asegurarColumnas.mockClear();
@@ -308,6 +342,23 @@ describe("corregir un ensayo", () => {
     expect((await res.json()).error).toContain("08/07/2026");
   });
 
+  it("si el encabezado se guardó y los retenidos no, no redibuja —sería publicar un ensayo mezclado— y deja el pendiente", async () => {
+    cargar(ensayoCargado("e1", "Filler 1", "2026-07-08"), ensayoCargado("e3", "Filler 2", "2026-07-08"));
+    reglas.alActualizar = (tabla) =>
+      tabla === "calidad_alimentacion_retenidos" ? { message: "canceling statement due to statement timeout" } : null;
+
+    const res = await patch("e1", cuerpoDeEnsayo({ muestra_inicial_g: 999, retenidos: retenidosDe(50) }));
+    const cuerpo = await res.json();
+
+    expect(res.status).toBe(400);
+    expect(cuerpo.error).toContain("canceling statement due to statement timeout");
+    expect(cuerpo.planilla.ok).toBe(false);
+    expect(cuerpo.planilla.reintentable).toBe(true);
+    // El encabezado ya cambió en el sistema y la planilla no lo sabe: eso queda marcado.
+    expect(base.estado.tablas.calidad_alimentacion_ensayos[0]).toMatchObject({ muestra_inicial_g: 999, sheets_pendiente: true });
+    expect(escribirBloque).not.toHaveBeenCalled();
+  });
+
   it("un ensayo que no existe contesta 404 y no escribe nada", async () => {
     const res = await patch("no-esta", cuerpoDeEnsayo());
     expect(res.status).toBe(404);
@@ -378,6 +429,59 @@ describe("borrar un ensayo", () => {
     expect(escribirBloque).not.toHaveBeenCalled();
     // El ensayo se borró igual, y la auditoría lo dice.
     expect(base.estado.tablas.calidad_alimentacion_ensayos.map((e) => e.id)).not.toContain("e2");
+  });
+
+  it("lee la pestaña una sola vez: el freno se confirma sólo para la fecha que se sacó, sin una segunda lectura", async () => {
+    sembrar();
+    await borrar("e2");
+    expect(leerValores).toHaveBeenCalledTimes(1);
+  });
+
+  it("al borrar el último ensayo de un molino la planilla no se puede redibujar y queda anotado en los ensayos del otro molino", async () => {
+    // El bloque de Filler 2 de la planilla se tendría que vaciar, y eso el sistema no lo hace.
+    sembrar();
+    const res = await borrar("e3");
+    const { planilla } = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(planilla.ok).toBe(false);
+    expect(planilla.reintentable).toBe(false);
+    expect(planilla.error).toMatch(/Filler 2/);
+    expect(escribirBloque).not.toHaveBeenCalled();
+    // No queda ninguno de Filler 2 donde marcar: se marca lo que hay.
+    const marcados = base.estado.tablas.calidad_alimentacion_ensayos.filter((e) => e.sheets_pendiente === true);
+    expect(marcados.map((e) => e.id).sort()).toEqual(["e1", "e2"]);
+  });
+
+  it("si no queda ningún ensayo en todo el sistema lo dice, porque no hay dónde anotarlo", async () => {
+    cargar(ensayoCargado("e3", "Filler 2", "2026-07-08"));
+    grilla = planillaConDosMolinos(["8/7/2026"]);
+    grilla[3] = ["Fecha:", "8/7/2026", "", "Promedio"];
+
+    const res = await borrar("e3");
+    const { planilla } = await res.json();
+
+    expect(planilla.ok).toBe(false);
+    expect(planilla.error).toMatch(/no queda ningún ensayo/i);
+    expect(escribirBloque).not.toHaveBeenCalled();
+  });
+
+  it("si leer los ensayos falla después del borrado, no se escribe nada y se marcan todos los que quedan", async () => {
+    sembrar();
+    reglas.fallarLaLecturaDeEnsayos = true;
+
+    const res = await borrar("e2");
+    const { planilla } = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(planilla.ok).toBe(false);
+    expect(planilla.reintentable).toBe(true);
+    expect(planilla.error).toContain("fetch failed");
+    expect(escribirBloque).not.toHaveBeenCalled();
+    expect(base.estado.tablas.calidad_alimentacion_ensayos.map((e) => [e.id, e.sheets_pendiente])).toEqual([
+      ["e1", true],
+      ["e3", true],
+    ]);
   });
 
   it("un ensayo que no existe contesta 404 y no audita", async () => {
