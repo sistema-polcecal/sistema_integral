@@ -1,0 +1,219 @@
+/**
+ * Las decisiones de las pantallas de alimentación, como funciones puras: lo que
+ * se escribe en cada renglón, cómo se arma la tabla de un molino, lo que manda
+ * el formulario y qué dice la franja sobre la planilla.
+ *
+ * Vive acá y no en los componentes por la estrategia de siempre de este repo: la
+ * pantalla dibuja y lo que decide se prueba.
+ *
+ * Los números no se comparan con nada y no se pintan según un umbral: gerencia
+ * los lee para ver si la mezcla está bien, y lo dijo así —«no se comparan con
+ * nada, solo preciso los números»—. Por eso acá no hay límites ni alertas.
+ */
+import { numeroTipeado } from "../ensayos/cuerpoDeLaMuestra";
+import type { EnsayoDeLaBase, EstadoDeLaPlanilla } from "./consultas";
+import { losSeis, promedioPonderado, promedioSimple } from "./promedios";
+import { repartoDe } from "./reparto";
+import { TAMICES } from "./tamices";
+import type { Balde, Molino, Reparto } from "./tipos";
+
+export const MOLINOS: readonly Molino[] = ["Filler 1", "Filler 2"];
+
+/** Cuántos decimales llevan los porcentajes, en los dos molinos. */
+const DECIMALES = 2;
+
+/** Un porcentaje como lo lee una persona. Un tamiz que nadie pesó es un guión: no es un cero. */
+export function porcentajeLegible(n: number | null): string {
+  if (n === null) return "—";
+  return n.toLocaleString("es-AR", { minimumFractionDigits: DECIMALES, maximumFractionDigits: DECIMALES });
+}
+
+/**
+ * Los tres renglones de la tablita de los seis, con **los tamices nombrados**:
+ * sin eso «Arena» no dice si incluye el pasante ni dónde corta «Piedra».
+ * Un test los ata a lo que `TAMICES` pone en cada balde.
+ */
+export const RENGLONES_DE_LOS_SEIS: readonly { balde: Balde; rotulo: string }[] = [
+  { balde: "piedra", rotulo: 'Piedra (1/2" y arriba)' },
+  { balde: "binder", rotulo: 'Binder (3/8")' },
+  { balde: "arena", rotulo: "Arena (#4 y más fino)" },
+];
+
+export type LosSeis = ReturnType<typeof losSeis>;
+
+export function losSeisPorMolino(ensayos: EnsayoDeLaBase[]): Record<Molino, LosSeis> {
+  return {
+    "Filler 1": losSeis(ensayos.filter((e) => e.molino === "Filler 1")),
+    "Filler 2": losSeis(ensayos.filter((e) => e.molino === "Filler 2")),
+  };
+}
+
+export interface TablaDeUnMolino {
+  columnas: { id: string; fecha: string; muestra_inicial_g: number; problema?: string }[];
+  /** Una por tamiz, de la abertura mayor a la menor. */
+  filas: {
+    rotulo: string;
+    balde: Balde;
+    porEnsayo: (number | null)[];
+    simple: number | null;
+    ponderado: number | null;
+  }[];
+  /** Lo que pasó el último tamiz, que no se pesa. */
+  pasante: { porEnsayo: number[]; simple: number | null; ponderado: number | null };
+}
+
+/** La tabla de un molino: una columna por ensayo, los dos promedios al final. */
+export function tablaDeUnMolino(ensayos: EnsayoDeLaBase[]): TablaDeUnMolino {
+  const repartos: Reparto[] = ensayos.map(repartoDe);
+  const simple = promedioSimple(ensayos);
+  const ponderado = promedioPonderado(ensayos);
+
+  // El pasante de los promedios es lo que falta para cien de lo que se mide, igual
+  // que en cada ensayo. Con cero ensayos no hay nada que promediar.
+  const faltaParaCien = (p: { porcentaje: number | null }[]) =>
+    ensayos.length === 0 ? null : 100 - p.reduce((a, x) => a + (x.porcentaje ?? 0), 0);
+
+  return {
+    columnas: ensayos.map((e, i) => ({
+      id: e.id,
+      fecha: e.fecha,
+      muestra_inicial_g: e.muestra_inicial_g,
+      problema: repartos[i].problema,
+    })),
+    filas: TAMICES.map((t, i) => ({
+      rotulo: t.rotulo,
+      balde: t.balde,
+      porEnsayo: repartos.map((r) => r.porTamiz[i].porcentaje),
+      simple: simple[i].porcentaje,
+      ponderado: ponderado[i].porcentaje,
+    })),
+    pasante: {
+      porEnsayo: repartos.map((r) => r.pasante),
+      simple: faltaParaCien(simple),
+      ponderado: faltaParaCien(ponderado),
+    },
+  };
+}
+
+/** Lo que se tipea en el formulario: todo texto, como en cualquier input. */
+export interface ValoresDelEnsayo {
+  molino: string;
+  fecha: string;
+  muestra_inicial_g: string;
+  observaciones: string;
+  /** Doce, en el orden de `TAMICES`. Vacío es «no se pesó». */
+  retenidos: string[];
+}
+
+export function valoresVacios(hoy: string): ValoresDelEnsayo {
+  return {
+    molino: "",
+    fecha: hoy,
+    muestra_inicial_g: "",
+    observaciones: "",
+    retenidos: TAMICES.map(() => ""),
+  };
+}
+
+export function valoresDeUnEnsayo(e: EnsayoDeLaBase): ValoresDelEnsayo {
+  return {
+    molino: e.molino,
+    fecha: e.fecha,
+    muestra_inicial_g: String(e.muestra_inicial_g),
+    observaciones: e.observaciones ?? "",
+    retenidos: TAMICES.map((t) => {
+      const g = e.retenidos.find((r) => r.abertura_mm === t.abertura_mm)?.retenido_g ?? null;
+      return g === null ? "" : String(g);
+    }),
+  };
+}
+
+/**
+ * Lo que va al servidor. Los gramos viajan como el texto tipeado: es
+ * `validarEnsayo` quien los lee, con la misma función que usa la vista previa,
+ * y un vacío llega como vacío —nunca como cero—.
+ */
+export function cuerpoDelEnsayo(v: ValoresDelEnsayo) {
+  return {
+    molino: v.molino,
+    fecha: v.fecha,
+    muestra_inicial_g: v.muestra_inicial_g,
+    observaciones: v.observaciones,
+    retenidos: TAMICES.map((t, i) => ({ abertura_mm: t.abertura_mm, retenido_g: v.retenidos[i] ?? "" })),
+  };
+}
+
+/**
+ * Lo que daría este ensayo mientras se tipea, con las mismas cuentas del
+ * servidor. `null` hasta que haya muestra inicial: sin ella no hay porcentaje.
+ * Un campo que no se lee como número no se cuenta —ya lo va a decir el guardado—.
+ */
+export function vistaPrevia(v: ValoresDelEnsayo): { piedra: number; binder: number; arena: number; problema?: string } | null {
+  const muestra = numeroTipeado(v.muestra_inicial_g);
+  if (muestra === null || muestra <= 0) return null;
+  const r = repartoDe({
+    id: "",
+    molino: "Filler 1",
+    fecha: v.fecha,
+    muestra_inicial_g: muestra,
+    observaciones: null,
+    retenidos: TAMICES.map((t, i) => {
+      const g = numeroTipeado(v.retenidos[i]);
+      return { abertura_mm: t.abertura_mm, retenido_g: g !== null && g >= 0 ? g : null };
+    }),
+  });
+  return { piedra: r.piedra, binder: r.binder, arena: r.arena, problema: r.problema };
+}
+
+export interface FranjaDeLaPlanilla {
+  /**
+   *  - `freno`: la planilla tiene fechas de más y se negó a redibujarse. No se cura reintentando.
+   *  - `fallo`: Google no la dejó escribir; el texto va tal cual.
+   *  - `pendiente`: sólo se sabe lo que quedó anotado en la base: qué ensayos no llegaron.
+   */
+  tipo: "freno" | "fallo" | "pendiente";
+  /** Los ensayos que el sistema tiene y la planilla no, según `sheets_pendiente`. */
+  pendientes: { molino: Molino; fecha: string }[];
+  /** Lo que dijo Google, sin traducir. `null` cuando no hay un texto que mostrar. */
+  detalle: string | null;
+  fechasQueSobran: { molino: Molino; fecha: string }[];
+  puedeReintentar: boolean;
+}
+
+/**
+ * Qué dice la franja de arriba de todo sobre la planilla, o `null` si no hay nada
+ * que decir.
+ *
+ * **Tiene dos fuentes y no son iguales.** `sheets_pendiente` es lo único que
+ * sobrevive a recargar la página: dice qué ensayos están en el sistema y no en la
+ * planilla, pero no *por qué* —un fallo de Google y una negativa del freno se
+ * ven igual desde la base—. `ultimo` es lo que contestó la última operación de
+ * esta sesión, y trae el porqué. Con las dos se arma el mensaje; con la marca
+ * sola, el mensaje es el general y el botón de reintentar es quien destapa el
+ * motivo.
+ *
+ * Son dos mensajes distintos y confundirlos es ofrecer un botón que no puede
+ * funcionar: el freno nunca se cura reintentando, así que ahí no hay botón.
+ */
+export function laFranja(ensayos: EnsayoDeLaBase[], ultimo: EstadoDeLaPlanilla | null): FranjaDeLaPlanilla | null {
+  const pendientes = ensayos
+    .filter((e) => e.sheets_pendiente)
+    .map((e) => ({ molino: e.molino, fecha: e.fecha }));
+
+  if (ultimo && ultimo.ok) return null;
+
+  if (ultimo && !ultimo.reintentable) {
+    return {
+      tipo: "freno",
+      pendientes,
+      detalle: ultimo.error,
+      fechasQueSobran: ultimo.fechasQueSobran,
+      puedeReintentar: false,
+    };
+  }
+  if (ultimo) {
+    return { tipo: "fallo", pendientes, detalle: ultimo.error, fechasQueSobran: [], puedeReintentar: true };
+  }
+  if (pendientes.length === 0) return null;
+  return { tipo: "pendiente", pendientes, detalle: null, fechasQueSobran: [], puedeReintentar: true };
+}
