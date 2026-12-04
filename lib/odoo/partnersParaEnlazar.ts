@@ -14,7 +14,7 @@
  */
 import { normalizarCuit } from "@/lib/core/cuit";
 import type { CandidatoParaEnlazar } from "@/lib/compras/enlaceAMano";
-import { buscarLeer, idDeRelacion, type Dominio } from "./client";
+import { buscarLeer, idDeRelacion, mensajeDeOdoo, type Dominio } from "./client";
 import { dominioPorCuit } from "./partnerDeProveedor";
 
 export const MINIMO_DE_CARACTERES = 3;
@@ -128,7 +128,10 @@ export async function buscarPartnersParaEnlazar(q: string): Promise<ResultadoDeL
         }).then(
           (filas) => ({ filas, aviso: null as string | null }),
           (e: unknown) => {
-            const aviso = e instanceof Error ? e.message : String(e);
+            // Un fallo de Odoo es un objeto plano y no un `Error`: `String(e)` daría
+            // «[object Object]». `as never` como los demás llamadores: `ErrorDeOdoo`
+            // no se exporta.
+            const aviso = e instanceof Error ? e.message : mensajeDeOdoo(e as never);
             console.warn(`[compras] la consulta exacta del CUIT falló, se devuelve sólo la ancha: ${aviso}`);
             return { filas: [] as PartnerCrudo[], aviso };
           }
