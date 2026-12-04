@@ -8,6 +8,7 @@ import type { Proveedor } from "@/lib/compras/types";
 import { sinEnlace, type EnlaceDeEmpresa } from "@/lib/compras/enlacesDeOdoo";
 import Select from "@/components/Select";
 import { Modal, PieDeModal } from "@/components/Modal";
+import { EnlazarConOdoo, BotonDesenlazar } from "./EnlazarConOdoo";
 
 type Estadistica = { pedidos: number; monto: number };
 
@@ -47,6 +48,7 @@ export default function ProveedoresClient({
   const [editando, setEditando] = useState<Proveedor | null>(null);
   const [creando, setCreando] = useState(false);
   const [cruzando, setCruzando] = useState(false);
+  const [enlazando, setEnlazando] = useState<Proveedor | null>(null);
 
   const filas = useMemo(() => {
     const q = busqueda.trim().toLowerCase();
@@ -245,6 +247,23 @@ export default function ProveedoresClient({
                       <tr className="bg-slate-50">
                         <td colSpan={canEdit ? 7 : 6} className="px-3 pb-3">
                           <DatosDelProveedor p={p} enlaces={enlacesOdoo[p.id] ?? []} />
+                          {puedeEnlazar && (
+                            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+                              <button
+                                type="button"
+                                onClick={() => setEnlazando(p)}
+                                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                              >
+                                Enlazar con Odoo
+                              </button>
+                              {(enlacesOdoo[p.id] ?? []).map((en) => (
+                                <span key={en.empresaId} className="text-xs text-slate-600">
+                                  {en.nombre}
+                                  <BotonDesenlazar proveedorId={p.id} enlace={en} onListo={() => router.refresh()} />
+                                </span>
+                              ))}
+                            </div>
+                          )}
                         </td>
                       </tr>
                     )}
@@ -260,6 +279,15 @@ export default function ProveedoresClient({
       {cruzando && (
         <ModalCruceConOdoo
           onClose={(guardo) => { setCruzando(false); if (guardo) router.refresh(); }}
+        />
+      )}
+
+      {enlazando && (
+        <EnlazarConOdoo
+          proveedor={enlazando}
+          empresas={empresas}
+          enlaces={enlacesOdoo[enlazando.id] ?? []}
+          onCerrar={(cambio) => { setEnlazando(null); if (cambio) router.refresh(); }}
         />
       )}
 
