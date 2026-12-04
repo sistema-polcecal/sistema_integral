@@ -216,8 +216,9 @@ export type AMarcar = readonly string[] | "todos";
  *    no tiene, y eso tiene que quedar anotado aunque reintentar no lo cure. Sigue
  *    contestando `reintentable: false`.
  *
- * Si anotar mismo falla, o no hay ningún ensayo donde anotar, se dice: un fallo que
- * no se distingue de un éxito no es un registro.
+ * Si anotar mismo falla, o se pidió marcar y no hay ningún ensayo donde hacerlo, se
+ * dice: un fallo que no se distingue de un éxito no es un registro. `aMarcar` vacío
+ * es otra cosa —nada que marcar, porque el pendiente ya existe— y no dice nada.
  */
 export async function anotarLaPlanilla(
   supabase: SupabaseClient,
@@ -249,9 +250,17 @@ export async function anotarLaPlanilla(
           ` Además no queda ningún ensayo en el sistema donde anotar que la planilla quedó ` +
           `desactualizada: hasta que se cargue uno, ninguna pantalla lo va a decir.`;
       }
-    } else {
-      error += ` Además no hay ningún ensayo donde anotar que la planilla quedó desactualizada.`;
     }
+    // Con `aMarcar` vacío **no se marca nada y no se dice nada**, y es a propósito.
+    // Hay dos hechos que se parecen y no son lo mismo:
+    //  - «Nada que marcar»: quien llama pasó `[]` porque el pendiente ya existe. Es el
+    //    reintento (`/planilla`): sólo hay botón de reintento si algún ensayo ya está
+    //    pendiente, así que no hay marca nueva que escribir. No es un problema.
+    //  - «Ningún lugar donde marcar»: el borrado que dejó el sistema sin un solo
+    //    ensayo. Ése sí se le dice a alguien, y sale arriba, del `update` que
+    //    devuelve cero filas, porque ahí quien llama pidió marcar y no se pudo.
+    // Juntarlos pegaba esa frase al error de Google de un reintento común, y la
+    // ruta de reintento existe justamente para mostrarlo sin traducir.
   }
 
   if (frenado) {
