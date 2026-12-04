@@ -33,7 +33,9 @@ describe("qué hacer con el PDF de la orden cuando llega", () => {
 
 describe("de quién es el «Generando…» que se está limpiando", () => {
   it("lo limpia el que lo puso", () => {
-    expect(sigueSiendoMio({ id: "a", que: "ver" }, { id: "a", que: "ver" })).toBe(true);
+    expect(
+      sigueSiendoMio({ id: "a", que: "ver", doc: "orden" }, { id: "a", que: "ver", doc: "orden" })
+    ).toBe(true);
   });
 
   it("no lo limpia el de otra fila que terminó antes", () => {
@@ -41,14 +43,41 @@ describe("de quién es el «Generando…» que se está limpiando", () => {
     // limpieza apagaba el «Generando…» de la segunda, que seguía en vuelo.
     // Quien mira lee «no pasó nada» y aprieta de nuevo: otro render de 8 s en
     // el Odoo del grupo por un botón que alcanza con permiso de lectura.
-    expect(sigueSiendoMio({ id: "b", que: "ver" }, { id: "a", que: "ver" })).toBe(false);
+    expect(
+      sigueSiendoMio({ id: "b", que: "ver", doc: "orden" }, { id: "a", que: "ver", doc: "orden" })
+    ).toBe(false);
   });
 
   it("no lo limpia el otro botón de la misma fila", () => {
-    expect(sigueSiendoMio({ id: "a", que: "bajar" }, { id: "a", que: "ver" })).toBe(false);
+    expect(
+      sigueSiendoMio({ id: "a", que: "bajar", doc: "orden" }, { id: "a", que: "ver", doc: "orden" })
+    ).toBe(false);
+  });
+
+  it("no confunde las dos descargas de la misma fila", () => {
+    /*
+     * La orden y el recibo de entrega se bajan los dos con `que: "bajar"` y
+     * desde la misma recepción, así que sin el documento en la clave son
+     * indistinguibles: apretar «Descargar recibo» encendería el «Generando…»
+     * del botón de la orden, y el primero de los dos en volver apagaría el
+     * cartel del otro, que sigue en vuelo.
+     */
+    expect(
+      sigueSiendoMio(
+        { id: "a", que: "bajar", doc: "recibo" },
+        { id: "a", que: "bajar", doc: "orden" }
+      )
+    ).toBe(false);
+
+    expect(
+      sigueSiendoMio(
+        { id: "a", que: "bajar", doc: "recibo" },
+        { id: "a", que: "bajar", doc: "recibo" }
+      )
+    ).toBe(true);
   });
 
   it("no hay nada que limpiar si ya está limpio", () => {
-    expect(sigueSiendoMio(null, { id: "a", que: "ver" })).toBe(false);
+    expect(sigueSiendoMio(null, { id: "a", que: "ver", doc: "orden" })).toBe(false);
   });
 });

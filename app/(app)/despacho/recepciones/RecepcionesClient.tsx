@@ -12,9 +12,28 @@ import {
   proximoPaso,
 } from "@/lib/despacho/recepcion";
 import { nombreDeLaCabecera } from "@/lib/core/descarga";
-import { destinoDelPdf, sigueSiendoMio } from "@/lib/despacho/papelDeLaOrden";
+import {
+  destinoDelPdf,
+  sigueSiendoMio,
+  type PdfEnCurso,
+  type QuePapel,
+  type QueSePidio,
+} from "@/lib/despacho/papelDeLaOrden";
 import type { FilaDeRecepcion, ProveedorParaElAlta } from "./page";
 import Select from "@/components/Select";
+
+/**
+ * Los dos papeles de una recepción, y de dónde sale cada uno.
+ *
+ * Son dos documentos distintos de Odoo del mismo camión: la orden de compra y
+ * el recibo de entrega del remito de entrada. `ruta` es el único dato de los
+ * tres que cambia a dónde se pide; los otros dos son lo que se lee mientras se
+ * espera y lo que dice el error.
+ */
+const PAPELES = {
+  orden: { ruta: "pdf", titulo: "Orden de compra", de: "de la orden" },
+  recibo: { ruta: "remito", titulo: "Recibo de entrega", de: "del recibo de entrega" },
+} as const satisfies Record<QuePapel, { ruta: string; titulo: string; de: string }>;
 
 /**
  * La balanza.
@@ -58,7 +77,7 @@ export default function RecepcionesClient({
   const [avisos, setAvisos] = useState<string[]>([]);
   const [ordenReciente, setOrdenReciente] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState<string | null>(null);
-  const [pdf, setPdf] = useState<{ id: string; que: "ver" | "bajar" } | null>(null);
+  const [pdf, setPdf] = useState<PdfEnCurso | null>(null);
   const [pesando, setPesando] = useState<{ id: string; campo: "peso_bruto_kg" | "peso_tara_kg" } | null>(null);
   const [peso, setPeso] = useState("");
   const [creando, setCreando] = useState(false);
@@ -96,7 +115,17 @@ export default function RecepcionesClient({
   }
 
   /**
-   * El papel de la orden: verlo o guardarlo.
+   * Un papel de la recepción —la orden o el recibo de entrega—: verlo o
+   * guardarlo.
+   *
+   * **El documento viaja hasta el `finally`** y no sólo hasta la URL: los dos
+   * botones de descarga de una fila comparten `que: "bajar"`, así que sin él
+   * `sigueSiendoMio` no los distingue y el primero que vuelve apaga el
+   * «Generando…» del otro.
+   *
+   * Hoy el recibo se pide siempre con `que: "bajar"`, así que nunca llega a los
+   * dos avisos de `destinoDelPdf` que nombran «la orden». El día que alguien le
+   * agregue un «Ver recibo», esos textos hay que parametrizarlos.
    *
    * Va por `fetch` y no por un `<a href>` porque la ruta contesta **JSON**
    * cuando Odoo falla: con un enlace común, un fallo abriría una pestaña con
@@ -111,7 +140,13 @@ export default function RecepcionesClient({
    * El nombre del archivo lo pone Odoo —`Orden de compra - P02619.pdf`— y sale
    * de la cabecera, no se arma acá.
    */
-  async function abrirPdf(id: string, que: "ver" | "bajar", odooNombre: string | null) {
+  async function abrirPdf(
+    id: string,
+    que: QueSePidio,
+    doc: QuePapel,
+    odooNombre: string | null
+  ) {
+    const papel = PAPELES[doc];
     const pestana = que === "ver" ? window.open("", "_blank") : null;
 
     /*
@@ -120,20 +155,21 @@ export default function RecepcionesClient({
      * alguien la cierre, y cerrarla era quedarse sin nada.
      */
     pestana?.document.write(
-      "<title>Orden de compra</title><p style='font:16px system-ui;padding:24px'>Generando el PDF de la orden en Odoo…</p>"
+      `<title>${papel.titulo}</title><p style='font:16px system-ui;padding:24px'>Generando el PDF ` +
+        `${papel.de} en Odoo…</p>`
     );
 
-    setPdf({ id, que });
+    setPdf({ id, que, doc });
     setError("");
     setAvisos([]);
 
     let url: string | null = null;
     try {
-      const res = await fetch(`/api/despacho/recepciones/${id}/pdf`);
+      const res = await fetch(`/api/despacho/recepciones/${id}/${papel.ruta}`);
 
       if (!res.ok) {
         const json = await res.json().catch(() => ({}));
-        setError(json.error ?? "No se pudo traer el PDF de la orden.");
+        setError(json.error ?? `No se pudo traer el PDF ${papel.de}.`);
         pestana?.close();
         return;
       }
@@ -147,7 +183,7 @@ export default function RecepcionesClient({
       } else {
         const a = document.createElement("a");
         a.href = url;
-        a.download = nombre ?? `${odooNombre ?? "orden"}.pdf`;
+        a.download = nombre ?? `${odooNombre ?? papel.titulo}.pdf`;
         a.click();
       }
       if (destino.aviso) setAvisos([destino.aviso]);
@@ -167,7 +203,7 @@ export default function RecepcionesClient({
        * así que un `setPdf(null)` a secas apagaba el de otra fila que todavía
        * estaba corriendo, y quien mira lo lee como «no pasó nada».
        */
-      setPdf((actual) => (sigueSiendoMio(actual, { id, que }) ? null : actual));
+      setPdf((actual) => (sigueSiendoMio(actual, { id, que, doc }) ? null : actual));
     }
   }
 
@@ -401,18 +437,23 @@ export default function RecepcionesClient({
                   </div>
 
                   {/*
-                    * El papel, sólo cuando ya no hay próximo paso. Esta
+                    * Los papeles, sólo cuando ya no hay próximo paso. Esta
                     * pantalla tiene **un solo botón por fila** mientras el
                     * camión se pesa, y eso no cambia: con un camión esperando,
-                    * tres botones son tres oportunidades de apretar el que no
-                    * es. Una recepción cerrada ya no tiene próximo paso, así
+                    * varios botones son varias oportunidades de apretar el que
+                    * no es. Una recepción cerrada ya no tiene próximo paso, así
                     * que acá no le quitan el lugar a nada.
+                    *
+                    * Desde el 04/12/2026 son tres —la orden se ve y se baja, y
+                    * el recibo de entrega se baja—, y por eso la fila envuelve:
+                    * en un teléfono el ancho útil son 343 px y tres botones no
+                    * entran en uno solo.
                     */}
                   {!paso && recepcion.odoo_purchase_order_id && (
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
                         onClick={() =>
-                          abrirPdf(recepcion.id, "ver", recepcion.odoo_purchase_name)
+                          abrirPdf(recepcion.id, "ver", "orden", recepcion.odoo_purchase_name)
                         }
                         disabled={pdf?.id === recepcion.id}
                         className="btn-secondary"
@@ -421,15 +462,33 @@ export default function RecepcionesClient({
                       </button>
                       <button
                         onClick={() =>
-                          abrirPdf(recepcion.id, "bajar", recepcion.odoo_purchase_name)
+                          abrirPdf(recepcion.id, "bajar", "orden", recepcion.odoo_purchase_name)
                         }
                         disabled={pdf?.id === recepcion.id}
                         className="btn-secondary"
                       >
-                        {pdf?.id === recepcion.id && pdf.que === "bajar"
+                        {pdf?.id === recepcion.id && pdf.que === "bajar" && pdf.doc === "orden"
                           ? "Generando…"
                           : "Descargar"}
                       </button>
+                      {/*
+                        * El recibo de entrega, el papel del remito. La
+                        * condición es `odoo_picking_id` y **no** la orden: un
+                        * cierre puede crear la orden y fallar al validar el
+                        * remito, y ahí este papel no existe todavía. Ofrecerlo
+                        * sería prometer un archivo que va a fallar.
+                        */}
+                      {recepcion.odoo_picking_id && (
+                        <button
+                          onClick={() => abrirPdf(recepcion.id, "bajar", "recibo", null)}
+                          disabled={pdf?.id === recepcion.id}
+                          className="btn-secondary"
+                        >
+                          {pdf?.id === recepcion.id && pdf.doc === "recibo"
+                            ? "Generando…"
+                            : "Descargar recibo"}
+                        </button>
+                      )}
                       {/*
                         * Sólo si quedó algo por anotar. La regla de arriba —un
                         * solo botón por fila mientras el camión se pesa— no se

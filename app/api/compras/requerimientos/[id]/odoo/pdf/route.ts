@@ -11,7 +11,7 @@ import { cabeceraDeDescarga } from "@/lib/core/descarga";
  *
  * `GET …/odoo/pdf?orden=<id de Odoo>` devuelve el mismo archivo que sale de
  * *Imprimir → Orden de compra* en Odoo. Cómo se consigue —y por qué el camino
- * obvio no sirve— está en `lib/odoo/pdfDeOrden.ts`.
+ * obvio no sirve— está en `lib/odoo/pdfDeOdoo.ts`.
  *
  * **La orden se valida contra el vínculo del requerimiento.** No alcanza con
  * tener acceso a Compras: el id que llega por la URL tiene que ser una de las
