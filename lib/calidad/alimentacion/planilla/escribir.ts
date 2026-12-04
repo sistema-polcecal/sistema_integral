@@ -51,7 +51,13 @@
  *    que no se distingue de otro no es un diagnóstico: eso costó una tarde
  *    entera en este repo.
  *
- * ── EL ORDEN DE LAS ESCRITURAS: LO QUE BORRA PRIMERO, Y EL RESTO AL REVÉS ───
+ * ── EL ORDEN DE LAS ESCRITURAS: TRES GRUPOS, Y CADA UNO AL REVÉS ───────────
+ *
+ * La regla de la que salen los tres: **la escritura que saca un ancla vieja es
+ * la que pone la nueva**, y cuando no puede ser la misma, va después. Un ancla
+ * es un rótulo por el que `leer.ts` encuentra algo —el `Malla (mm)` de un
+ * resumen, el `Tamaño aproximado` de la tablita—, y quedarse sin ninguno es el
+ * único estado del que la planilla no vuelve sola.
  *
  * Que el dibujo sea **completo** —los dos bloques enteros, sus resúmenes y la
  * tablita, nunca un delta— hace falta para que una escritura cortada se cure
@@ -105,6 +111,34 @@
  * sale gratis del otro: lo que borra el `Malla` viejo es una celda vacía del
  * cuerpo sobre una celda **de la planilla**, que ningún rectángulo escribe y
  * que por lo tanto `sinPisarse` no ve ni tiene por qué ver.
+ *
+ * **Y el tercer grupo es el que ese arreglo dejó armado, un nivel más abajo.**
+ * `sinPisarse` parte el resumen cuando su relleno alcanza la tablita nueva, y
+ * si el bloque se achicó lo bastante el pedazo de la derecha queda de **puros
+ * vacíos** y encima del `Malla` viejo, mientras el `Malla` nuevo viaja en el
+ * pedazo de la izquierda. Mirando sólo sus celdas es indistinguible del borrado
+ * de la tablita vieja, así que entraba al primer grupo: sacaba el ancla vieja
+ * antes de que existiera la nueva, que es la jaula de arriba otra vez. Medido
+ * el 03/12/2026 sobre la grilla real, borrando k ensayos de cada molino: con
+ * k ≥ 6 ese pedazo salía **quinto de once** y el `Malla` nuevo séptimo.
+ *
+ * Quién saca un ancla vieja lo decide `dibujar.ts` (`conLasAnclasAlFinal`), que
+ * es el que sabe dónde estaban: acá eso no se puede deducir mirando las celdas,
+ * porque lo que llega es un rectángulo de vacíos igual a cualquier otro. Los
+ * marcados van **últimos**. Lo que se acepta a cambio: si la corrida se corta
+ * antes de ellos, sobreviven celdas del resumen viejo a la **derecha** del
+ * nuevo —un `Malla` fantasma incluido—, que el lector nunca mira porque se
+ * queda con el de más a la izquierda.
+ *
+ * **Dos cosas que este orden no compra, medidas y no supuestas.** Una: el mismo
+ * pedazo de vacíos suele tapar fechas viejas, que hay que sacar **temprano**,
+ * así que `dibujar.ts` lo parte por filas —si no, k = 7 y k = 8 dejaban seis de
+ * once estados intermedios ilegibles, cambiando una jaula por otra más larga—.
+ * La otra: cuando el ancla vieja la tapa **contenido** y no un vacío, este
+ * orden no puede hacer nada, y con k = 4 y k = 5 pasa —la tablita nueva cae
+ * justo encima del `Malla` viejo—. Esos dos achiques dejan **un** estado
+ * intermedio ilegible: si Google falla justo ahí, la planilla queda pidiendo
+ * una mano. Es el límite conocido de todo esto y no está arreglado.
  *
  * No se mandan los rectángulos en un solo `values:batchUpdate` —que los haría
  * todo-o-nada y volvería imposible el estado intermedio— porque eso pide una
@@ -322,13 +356,14 @@ export async function redibujarLaPlanilla(
     };
   }
 
-  // Primero lo que sólo borra, y después lo que escribe algo de derecha a
-  // izquierda. Las dos mitades compran lo mismo —que un corte en el medio no
-  // deje a nadie leyendo un número viejo con cara de nuevo— por las dos puertas
-  // por las que eso puede pasar. El porqué largo está en el encabezado.
+  // Tres grupos, y en cada uno de derecha a izquierda. Los tres compran lo
+  // mismo —que un corte en el medio no deje a nadie leyendo un número viejo con
+  // cara de nuevo, ni la planilla sin ningún ancla— por las tres puertas por
+  // las que eso puede pasar. El porqué largo está en el encabezado.
   const soloBorra = (r: Rectangulo) => r.filas.every((fila) => fila.every((v) => v === ""));
+  const grupo = (r: Rectangulo) => (r.sacaUnAnclaVieja === true ? 2 : soloBorra(r) ? 0 : 1);
   const enOrden = [...rectangulos].sort(
-    (a, b) => Number(soloBorra(b)) - Number(soloBorra(a)) || b.columnaInicial - a.columnaInicial
+    (a, b) => grupo(a) - grupo(b) || b.columnaInicial - a.columnaInicial
   );
 
   for (const [i, rectangulo] of enOrden.entries()) {
@@ -349,9 +384,9 @@ export async function redibujarLaPlanilla(
         ok: false,
         error:
           `La planilla quedó a medio redibujar: de ${enOrden.length} bloques falló el ${i + 1}, ` +
-          `el que arranca en ${celda}. Se escriben de derecha a izquierda, así que lo que quedó ` +
-          `es legible —puede verse el resumen nuevo al lado del viejo— y la próxima redibujada ` +
-          `que salga bien la deja completa. ${texto(e)}`,
+          `el que arranca en ${celda}. El orden está pensado para que lo que quedó sea legible ` +
+          `—puede verse el resumen nuevo al lado del viejo— y la próxima redibujada que salga ` +
+          `bien la deja completa. ${texto(e)}`,
       };
     }
   }
