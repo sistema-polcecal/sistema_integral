@@ -1,0 +1,75 @@
+/**
+ * La puerta de las rutas a la planilla de alimentación: lee lo que hay en la base
+ * y decide **cuándo se levanta el freno**.
+ *
+ * Existe para que esa decisión viva en un solo lugar. `redibujarLaPlanilla` se
+ * niega a borrar fechas que la planilla tiene y el sistema no, y el único modo de
+ * destrabarlo es `confirmarEncogimiento`. Tres rutas necesitan hablarle —cargar,
+ * corregir y borrar— y una cuarta, el reintento, **nunca** puede levantarlo; si
+ * cada una decidiera por su cuenta, una de las cuatro tarde o temprano pasaría el
+ * `true` de más.
+ *
+ * Quien llama anota el resultado en `sheets_pendiente` (`anotarLaPlanilla`): acá
+ * no se anota nada, que es lo que hace de esto un `delega` y no un `cola`.
+ */
+import type { SupabaseClient } from "@supabase/supabase-js";
+// Con el alias `@/` y no con `./planilla/escribir`, **a propósito**: el verificador
+// de exportaciones sólo resuelve imports absolutos, y con la ruta relativa esta
+// puerta de escritura le quedaba invisible —corrió limpio sobre un archivo que
+// escribe una planilla de producción sin estar declarado—.
+import { redibujarLaPlanilla, type ResultadoDeLaRedibujada } from "@/lib/calidad/alimentacion/planilla/escribir";
+import { traerEnsayos, type EnsayoDeLaBase } from "@/lib/calidad/alimentacion/consultas";
+import type { Molino } from "@/lib/calidad/alimentacion/tipos";
+
+export interface FechaDeUnMolino {
+  molino: Molino;
+  fecha: string;
+}
+
+const mismaFecha = (a: FechaDeUnMolino, b: FechaDeUnMolino) => a.molino === b.molino && a.fecha === b.fecha;
+
+/**
+ * Redibuja la planilla con los ensayos que tiene el sistema.
+ *
+ * `sacadas` son las fechas que **esta operación** hizo desaparecer del sistema —el
+ * ensayo que se borró, o la fecha vieja de uno que se corrigió—. Sólo si lo único
+ * que sobra en la planilla es eso se confirma el encogimiento: es lo que la
+ * persona acaba de pedir. Si además hay una fecha que **nadie cargó en el sistema**,
+ * se respeta el freno y no se escribe nada: confirmar a ciegas borraría un ensayo
+ * que existe sólo en la planilla, que es exactamente lo que el freno cuida.
+ *
+ * Sin `sacadas` —cargar un ensayo, el reintento— **nunca se confirma nada**.
+ *
+ * Devuelve también los ensayos leídos, para que la ruta sepa a cuáles marcar si la
+ * planilla no se deja. `null` si no se pudieron leer, y entonces no se escribió
+ * nada.
+ */
+export async function redibujarConLoQueHay(
+  supabase: SupabaseClient,
+  sacadas: readonly FechaDeUnMolino[] = []
+): Promise<{ resultado: ResultadoDeLaRedibujada; ensayos: EnsayoDeLaBase[] | null }> {
+  let ensayos: EnsayoDeLaBase[];
+  try {
+    ensayos = await traerEnsayos(supabase);
+  } catch (e) {
+    return {
+      ensayos: null,
+      resultado: {
+        ok: false,
+        error: `No se pudieron leer los ensayos para redibujar la planilla, así que no se escribió nada. ${
+          e instanceof Error ? e.message : String(e)
+        }`,
+      },
+    };
+  }
+
+  const primero = await redibujarLaPlanilla(ensayos);
+  if (primero.ok || !primero.fechasQueSobran || sacadas.length === 0) {
+    return { resultado: primero, ensayos };
+  }
+
+  const soloLoQueSeSaco = primero.fechasQueSobran.every((f) => sacadas.some((s) => mismaFecha(s, f)));
+  if (!soloLoQueSeSaco) return { resultado: primero, ensayos };
+
+  return { resultado: await redibujarLaPlanilla(ensayos, { confirmarEncogimiento: true }), ensayos };
+}
