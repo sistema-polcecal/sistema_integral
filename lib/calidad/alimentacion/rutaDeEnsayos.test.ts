@@ -288,8 +288,12 @@ describe("cargar un ensayo", () => {
     expect(planilla.fechasQueSobran).toEqual([{ molino: "Filler 1", fecha: "2026-11-25" }]);
     expect(planilla.error).toContain("2026-11-25");
     expect(escribirBloque).not.toHaveBeenCalled();
-    // Reintentar no la cura, así que no se anota como pendiente.
-    expect(base.estado.tablas.calidad_alimentacion_ensayos.some((e) => e.sheets_pendiente === true)).toBe(false);
+    // Reintentar no la cura, pero el ensayo recién cargado **sí** está en el sistema y
+    // no en la planilla, y eso tiene que sobrevivir a recargar la pantalla: se marca.
+    // Lo que la marca no promete es que reintentar la apague (lo dice la franja).
+    const nuevo = base.estado.tablas.calidad_alimentacion_ensayos.find((e) => e.id !== "e3");
+    expect(nuevo?.sheets_pendiente).toBe(true);
+    expect(base.estado.tablas.calidad_alimentacion_ensayos.find((e) => e.id === "e3")?.sheets_pendiente).toBe(false);
   });
 
   it("una escritura que sale bien apaga lo que otras corridas habían dejado pendiente", async () => {

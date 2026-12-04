@@ -117,48 +117,24 @@ export default function AlimentacionClient({
           role="alert"
           className="space-y-2 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900"
         >
-          {franja.tipo === "freno" ? (
-            <>
-              <p className="font-semibold">La planilla no se redibujó.</p>
-              <p>
-                Tiene ensayos que el sistema no tiene
-                {franja.fechasQueSobran.length > 0 && (
-                  <>
-                    :{" "}
-                    {franja.fechasQueSobran
-                      .map((f) => `${nombreDelMolino(f.molino)}, ${fechaLegible(f.fecha)}`)
-                      .join(" · ")}
-                  </>
-                )}
-                . Hay que importarlos al sistema o sacarlos de la planilla; reintentar no lo arregla, y mientras tanto
-                lo último que se cargó no está en la planilla que lee gerencia.
-              </p>
-            </>
-          ) : (
-            <>
-              <p className="font-semibold">
-                {franja.pendientes.length === 1
-                  ? "Hay un ensayo guardado en el sistema que la planilla todavía no muestra."
-                  : `Hay ${franja.pendientes.length} ensayos guardados en el sistema que la planilla todavía no muestra.`}
-              </p>
-              {franja.pendientes.length > 0 && (
-                <p>
-                  {franja.pendientes
-                    .map((p) => `${nombreDelMolino(p.molino)}, ${fechaLegible(p.fecha)}`)
-                    .join(" · ")}
-                  . Gerencia lee la planilla, así que todavía no los ve.
-                </p>
-              )}
-              {franja.detalle && (
-                <p>
-                  Lo que dijo Google: <span className="break-words font-mono text-xs">{franja.detalle}</span>
-                </p>
-              )}
-            </>
+          <p className="font-semibold">{franja.titulo}</p>
+          {franja.pendientes.length > 0 && (
+            <p>
+              {franja.pendientes
+                .map((p) => `${nombreDelMolino(p.molino)}, ${fechaLegible(p.fecha)}`)
+                .join(" · ")}
+              .
+            </p>
+          )}
+          <p>{franja.explicacion}</p>
+          {franja.tipo === "fallo" && franja.detalle && (
+            <p>
+              Lo que dijo Google: <span className="break-words font-mono text-xs">{franja.detalle}</span>
+            </p>
           )}
           {franja.puedeReintentar && puedeEditar && (
             <button type="button" className="btn-secondary" disabled={reintentando} onClick={() => void reintentar()}>
-              {reintentando ? "Reintentando…" : "Reintentar"}
+              {reintentando ? "Probando…" : "Probar de nuevo"}
             </button>
           )}
         </div>
