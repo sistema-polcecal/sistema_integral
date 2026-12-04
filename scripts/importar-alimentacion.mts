@@ -255,17 +255,9 @@ const hostDeLaBase = new URL(urlDeLaBase).host;
 console.log(`\nBase: ${hostDeLaBase}`);
 // Antes de cualquier escritura, para que esté en pantalla aunque la corrida muera (Ctrl+C, tapa cerrada, conexión caída):
 // los ids que se anotan viven sólo en memoria y un proceso muerto no imprime nada.
-console.log(
-  `\n== SI ESTA CORRIDA SE CORTA A MEDIAS (${escribir ? "va a escribir en" : "si la corrieras con --escribir, escribiría en"} ${hostDeLaBase}) ==\n` +
-    "Los ids de lo creado sólo existen en memoria: si el proceso muere, no se imprime ningún delete por id. Para dejar las dos tablas como estaban:\n" +
-    "  delete from public.calidad_alimentacion_ensayos where cargado_por is null;\n" +
-    "(el cascade se lleva los retenidos). Es seguro porque este script nunca llena `cargado_por` y la pantalla siempre lo llena con quien carga:\n" +
-    "borra lo que importó el script y no lo cargado desde la pantalla. Una salvedad: un ensayo importado y luego corregido desde la pantalla sigue\n" +
-    "con `cargado_por` en null y también se borraría. Si nadie cargó nada desde la pantalla, `delete from public.calidad_alimentacion_ensayos;` alcanza igual.\n" +
-    "Antes de borrar, contar: select count(*) from public.calidad_alimentacion_ensayos where cargado_por is null;"
-);
-
+// (La lectura de abajo es de sólo lectura; el texto se imprime apenas se sabe cuántas filas había, y antes de escribir.)
 let yaEstan = new Set<string>();
+let filasAlEmpezar: number | null = null; // null = no se pudo leer
 try {
   const filas = await traerTodo((desde, hasta) =>
     db.from("calidad_alimentacion_ensayos").select("id, molino, fecha").order("id").range(desde, hasta)
@@ -288,6 +280,7 @@ try {
     process.exit(1);
   }
   yaEstan = new Set(filas.map((r) => `${r.molino}|${r.fecha}`));
+  filasAlEmpezar = filas.length;
 } catch (e) {
   if (escribir) {
     console.error(`No pude leer la base: ${(e as Error).message}. No se escribe.`);
@@ -295,6 +288,31 @@ try {
   }
   console.log(`\n(No pude leer la base para ver qué ya está: ${(e as Error).message}. Se muestra como si estuviera vacía.)`);
 }
+
+// Antes de cualquier escritura, para que esté en pantalla aunque la corrida muera (Ctrl+C, tapa cerrada, conexión caída):
+// los ids que se anotan viven sólo en memoria y un proceso muerto no imprime nada.
+// Lo que se promete depende de cuántas filas había al empezar: el delete por `cargado_por is null` sólo "deja como estaba"
+// si las tablas estaban vacías; con filas previas se llevaría también la importación anterior.
+const cuandoSeCorta =
+  filasAlEmpezar === 0
+    ? "Al empezar esta corrida las dos tablas estaban VACÍAS (leído recién), así que este delete las deja como estaban:\n" +
+      "  delete from public.calidad_alimentacion_ensayos where cargado_por is null;\n" +
+      "(el cascade se lleva los retenidos). Es seguro porque este script nunca llena `cargado_por` y la pantalla siempre lo llena con quien carga.\n" +
+      "Una salvedad: un ensayo importado y luego corregido desde la pantalla sigue con `cargado_por` en null y también se borraría.\n" +
+      "Antes de borrar, contar: select count(*) from public.calidad_alimentacion_ensayos where cargado_por is null;"
+    : filasAlEmpezar === null
+      ? "NO se pudo leer cuántas filas había al empezar, así que NO se puede prometer que un delete deje las tablas como estaban.\n" +
+        "Si las tablas estaban vacías, `delete from public.calidad_alimentacion_ensayos where cargado_por is null;` las deja así; si no, también borraría lo importado antes.\n" +
+        "Antes de borrar, contar: select count(*) from public.calidad_alimentacion_ensayos where cargado_por is null;"
+      : `Al empezar esta corrida las tablas YA TENÍAN ${filasAlEmpezar} ensayo(s): NO hay un delete que las deje como estaban sin llevarse también esas filas.\n` +
+        "`delete ... where cargado_por is null` borraría lo de esta corrida Y lo importado antes por el script; no lo corras por reflejo.\n" +
+        "Lo de esta corrida son los ensayos de la planilla que NO figuraban entre esas filas (molino y fecha); los ids que alcanzó a anotar se imprimen\n" +
+        "al fallar. Si el proceso muere sin imprimir, comparar contra la lista de arriba y borrar por id sólo los que no estaban.";
+console.log(
+  `\n== SI ESTA CORRIDA SE CORTA A MEDIAS (${escribir ? "va a escribir en" : "si la corrieras con --escribir, escribiría en"} ${hostDeLaBase}) ==\n` +
+    "Los ids de lo creado sólo existen en memoria: si el proceso muere, no se imprime ningún delete por id.\n" +
+    cuandoSeCorta
+);
 
 const nuevos = plan.aInsertar.filter((e) => !yaEstan.has(`${e.molino}|${e.fecha}`));
 console.log("\n== La base ==");
@@ -389,7 +407,7 @@ for (const f of despues.filas) {
   console.log(`${f.molino.padEnd(9)} ${f.balde.padEnd(7)} base ${f2(f.calculado).padStart(6)}  planilla ${f2(f.planilla).padStart(6)}  ${f.ok ? "ok" : "<<< DIFIERE"}`);
 }
 if (!despues.coincide) {
-  console.error("\nLo que quedó en la base NO coincide con la planilla. Revisalo; para deshacer, usá el delete impreso arriba.");
+  console.error("\nLo que quedó en la base NO coincide con la planilla. Revisalo; para deshacer, seguí el aviso impreso arriba.");
   cierre();
   process.exit(1);
 }
@@ -397,23 +415,30 @@ console.log("Los seis coinciden.");
 
 // Los seis sólo vigilan piedra y binder: acá se compara cada gramo enviado contra el leído, sin tolerancia.
 const exacto = compararRetenidos(plan.aInsertar, delaBase);
-console.log(`\n== Cada retenido_g enviado contra el que devolvió la base: ${exacto.comparados} valores comparados ==`);
+// `exacto.comparados` cuenta lo ENVIADO, no lo leído: no sirve para notar una lectura corta. Lo que volvió de la base
+// se cuenta acá: cuántos de los retenidos del plan tienen su par (molino, fecha, abertura) en lo que devolvió la base.
+const claveDeLaBase = new Set(delaBase.flatMap((e) => e.retenidos.map((r) => `${e.molino}|${e.fecha}|${r.abertura_mm}`)));
+const leidosDeLaBase = plan.aInsertar.reduce(
+  (n, e) => n + e.retenidos.filter((r) => claveDeLaBase.has(`${e.molino}|${e.fecha}|${r.abertura_mm}`)).length,
+  0
+);
+console.log(`\n== Cada retenido_g enviado contra el que devolvió la base: ${exacto.comparados} enviados · ${leidosDeLaBase} encontrados en la base ==`);
 if (exacto.difieren.length > 0) {
   for (const d of exacto.difieren) {
     console.error(`- ${d.molino} ${d.fecha}, abertura ${d.abertura_mm} mm: se envió ${d.enviado}, la base devolvió ${d.leido}`);
   }
-  console.error(`\n${exacto.difieren.length} valor(es) difieren. Revisalo; para deshacer, usá el delete impreso arriba.`);
+  console.error(`\n${exacto.difieren.length} valor(es) difieren. Revisalo; para deshacer, seguí el aviso impreso arriba.`);
   cierre();
   process.exit(1);
 }
 console.log("Ninguno difiere.");
-if (exacto.comparados !== retenidosEsperados) {
+if (leidosDeLaBase !== retenidosEsperados) {
   console.error(
-    `\nSE COMPARARON ${exacto.comparados} VALORES Y DEBÍAN SER ${retenidosEsperados} (${ensayosEsperados} ensayos × ${RETENIDOS_POR_ENSAYO}): ` +
-      '"ninguno difiere" NO vale como éxito, porque faltó comparar parte de lo que se tenía que importar. Revisalo; para deshacer, usá el delete impreso arriba.'
+    `\nLA BASE DEVOLVIÓ ${leidosDeLaBase} DE LOS ${retenidosEsperados} RETENIDOS QUE DEBÍAN ESTAR (${ensayosEsperados} ensayos × ${RETENIDOS_POR_ENSAYO}): ` +
+      '"ninguno difiere" NO vale como éxito, porque faltó leer parte de lo que se tenía que importar. Revisalo; para deshacer, usá el aviso impreso arriba.'
   );
   cierre();
   process.exit(1);
 }
-console.log(`Se compararon los ${retenidosEsperados} valores esperados (${ensayosEsperados} ensayos × ${RETENIDOS_POR_ENSAYO}).`);
+console.log(`La base devolvió los ${leidosDeLaBase} retenidos esperados (${ensayosEsperados} ensayos × ${RETENIDOS_POR_ENSAYO}) y ninguno difiere del enviado.`);
 cierre();
