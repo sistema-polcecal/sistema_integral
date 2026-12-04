@@ -173,13 +173,9 @@ export async function DELETE(_request: Request, { params }: Contexto) {
   // la apaga el reintento que salga bien; una de menos deja la pantalla diciendo
   // «al día» sobre una planilla que todavía muestra lo que se borró.
   const delMolino = (ensayos ?? []).filter((e) => e.molino === ensayo.molino).map((e) => e.id);
-  const quedoVacio = ensayos !== null && delMolino.length === 0;
-  const planilla = await anotarLaPlanilla(supabase, resultado, delMolino.length > 0 ? delMolino : "todos", {
-    // Que el molino haya quedado vacío vuelve como «no reintentable», igual que el
-    // freno, pero a diferencia de éste la planilla sí quedó mostrando algo que ya
-    // no existe, así que se anota.
-    marcarAunqueNoSeaReintentable: quedoVacio,
-  });
+  // Una negativa del freno (molino vacío o una fecha ajena) también se anota: la
+  // planilla quedó mostrando algo que el sistema ya no tiene, aunque reintentar no lo cure.
+  const planilla = await anotarLaPlanilla(supabase, resultado, delMolino.length > 0 ? delMolino : "todos");
 
   return NextResponse.json({ ok: true, planilla });
 }

@@ -208,13 +208,16 @@ export type AMarcar = readonly string[] | "todos";
  *    corrida había dejado sin escribir también quedó escrito.
  *  - Falló por otra cosa (Google, credenciales, una pestaña calculando): se
  *    prende en `aMarcar`, y el texto sale **sin traducir**.
- *  - Lo negó el freno o un molino vaciado (vuelve con `fechasQueSobran`): **no se anota**. No es un pendiente
- *    que reintentar sino una decisión que tiene que tomar una persona, y un cartel
- *    de «reintentar» ahí enseña a apretar sin leer. **Salvo** que quien llama diga
- *    `marcarAunqueNoSeaReintentable`: el borrado del último ensayo de un molino
- *    también vuelve así, y ahí la planilla sí quedó mostrando algo que el sistema ya
- *    no tiene, y eso tiene que quedar anotado aunque reintentar no lo cure. Sigue
- *    contestando `reintentable: false`.
+ *  - Lo negó el freno o un molino vaciado (vuelve con `fechasQueSobran`): **también
+ *    se anota**, y contesta `reintentable: false`. `sheets_pendiente` quiere decir
+ *    «el sistema tiene este ensayo y la planilla no lo muestra bien», y eso es
+ *    literalmente cierto después de una negativa: el ensayo se guardó y el redibujo
+ *    no pasó. Antes no se anotaba —porque reintentar no la cura, y la destraba una
+ *    persona—, y la consecuencia era un ensayo invisible para gerencia que tras
+ *    recargar no dejaba ninguna huella; además el borrado que dejaba un molino
+ *    vacío sí se anotaba, siendo igual de incurable. **La marca no promete que
+ *    reintentar la apague**: lo que no se cura reintentando se dice en la pantalla,
+ *    no se oculta no anotándolo.
  *
  * Si anotar mismo falla, o se pidió marcar y no hay ningún ensayo donde hacerlo, se
  * dice: un fallo que no se distingue de un éxito no es un registro. `aMarcar` vacío
@@ -223,8 +226,7 @@ export type AMarcar = readonly string[] | "todos";
 export async function anotarLaPlanilla(
   supabase: SupabaseClient,
   resultado: ResultadoDelEscritor,
-  aMarcar: AMarcar,
-  opciones: { marcarAunqueNoSeaReintentable?: boolean } = {}
+  aMarcar: AMarcar
 ): Promise<EstadoDeLaPlanilla> {
   if (resultado.ok) {
     // Si esto falla la planilla igual quedó bien: lo único que sobra es una marca
@@ -238,7 +240,7 @@ export async function anotarLaPlanilla(
   const frenado = (resultado.fechasQueSobran?.length ?? 0) > 0;
   let error = resultado.error;
 
-  if (!frenado || opciones.marcarAunqueNoSeaReintentable) {
+  {
     const todos = aMarcar === "todos";
     if (todos || aMarcar.length > 0) {
       const base = supabase.from("calidad_alimentacion_ensayos").update({ sheets_pendiente: true });

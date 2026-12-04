@@ -11,7 +11,8 @@
  * nada, solo preciso los números»—. Por eso acá no hay límites ni alertas.
  */
 import { numeroTipeado } from "../ensayos/cuerpoDeLaMuestra";
-import type { EnsayoDeLaBase, EstadoDeLaPlanilla } from "./consultas";
+import { nombreDelMolino } from "@/lib/produccion/molinos/formato";
+import { fechaLegible, type EnsayoDeLaBase, type EstadoDeLaPlanilla } from "./consultas";
 import { losSeis, promedioPonderado, promedioSimple } from "./promedios";
 import { repartoDe } from "./reparto";
 import { TAMICES } from "./tamices";
@@ -178,6 +179,10 @@ export interface FranjaDeLaPlanilla {
   detalle: string | null;
   fechasQueSobran: { molino: Molino; fecha: string }[];
   puedeReintentar: boolean;
+  /** La primera línea de la franja. */
+  titulo: string;
+  /** Lo que se sabe y lo que no, sin prometer una recuperación que sólo vale para uno de los casos. */
+  explicacion: string;
 }
 
 /**
@@ -203,8 +208,14 @@ export function laFranja(ensayos: EnsayoDeLaBase[], ultimo: EstadoDeLaPlanilla |
   if (ultimo && ultimo.ok) return null;
 
   if (ultimo && !ultimo.reintentable) {
+    const cuales = ultimo.fechasQueSobran.map((f) => `${nombreDelMolino(f.molino)}, ${fechaLegible(f.fecha)}`);
     return {
       tipo: "freno",
+      titulo: "La planilla no se redibujó.",
+      explicacion:
+        `La planilla tiene ensayos que el sistema no tiene${cuales.length > 0 ? `: ${cuales.join(" · ")}` : ""}. ` +
+        `Hay que importarlos al sistema o sacarlos de la planilla; reintentar no lo arregla, y mientras ` +
+        `tanto lo último que se cargó no está en la planilla que lee gerencia.`,
       pendientes,
       detalle: ultimo.error,
       fechasQueSobran: ultimo.fechasQueSobran,
@@ -212,8 +223,36 @@ export function laFranja(ensayos: EnsayoDeLaBase[], ultimo: EstadoDeLaPlanilla |
     };
   }
   if (ultimo) {
-    return { tipo: "fallo", pendientes, detalle: ultimo.error, fechasQueSobran: [], puedeReintentar: true };
+    return {
+      tipo: "fallo",
+      titulo: tituloDeLosPendientes(pendientes.length),
+      explicacion: "Google no dejó escribir la planilla. Volver a probar puede alcanzar.",
+      pendientes,
+      detalle: ultimo.error,
+      fechasQueSobran: [],
+      puedeReintentar: true,
+    };
   }
   if (pendientes.length === 0) return null;
-  return { tipo: "pendiente", pendientes, detalle: null, fechasQueSobran: [], puedeReintentar: true };
+  return {
+    tipo: "pendiente",
+    titulo: tituloDeLosPendientes(pendientes.length),
+    // Desde la base no se sabe el porqué —un fallo de Google y la negativa del freno
+    // dejan la misma marca—, así que se dicen las dos cosas y no se promete que
+    // volver a probar la repone: eso sólo vale para la primera.
+    explicacion:
+      "Gerencia lee la planilla, así que todavía no los ve. Puede ser un fallo de Google, y ahí volver a " +
+      "probar puede alcanzar; o que la planilla tenga fechas que el sistema no tiene, y ahí volver a " +
+      "probar no lo arregla: hay que importarlas al sistema o sacarlas de la planilla. «Probar de nuevo» dice cuál es.",
+    pendientes,
+    detalle: null,
+    fechasQueSobran: [],
+    puedeReintentar: true,
+  };
+}
+
+function tituloDeLosPendientes(n: number): string {
+  return n === 1
+    ? "Hay un ensayo guardado en el sistema que la planilla todavía no muestra."
+    : `Hay ${n} ensayos guardados en el sistema que la planilla todavía no muestra.`;
 }

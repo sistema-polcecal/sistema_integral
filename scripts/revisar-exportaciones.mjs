@@ -304,8 +304,10 @@ export const REGISTRO = {
       "`lib/calidad/envases/espejo.ts`. Reintentar sí alcanza, porque **el dibujo es " +
       "completo** —los dos bloques, sus resúmenes y la tablita, nunca un delta, y " +
       "escritos de derecha a izquierda para que una corrida cortada se pueda volver " +
-      "a leer—. Lo que **no** es un pendiente es la negativa del freno: la planilla " +
-      "tiene un ensayo que el sistema no, y eso no se cura reintentando.",
+      "a leer—. Lo que no se cura reintentando es la negativa del freno: la planilla " +
+      "tiene un ensayo que el sistema no. La ruta la anota igual en `sheets_pendiente` " +
+      "(desde el 04/12/2026), para que el ensayo que quedó fuera de la planilla no sea " +
+      "invisible tras recargar; la marca no promete que reintentar la apague.",
   },
   "lib/calidad/alimentacion/redibujar.ts": {
     estrategia: "delega",
@@ -411,9 +413,11 @@ export const REGISTRO = {
     porque:
       "Cargar guarda el ensayo y sus doce retenidos y **después** escribe la planilla: un " +
       "fallo no voltea lo guardado, anota `sheets_pendiente` en ese ensayo (`anotarLaPlanilla`) " +
-      "y devuelve el texto de Google sin traducir. Lo que **no** se anota es la negativa del " +
-      "freno —la planilla tiene un ensayo que el sistema no—: reintentar no la cura, se " +
-      "contesta con las fechas y la destraba una persona.",
+      "y devuelve el texto de Google sin traducir. La negativa del freno —la planilla tiene " +
+      "un ensayo que el sistema no— **también se anota** (desde el 04/12/2026): el ensayo " +
+      "está en el sistema y no en la planilla que lee gerencia, y sin la marca no dejaba " +
+      "huella al recargar. Se contesta además con las fechas y `reintentable: false`: la " +
+      "marca no promete que reintentar la apague, la destraba una persona.",
   },
   "app/api/calidad/alimentacion/ensayos/[id]/route.ts": {
     estrategia: "cola",
@@ -426,9 +430,10 @@ export const REGISTRO = {
       "que lo diga; si no queda ningún ensayo en el sistema, la respuesta lo dice. Es el " +
       "único camino que levanta el freno, y **sólo** para la fecha que acaba de sacar " +
       "(`puedenSacarse`, en una sola lectura de la planilla): una fecha que está únicamente " +
-      "en la planilla se respeta y se nombra. Audita con `borrar` **antes** de borrar. Lo " +
-      "que **no** anota es la negativa del freno por una fecha ajena: ahí no hay un " +
-      "pendiente que reintentar sino una decisión de una persona.",
+      "en la planilla se respeta y se nombra. Audita con `borrar` **antes** de borrar. La " +
+      "negativa del freno por una fecha ajena **también se anota**, igual que el molino " +
+      "vaciado: la planilla quedó mostrando algo que el sistema ya no tiene, y reintentar " +
+      "no lo cura sino que lo resuelve una persona.",
   },
   "app/api/calidad/alimentacion/planilla/route.ts": {
     estrategia: "cola",

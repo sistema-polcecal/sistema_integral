@@ -193,6 +193,26 @@ describe("laFranja: qué se dice de la planilla", () => {
     expect(f?.detalle).toBeNull();
   });
 
+  it("tras recargar no se sabe si fue Google o el freno, y el texto no promete lo que sólo vale para uno", () => {
+    const f = laFranja([pendiente("p1", "Filler 2", "2026-12-01")], null);
+    // Dice las dos posibilidades: una se arregla volviendo a probar y la otra no.
+    expect(f?.explicacion).toMatch(/Google/);
+    expect(f?.explicacion).toMatch(/fechas que el sistema no tiene/);
+    expect(f?.explicacion).toMatch(/no se arregla|no lo arregla/);
+    // Ni promete ni afirma que reintentar la repone.
+    expect(f?.explicacion).not.toMatch(/se repone|queda al día|se arregla solo/);
+  });
+
+  it("el freno dice que reintentar no lo arregla", () => {
+    const f = laFranja([], {
+      ok: false,
+      reintentable: false,
+      error: "x",
+      fechasQueSobran: [{ molino: "Filler 1", fecha: "2026-11-30" }],
+    });
+    expect(f?.explicacion).toMatch(/reintentar no lo arregla/);
+  });
+
   it("un fallo de Google lleva su texto sin traducir y el botón", () => {
     const ultimo: EstadoDeLaPlanilla = { ok: false, reintentable: true, error: "The caller does not have permission" };
     const f = laFranja([pendiente("p1", "Filler 1", "2026-12-01")], ultimo);

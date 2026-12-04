@@ -26,8 +26,10 @@ import { redibujarConLoQueHay } from "@/lib/calidad/alimentacion/redibujar";
  *     planilla. Si no se pudo escribir queda `sheets_pendiente` en este ensayo y
  *     el botón de reintento (`/planilla`) la repone; el texto sale **tal como lo
  *     dijo Google**. La negativa del freno —la planilla tiene un ensayo que el
- *     sistema no— es otra cosa: no se anota como pendiente porque reintentar no
- *     la cura, y se contesta con las fechas.
+ *     sistema no— se contesta con las fechas y `reintentable: false`, y **también
+ *     se anota** en este ensayo: está en el sistema y no en la planilla que lee
+ *     gerencia, y eso tiene que sobrevivir a recargar. La marca no promete que
+ *     reintentar la apague: no se cura así, la destraba una persona.
  *
  * Spec: docs/superpowers/specs/2026-12-03-calidad-alimentacion-f1-y-f2-design.md
  */
