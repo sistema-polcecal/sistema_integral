@@ -40,6 +40,22 @@ describe("frenoDelCandidato", () => {
   it("avisa cuando el proveedor no tiene CUIT", () => {
     expect(frenoDelCandidato(base, 1, null).tipo).toBe("avisa");
   });
+  it("avisa cuando el partner no tiene CUIT, aunque el proveedor sí", () => {
+    const f = frenoDelCandidato({ ...base, vat: null }, 1, "20126968753");
+    expect(f).toEqual({
+      tipo: "avisa",
+      motivo: "El proveedor de Odoo no tiene CUIT cargado, así que no se puede comprobar.",
+    });
+  });
+  it("distingue un vat mal cargado de uno vacío, y lo muestra crudo", () => {
+    for (const vat of ["30-1234-5", "ABC"]) {
+      const f = frenoDelCandidato({ ...base, vat }, 1, "20126968753");
+      expect(f.tipo).toBe("avisa");
+      if (f.tipo === "libre") throw new Error("no debía ser libre");
+      expect(f.motivo).toContain(`«${vat}»`);
+      expect(f.motivo).toContain("mal cargado");
+    }
+  });
   it("bloquea antes de avisar: la otra empresa gana sobre el CUIT distinto", () => {
     expect(frenoDelCandidato({ ...base, empresa: 2, vat: "30111111118" }, 1, "20126968753").tipo).toBe("bloquea");
   });
@@ -104,6 +120,12 @@ describe("decidirCopiaDeCuit", () => {
   });
   it("compara normalizado: el padrón con guiones y Odoo sin ellos son el mismo", () => {
     const d = decidirCopiaDeCuit({ id: "p1", cuit: null }, { ...base, vat: "20126968753" }, padron);
-    expect(d.copiar).toBe(false);
+    expect(d).toEqual({ copiar: false, motivo: "ya es de otro", deQuien: "FARA" });
+  });
+  it("ignora al propio proveedor: su fila del padrón no lo acusa de repetido", () => {
+    const conSuFila = [{ id: "p1", nombre: "GARELLI", cuit: "20-12696875-3" }];
+    // El proveedor llega sin CUIT (la fila del padrón es la misma, desactualizada).
+    const d = decidirCopiaDeCuit({ id: "p1", cuit: null }, base, conSuFila);
+    expect(d).toEqual({ copiar: true, cuit: "20126968753" });
   });
 });

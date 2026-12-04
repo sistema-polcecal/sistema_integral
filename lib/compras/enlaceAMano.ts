@@ -59,7 +59,16 @@ export function frenoDelCandidato(
     return { tipo: "avisa", motivo: "El proveedor del SdG no tiene CUIT, así que no se puede comprobar contra Odoo." };
   }
   if (!delPartner) {
-    return { tipo: "avisa", motivo: "El proveedor de Odoo no tiene CUIT, así que no se puede comprobar." };
+    // `normalizarCuit` da null para todo lo que no deja once dígitos, no sólo
+    // para el vacío: decir «no tiene» de un vat mal cargado manda a mirar Odoo
+    // y encontrar algo ahí. Se muestra tal cual vino, que es lo que sirve para corregirlo.
+    const crudo = candidato.vat?.trim();
+    return {
+      tipo: "avisa",
+      motivo: crudo
+        ? `El CUIT del proveedor de Odoo está mal cargado («${candidato.vat}»), así que no se puede comprobar.`
+        : "El proveedor de Odoo no tiene CUIT cargado, así que no se puede comprobar.",
+    };
   }
   if (delProveedor !== delPartner) {
     return {
