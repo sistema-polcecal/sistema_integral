@@ -56,7 +56,16 @@ export function frenoDelCandidato(
   const delProveedor = normalizarCuit(cuitDelProveedor);
   const delPartner = normalizarCuit(candidato.vat);
   if (!delProveedor) {
-    return { tipo: "avisa", motivo: "El proveedor del SdG no tiene CUIT, así que no se puede comprobar contra Odoo." };
+    // Misma razón que del lado de Odoo: `normalizarCuit` da null también para un
+    // valor mal cargado. Acá es el lado que se corrige desde el padrón, así que
+    // el motivo tiene que decir qué hay escrito.
+    const crudo = cuitDelProveedor?.trim();
+    return {
+      tipo: "avisa",
+      motivo: crudo
+        ? `El CUIT del proveedor del SdG está mal cargado («${cuitDelProveedor}»), así que no se puede comprobar contra Odoo.`
+        : "El proveedor del SdG no tiene CUIT, así que no se puede comprobar contra Odoo.",
+    };
   }
   if (!delPartner) {
     // `normalizarCuit` da null para todo lo que no deja once dígitos, no sólo

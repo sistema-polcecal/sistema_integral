@@ -40,6 +40,19 @@ describe("frenoDelCandidato", () => {
   it("avisa cuando el proveedor no tiene CUIT", () => {
     expect(frenoDelCandidato(base, 1, null).tipo).toBe("avisa");
   });
+  it("distingue un CUIT del proveedor mal cargado de uno vacío, y lo muestra crudo", () => {
+    expect(frenoDelCandidato(base, 1, null)).toEqual({
+      tipo: "avisa",
+      motivo: "El proveedor del SdG no tiene CUIT, así que no se puede comprobar contra Odoo.",
+    });
+    for (const cuit of ["30-1234-5", "ABC"]) {
+      const f = frenoDelCandidato(base, 1, cuit);
+      expect(f.tipo).toBe("avisa");
+      if (f.tipo === "libre") throw new Error("no debía ser libre");
+      expect(f.motivo).toContain(`«${cuit}»`);
+      expect(f.motivo).toContain("mal cargado");
+    }
+  });
   it("avisa cuando el partner no tiene CUIT, aunque el proveedor sí", () => {
     const f = frenoDelCandidato({ ...base, vat: null }, 1, "20126968753");
     expect(f).toEqual({
