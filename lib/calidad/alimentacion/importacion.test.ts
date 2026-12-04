@@ -7,7 +7,10 @@ import {
   compararRetenidos,
   compararPromediosPorTamiz,
   ensayosIncompletos,
+  ensayosQueLaPlanillaAporta,
+  lineasParaDeshacer,
   prepararLaImportacion,
+  type Preparado,
   problemaDeRotulos,
 } from "./importacion";
 import { leerElLayout } from "./planilla/leer";
@@ -312,6 +315,50 @@ describe("compararRetenidos", () => {
     const enviados = [ens("Filler 1", "2026-01-01", [1])];
     const base = [ens("Filler 1", "2026-01-01", [1]), ens("Filler 2", "2026-02-02", [9])];
     expect(compararRetenidos(enviados, base).difieren).toEqual([]);
+  });
+});
+
+describe("ensayosQueLaPlanillaAporta", () => {
+  const bloque = (molino: "Filler 1" | "Filler 2", n: number) =>
+    ({ molino, fechas: Array.from({ length: n }, (_, i) => ({ iso: `2026-01-${String(i + 1).padStart(2, "0")}`, columna: i })) }) as never;
+  const plan = (omitidos: Preparado["omitidos"], repetidas: Preparado["repetidas"] = []) =>
+    ({ aInsertar: [], omitidos, repetidas, sumaRara: [], sinTamicesPesados: [] }) as unknown as Preparado;
+
+  it("columnas de fecha menos lo que se dejó afuera, contando un bloque entero y cada vez de una repetida", () => {
+    const bloques = [bloque("Filler 1", 10), bloque("Filler 2", 5)];
+    const p = plan(
+      [
+        { molino: "Filler 2", fecha: null, motivo: "rótulos" },
+        { molino: "Filler 1", fecha: "2026-01-03", motivo: "sin muestra" },
+        { molino: "Filler 1", fecha: "2026-01-04", motivo: "repetida" },
+      ],
+      [{ molino: "Filler 1", fecha: "2026-01-04", veces: 2 }]
+    );
+    expect(ensayosQueLaPlanillaAporta(bloques, p)).toBe(10 - 1 - 2);
+  });
+});
+
+describe("lineasParaDeshacer", () => {
+  const todo = (l: string[]) => l.join("\n");
+
+  it("sin ids y sin alta dudosa dice que ninguna alta terminó creando nada", () => {
+    const t = todo(lineasParaDeshacer([], null));
+    expect(t).toMatch(/ninguna/i);
+    expect(t).not.toMatch(/delete/);
+  });
+
+  it("sin ids pero con un alta que no se sabe si llegó NO dice que no se escribió nada", () => {
+    const t = todo(lineasParaDeshacer([], { molino: "Filler 1", fecha: "2026-01-03", motivo: "timeout" }));
+    expect(t).not.toMatch(/no hay nada que deshacer/i);
+    expect(t).toMatch(/Filler 1 2026-01-03/);
+    expect(t).toMatch(/puede haber quedado/i);
+    expect(t).toMatch(/ensayosIncompletos|a medio cargar/i);
+  });
+
+  it("con ids lista el delete, y si además hay un alta dudosa la nombra", () => {
+    const t = todo(lineasParaDeshacer(["a", "b"], { molino: "Filler 2", fecha: "2026-02-02", motivo: "x" }));
+    expect(t).toContain("where id in ('a', 'b')");
+    expect(t).toMatch(/Filler 2 2026-02-02/);
   });
 });
 
