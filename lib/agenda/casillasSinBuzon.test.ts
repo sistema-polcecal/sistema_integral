@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 
-import { laTablaQueQueda, reconciliarCasillasSinBuzon } from "./casillasSinBuzon";
+import { laTablaQueQueda, reconciliarCasillasSinBuzon, loQueVieronLasTresFases } from "./casillasSinBuzon";
 import { baseEnMemoria } from "./baseEnMemoria.testhelper";
 
 const MALA = "prueba.compras@polcecal.com";
@@ -159,5 +159,35 @@ describe("reconciliarCasillasSinBuzon", () => {
 
     expect(r.error).toContain("does not exist");
     expect(base.tablas.agenda_casillas_sin_buzon).toEqual([]);
+  });
+});
+
+/**
+ * La unión de las tres fases. El caso que la obliga es el del que se va: su
+ * canal vence recién en seis días, así que `canales` ni le pregunta a Google,
+ * pero sus eventos futuros siguen ahí y el barrido sí los mira.
+ */
+describe("loQueVieronLasTresFases", () => {
+  const vacia = { sinBuzon: [] as string[], conBuzon: [] as string[] };
+
+  it("alcanza a la casilla que solo vio el barrido, la que conserva su canal vivo", () => {
+    const r = loQueVieronLasTresFases(vacia, { sinBuzon: [MALA], conBuzon: [] }, vacia);
+    expect(r.sinBuzon).toEqual([MALA]);
+  });
+
+  it("alcanza a la que solo vieron los pendientes", () => {
+    const r = loQueVieronLasTresFases(vacia, vacia, { sinBuzon: [MALA], conBuzon: [] });
+    expect(r.sinBuzon).toEqual([MALA]);
+  });
+
+  it("no repite la casilla que vieron las tres", () => {
+    const tres = { sinBuzon: [MALA], conBuzon: [] };
+    expect(loQueVieronLasTresFases(tres, tres, tres).sinBuzon).toEqual([MALA]);
+  });
+
+  it("una fase que tiro no borra nada: sus baldes vienen vacios", () => {
+    const r = loQueVieronLasTresFases({ sinBuzon: [], conBuzon: ["sano0@polcecal.com"] }, vacia, vacia);
+    expect(r.conBuzon).toEqual(["sano0@polcecal.com"]);
+    expect(r.sinBuzon).toEqual([]);
   });
 });

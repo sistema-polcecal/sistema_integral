@@ -83,6 +83,27 @@ export function laTablaQueQueda(entrada: EntradaDeLaTabla): {
   return { upsert, borrar };
 }
 
+/**
+ * La unión de lo que vieron las tres fases.
+ *
+ * Las tres hacen falta, y el caso que lo obliga es el del que se va: su canal
+ * vence recién en seis días, así que `ponerAlDiaLosCanales` ni le pregunta a
+ * Google, pero sus eventos futuros siguen ahí y el barrido sí los mira.
+ *
+ * **Una fase que tiró entera aporta baldes vacíos**, que es lo mismo que «no
+ * alcanzó a mirar»: no agrega ni borra nada.
+ */
+export function loQueVieronLasTresFases(
+  canales: LoQueVieronLasFases,
+  barrido: LoQueVieronLasFases,
+  pendientes: LoQueVieronLasFases
+): LoQueVieronLasFases {
+  const unir = (cual: keyof LoQueVieronLasFases) => [
+    ...new Set([...canales[cual], ...barrido[cual], ...pendientes[cual]].map(comoCasilla)),
+  ];
+  return { sinBuzon: unir("sinBuzon"), conBuzon: unir("conBuzon") };
+}
+
 /** Los ids que entran en un `.in()` de PostgREST sin que la URL explote. */
 const POR_LOTE = 200;
 

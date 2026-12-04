@@ -4,18 +4,31 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { registrarSincronizacion } from "@/lib/core/sincronizaciones";
 import { ponerAlDiaLosCanales, barrerLasCasillas, resumenDelConteo, limitesDeLaCorrida } from "@/lib/agenda/canales";
 import { reintentarLosPendientes } from "@/lib/agenda/reintentarPendientes";
+import { loQueVieronLasTresFases, reconciliarCasillasSinBuzon } from "@/lib/agenda/casillasSinBuzon";
 
 export const maxDuration = 300;
+
+/**
+ * Lo que Google contesta al impersonar una casilla que el directorio no
+ * conoce. Es literal y no una traducción nuestra: una fila llega a
+ * `agenda_casillas_sin_buzon` **porque** `esCasillaQueNoExiste` reconoció
+ * esta firma exacta, así que guardarla es guardar lo que dijo Google.
+ */
+const DETALLE_DE_GOOGLE =
+  'Google OAuth: {"error":"invalid_grant","error_description":"Invalid email or User ID"}';
 
 /**
  * Agenda: abre y renueva los canales de Google, barre todas las casillas y
  * reintenta lo que no pudo escribirse (`GET`).
  *
- * **Corre a las 5 UTC, antes que todos los demás**, porque de esto depende que
- * el resto avise: si un canal venció, la Agenda deja de enterarse de lo que
- * pasa en Google y no hay nada que lo diga.
+ * **Corre cada diez minutos** (`vercel.json`: `0,10,20,30,40,50 * * * *`), el
+ * primero del escalonado —minuto 0—, porque de esto depende que el resto
+ * avise: si un canal venció, la Agenda deja de enterarse de lo que pasa en
+ * Google y no hay nada que lo diga. Hasta el 04/12/2026 este docstring decía
+ * «a las 5 UTC, antes que todos los demás», que dejó de ser cierto el
+ * 05/11/2026 cuando los crons pasaron a un solo reloj cada diez minutos.
  *
- * Hace tres cosas, **cada una por su cuenta** —que falle una no salta las
+ * Hace cuatro cosas, **cada una por su cuenta** —que falle una no salta las
  * otras— y cada una se anota en `sincronizaciones` (módulo `agenda`):
  *
  *  1. `canales`: un canal vivo por usuario activo. **Un canal muerto no se
@@ -33,6 +46,14 @@ export const maxDuration = 300;
  *  3. `pendientes`: los `google_pendiente`. **Un evento divergido no se
  *     reintenta** (pisaría lo que una persona hizo en Google); ver
  *     `lib/agenda/reintentarPendientes.ts`.
+ *  4. `revision-de-casillas`: reconcilia `agenda_casillas_sin_buzon` con la
+ *     unión de lo que las tres encontraron. **Va afuera de las tres y no
+ *     adentro de ninguna**, y el motivo no es prolijidad: el camino de
+ *     arreglo que el cartel indica —desactivar al usuario— hace que
+ *     `ponerAlDiaLosCanales` se vaya por su `return` temprano, así que desde
+ *     adentro la fila no se borraría nunca. Ver `lib/agenda/casillasSinBuzon.ts`.
+ *     **Corre aunque alguna fase haya tirado**: sus baldes vacíos son «no
+ *     alcancé a mirar» y no borran nada.
  *
  * **`aviso` no se levanta nunca.** Un borrado que Google rechazó —el de una OT
  * que salió de la planilla, o el de una persona desde la Agenda— se anota en
@@ -61,6 +82,12 @@ export async function GET(request: Request) {
   const supabase = createAdminClient();
   const respuesta: Record<string, unknown> = {};
   let huboError = false;
+  // Lo que cada fase vio sobre los buzones. Vacío es «no alcancé a mirar», y
+  // por eso una fase que tira deja los suyos así en vez de no reconciliar.
+  const sinNada = { sinBuzon: [] as string[], conBuzon: [] as string[] };
+  let vioCanales = sinNada;
+  let vioBarrido = sinNada;
+  let vioPendientes = sinNada;
 
   try {
     const c = await ponerAlDiaLosCanales(supabase, process.env.NEXT_PUBLIC_APP_URL, new Date(), limites.canales);
@@ -71,6 +98,7 @@ export async function GET(request: Request) {
       filas: c.abiertos.length + c.renovados.length,
       error: c.fallos.length > 0 ? c.fallos.join(" · ").slice(0, 2000) : null,
     });
+    vioCanales = { sinBuzon: c.sinBuzon, conBuzon: c.conBuzon };
     respuesta.canales = c;
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e);
@@ -102,6 +130,7 @@ export async function GET(request: Request) {
           ...b.fallos,
         ].filter(Boolean).join(" · ").slice(0, 2000) || null,
     });
+    vioBarrido = { sinBuzon: b.sinBuzon, conBuzon: b.conBuzon };
     respuesta.barrido = b;
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e);
@@ -119,6 +148,7 @@ export async function GET(request: Request) {
       filas: p.limpiados,
       error: p.fallos.length > 0 ? p.fallos.join(" · ").slice(0, 2000) : null,
     });
+    vioPendientes = { sinBuzon: p.sinBuzon, conBuzon: p.conBuzon };
     respuesta.pendientes = p;
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e);
@@ -127,7 +157,33 @@ export async function GET(request: Request) {
     respuesta.pendientes = { error };
   }
 
-  // 500 sólo si una de las tres no pudo ni empezar; los fallos por casilla o por
+  // El cuarto paso. **Fuera de los tres `try` de arriba y sin condición**: la
+  // casilla que se arregla desactivando al usuario no la mira ninguna fase.
+  // Lo que una fase que tiró aporta son baldes vacíos, que no borran nada.
+  try {
+    const vieron = loQueVieronLasTresFases(
+      vioCanales,
+      vioBarrido,
+      vioPendientes
+    );
+    const r = await reconciliarCasillasSinBuzon(supabase, vieron, DETALLE_DE_GOOGLE);
+    await registrarSincronizacion({
+      modulo: "agenda",
+      recurso: "revision-de-casillas",
+      ok: r.error === null,
+      // Cuántos usuarios activos quedan sin buzón. Un cero es lo normal.
+      filas: r.sinBuzon,
+      error: r.error ? r.error.slice(0, 2000) : null,
+    });
+    respuesta.revisionDeCasillas = { ...r, casillas: vieron.sinBuzon };
+  } catch (e) {
+    const error = e instanceof Error ? e.message : String(e);
+    huboError = true;
+    await registrarSincronizacion({ modulo: "agenda", recurso: "revision-de-casillas", ok: false, error });
+    respuesta.revisionDeCasillas = { error };
+  }
+
+  // 500 sólo si una de las cuatro no pudo ni empezar; los fallos por casilla o por
   // evento son un 200 con el detalle, igual que en las demás sincronizaciones.
   return NextResponse.json(respuesta, { status: huboError ? 500 : 200 });
 }
