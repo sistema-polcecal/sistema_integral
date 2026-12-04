@@ -86,6 +86,14 @@ export interface OpcionesDeLaBase {
    * conoce los índices, así que el test dice cuál es la regla.
    */
   alInsertar?: (tabla: string, fila: Fila, filas: readonly Fila[]) => ErrorDeLaBase | null;
+  /**
+   * Si la base se niega a dejar la fila **como va a quedar** después de un `update`, y
+   * con qué error. Recibe la fila ya con los cambios y las demás de la tabla, sin
+   * ella. Es como se prueba el `23505` de un `update` que mueve una fila sobre la
+   * clave de otra: el fake no conoce los índices, así que el test dice cuál es la
+   * regla.
+   */
+  alActualizar?: (tabla: string, fila: Fila, otras: readonly Fila[]) => ErrorDeLaBase | null;
 }
 
 /** Cuántas filas devuelve PostgREST como mucho. */
@@ -210,6 +218,8 @@ export function supabaseDeMentira(opciones: OpcionesDeLaBase = {}): BaseDeMentir
     private alternativas: string[] = [];
     private columnas = "";
     private fila: Fila | null = null;
+    /** Cuando el `insert`/`upsert` recibió un arreglo, que PostgREST escribe en un solo paso. */
+    private filasVarias: Fila[] | null = null;
     private unica: "single" | "maybeSingle" | null = null;
     private rango: [number, number] | null = null;
     private conflicto: string | null = null;
@@ -279,16 +289,20 @@ export function supabaseDeMentira(opciones: OpcionesDeLaBase = {}): BaseDeMentir
     // La diferencia importa: sin fila, `maybeSingle` devuelve `data: null` **sin
     // error** y `single` devuelve un error.
     maybeSingle() { this.unica = "maybeSingle"; return this; }
-    insert(fila: Fila) { this.accion = "insert"; this.fila = fila; return this; }
+    insert(fila: Fila | Fila[]) {
+      this.accion = "insert";
+      if (Array.isArray(fila)) { this.filasVarias = fila; this.fila = null; } else this.fila = fila;
+      return this;
+    }
     /**
      * Sólo el `onConflict` de una columna, que es como lo usan las tres listas de
      * Compras. Sin él se porta como un `insert`: no se simula la clave primaria
      * de cada tabla, así que un upsert sin decir sobre qué columna choca no tiene
      * con qué chocar.
      */
-    upsert(fila: Fila, opciones?: { onConflict?: string }) {
+    upsert(fila: Fila | Fila[], opciones?: { onConflict?: string }) {
       this.accion = "upsert";
-      this.fila = fila;
+      if (Array.isArray(fila)) { this.filasVarias = fila; this.fila = null; } else this.fila = fila;
       this.conflicto = opciones?.onConflict ?? null;
       return this;
     }
@@ -314,6 +328,38 @@ export function supabaseDeMentira(opciones: OpcionesDeLaBase = {}): BaseDeMentir
       return salida;
     }
 
+    /** `onConflict` puede nombrar varias columnas separadas por coma, como en PostgREST. */
+    private chocan(existente: Fila, nueva: Fila): boolean {
+      return this.conflicto!.split(",").map((c) => c.trim()).every((c) => existente[c] === nueva[c]);
+    }
+
+    /**
+     * Un `insert` o `upsert` con un arreglo: **todo o nada**, como en Postgres. Si la
+     * base se niega a una de las filas no entra ninguna, que es lo que hace que un
+     * test pueda afirmar «no quedó nada a medias» sobre una ruta que escribe de a
+     * varias.
+     */
+    private escribirVarias(filas: Fila[]) {
+      const aAgregar: Fila[] = [];
+      const aActualizar: [Fila, Fila][] = [];
+      for (const nueva of this.filasVarias!) {
+        const choca = this.accion === "upsert" && this.conflicto
+          ? filas.find((f) => this.chocan(f, nueva))
+          : undefined;
+        if (choca) { aActualizar.push([choca, nueva]); continue; }
+        const seNego = opciones.alInsertar?.(this.tabla, nueva, [...filas, ...aAgregar]) ?? null;
+        if (seNego) return { data: null, error: seNego };
+        aAgregar.push({
+          id: `nueva-${filas.length + aAgregar.length + 1}`, creado_en: "2026-10-31T15:00:00Z", ...nueva,
+        });
+      }
+      for (const [existente, nueva] of aActualizar) Object.assign(existente, nueva);
+      filas.push(...aAgregar);
+      estado.inserts.push(...aAgregar);
+      const tocadas = [...aActualizar.map(([e]) => e), ...aAgregar];
+      return { data: this.pidioSelect ? tocadas.map((f) => this.proyectar(f)) : null, error: null };
+    }
+
     private ejecutar() {
       const filas = estado.tablas[this.tabla] ?? (estado.tablas[this.tabla] = []);
 
@@ -328,8 +374,10 @@ export function supabaseDeMentira(opciones: OpcionesDeLaBase = {}): BaseDeMentir
         };
       }
 
+      if (this.filasVarias) return this.escribirVarias(filas);
+
       if (this.accion === "upsert" && this.conflicto) {
-        const choca = filas.find((f) => f[this.conflicto!] === this.fila![this.conflicto!]);
+        const choca = filas.find((f) => this.chocan(f, this.fila!));
         // La fila que ya estaba se actualiza y no se anota en `inserts`: lo que un
         // test quiere saber de un upsert repetido es justamente que no agregó nada.
         if (choca) {
@@ -359,6 +407,12 @@ export function supabaseDeMentira(opciones: OpcionesDeLaBase = {}): BaseDeMentir
 
       if (this.accion === "update") {
         const aTocar = filas.filter(coincide);
+        for (const f of aTocar) {
+          const seNego = opciones.alActualizar?.(
+            this.tabla, { ...f, ...this.fila }, filas.filter((o) => o !== f)
+          ) ?? null;
+          if (seNego) return { data: null, error: seNego };
+        }
         for (const f of aTocar) Object.assign(f, this.fila);
         return { data: this.pidioSelect ? aTocar.map((f) => this.proyectar(f)) : null, error: null };
       }

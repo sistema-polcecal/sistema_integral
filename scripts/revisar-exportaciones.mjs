@@ -307,6 +307,17 @@ export const REGISTRO = {
       "a leer—. Lo que **no** es un pendiente es la negativa del freno: la planilla " +
       "tiene un ensayo que el sistema no, y eso no se cura reintentando.",
   },
+  "lib/calidad/alimentacion/redibujar.ts": {
+    estrategia: "delega",
+    porque:
+      "Es la única puerta de las rutas a `redibujarLaPlanilla`, y existe para que " +
+      "**quién levanta el freno se decida en un solo lugar**: sólo se confirma el " +
+      "encogimiento cuando lo único que sobra en la planilla es la fecha que esa misma " +
+      "operación sacó (el borrado de un ensayo, o el cambio de su fecha), y el reintento " +
+      "no pasa ninguna, así que nunca lo levanta. Devuelve el resultado y no anota nada: " +
+      "lo anotan las tres rutas con `anotarLaPlanilla`. Importa a `escribir.ts` con el " +
+      "alias `@/` y no con `./`, porque este script sólo resuelve imports absolutos.",
+  },
   "lib/cantera/espejo.ts": {
     estrategia: "delega",
     porque:
@@ -394,6 +405,31 @@ export const REGISTRO = {
   "app/api/calidad/envases/movimientos/route.ts": {
     estrategia: "cola",
     porque: "Anota o limpia en el mismo update; nunca queda a medias.",
+  },
+  "app/api/calidad/alimentacion/ensayos/route.ts": {
+    estrategia: "cola",
+    porque:
+      "Cargar guarda el ensayo y sus doce retenidos y **después** escribe la planilla: un " +
+      "fallo no voltea lo guardado, anota `sheets_pendiente` en ese ensayo (`anotarLaPlanilla`) " +
+      "y devuelve el texto de Google sin traducir. Lo que **no** se anota es la negativa del " +
+      "freno —la planilla tiene un ensayo que el sistema no—: reintentar no la cura, se " +
+      "contesta con las fechas y la destraba una persona.",
+  },
+  "app/api/calidad/alimentacion/ensayos/[id]/route.ts": {
+    estrategia: "cola",
+    porque:
+      "Corregir marca `sheets_pendiente` en el ensayo si la planilla no se deja. Borrar no " +
+      "tiene fila donde dejar la marca —el ensayo ya no existe—, así que marca los que le " +
+      "quedan al molino; y es el único camino que levanta el freno, **sólo** para la fecha " +
+      "que acaba de sacar (`redibujarConLoQueHay`): una fecha que está únicamente en la " +
+      "planilla se respeta y se nombra. Audita con `borrar` **antes** de borrar.",
+  },
+  "app/api/calidad/alimentacion/planilla/route.ts": {
+    estrategia: "cola",
+    porque:
+      "Es el botón de reintento: vuelve a redibujar con todos los ensayos y apaga " +
+      "`sheets_pendiente` si sale bien. **Nunca levanta el freno** —no le pasa ninguna " +
+      "fecha sacada—: si la planilla tiene un ensayo de más se vuelve a negar con 409.",
   },
   "app/api/cantera/voladuras/[codigo]/route.ts": {
     estrategia: "cola",

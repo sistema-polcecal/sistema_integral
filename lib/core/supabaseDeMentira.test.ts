@@ -212,3 +212,64 @@ describe("los filtros que trajo el conteo de atrasadas", () => {
     expect(() => cumpleElOr({ x: "1" }, "x.like.*hola*")).toThrow(/sólo sabe/);
   });
 });
+
+/**
+ * Lo que trajeron las rutas de alimentación: escribir de a varias filas, el
+ * `upsert` sobre una clave de dos columnas y un `update` que choca con otra fila.
+ * Las tres tienen que **hacer algo**, no existir: un `insert` de un arreglo que lo
+ * tratara como una fila suelta dejaría el test verde con una sola fila mal armada.
+ */
+describe("el `insert` y el `upsert` de varias filas, y el `alActualizar`", () => {
+  interface Escritura {
+    insert(f: object | object[]): PromiseLike<{ error: { code?: string } | null }>;
+    upsert(f: object | object[], o?: { onConflict?: string }): PromiseLike<{ error: { code?: string } | null }>;
+    update(f: object): { eq(c: string, v: unknown): PromiseLike<{ error: { code?: string } | null }> };
+  }
+  const tabla = (b: BaseDeMentira, nombre: string) => b.admin.from(nombre) as unknown as Escritura;
+
+  it("un insert con un arreglo agrega una fila por elemento", async () => {
+    const b = supabaseDeMentira();
+    b.reiniciar({ t: [] });
+    await tabla(b, "t").insert([{ x: 1 }, { x: 2 }, { x: 3 }]);
+    expect(b.estado.tablas.t.map((f) => f.x)).toEqual([1, 2, 3]);
+  });
+
+  it("si la base se niega a una de las filas, no entra ninguna", async () => {
+    const b = supabaseDeMentira({
+      alInsertar: (_t, fila) => (fila.x === 2 ? { code: "23514", message: "no" } : null),
+    });
+    b.reiniciar({ t: [] });
+    const r = await tabla(b, "t").insert([{ x: 1 }, { x: 2 }, { x: 3 }]);
+    expect(r.error?.code).toBe("23514");
+    expect(b.estado.tablas.t).toEqual([]);
+  });
+
+  it("un upsert con un arreglo y una clave de dos columnas pisa las que chocan y agrega las nuevas", async () => {
+    const b = supabaseDeMentira();
+    b.reiniciar({
+      t: [
+        { e: "a", m: 1, v: 10 },
+        { e: "a", m: 2, v: 20 },
+        { e: "b", m: 1, v: 30 },
+      ],
+    });
+    await tabla(b, "t").upsert(
+      [{ e: "a", m: 1, v: 99 }, { e: "a", m: 3, v: 77 }],
+      { onConflict: "e,m" }
+    );
+    expect(b.estado.tablas.t.map((f) => [f.e, f.m, f.v])).toEqual([
+      ["a", 1, 99], ["a", 2, 20], ["b", 1, 30], ["a", 3, 77],
+    ]);
+  });
+
+  it("el alActualizar se niega, y la fila queda como estaba", async () => {
+    const b = supabaseDeMentira({
+      alActualizar: (_t, fila, otras) =>
+        otras.some((o) => o.k === fila.k) ? { code: "23505", message: "duplicado" } : null,
+    });
+    b.reiniciar({ t: [{ id: "a", k: 1 }, { id: "b", k: 2 }] });
+    const r = await tabla(b, "t").update({ k: 1 }).eq("id", "b");
+    expect(r.error?.code).toBe("23505");
+    expect(b.estado.tablas.t[1].k).toBe(2);
+  });
+});
