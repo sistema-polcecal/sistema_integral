@@ -252,7 +252,8 @@ export async function POST(request: Request, { params }: Contexto) {
   for (const s of plan.salteadas) avisos.push(`${s.empresa}: ${s.motivo}`);
 
   for (const empresa of plan.aEnlazar) {
-    // Antes de escribir: si el registro no entra, el enlace no se hace.
+    // Antes de escribir: si el registro no entra, el enlace no se hace. Es lo
+    // irreversible de verdad; el registro del CUIT, más abajo, va después a propósito.
     const registro = await auditar(admin, {
       modulo: "compras",
       entidad: "proveedores_odoo",
@@ -342,6 +343,16 @@ export async function POST(request: Request, { params }: Contexto) {
       cuitCopiado = cuitPorCopiar;
       // El cambio de `proveedores.cuit` es otro paso de un valor a otro y queda
       // anotado aparte, ya confirmado: la fila del enlace sólo dice que se intentó.
+      //
+      // **El orden está invertido a propósito**: acá el registro va DESPUÉS del
+      // cambio, al revés que el del enlace (más arriba, antes del insert, que es
+      // lo irreversible de verdad y no se toca). Es seguro sólo acá porque copiar
+      // un CUIT a un campo que estaba vacío se deshace (vuelve a null), el update
+      // es compare-and-set, y un registro escrito antes afirmaría una corrección
+      // que no pasó cuando el filtro empareja cero filas con `error: null`, en
+      // una tabla inmutable. Si este registro no entra, el CUIT queda copiado sin
+      // rastro y la respuesta lleva un aviso. No copiar el patrón a un lugar donde
+      // el cambio no se pueda deshacer, ni «arreglarlo» dándolo vuelta.
       const registroDelCuit = await auditar(admin, {
         modulo: "compras",
         entidad: "proveedores",
