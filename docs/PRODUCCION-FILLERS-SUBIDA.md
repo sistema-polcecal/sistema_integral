@@ -644,6 +644,64 @@ subidor se acomoda solo —los archivos raros quedan al fondo y el próximo
 export normal gana—, pero los zips ya escritos conservan su nombre y su fecha
 para siempre.
 
+## Y cuando no se puede llegar a esa PC: `relojRoto`
+
+Lo de arriba frena bien, y frenar es lo correcto mientras alguien pueda ir a
+arreglar el reloj. El 04/12/2026 apareció el caso que no estaba previsto: **la
+PC de Portería quedó sin acceso**, su reloj sigue en 2107 y sus zips eran los
+únicos que tenían el dato de las dos últimas semanas —10.994.454 bytes contra
+los 10.984.313 del 17/11 que había en Drive—. Frenar ahí deja de proteger y
+pasa a ser el problema.
+
+El permiso se escribe en la configuración de **ese origen**, y lleva una fecha:
+
+```json
+{ "nombre": "Porteria", "carpeta": "\\\\server\\EXTERIOR\\Porteria", "relojRoto": "2026-12-18" }
+```
+
+Cuatro cosas que no se deducen del código:
+
+- **Lleva fecha y no `true`, y eso es lo único que lo hace sostenible.** Un
+  permiso escrito una vez y para siempre es la forma exacta de volver mudo al
+  control: el día que el reloj se arregle y nadie saque la línea, el subidor
+  seguiría eligiendo un archivo viejo y Drive seguiría recibiendo algo todos
+  los días, que es justamente la señal de que anda. Con la fecha, lo peor que
+  puede pasar dura hasta esa fecha y después vuelve a gritar — comprobado
+  poniéndole una vencida: la salida vuelve palabra por palabra al `ERROR` de
+  antes.
+- **No adivina cuándo se escribió el archivo**, y por eso el archivo de Drive
+  lleva **el día de hoy**. Desenroscar la vuelta de los 32 bits daría 2107 y
+  restarle 81 años daría 2026-12-02, que *parece* la fecha buena y es una
+  conjetura sobre el reloj de otro. «Cuándo se recibió» es lo único cierto que
+  hay para poner ahí — la misma regla que deja en null el sector que no se
+  reconoce.
+- **Sale como `AVISO` y no cuenta como fallo.** Dejar la tarea programada en
+  `0x1` todos los días mientras la decisión ya está tomada es cómo el `0x1`
+  deja de significar algo, y ese número es la única señal que mira alguien.
+  Lo que mantiene vivo el control es el vencimiento, no el rojo.
+- **Un archivo con fecha creíble de las últimas 48 h le gana igual.** Es lo
+  que dice que el reloj volvió a andar. Sin esa cláusula, los viejos están
+  «después» por esta misma regla y el día que alguien arregle la PC nadie se
+  enteraría.
+
+Y una consecuencia de nombrar con el día de hoy: el de mañana es un nombre
+nuevo, así que ni el atajo por tamaño ni el guardia de encogimiento miran
+nada, y un robot parado subiría los mismos 10 MB todos los días —con Drive
+recibiendo un archivo por día, que es la señal de «sigue andando»—. Por eso en
+este camino se mira **también el de ayer**: si pesa lo mismo, no se sube. Si un
+día la tarea no corrió, el de ayer no está y se sube un duplicado, que es
+barato al lado de perder la señal.
+
+El vigía dice lo mismo: con el permiso vigente deja de armar el cuadro de días
+—no hay día que poner— y pasa a preguntar lo único comprobable, que es si
+llegó a Drive algo de hoy o de ayer. **Dos días sin nada es el robot parado, y
+eso vuelve a ser `ROMPE`.**
+
+**Esto vive en la configuración local de la máquina que sube, no en el
+instalador ni en los ejemplos**, a propósito: una fecha ya vencida dentro de
+una plantilla es un ejemplo que enseña mal. La contra, dicha: si se reinstala
+el subidor en esa máquina, la línea se pierde y Portería vuelve a frenar.
+
 # Qué pasa si un día falla
 
 Nada que haya que arreglar a mano. **El zip del robot es acumulativo**: cada

@@ -89,7 +89,7 @@ import { createSign } from "node:crypto";
 import { readFileSync, readdirSync, statSync, appendFileSync } from "node:fs";
 import { join, basename, resolve } from "node:path";
 
-import { comoDecirlo, separarPorFecha } from "./fechas.mjs";
+import { comoDecirlo, relojRotoVigente, separarPorFecha } from "./fechas.mjs";
 import { fusionarLineas } from "./fusionar.mjs";
 
 const SCOPE = "https://www.googleapis.com/auth/drive";
@@ -170,7 +170,7 @@ function b64url(x) {
  * `if` arriba que elige qué archivos son el dato, y un camino abajo que los
  * sube; dos caminos de subida se habrían separado a la primera corrección.
  */
-function zipMasNuevo(carpeta, ignorar) {
+function zipMasNuevo(carpeta, ignorar, relojRoto) {
   let archivos;
   try {
     archivos = readdirSync(carpeta);
@@ -193,6 +193,24 @@ function zipMasNuevo(carpeta, ignorar) {
   // uno de dos semanas antes, sin que nada lo dijera. Ver fechas.mjs.
   const { confiables, sospechosos } = separarPorFecha(todos);
   const zips = confiables.sort((a, b) => b.mtime - a.mtime);
+
+  // Con el permiso `relojRoto` vigente, los sospechosos entran igual a la
+  // elección. Dos cosas que hay que saber para leer esto:
+  //
+  // - **Entre ellos el orden por mtime sigue siendo bueno**, aunque el valor
+  //   no lo sea: la vuelta de los 32 bits le resta lo mismo a todos, así que
+  //   es monótona. Lo que se perdió es cuándo, no cuál va primero.
+  // - **Un archivo creíble le gana sólo si es de las últimas 48 h**, porque
+  //   eso es lo que dice que el reloj volvió a andar. Sin esa cláusula, el
+  //   día que alguien arregle la PC el subidor seguiría prefiriendo los
+  //   viejos —que están «después» por esta regla— y nadie se enteraría.
+  if (relojRoto && sospechosos.length) {
+    const volvioElReloj = zips[0] && Date.now() - zips[0].mtime.getTime() < 2 * 86_400_000;
+    if (!volvioElReloj) {
+      const enOrden = [...sospechosos].sort((a, b) => b.mtime - a.mtime);
+      return { archivos: [enOrden[0]], sospechosos, sinFechaCreible: true };
+    }
+  }
 
   if (zips.length === 0) {
     const porQue = sospechosos.length
@@ -489,9 +507,10 @@ async function principal() {
     // En un PC Robot el dato es UN zip acumulativo y los de días anteriores
     // sobran. En la balanza son doce CSV, uno por camión, y hacen falta los
     // doce. `carpetaEntera: true` lo dice en la configuración.
-    const { archivos, error, sospechosos = [] } = origen.carpetaEntera
+    const permiso = relojRotoVigente(origen.relojRoto);
+    const { archivos, error, sospechosos = [], sinFechaCreible } = origen.carpetaEntera
       ? todosLosArchivos(origen.carpeta)
-      : zipMasNuevo(origen.carpeta, origen.ignorar);
+      : zipMasNuevo(origen.carpeta, origen.ignorar, permiso?.vigente);
     if (error) {
       decir(`ERROR ${etiqueta}: ${error}`);
       fallaron++;
@@ -504,9 +523,26 @@ async function principal() {
     // 0x1. Y se sigue subiendo lo que sí tiene fecha creíble, porque cada
     // archivo de Drive lleva su propia fecha en el nombre: lo peor que puede
     // pasar es que se reescriba el día que ya estaba, nunca pisar uno nuevo.
+    //
+    // La excepción es el permiso `relojRoto`, que una persona escribió en la
+    // configuración sabiendo esto. Ahí sale como AVISO y **no** cuenta como
+    // fallo: dejarlo en 0x1 todos los días mientras la decisión ya está
+    // tomada es la forma de que el 0x1 deje de significar algo. Lo que
+    // mantiene vivo el control es que el permiso vence.
     if (sospechosos.length) {
-      decir(`ERROR ${etiqueta}: ${comoDecirlo(sospechosos)}`);
-      fallaron++;
+      if (permiso?.vigente) {
+        decir(
+          `AVISO ${etiqueta}: ${comoDecirlo(sospechosos)} Declarado "relojRoto" hasta el ` +
+            `${permiso.hasta}: se sube igual y el archivo de Drive lleva el día de hoy, que es ` +
+            `cuándo se recibió. Después de esa fecha vuelve a fallar.`
+        );
+      } else {
+        decir(
+          `ERROR ${etiqueta}: ${comoDecirlo(sospechosos)}` +
+            (permiso ? ` El permiso "relojRoto" venció el ${permiso.hasta}.` : "")
+        );
+        fallaron++;
+      }
     }
 
     // El aviso de "dejó de exportar" mira el archivo MÁS NUEVO de la carpeta,
@@ -522,14 +558,37 @@ async function principal() {
     // entonces `dias >= 2` es false y el aviso queda vacío: cuando no se sabe
     // hace cuánto no exporta, no se dice un número. Lo que hay que mirar en
     // ese caso ya salió arriba, con el nombre del archivo y el motivo.
-    const aviso = dias >= 2 ? `  (OJO: el robot no exporta hace ${dias} días)` : "";
+    // Y con `sinFechaCreible` no se dice ningún número: el único archivo con
+    // fecha creíble que queda es de antes de que se rompiera el reloj, así
+    // que el aviso diría "no exporta hace 17 días" justo mientras se sube lo
+    // que exportó. Hace cuánto no exporta es, otra vez, lo que no se sabe.
+    const aviso = dias >= 2 && !sinFechaCreible ? `  (OJO: el robot no exporta hace ${dias} días)` : "";
 
     for (const archivo of archivos) {
+      // Sin fecha creíble el nombre lleva HOY y no la del archivo, que sería
+      // `Porteria 1971-10-26.zip`. No es adivinar cuándo se escribió: es
+      // decir cuándo se recibió, que es lo único cierto que hay para poner.
       const destino = origen.carpetaEntera
         ? nombreDestinoDeArchivo(etiqueta, archivo.nombre)
-        : nombreDestino(etiqueta, archivo.mtime);
+        : nombreDestino(etiqueta, sinFechaCreible ? new Date() : archivo.mtime);
 
       const yaEsta = await buscar(destino);
+
+      // Con el día de hoy por nombre, el de mañana es un nombre nuevo, así
+      // que ni el atajo por tamaño ni el guardia de encogimiento miran nada:
+      // un robot que dejó de exportar subiría los mismos 10 MB todos los días
+      // y Drive seguiría recibiendo un archivo por día, que es exactamente la
+      // señal de "sigue andando". Por eso se mira también el de ayer. Si un
+      // día la tarea no corrió, el de ayer no está y se sube un duplicado:
+      // barato al lado de perder la señal.
+      if (sinFechaCreible && !yaEsta) {
+        const ayer = nombreDestino(etiqueta, new Date(Date.now() - 86_400_000));
+        const elDeAyer = await buscar(ayer);
+        if (elDeAyer && Number(elDeAyer.size) === archivo.tamano) {
+          decir(`= ${etiqueta}: ${archivo.nombre} pesa lo mismo que ${ayer}, no cambió, no se sube`);
+          continue;
+        }
+      }
 
       // ── El origen no acumula: Drive guarda la historia ────────────────────
       // Antes del atajo por tamaño y antes del freno, porque para un origen

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { comoDecirlo, fechaImposible, separarPorFecha } from "./fechas.mjs";
+import { comoDecirlo, fechaImposible, relojRotoVigente, separarPorFecha } from "./fechas.mjs";
 
 const AHORA = Date.UTC(2026, 11, 2, 14, 0, 0); // 02/12/2026
 
@@ -82,5 +82,27 @@ describe("comoDecirlo", () => {
       AHORA,
     );
     expect(comoDecirlo(sospechosos)).not.toContain("más)");
+  });
+});
+
+describe("relojRotoVigente", () => {
+  it("sin declarar no hay permiso", () => {
+    expect(relojRotoVigente(undefined, AHORA)).toBeNull();
+    expect(relojRotoVigente("", AHORA)).toBeNull();
+  });
+
+  it("vale hasta el final del dia que dice, inclusive", () => {
+    expect(relojRotoVigente("2026-12-18", AHORA)).toEqual({ vigente: true, hasta: "2026-12-18" });
+    expect(relojRotoVigente("2026-12-02", AHORA)).toEqual({ vigente: true, hasta: "2026-12-02" });
+  });
+
+  it("vencido deja de valer, que es el punto de ponerle fecha", () => {
+    expect(relojRotoVigente("2026-12-01", AHORA)).toEqual({ vigente: false, hasta: "2026-12-01" });
+  });
+
+  it("una fecha mal escrita no apaga el control", () => {
+    const r = relojRotoVigente("manana", AHORA);
+    expect(r.vigente).toBe(false);
+    expect(r.hasta).toContain("no es una fecha");
   });
 });

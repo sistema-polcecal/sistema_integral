@@ -45,7 +45,7 @@ import { createSign } from "node:crypto";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-import { comoDecirlo, separarPorFecha } from "./fechas.mjs";
+import { comoDecirlo, relojRotoVigente, separarPorFecha } from "./fechas.mjs";
 import { fusionarLineas } from "./fusionar.mjs";
 
 const args = process.argv.slice(2);
@@ -218,10 +218,32 @@ for (const origen of config.origenes) {
   const { confiables, sospechosos } = separarPorFecha(
     archivos.filter((x) => x.nombre.toLowerCase().endsWith(".zip") && !descartar?.test(x.nombre)),
   );
+  //
+  // Con el permiso `relojRoto` vigente el cuadro de días sigue sin poder
+  // armarse —no hay día que poner—, pero el vigía no se queda mudo: pasa a
+  // preguntar lo único que todavía se puede comprobar, que es si llegó a
+  // Drive algo con el día de hoy o el de ayer, que es como los nombra el
+  // subidor. Dos días sin nada es el robot parado, y eso sí hay que mirarlo.
+  const permiso = relojRotoVigente(origen.relojRoto);
   if (sospechosos.length) {
-    console.log(`## ${etiqueta}\n   ROMPE  ${comoDecirlo(sospechosos)}`);
-    problemas++;
+    const marca = permiso?.vigente ? "AVISO " : "ROMPE ";
+    console.log(`## ${etiqueta}\n   ${marca} ${comoDecirlo(sospechosos)}`);
     if (detalle) for (const s of sospechosos) console.log(`          ${s.nombre} — ${s.motivo}`);
+    if (!permiso?.vigente) {
+      problemas++;
+      if (permiso) console.log(`          el permiso "relojRoto" venció el ${permiso.hasta}`);
+      console.log("");
+      continue;
+    }
+    const hoy = dia(new Date());
+    const ayer = dia(new Date(Date.now() - 86_400_000));
+    const llego = [hoy, ayer].filter((d) => enDrive.has(`${etiqueta} ${d}.zip`));
+    console.log(`          permiso "relojRoto" hasta el ${permiso.hasta}`);
+    if (llego.length) console.log(`   OK     ${etiqueta} ${llego[0]}.zip está en Drive`);
+    else {
+      console.log(`   ROMPE  no llegó nada ni de hoy (${hoy}) ni de ayer (${ayer}): el robot está parado`);
+      problemas++;
+    }
     console.log("");
     continue;
   }

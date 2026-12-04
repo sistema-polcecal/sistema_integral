@@ -91,6 +91,37 @@ export function separarPorFecha(archivos, ahora = Date.now()) {
 }
 
 /**
+ * El permiso que una persona escribe en la configuración cuando el reloj de un
+ * origen está mal y **no se puede llegar a esa PC** para arreglarlo.
+ *
+ * Se declara con una fecha —`"relojRoto": "2026-12-18"`— y no con un `true`, y
+ * eso es lo único que lo hace sostenible. Lo de arriba decide bien y por eso
+ * frena; esto es una persona diciendo «ya sé, subilo igual». Un permiso así,
+ * escrito una vez y para siempre, es exactamente la forma de volver mudo al
+ * control: el día que el reloj se arregle y nadie saque la línea, el subidor
+ * seguiría eligiendo un archivo viejo y Drive seguiría recibiendo algo todos
+ * los días, que es la señal de que anda. Con la fecha, lo peor que puede pasar
+ * dura hasta esa fecha y después vuelve a gritar.
+ *
+ * Lo que este permiso **no** hace: adivinar cuándo se escribió el archivo. El
+ * sistema sigue sin saberlo. Lo que cambia es qué se hace con eso — en vez de
+ * no subir nada, se sube y el archivo de Drive lleva **el día en que el SdG lo
+ * recibió**, que es lo único cierto que hay para poner ahí.
+ *
+ * @param {string|undefined} hasta  lo que dice la configuración
+ * @param {number} [ahora]
+ * @returns {null | {vigente: boolean, hasta: string}} null si no se declaró
+ */
+export function relojRotoVigente(hasta, ahora = Date.now()) {
+  if (!hasta) return null;
+  const limite = Date.parse(`${hasta}T23:59:59Z`);
+  // Una fecha mal escrita no vale como permiso: si valiera, un dedazo dejaría
+  // el control apagado sin que nada lo diga, que es lo que esto evita.
+  if (Number.isNaN(limite)) return { vigente: false, hasta: `${hasta} (no es una fecha)` };
+  return { vigente: ahora <= limite, hasta };
+}
+
+/**
  * La frase que se imprime cuando un origen tiene archivos con fecha imposible.
  *
  * Nombra uno y dice cuántos hay: sin el ejemplo, «3 archivos con fecha
