@@ -3,8 +3,12 @@ import {
   armarReporte,
   comoSeEscribe,
   fechaDelReporte,
+  arrancaElBloqueFinal,
+  detalleDeLaColumna,
+  emisionComoSeLee,
   filasParaMallas,
   FILAS_DEL_REPORTE,
+  marcaDelDesvio,
   pieDelReporte,
   tituloDelJuego,
   type MuestraDelDia,
@@ -443,8 +447,8 @@ describe("comoSeEscribe", () => {
     expect(comoSeEscribe(humedad, { valor: null })).toBe("-");
   });
 
-  it("un cero medido se escribe como cero", () => {
-    expect(comoSeEscribe(retenido, { valor: 0 })).toBe("0");
+  it("un cero medido se escribe como cero, y no se confunde con el guión", () => {
+    expect(comoSeEscribe(retenido, { valor: 0 })).toBe("0,0");
   });
 
   /** Son valores de menos de 1: sin dos decimales se verían todos iguales. */
@@ -457,9 +461,15 @@ describe("comoSeEscribe", () => {
     expect(comoSeEscribe(pesoVol, { valor: 1020.4 })).toBe("1.020");
   });
 
+  /*
+   * Un decimal SIEMPRE, también cuando el valor es redondo. Antes del
+   * 04/12/2026 el 8 salía `8` y la columna quedaba con cuatro anchos distintos
+   * —`0,4 · 1 · 3,8 · 8`—, que es lo que hace que una tabla de números se lea
+   * como una lista.
+   */
   it("los retenidos van con un decimal, como la planilla", () => {
     expect(comoSeEscribe(retenido, { valor: 22.6 })).toBe("22,6");
-    expect(comoSeEscribe(retenido, { valor: 8 })).toBe("8");
+    expect(comoSeEscribe(retenido, { valor: 8 })).toBe("8,0");
   });
 });
 
@@ -525,5 +535,104 @@ describe("pieDelReporte", () => {
     ]);
     expect(r.tablas.length).toBe(2);
     expect(pieDelReporte(r).sinLimites).toEqual(["Calcio 0-2"]);
+  });
+});
+
+describe("marcaDelDesvio", () => {
+  it("una flecha para arriba cuando se paso del maximo", () => {
+    expect(marcaDelDesvio({ valor: 3, fuera: "alto" })).toBe("↑");
+  });
+
+  it("una flecha para abajo cuando no llego al minimo", () => {
+    expect(marcaDelDesvio({ valor: 0.1, fuera: "bajo" })).toBe("↓");
+  });
+
+  it("nada cuando el valor esta en especificacion", () => {
+    expect(marcaDelDesvio({ valor: 1 })).toBe("");
+  });
+
+  it("nada cuando no se midio: un guion no esta fuera de nada", () => {
+    expect(marcaDelDesvio(null)).toBe("");
+    expect(marcaDelDesvio({ valor: null })).toBe("");
+  });
+});
+
+describe("arrancaElBloqueFinal", () => {
+  it("el peso volumetrico arranca el bloque que ya no es granulometria", () => {
+    // Las seis primeras del formato son retenidos y acumulados.
+    expect(arrancaElBloqueFinal(FILAS_DEL_REPORTE)).toBe(6);
+    expect(FILAS_DEL_REPORTE[6].tipo).toBe("peso_volumetrico");
+  });
+
+  it("lo encuentra igual en una tabla con otro juego de tamices", () => {
+    const filas = filasParaMallas([6, 30, 200]);
+    // Tres retenidos y un acumulado.
+    expect(arrancaElBloqueFinal(filas)).toBe(4);
+    expect(filas[4].tipo).toBe("peso_volumetrico");
+  });
+
+  it("devuelve -1 cuando no hay granulometria: una raya arriba de todo no separa nada", () => {
+    expect(arrancaElBloqueFinal(filasParaMallas([]))).toBe(-1);
+  });
+
+  it("devuelve -1 cuando no hay bloque final", () => {
+    expect(arrancaElBloqueFinal(FILAS_DEL_REPORTE.slice(0, 6))).toBe(-1);
+  });
+});
+
+describe("detalleDeLaColumna", () => {
+  function columna(producto: string, detalle: string | null) {
+    return { muestra_id: producto + detalle, producto, detalle, celdas: [], tieneLimites: false };
+  }
+
+  it("la observacion manda: es lo que calidad ya escribe", () => {
+    const columnas = [columna("Despacho a Emapi", "mañana"), columna("Despacho a Emapi", "tarde")];
+    expect(detalleDeLaColumna(columnas, 0)).toBe("mañana");
+    expect(detalleDeLaColumna(columnas, 1)).toBe("tarde");
+  });
+
+  it("sin observacion y sin repetir, no dice nada", () => {
+    expect(detalleDeLaColumna([columna("Filler 1", null)], 0)).toBeNull();
+  });
+
+  it("dos muestras del mismo producto sin observacion se numeran", () => {
+    const columnas = [columna("Filler 2", null), columna("Filler 2", null)];
+    expect(detalleDeLaColumna(columnas, 0)).toBe("Muestra 1 de 2");
+    expect(detalleDeLaColumna(columnas, 1)).toBe("Muestra 2 de 2");
+  });
+
+  it("la numeracion cuenta solo las del mismo producto", () => {
+    const columnas = [
+      columna("Filler 1", null),
+      columna("Filler 2", null),
+      columna("Filler 2", null),
+      columna("Cal", null),
+    ];
+    expect(detalleDeLaColumna(columnas, 0)).toBeNull();
+    expect(detalleDeLaColumna(columnas, 1)).toBe("Muestra 1 de 2");
+    expect(detalleDeLaColumna(columnas, 2)).toBe("Muestra 2 de 2");
+    expect(detalleDeLaColumna(columnas, 3)).toBeNull();
+  });
+
+  it("una que tiene observacion y otra que no: la que no tiene se numera igual", () => {
+    // Si no, quedaria una columna con rotulo y otra pelada, que se lee como que
+    // son la misma muestra partida en dos.
+    const columnas = [columna("Caliza P3", "pila norte"), columna("Caliza P3", null)];
+    expect(detalleDeLaColumna(columnas, 0)).toBe("pila norte");
+    expect(detalleDeLaColumna(columnas, 1)).toBe("Muestra 2 de 2");
+  });
+
+  it("un indice que no existe no rompe", () => {
+    expect(detalleDeLaColumna([], 0)).toBeNull();
+  });
+});
+
+describe("emisionComoSeLee", () => {
+  it("pone la fecha en d/m/a y deja la hora como viene", () => {
+    expect(emisionComoSeLee("2026-12-04T09:16")).toBe("04/12/2026 09:16");
+  });
+
+  it("aguanta una fecha sin hora", () => {
+    expect(emisionComoSeLee("2026-12-04")).toBe("04/12/2026");
   });
 });

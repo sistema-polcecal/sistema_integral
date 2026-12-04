@@ -318,7 +318,16 @@ export function comoSeEscribe(fila: FilaDelReporte, celda: ValorEvaluado | null)
   if (fila.tipo === "peso_volumetrico") {
     return celda.valor.toLocaleString("es-AR", { maximumFractionDigits: 0 });
   }
-  return celda.valor.toLocaleString("es-AR", { maximumFractionDigits: 1 });
+
+  // Un decimal SIEMPRE, también cuando es redondo. Hasta el 04/12/2026 el
+  // mínimo no estaba puesto y una columna salía `0,4 · 1 · 3,8 · 8`: cuatro
+  // anchos distintos, que es lo que hace que una tabla de números se lea como
+  // una lista. El cero medido pasa a ser `0,0`, que sigue sin confundirse con
+  // el guión de «no se midió» — que es la distinción que importa acá.
+  return celda.valor.toLocaleString("es-AR", {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  });
 }
 
 export interface PieDelReporte {
@@ -381,4 +390,87 @@ export function tituloDelJuego(mallas: number[]): string {
   if (mallas.length === 0) return "Sin granulometría";
   if (mallas.length === 1) return `#${mallas[0]}`;
   return `#${mallas[0]} a #${mallas[mallas.length - 1]}`;
+}
+
+/* ────────────────────────────────────────────────────────────────────────── */
+/* Cómo se ve                                                                 */
+
+/**
+ * La marca de un desvío, que **no es el color**.
+ *
+ * El rojo era la única señal de que un valor se fue de especificación, y el
+ * reporte se imprime y se fotocopia: en blanco y negro un desvío queda igual
+ * que el resto. La flecha sobrevive a eso y además dice algo que el color no
+ * decía — para qué lado se fue—, que es el dato con el que se decide qué hacer.
+ *
+ * Vale la pena: 62 de las 175 muestras cargadas al 04/12/2026 son de un
+ * producto con límites, así que esto no es un adorno para un caso que no
+ * ocurre.
+ *
+ * Devuelve la cadena vacía y no `null` para poder concatenarla sin preguntar.
+ */
+export function marcaDelDesvio(celda: ValorEvaluado | null): string {
+  if (!celda?.fuera) return "";
+  return celda.fuera === "alto" ? "↑" : "↓";
+}
+
+/**
+ * Desde qué fila arranca el bloque que ya no es granulometría — el peso
+ * volumétrico, la humedad y la cal útil—, o `-1` si esa tabla no tiene ninguna.
+ *
+ * **Son otra cosa y hasta ahora se leían como una malla más.** Una
+ * granulometría es una serie: cada retenido se lee contra el de al lado y el
+ * acumulado los cierra. El peso volumétrico y la humedad son determinaciones
+ * sueltas, con su propia unidad, y pegadas abajo sin ninguna raya parecen el
+ * final de la serie.
+ *
+ * Se calcula y no se cablea porque las filas de una tabla dependen del juego de
+ * tamices y de si alguna muestra tituló: en una tabla sin granulometría el
+ * bloque arranca en la fila 0, y entonces no hay nada que separar.
+ */
+export function arrancaElBloqueFinal(filas: FilaDelReporte[]): number {
+  const i = filas.findIndex((f) => f.tipo !== "retenido" && f.tipo !== "acumulado");
+  // En 0 el bloque es toda la tabla: una raya arriba de la primera fila no
+  // separaría nada de nada.
+  return i <= 0 ? -1 : i;
+}
+
+/**
+ * Qué dice el renglón chico debajo del nombre del producto, en el encabezado de
+ * una columna.
+ *
+ * La observación es lo primero —es lo que calidad ya escribe para distinguir el
+ * despacho de la mañana del de la tarde—. Cuando no hay, y ese producto tiene
+ * **más de una columna en la misma tabla**, las dos quedaban con el encabezado
+ * idéntico: medido el 04/12/2026 sobre las 175 muestras, pasa 6 veces (13 días
+ * tienen un producto repetido y en 6 de ellos ninguna de las dos muestras tiene
+ * observación). Ahí se numeran.
+ *
+ * **«Muestra 1» y no una hora.** El orden es el de carga, que es lo único que
+ * se sabe; `cargado_en` es cuándo se tipeó, no cuándo se tomó la muestra, y
+ * escribir «10:42» en un informe de laboratorio se lee como la segunda cosa.
+ */
+export function detalleDeLaColumna(columnas: ColumnaDelReporte[], i: number): string | null {
+  const columna = columnas[i];
+  if (!columna) return null;
+  if (columna.detalle) return columna.detalle;
+
+  const hermanas = columnas.filter((c) => c.producto === columna.producto);
+  if (hermanas.length < 2) return null;
+
+  return `Muestra ${hermanas.indexOf(columna) + 1} de ${hermanas.length}`;
+}
+
+/**
+ * El pie de firma del informe: `04/12/2026 09:16`.
+ *
+ * Recibe lo que devuelve `ahoraEnArgentina()` —`2026-12-04T09:16`— y no un
+ * `Date`: la hora se resuelve **en el servidor**, donde se sabe que son las de
+ * Argentina. Hacerlo en el cliente la ataría al reloj de la máquina que mira y
+ * además rompería la hidratación, porque la pantalla se renderiza de los dos
+ * lados y `new Date()` da distinto en cada uno.
+ */
+export function emisionComoSeLee(iso16: string): string {
+  const [dia, hora] = iso16.split("T");
+  return `${fechaDelReporte(dia)}${hora ? ` ${hora}` : ""}`;
 }

@@ -1073,6 +1073,34 @@ sin contenedor a los ojos del script, y nombrar la etiqueta entera con sus
 signos dentro de la prosa le inventa una tabla más. Las dos cosas dan MIRAR
 sobre tablas que están bien, y las dos pasaron escribiendo esto.
 
+## Y el nodo que se guarda como PDF va en `display: block`
+
+La quinta de la misma familia, y la que más caro sale porque **lo que se rompe
+no es la pantalla sino el archivo que se reparte**. Hay cinco pantallas que
+guardan un PDF con `html2pdf` —las OT, la planificación del taller, la hoja de
+ruta de Remises, el legajo de un empleado y el reporte de ensayos de Calidad— y
+todas rasterizan un nodo del DOM con `html2canvas`.
+
+**Si ese nodo no es `display: block`, `html2canvas` dibuja sólo los
+descendientes posicionados y tira el resto sin decir nada.** Medido el
+04/12/2026 en el reporte de ensayos: con el nodo en `inline-block` —puesto para
+que el encabezado se estirara hasta la tabla más ancha— el PDF salía con la
+columna verde de rótulos, las dos flechas de desvío y **nada más**: ni un
+número, ni un nombre de producto, ni el logo. En pantalla se veía perfecto, y
+ni `tsc`, ni el build, ni los tests, ni `revisar-responsive` pueden verlo,
+porque lo que falla es el clon que arma `html2canvas` del otro lado.
+
+Y lo que hay que saber para no volver a intentarlo: **`inline-block` no hacía
+falta**. `html2canvas` clona el nodo y le da el ancho de su `scrollWidth`, así
+que el encabezado y el pie se estiran solos hasta la tabla y **el desborde
+horizontal se captura entero**. Comprobado ese día con la ventana en 375 px:
+nodo de 338, tabla de 830, y el PDF salió con las seis columnas.
+
+El corolario para cualquier cambio en una de esas cinco: **mirar el PDF, no la
+pantalla.** Se puede sin bajar el archivo — el mismo encadenado de `html2pdf`
+corta en `.toCanvas().get("canvas")`, y ese canvas se pega en un `<img>` y se
+mira.
+
 ## Un aviso nuevo sale por dos lados, y hay un tercero que se gana aparte
 
 Desde el 18/10/2026 el SdG manda **un resumen por push**: una notificación por

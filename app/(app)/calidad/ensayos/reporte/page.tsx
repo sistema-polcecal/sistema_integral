@@ -12,13 +12,23 @@ import { evaluarMuestra } from "@/lib/calidad/ensayos/limites";
 import { armarReporte, type MuestraDelDia } from "@/lib/calidad/ensayos/reporte";
 import type { Retenido } from "@/lib/calidad/ensayos/types";
 import ReporteClient from "./ReporteClient";
-import { hoyEnArgentina } from "@/lib/core/fechas";
+import { ahoraEnArgentina, hoyEnArgentina } from "@/lib/core/fechas";
 
 /**
  * El reporte del día: la planilla que calidad reparte.
  *
  * Se abre parado en el último día con muestras y no en hoy: a la mañana, antes
  * del primer ensayo, "hoy" es una pantalla vacía que se lee como un error.
+ *
+ * **Quién lo emite y cuándo se resuelven acá, en el servidor.** La hora de
+ * Argentina se sabe de este lado —`ahoraEnArgentina()`— y el nombre pide leer
+ * `usuarios`. Resolverlos en el cliente ataría el informe al reloj de la
+ * máquina que mira y rompería la hidratación, porque la pantalla se renderiza
+ * de los dos lados.
+ *
+ * Lo que ese sello dice, exactamente: cuándo se **abrió** el reporte, no cuándo
+ * se apretó «Descargar PDF». Entre las dos cosas hay minutos, y los datos del
+ * día ya están cerrados cuando se reparte.
  */
 export default async function ReportePage({
   searchParams,
@@ -61,6 +71,17 @@ export default async function ReportePage({
     retenidos = (data ?? []) as Retenido[];
   }
 
+  // El nombre de quien lo emite. Si la fila no está, firma el correo, que es
+  // lo que la sesión trae siempre: un informe sin firma es peor que uno
+  // firmado con un correo.
+  const { data: fila } = await supabase
+    .from("usuarios")
+    .select("nombre, apellido")
+    .eq("id", user.id)
+    .maybeSingle();
+  const emitidoPor =
+    `${fila?.nombre ?? ""} ${fila?.apellido ?? ""}`.trim() || user.email || "—";
+
   const porId = new Map(productos.map((p) => [p.id, p]));
 
   const delDia: MuestraDelDia[] = muestras
@@ -84,5 +105,11 @@ export default async function ReportePage({
     })
     .filter((d): d is MuestraDelDia => d !== null);
 
-  return <ReporteClient reporte={armarReporte(fecha, delDia)} />;
+  return (
+    <ReporteClient
+      reporte={armarReporte(fecha, delDia)}
+      emitidoPor={emitidoPor}
+      emitidoEl={ahoraEnArgentina()}
+    />
+  );
 }
