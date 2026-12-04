@@ -1,0 +1,203 @@
+/**
+ * La lógica de la importación de una sola vez de los ensayos de alimentación
+ * (`scripts/importar-alimentacion.mts`). Vive acá y no en el script para poder
+ * probarla: el script es lo único que toca la planilla y la base, y esas dos
+ * puntas no se prueban.
+ *
+ * Tres cosas que no se deducen del código:
+ *
+ * - **Los rótulos de la columna A se comprueban y no se usan.** `ensayosDeLaGrilla`
+ *   asigna los doce tamices por posición (la fila `n` del bloque es el tamiz
+ *   `n` de `TAMICES`). Eso es correcto sólo si la columna A dice lo que se
+ *   espera; si alguien reordena dos filas, cada abertura recibiría los gramos de
+ *   otra, sin un solo error. En la planilla real cuatro rótulos (`7/8`, `5/8`,
+ *   `1/2`, `3/8`) están guardados como fecha: con la lectura formateada llegan
+ *   como el texto que se ve, y con la cruda como un serial de cinco cifras. Si
+ *   llega un serial, **no se lo decodifica ni se adivina**: ese bloque no entra
+ *   y se dice por qué. Un ensayo con las aperturas mal puestas es peor que uno
+ *   salteado.
+ * - **Una fecha repetida no entra ninguna de las dos veces.** `unique (molino,
+ *   fecha)` admite una sola, y elegir cuál es decidir qué medición vale.
+ * - **El control no es una tolerancia ajustable.** `compararLosSeis` usa 0,05 —
+ *   lo que la planilla redondea— y no se toca para que pase.
+ */
+import { TAMICES } from "./tamices";
+import { losSeis } from "./promedios";
+import { ensayosDeLaGrilla } from "./planilla/leer";
+import type { BloqueLeido } from "./planilla/leer";
+import type { Ensayo, Molino } from "./tipos";
+
+/** Cómo dice la columna A de la planilla cada tamiz, en el orden de `TAMICES`. */
+export const ROTULOS_DE_LA_COLUMNA_A: readonly string[] = [
+  "1", "7/8", "5/8", "1/2", "3/8", "4", "12", "20", "50", "100", "200", "325",
+];
+
+/** Lo que la planilla redondea: más de eso entre las dos cuentas es una lectura mal hecha. */
+export const TOLERANCIA_DE_LOS_SEIS = 0.05;
+
+const celda = (grilla: unknown[][], fila: number, columna: number): unknown =>
+  (grilla[fila - 1] as unknown[] | undefined)?.[columna];
+
+/**
+ * `null` si los doce rótulos de la columna A del bloque son los esperados, en
+ * ese orden; si no, qué fila no coincide y qué dice.
+ */
+export function problemaDeRotulos(grilla: unknown[][], bloque: BloqueLeido): string | null {
+  const malos: string[] = [];
+  ROTULOS_DE_LA_COLUMNA_A.forEach((esperado, i) => {
+    const fila = bloque.filaPrimerTamiz + i;
+    const hay = String(celda(grilla, fila, 0) ?? "").trim();
+    if (hay !== esperado) {
+      malos.push(`fila ${fila}: dice «${hay}» y debería decir «${esperado}» (${TAMICES[i].rotulo})`);
+    }
+  });
+  if (malos.length === 0) return null;
+  return (
+    `En el bloque de ${bloque.molino} los rótulos de tamiz de la columna A no son los esperados: ` +
+    malos.join("; ") +
+    `. Un número de cinco cifras es un rótulo que Google leyó como fecha; no se adivina.`
+  );
+}
+
+export interface Omitido {
+  molino: Molino;
+  /** `null` cuando lo omitido es el bloque entero. */
+  fecha: string | null;
+  motivo: string;
+}
+
+export interface SumaRara {
+  molino: Molino;
+  fecha: string;
+  inicial: number;
+  suma: number;
+  /** Lo que falta para la muestra inicial, en % de ella: el pasante del último tamiz. */
+  pasantePorciento: number;
+}
+
+export interface Preparado {
+  aInsertar: Ensayo[];
+  omitidos: Omitido[];
+  repetidas: { molino: Molino; fecha: string; veces: number }[];
+  /** Entran igual: lo que pesa más que la muestra, o deja un pasante muy grande. Es para mirar. */
+  sumaRara: SumaRara[];
+  /** Entran igual: ningún tamiz pesado. */
+  sinTamicesPesados: { molino: Molino; fecha: string }[];
+}
+
+/** Más pasante que esto, o menos que cero, se informa. Sólo informa: nada se saltea por esto. */
+const PASANTE_MAXIMO_NORMAL = 10;
+
+/**
+ * Qué entraría a la base, y qué se deja afuera con su motivo. No decide nada que
+ * no se pueda explicar: todo lo que sale del conjunto figura en `omitidos`.
+ */
+export function prepararLaImportacion(grilla: unknown[][], bloques: BloqueLeido[]): Preparado {
+  const omitidos: Omitido[] = [];
+
+  const sanos: BloqueLeido[] = [];
+  for (const b of bloques) {
+    const problema = problemaDeRotulos(grilla, b);
+    if (problema) omitidos.push({ molino: b.molino, fecha: null, motivo: `Rótulo dudoso: ${problema}` });
+    else sanos.push(b);
+  }
+
+  const leidos = ensayosDeLaGrilla(grilla, sanos);
+  const leidasKey = new Set(leidos.map((e) => `${e.molino}|${e.fecha}`));
+
+  // Las fechas con columna pero sin muestra inicial legible: `ensayosDeLaGrilla` las deja afuera sin decirlo.
+  for (const b of sanos) {
+    for (const { iso } of b.fechas) {
+      if (!leidasKey.has(`${b.molino}|${iso}`)) {
+        omitidos.push({
+          molino: b.molino,
+          fecha: iso,
+          motivo: "Sin muestra inicial legible: sin ella no hay porcentaje que calcular.",
+        });
+      }
+    }
+  }
+
+  const cuenta = new Map<string, number>();
+  for (const e of leidos) cuenta.set(`${e.molino}|${e.fecha}`, (cuenta.get(`${e.molino}|${e.fecha}`) ?? 0) + 1);
+
+  const repetidas: Preparado["repetidas"] = [];
+  const sumaRara: SumaRara[] = [];
+  const sinTamicesPesados: Preparado["sinTamicesPesados"] = [];
+  const aInsertar: Ensayo[] = [];
+
+  for (const [clave, veces] of cuenta) {
+    if (veces > 1) {
+      const [molino, fecha] = clave.split("|") as [Molino, string];
+      repetidas.push({ molino, fecha, veces });
+      omitidos.push({
+        molino,
+        fecha,
+        motivo: `Fecha repetida ${veces} veces en el bloque: no entra ninguna, decide una persona cuál vale.`,
+      });
+    }
+  }
+
+  for (const e of leidos) {
+    if ((cuenta.get(`${e.molino}|${e.fecha}`) ?? 0) > 1) continue;
+
+    if (!(e.muestra_inicial_g > 0)) {
+      omitidos.push({ molino: e.molino, fecha: e.fecha, motivo: "La muestra inicial no es mayor que cero." });
+      continue;
+    }
+    if (e.retenidos.some((r) => r.retenido_g !== null && r.retenido_g < 0)) {
+      omitidos.push({ molino: e.molino, fecha: e.fecha, motivo: "Tiene un retenido negativo: es un error de carga." });
+      continue;
+    }
+
+    const pesados = e.retenidos.filter((r) => r.retenido_g !== null);
+    if (pesados.length === 0) sinTamicesPesados.push({ molino: e.molino, fecha: e.fecha });
+
+    const suma = pesados.reduce((a, r) => a + (r.retenido_g ?? 0), 0);
+    const pasantePorciento = ((e.muestra_inicial_g - suma) / e.muestra_inicial_g) * 100;
+    if (pasantePorciento < 0 || pasantePorciento > PASANTE_MAXIMO_NORMAL) {
+      sumaRara.push({ molino: e.molino, fecha: e.fecha, inicial: e.muestra_inicial_g, suma, pasantePorciento });
+    }
+
+    aInsertar.push(e);
+  }
+
+  return { aInsertar, omitidos, repetidas, sumaRara, sinTamicesPesados };
+}
+
+export type Seis = Record<Molino, { piedra: number; binder: number; arena: number }>;
+
+export interface FilaDeLosSeis {
+  molino: Molino;
+  balde: "piedra" | "binder" | "arena";
+  calculado: number;
+  planilla: number;
+  diferencia: number;
+  ok: boolean;
+}
+
+/**
+ * Los seis calculados con lo que se importaría, al lado de los seis que la
+ * planilla muestra. La tolerancia no es un parámetro a propósito: el día que
+ * alguien la quiera subir para que pase, tiene que editar esta constante.
+ */
+export function compararLosSeis(
+  ensayos: Ensayo[],
+  planilla: Seis
+): { filas: FilaDeLosSeis[]; coincide: boolean; diferenciaMaxima: number } {
+  const filas: FilaDeLosSeis[] = [];
+  for (const molino of ["Filler 1", "Filler 2"] as Molino[]) {
+    const dio = losSeis(ensayos.filter((e) => e.molino === molino));
+    for (const balde of ["piedra", "binder", "arena"] as const) {
+      const calculado = dio[balde];
+      const esperado = planilla[molino][balde];
+      const diferencia = Math.abs(calculado - esperado);
+      filas.push({ molino, balde, calculado, planilla: esperado, diferencia, ok: diferencia <= TOLERANCIA_DE_LOS_SEIS });
+    }
+  }
+  return {
+    filas,
+    coincide: filas.every((f) => f.ok),
+    diferenciaMaxima: Math.max(...filas.map((f) => f.diferencia)),
+  };
+}
