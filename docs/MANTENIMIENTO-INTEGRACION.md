@@ -4177,6 +4177,44 @@ Cuatro cosas que no se deducen del código:
   rotación 1 para el 05/12, tres días después del cambio de verdad, que es la
   3255.
 
+#### Y la limpieza se hizo el 04/12/2026, que es donde esa receta se quedó corta
+
+La 3296 y la 3298 quedaron **canceladas, con el motivo escrito y fuera del
+ciclo**, y el ciclo pasó a decir `crear vuelta 1` para el 05/12. La 3255 quedó
+como está: ésa es el cambio de verdad. Cinco cosas que la receta de arriba no
+decía y que valen para la próxima:
+
+- **Una madre de más puede volver a medio registrar, y entonces la pantalla no
+  la puede cancelar.** La 3296 estaba `EN_PROCESO` **con** `fecha_cierre` —el
+  estado «Parcial»—, porque quien la vio reaparecer le cargó el mismo trabajo
+  que a la 3255: 1 h, los mismos tres operarios y la misma justificación. Y
+  `CancelarOTModal` manda el estado y el motivo **sin** `fecha_cierre` a
+  propósito («cancelar nunca la pone»), mientras la ruta mira el cierre
+  **guardado**: contesta «Una orden cancelada no lleva fecha de cierre». O sea
+  que desde la pantalla esa orden no se cancela, y no hay cartel que diga por
+  dónde salir. La ruta **sí** acepta el pedido que la limpia, porque su
+  `elCierre` es el que la orden *va a* tener —`body.fecha_cierre !== undefined`
+  manda sobre el guardado—: `{estado: CANCELADA, fecha_cierre: null,
+  justificacion: …}` pasa la regla. Es un callejón de la pantalla, no de la
+  regla.
+- **Vaciar el cierre se lleva su justificación y la celda W**, porque
+  `cierre_justificacion` existe sólo para explicar un cierre anterior al inicio:
+  sin cierre queda afirmando «Cerrada antes del inicio» sobre una orden que no
+  está cerrada. Lo deriva la ruta sola con `laJustificacionQueSeGuarda`.
+- **Las horas y los operarios quedan, y está bien.** Nada los suma en una
+  `PROGRAMADO`: `reparacionesDeLaVentana` descarta de entrada todo lo que no es
+  `CORRECTIVO`, así que el MTTR no los ve. Borrarlos habría sido pisar el dato
+  de otro sin que ninguna cuenta lo pidiera.
+- **El orden entre las dos importa: primero la que tiene el cierre.** Con sólo
+  la 3296 limpia, el ciclo sigue diciendo «esperar la 3298» y el cron de los
+  diez minutos no crea nada en el medio. Al revés —sacando primero la 3298— el
+  ciclo se pone a crear la rotación con la 3296 todavía adentro, y la limpieza
+  queda a mitad de camino con una OT nueva encima.
+- **El evento de la agenda queda vivo**, que es la punta ya anotada en «La
+  rotación que resultó ser un cambio»: `CANCELADA` no borra ninguno. Al
+  04/12/2026 la 3296 y la 3298 siguen con su evento en los cinco calendarios
+  —el de la 3298, el mismo 04/12 a las 11:00—, y sacarlos es a mano.
+
 ## La rotación que resultó ser un cambio (26/11/2026)
 
 El ciclo pide rotar los martillos a la 3ª cara. En la máquina no se rota: se
