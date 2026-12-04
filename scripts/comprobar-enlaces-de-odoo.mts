@@ -327,7 +327,17 @@ for (const caso of CASOS) {
 
   const ids = [...new Set(filas.map((f) => Number(f[caso.columnaId])))];
   const pedidos = caso.columnaFecha ? [caso.campo, "create_date"] : [caso.campo];
-  const enOdoo = await leerPorId(caso.modelo, ids, pedidos);
+  // Un fallo de Odoo (red, credenciales) tira, y sin atraparlo Node sale con 1,
+  // que se leería como ES OTRO: «no pude preguntar» no es «hay un enlace a otra
+  // base».
+  let enOdoo: Map<number, Fila>;
+  try {
+    enOdoo = await leerPorId(caso.modelo, ids, pedidos);
+  } catch (e) {
+    console.log(`${caso.titulo}: no se pudo leer ${caso.modelo} en Odoo — ${(e as Error).message}`);
+    noSePudoLeer.push(`${caso.titulo} (Odoo ${caso.modelo}): ${(e as Error).message}`);
+    continue;
+  }
 
   const r: Resultado = { titulo: caso.titulo, total: filas.length, coinciden: 0, noExisten: [], sonOtro: [] };
   for (const f of filas) {
@@ -407,66 +417,81 @@ for (const caso of CASOS) {
     const idsProv = [...new Set(filas.map((f) => f.proveedor_id as string))];
     const cuitPorProveedor = new Map<string, string | null>();
     const nombrePorProveedor = new Map<string, string>();
-    for (let i = 0; i < idsProv.length; i += 200) {
-      const { data: provs } = await db
-        .from("proveedores")
-        .select("id, nombre, cuit")
-        .in("id", idsProv.slice(i, i + 200));
-      for (const p of provs ?? []) {
-        cuitPorProveedor.set(p.id as string, (p.cuit as string | null) ?? null);
-        nombrePorProveedor.set(p.id as string, p.nombre as string);
+    // Si esta lectura falla y se la ignora, los mapas quedan vacíos y todo
+    // enlace sale sin CUIT de nuestro lado: un informe de aspecto normal sobre
+    // datos que no se leyeron.
+    let porQueNoSePudo: string | null = null;
+    let partners = new Map<number, Fila>();
+    try {
+      for (let i = 0; i < idsProv.length; i += 200) {
+        const { data: provs, error: errorProvs } = await db
+          .from("proveedores")
+          .select("id, nombre, cuit")
+          .in("id", idsProv.slice(i, i + 200));
+        if (errorProvs) throw new Error(`proveedores: ${errorProvs.message}`);
+        for (const p of provs ?? []) {
+          cuitPorProveedor.set(p.id as string, (p.cuit as string | null) ?? null);
+          nombrePorProveedor.set(p.id as string, p.nombre as string);
+        }
       }
+      const ids = [...new Set(filas.map((f) => Number(f.odoo_partner_id)))];
+      partners = await leerPorId<Fila>("res.partner", ids, ["name", "vat"]);
+    } catch (e) {
+      porQueNoSePudo = (e as Error).message;
     }
+    if (porQueNoSePudo) {
+      console.log(`Enlaces proveedor → partner: no se pudo leer — ${porQueNoSePudo}`);
+      noSePudoLeer.push(`Enlaces proveedor → partner (proveedores / Odoo res.partner): ${porQueNoSePudo}`);
+    } else {
+      const r: Resultado = {
+        titulo: "Enlaces proveedor → partner de Odoo",
+        total: filas.length,
+        coinciden: 0,
+        noExisten: [],
+        sonOtro: [],
+        hechasAMano: [],
+      };
+      let sinCuitDeNuestroLado = 0;
+      for (const f of filas) {
+        const id = Number(f.odoo_partner_id);
+        const nombre = nombrePorProveedor.get(f.proveedor_id as string) ?? "?";
+        const p = partners.get(id);
+        const nuestro = normalizarCuit(cuitPorProveedor.get(f.proveedor_id as string) ?? null);
+        const suyo = p ? normalizarCuit(p.vat === false ? null : (p.vat as string | null)) : null;
+        const decia = nuestro ? `${nombre} (CUIT ${nuestro})` : `${nombre} (sin CUIT en el SdG)`;
+        const esAhora = p ? `${p.name} (${suyo ? `CUIT ${suyo}` : "sin CUIT en Odoo"})` : "";
 
-    const ids = [...new Set(filas.map((f) => Number(f.odoo_partner_id)))];
-    const partners = await leerPorId<Fila>("res.partner", ids, ["name", "vat"]);
-
-    const r: Resultado = {
-      titulo: "Enlaces proveedor → partner de Odoo",
-      total: filas.length,
-      coinciden: 0,
-      noExisten: [],
-      sonOtro: [],
-      hechasAMano: [],
-    };
-    let sinCuitDeNuestroLado = 0;
-    for (const f of filas) {
-      const id = Number(f.odoo_partner_id);
-      const nombre = nombrePorProveedor.get(f.proveedor_id as string) ?? "?";
-      const p = partners.get(id);
-      const nuestro = normalizarCuit(cuitPorProveedor.get(f.proveedor_id as string) ?? null);
-      const suyo = p ? normalizarCuit(p.vat === false ? null : (p.vat as string | null)) : null;
-      const decia = nuestro ? `${nombre} (CUIT ${nuestro})` : `${nombre} (sin CUIT en el SdG)`;
-      const esAhora = p ? `${p.name} (${suyo ? `CUIT ${suyo}` : "sin CUIT en Odoo"})` : "";
-
-      // La decisión vive en `veredictoDelEnlace`, que es lo que tiene tests.
-      const veredicto = veredictoDelEnlace({
-        existeEnOdoo: !!p,
-        enlazadoAMano: f.enlazado_a_mano === true,
-        cuitNuestro: nuestro,
-        cuitDeOdoo: suyo,
-      });
-      if (veredicto === "noExiste") r.noExisten.push({ id, decia: nombre });
-      else if (veredicto === "coincide") r.coinciden++;
-      else if (veredicto === "hechaAMano") r.hechasAMano!.push({
-          id,
-          decia,
-          esAhora,
-          proveedorId: f.proveedor_id as string,
-          empresaId: f.empresa_id as string,
+        // La decisión vive en `veredictoDelEnlace`, que es lo que tiene tests.
+        const veredicto = veredictoDelEnlace({
+          existeEnOdoo: !!p,
+          enlazadoAMano: f.enlazado_a_mano === true,
+          cuitNuestro: nuestro,
+          cuitDeOdoo: suyo,
         });
-      // El cruce sólo enlaza por CUIT, así que una ficha sin CUIT con enlace
-      // guardado, y sin marca, es un resto de antes o de otra base: se informa
-      // aparte.
-      else if (veredicto === "sinCuitDeNuestroLado") sinCuitDeNuestroLado++;
-      else r.sonOtro.push({ id, decia, esAhora });
-    }
-    resultados.push(r);
-    if (sinCuitDeNuestroLado) {
-      console.log(
-        `Nota: ${sinCuitDeNuestroLado} enlaces cuelgan de una ficha sin CUIT. El cruce\n` +
-          `no los pudo haber hecho por CUIT, así que no se pueden comprobar así.\n`
-      );
+        if (veredicto === "noExiste") r.noExisten.push({ id, decia: nombre });
+        else if (veredicto === "coincide") r.coinciden++;
+        else if (veredicto === "hechaAMano") {
+          r.hechasAMano!.push({
+            id,
+            decia,
+            esAhora,
+            proveedorId: f.proveedor_id as string,
+            empresaId: f.empresa_id as string,
+          });
+        }
+        // El cruce sólo enlaza por CUIT, así que una ficha sin CUIT con enlace
+        // guardado, y sin marca, es un resto de antes o de otra base: se informa
+        // aparte.
+        else if (veredicto === "sinCuitDeNuestroLado") sinCuitDeNuestroLado++;
+        else r.sonOtro.push({ id, decia, esAhora });
+      }
+      resultados.push(r);
+      if (sinCuitDeNuestroLado) {
+        console.log(
+          `Nota: ${sinCuitDeNuestroLado} enlaces cuelgan de una ficha sin CUIT. El cruce\n` +
+            `no los pudo haber hecho por CUIT, así que no se pueden comprobar así.\n`
+        );
+      }
     }
   }
 }
