@@ -538,6 +538,24 @@ describe("el reintento de la planilla", () => {
     expect((await res.json()).planilla.error).toContain("The caller does not have permission");
   });
 
+  it("un fallo de Google en el reintento sale con el texto de Google y nada más: no inventa que no hay dónde anotar", async () => {
+    // El reintento no marca nada porque el pendiente ya existe (por eso hay un
+    // botón de reintento). «Nada que marcar» no es «ningún lugar donde marcar», y
+    // sólo lo segundo se le dice a alguien. Agregar esa frase acá sería una mentira
+    // pegada al diagnóstico que esta ruta existe para mostrar sin traducir.
+    grilla = planillaConDosMolinos(["8/7/2026"]);
+    cargar(ensayoCargado("e1", "Filler 1", "2026-07-08"), ensayoCargado("e3", "Filler 2", "2026-07-08"));
+    base.estado.tablas.calidad_alimentacion_ensayos[0].sheets_pendiente = true;
+    escribirBloque.mockRejectedValue(new Error("Google dijo 503"));
+
+    const { planilla } = await (await reintentar()).json();
+
+    expect(planilla.error).toContain("Google dijo 503");
+    expect(planilla.error).not.toMatch(/Además|ningún ensayo/);
+    // Y el pendiente que había sigue ahí.
+    expect(base.estado.tablas.calidad_alimentacion_ensayos[0].sheets_pendiente).toBe(true);
+  });
+
   it("sin permiso de edición no escribe", async () => {
     sesion.puedeEditar = false;
     expect((await reintentar()).status).toBe(403);
