@@ -63,20 +63,33 @@ const MODULO_LABEL: Record<Modulo, string> = {
 const NIVEL_LABEL: Record<Nivel, string> = { lectura: "Lectura", edicion: "Edición", admin: "Admin" };
 
 export default function UsuariosClient({
-  usuariosIniciales, areas,
+  usuariosIniciales, areas, sinBuzonInicial, sinBuzonComprobadoInicial,
 }: {
   usuariosIniciales: Usuario[];
   areas: Area[];
+  /** La casilla que Google no reconoce, por id de usuario. */
+  sinBuzonInicial: Record<string, string>;
+  /** `false` = no se pudo leer la tabla. No es lo mismo que «no hay ninguna». */
+  sinBuzonComprobadoInicial: boolean;
 }) {
   const confirmar = useConfirm();
   const [usuarios, setUsuarios] = useState<Usuario[]>(usuariosIniciales);
+  const [sinBuzon, setSinBuzon] = useState(sinBuzonInicial);
+  const [sinBuzonComprobado, setSinBuzonComprobado] = useState(sinBuzonComprobadoInicial);
   const [modalNuevo, setModalNuevo] = useState(false);
   const [editando, setEditando] = useState<Usuario | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // El aviso vive acá y no en el modal porque el modal se cierra al guardar:
+  // dibujarlo adentro es calcularlo para nadie.
+  const [aviso, setAviso] = useState<string | null>(null);
 
   async function recargar() {
     const res = await fetch("/api/administracion/usuarios");
-    if (res.ok) setUsuarios(await res.json());
+    if (!res.ok) return;
+    const data = await res.json();
+    setUsuarios(data.usuarios ?? []);
+    setSinBuzon(data.sinBuzon ?? {});
+    setSinBuzonComprobado(data.sinBuzonComprobado === true);
   }
 
   async function eliminar(u: Usuario) {
@@ -107,6 +120,18 @@ export default function UsuariosClient({
       </div>
 
       {error && <p className="text-sm text-red-600">{error}</p>}
+      {aviso && <p className="text-sm text-amber-700">{aviso}</p>}
+
+      {/*
+        Callar acá sería afirmar que todas las casillas están bien, que es la
+        clase de silencio que este aviso vino a sacar. Pasa entre el deploy y
+        la migración `20261204090526`, que la corre una persona a mano.
+      */}
+      {!sinBuzonComprobado && (
+        <p className="text-sm text-amber-700">
+          No se pudo comprobar qué casillas existen en el Workspace, así que esta lista no las marca.
+        </p>
+      )}
 
       <div className="card overflow-x-auto">
         <table className="table-base">
@@ -139,7 +164,26 @@ export default function UsuariosClient({
                     </span>
                   )}
                 </td>
-                <td>{u.activo ? "Sí" : "No"}</td>
+                <td>
+                  {u.activo ? "Sí" : "No"}
+                  {/*
+                    `badge-rep` y no un borde al lado: `.badge` no declara
+                    `border`, así que un `borderColor` suelto ahí no pintaría
+                    nada y la marca quedaría invisible sin que nada avise.
+                  */}
+                  {sinBuzon[u.id] && (
+                    <span
+                      className="badge badge-rep ml-2"
+                      title={
+                        `Google no reconoce «${sinBuzon[u.id]}» como casilla del Workspace. ` +
+                        "Mientras siga activo, el cron de la Agenda falla en cada corrida. " +
+                        "El email no se edita: desactivalo y creá el usuario de nuevo con la casilla buena."
+                      }
+                    >
+                      Sin casilla
+                    </span>
+                  )}
+                </td>
                 <td className="text-right whitespace-nowrap">
                   <button onClick={() => setEditando(u)} className="btn-ghost">Editar</button>
                   <button onClick={() => eliminar(u)} className="btn-ghost-danger">Eliminar</button>
@@ -165,7 +209,7 @@ export default function UsuariosClient({
           usuario={editando}
           areas={areas}
           onClose={() => setEditando(null)}
-          onSaved={() => { setEditando(null); recargar(); }}
+          onSaved={(avisoDelGuardado) => { setEditando(null); setAviso(avisoDelGuardado); recargar(); }}
         />
       )}
     </div>
@@ -317,7 +361,8 @@ function EditarUsuarioModal({
   usuario: Usuario;
   areas: Area[];
   onClose: () => void;
-  onSaved: () => void;
+  /** El aviso que devolvió el `PUT`, si lo hubo: lo dibuja la pantalla de atrás. */
+  onSaved: (aviso: string | null) => void;
 }) {
   const [form, setForm] = useState({
     nombre: usuario.nombre,
@@ -358,12 +403,16 @@ function EditarUsuarioModal({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(form),
     });
+    const delUsuario = await resUsuario.json().catch(() => ({}));
     if (!resUsuario.ok) {
       setGuardando(false);
-      const data = await resUsuario.json().catch(() => ({}));
-      setError(data.error ?? "No se pudo actualizar el usuario");
+      setError(delUsuario.error ?? "No se pudo actualizar el usuario");
       return;
     }
+    // El `PUT` devuelve `aviso` cuando reactivó a alguien y no pudo comprobar
+    // su casilla contra Google. Se lo lleva la pantalla de atrás porque este
+    // modal se cierra en `onSaved`.
+    const aviso: string | null = delUsuario.aviso ?? null;
 
     const grantsList = MODULOS.filter((m) => grants[m]).map((m) => ({ modulo: m, nivel: grants[m] }));
     const resModulos = await fetch(`/api/administracion/usuarios/${usuario.id}/modulos`, {
@@ -384,7 +433,7 @@ function EditarUsuarioModal({
       body: JSON.stringify({ areas: areasElegidas }),
     });
     setGuardando(false);
-    if (resAreas.ok) onSaved();
+    if (resAreas.ok) onSaved(aviso);
     else {
       const data = await resAreas.json().catch(() => ({}));
       setError(data.error ?? "No se pudieron actualizar las áreas");

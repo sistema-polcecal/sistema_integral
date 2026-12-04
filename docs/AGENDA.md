@@ -131,9 +131,9 @@ que depende de elegir bien el verbo la rompe `tsc` sin avisar.
   `scopes + comoQuien`. Con la clave vieja, la casilla B usaría el token de la A
   y escribiría en su calendario. Hay un test que comprueba que el JWT lleva `sub`.
 - **Las catorce direcciones son casillas de Workspace y no alias**: las catorce
-  entregaron token impersonando y su calendario primario. Un usuario con alias
-  fallaría todos los días en `agenda / canales`, nombrado, y habría que decidir
-  qué hace el sistema con él.
+  entregaron token impersonando y su calendario primario. Un usuario activo
+  cuya dirección no es un buzón falla en las tres fases, nombrado — qué hace
+  hoy el sistema con él está en la sección de acá abajo.
 - **El evento lo crea la casilla del dueño**, no la cuenta de servicio, y el
   `organizer` de un evento de Google **no se puede cambiar**. Por eso no se creó
   ni un evento antes de tener la delegación: salir con la cuenta de servicio como
@@ -146,6 +146,157 @@ que depende de elegir bien el verbo la rompe `tsc` sin avisar.
   **lo que dijo Google, sin traducir**, a continuación de la frase propia.
   `mensajeDeGoogle` no se tocó: lo comparten siete módulos y su texto manda a
   mirar permisos de carpeta, que acá no es la causa.
+
+## La casilla que no es un buzón del Workspace
+
+**04/12/2026.** Un usuario activo del SdG cuyo email no existe como casilla de
+Google dejaba `agenda/canales` en rojo para siempre, y nada conectaba la causa
+con el efecto. Esto es lo que hace el sistema con él.
+
+### Lo que pasó
+
+`casillasActivas()` devuelve el email de **todo usuario activo**, y por cada uno
+se impersona esa casilla. Si no es un buzón del Workspace, el canje del token
+contesta `invalid_grant` / `Invalid email or User ID`, el fallo vuelve en
+`fallos` y la fase entera se marca `ok: false`.
+
+| | |
+|---|---|
+| Última corrida buena de `agenda/canales` | 24/11/2026 00:00:27 |
+| Se creó el usuario `prueba.compras@polcecal.com` | 24/11/2026 00:04:35 |
+| Primera corrida fallida | 24/11/2026 00:10:27 — la siguiente |
+| Se desactivó esa cuenta a mano | 03/12/2026, entre 14:09 y 14:10 |
+| Primera corrida verde | 03/12/2026 14:20:27 |
+
+**1.381 corridas fallidas seguidas, 9,6 días.** El cron corre cada diez
+minutos, así que son 144 canjes de token por día contra un buzón que ya se
+sabía que no existe. Y **los otros 17 canales se abrían y renovaban perfecto
+todo ese tiempo**: lo único roto era el tablero, que decía «la sincronización
+de canales está caída», que es mentira.
+
+La decisión del usuario, textual: **«Siempre es un error, todos tienen casilla
+del Workspace.»** Así que no hay tabla de excepciones ni a quién exceptuar —la
+regla vale también para la cuenta de un chofer de Remises—, y lo que hace el
+sistema es impedirlo al crear el usuario y, mientras exista, nombrarlo.
+
+### Las tres fases fallan igual, y `barrido` detecta antes que `canales`
+
+Las tres impersonan cada casilla: `canales` para abrir el canal, `barrido` para
+releer los eventos futuros (`revisarLaCasilla` → `leerEvento`) y `pendientes`
+para reescribir lo que quedó sin escribir. El mismo `invalid_grant` cae en el
+`fallos` de las tres.
+
+El 24/11 sólo se puso en rojo `canales` **de casualidad**: esa cuenta de prueba
+no tenía ni un evento, así que `barrido` nunca llegó a pedirle un token.
+
+**Y el caso que de verdad importa invierte el orden.** A quien se va de la
+empresa y le borran el buzón le queda el canal vivo, así que `canalesARenovar`
+no lo devuelve hasta 48 h antes de que venza: `canales` no lo detecta en días
+mientras `barrido` falla cada diez minutos. La fase que detecta rápido es justo
+la que un arreglo hecho sólo en `canales` dejaría afuera.
+
+**Y esa rapidez no es general, lo que conviene no leer de más:** el barrido sólo
+le pide un token a una casilla que **tiene eventos futuros**, y medidos el
+03/12/2026 son 10 eventos en **2** casillas de 18. Para las otras dieciséis la
+detección sigue dependiendo de que a `canales` le toque renovar. O sea que hoy
+el agujero es angosto por los dos lados — lo que dice que todavía no mordió, no
+que esté cerrado.
+
+Por eso la clasificación vive en `esCasillaQueNoExiste` de
+[lib/core/google.ts](../lib/core/google.ts), al lado de `obtenerToken`, que es
+por donde pasan las tres. **Reconoce una sola firma**, y las otras tres de
+Google —`unauthorized_client` (delegación revocada), `Invalid JWT Signature`
+(clave rota) y `Invalid grant: account not found` (cuenta de servicio borrada)—
+tienen que seguir poniendo el recurso en rojo: alcanzan a **todas** las
+casillas y son el fallo real que esto no puede tapar.
+
+### El portón: el denominador es el padrón y no lo que se consultó
+
+Que una casilla no sea un buzón es un dato; que **todas** fallen es el sistema.
+`elBaldeQueCorresponde` manda al balde `sistemico` —o sea, a `fallos`, o sea, al
+rojo— cuando los sin buzón son tantos como **el padrón entero**
+(`casillasActivas().length`), y no cuando son tantos como las casillas que esa
+corrida alcanzó a consultar.
+
+**La diferencia no es un matiz.** En una corrida normal `canales` le pregunta a
+Google por **una sola** casilla —la que toca renovar—, así que «fallaron todas
+las que consulté» sería 1 de 1 y el recurso quedaría verde con la credencial
+rota: el anti-objetivo exacto, producido por el mecanismo que existe para
+evitarlo.
+
+### El canal huérfano se deja vencer, a propósito
+
+Sobra un canal, el de `procedimientos@polcecal.com`, de alguien que ya no está
+activo: venció el 02/12 y Google lo suelta solo. Es el comportamiento
+documentado más arriba —los canales de un usuario que ya no está activo no se
+cierran— y no se tocó, para que el próximo que lo vea sepa que no es una fuga.
+
+### La tabla, y por qué no se borra lo que ninguna fase miró
+
+`agenda_casillas_sin_buzon` (migración `20261204090526`) tiene una fila por
+usuario activo cuya casilla Google no reconoce, y la reconcilia el **cuarto
+paso** del cron, `agenda/revision-de-casillas`.
+
+Tres cosas que no se deducen del código:
+
+- **Vive afuera de las tres fases y no adentro de ninguna.** El camino de
+  arreglo que indica el cartel —desactivar al usuario— lo saca de
+  `casillasActivas()`, con lo cual los otros diecisiete tienen canal vivo y
+  `ponerAlDiaLosCanales` se va por su `return` temprano sin tocar nada: desde
+  adentro de la fase **la fila no se borraría nunca** y el aviso seguiría
+  nombrando a alguien ya arreglado. Además son tres fases y una sola tabla, así
+  que `canales` borraría lo que `barrido` acaba de escribir.
+- **Lo que ninguna fase alcanzó a mirar no se borra.** Si las tres se cortan por
+  presupuesto de tiempo antes de llegar a esa casilla, no está ni en `sinBuzon`
+  ni en `conBuzon`, y su fila queda con el `visto_el` viejo en vez de
+  desaparecer. Por eso el borrado mira `conBuzon` —«alguien la vio andar»— y no
+  «no apareció en `sinBuzon`»: olvidar un problema conocido porque no alcanzó el
+  tiempo es la falla cara.
+- **`detectado_el` no se reescribe nunca.** El upsert manda sólo `casilla`,
+  `visto_el` y `detalle`: en el insert lo pone el default y en el update
+  quedarse afuera es lo que lo conserva. Es lo único que dice hace cuánto que
+  esto viene pasando.
+
+El aviso es `agenda-casillas-sin-buzon` y **no lleva a la Agenda sino a
+`/administracion/usuarios`**, que es donde se arregla. Es la tercera forma de un
+aviso sin `modulo`: no está en `ES_POR_PERSONA` —ahí saldría sólo los lunes—
+sino acotado por `DE_UNA_LISTA`, a `administraElSistema`. La fila del afectado
+lleva la marca con su casilla y dice la salida; **el email no se edita**, así
+que es desactivar y volver a crear con la casilla buena, y el cartel lo dice
+para no mandar a nadie a buscar un campo que no existe.
+
+Y entre el push y la migración —que la corre una persona a mano— la tabla no
+existe: la pantalla dice en una línea que no pudo comprobarlo, en vez de callar.
+Callar sería afirmar que las dieciocho casillas están bien. El rojo de esa
+ventana lo lleva `agenda/revision-de-casillas`, declarado en `REGISTRO` con la
+misma tolerancia de 50 h que sus dos vecinas, porque a las tres las corre el
+mismo bucle del mismo cron.
+
+### Las tres puertas del alta
+
+`comprobarElBuzon` ([lib/core/buzonDelWorkspace.ts](../lib/core/buzonDelWorkspace.ts))
+pide un token impersonando esa casilla antes de crear nada, y lo llaman las tres
+puertas que dejan a alguien activo en el padrón: el alta de
+`/administracion/usuarios`, la cuenta de un chofer de Remises y **el `PUT` que
+reactiva**.
+
+Dos cosas que no se deducen del código:
+
+- **El `PUT` es el que más fácil se olvida**, y por un motivo concreto: es el
+  único donde el email no se escribe sino que ya estaba. Una validación colgada
+  del cuerpo del request no vería nada, porque el cuerpo no trae `email`. Lo que
+  dispara la comprobación es **el estado resultante** —que quede activo cuando
+  no lo estaba— y lo fija `lib/core/altaDeUsuario.test.ts`. Desactivar no
+  pregunta nada: es el camino de arreglo, y pedirle permiso a Google para apagar
+  la casilla que Google no reconoce sería negarse a resolver el problema.
+- **Devuelve tres respuestas y no un booleano**, porque «no es un buzón» y «no
+  pude averiguarlo» son cosas distintas y sólo la primera puede negar un alta:
+  Google caído, la credencial rota o la variable que falta caen en
+  `no-se-pudo-comprobar`, el alta sigue con un aviso y el cron encuentra la
+  casilla dentro de los diez minutos. Un alta legítima que no se puede hacer
+  porque el OAuth está lento es peor que el problema que esto arregla. Cuesta un
+  canje de token por alta: se crearon 18 usuarios en cuatro meses.
+
 
 ## La zona horaria viaja explícita en cada evento
 

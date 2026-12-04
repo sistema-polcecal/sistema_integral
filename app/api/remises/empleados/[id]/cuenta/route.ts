@@ -3,6 +3,11 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { es_admin_check } from "@/lib/remises/route-utils";
 import { cuerpoJson } from "@/lib/core/cuerpo";
+import {
+  comprobarElBuzon,
+  elCartelDeLaCasillaQueNoExiste,
+  AVISO_SIN_COMPROBAR,
+} from "@/lib/core/buzonDelWorkspace";
 
 /** ¿Este empleado ya tiene una cuenta de auto-servicio vinculada? (usa el cliente admin: `usuarios` no es legible por un admin de módulo vía RLS). */
 export async function GET(_: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -37,8 +42,29 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
   const admin = createAdminClient();
 
+  let aviso: string | null = null;
+
   const { data: yaVinculado } = await supabase.from("usuarios").select("id").eq("email", email).maybeSingle();
   if (!yaVinculado) {
+    /*
+     * La segunda puerta. `usuarios.activo` tiene `true` de default y acá no
+     * se lo toca, así que un chofer recién creado entra activo igual que por
+     * la puerta de administración —y una casilla que no es buzón del
+     * Workspace pone en rojo las tres fases del cron de la Agenda—. Medido el
+     * 03/12/2026: ninguno de los 18 usuarios entró por acá, así que lo que se
+     * cubre es la regla y no el dato.
+     *
+     * **Va sólo en la rama que crea**: vincular a alguien que ya está en el
+     * padrón no lo vuelve activo, y si su casilla fuera mala el cron ya lo
+     * habría nombrado.
+     */
+    const buzon = await comprobarElBuzon(email);
+    if (buzon === "no-existe") {
+      return NextResponse.json({ error: elCartelDeLaCasillaQueNoExiste(email) }, { status: 400 });
+    }
+    // El tercer final tiene que llegar a alguien: un aviso que la ruta calcula
+    // y ninguna pantalla dibuja es el mismo silencio que esto vino a sacar.
+    if (buzon === "no-se-pudo-comprobar") aviso = AVISO_SIN_COMPROBAR;
     const { data: nuevoAuth, error: errorAuth } = await admin.auth.admin.createUser({ email, email_confirm: true });
     if (errorAuth || !nuevoAuth.user) {
       return NextResponse.json({ error: errorAuth?.message ?? "No se pudo crear la cuenta" }, { status: 400 });
@@ -59,5 +85,5 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const { error: errorLink } = await supabase.auth.resetPasswordForEmail(email);
   if (errorLink) return NextResponse.json({ error: `Cuenta creada pero no se pudo enviar el link de acceso: ${errorLink.message}` }, { status: 500 });
 
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({ ok: true, aviso });
 }
