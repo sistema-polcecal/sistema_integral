@@ -58,28 +58,41 @@
 import { readFileSync } from "node:fs";
 
 /*
- * Lo que ya esté en el entorno gana sobre el archivo. Así se apunta a otra
- * instancia sin copiar la API key a un segundo archivo:
- *
- *   ODOO_URL=https://polcecal.odoo.com ODOO_DB=la-base \
- *     npx tsx scripts/comprobar-enlaces-de-odoo.mts
- */
-
-/*
  * Todo lo que impide mirar sale con **2** y no con el 1 de Node: el 1 quiere
  * decir ES OTRO —«hay un enlace apuntando a otra base»— y «no pude mirar» es
  * otra cosa. Vale para la configuración (archivo de entorno, credenciales,
  * cliente) y, por el `process.on`, para cualquier error que nadie previó: un
  * rechazo sin dueño no puede terminar leyéndose como un hallazgo.
  */
-function noSePudoArrancar(motivo: string): never {
+function terminarSinComprobar(motivo: string): never {
   console.error(`NO SE PUDO COMPROBAR: ${motivo}`);
   process.exit(2);
 }
 const motivoDe = (e: unknown) => String((e as Error)?.message ?? e);
-process.on("uncaughtException", (e) => noSePudoArrancar(motivoDe(e)));
-process.on("unhandledRejection", (e) => noSePudoArrancar(motivoDe(e)));
 
+/*
+ * Un error que nadie previó **no es una lectura fallida**, y se imprime con otra
+ * etiqueta y con el stack entero: la lógica de veredicto vive afuera de los
+ * `try`, así que lo probable es un defecto del script, y quien lea «NO SE PUDO
+ * COMPROBAR» iría a mirar la red y las credenciales. Sale igual con 2.
+ */
+function caidaDelScript(e: unknown): never {
+  console.error(
+    "ERROR INTERNO DEL SCRIPT (no es una lectura fallida: es un defecto de este código):\n" +
+      String((e as Error)?.stack ?? e)
+  );
+  process.exit(2);
+}
+process.on("uncaughtException", caidaDelScript);
+process.on("unhandledRejection", caidaDelScript);
+
+/*
+ * Lo que ya esté en el entorno gana sobre el archivo. Así se apunta a otra
+ * instancia sin copiar la API key a un segundo archivo:
+ *
+ *   ODOO_URL=https://polcecal.odoo.com ODOO_DB=la-base \
+ *     npx tsx scripts/comprobar-enlaces-de-odoo.mts
+ */
 const RUTA_ENV = process.env.ENV_PATH ?? ".env.local";
 try {
   for (const linea of readFileSync(RUTA_ENV, "utf8").split(/\r?\n/)) {
@@ -87,7 +100,7 @@ try {
     if (m && !process.env[m[1]]) process.env[m[1]] = m[2].trim();
   }
 } catch (e) {
-  noSePudoArrancar(`no se pudo leer el archivo de entorno ${RUTA_ENV} — ${motivoDe(e)}`);
+  terminarSinComprobar(`no se pudo leer el archivo de entorno ${RUTA_ENV} — ${motivoDe(e)}`);
 }
 
 const { createClient } = await import("@supabase/supabase-js");
@@ -98,7 +111,7 @@ const { veredictoDelEnlace } = await import("../lib/compras/veredictoDelEnlace.t
 const { traerTodo } = await import("../lib/core/paginado.ts");
 
 if (!hayCredencialesOdoo()) {
-  noSePudoArrancar(avisoDeCredencialesFaltantes());
+  terminarSinComprobar(avisoDeCredencialesFaltantes());
 }
 
 const apunta = dondeApuntaOdoo();
@@ -114,7 +127,7 @@ if (apunta.esStaging) {
 console.log();
 
 if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
-  noSePudoArrancar("faltan NEXT_PUBLIC_SUPABASE_URL o SUPABASE_SERVICE_ROLE_KEY");
+  terminarSinComprobar("faltan NEXT_PUBLIC_SUPABASE_URL o SUPABASE_SERVICE_ROLE_KEY");
 }
 const db = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
