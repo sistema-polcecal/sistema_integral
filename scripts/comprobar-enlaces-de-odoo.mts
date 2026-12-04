@@ -35,13 +35,24 @@
  * no enlaza por nombre parecido, nunca), así que un partner cuyo `vat` no
  * coincide con el de la ficha es un enlace que no se sostiene.
  *
- * ── LOS TRES ESTADOS, QUE NO SON DOS ────────────────────────────
+ * ── LOS CUATRO ESTADOS, QUE NO SON DOS ──────────────────────────
  *
  * - **coincide**: el id existe y se llama como decíamos. Sirve.
  * - **no existe**: el id no está en esta base. Rompe a la vista: el enlace da
  *   404. Molesto y honesto.
  * - **ES OTRO**: el id existe y es un registro distinto. Éste es el peligroso
  *   y el que justifica el script.
+ * - **hecha a mano** (sólo `proveedores_odoo`): una persona enlazó este
+ *   proveedor a este partner a propósito, con confirmación, aunque el CUIT no
+ *   coincida o falte. Se lista aparte y **no hace salir con 1**.
+ *
+ * El cuarto existe para que el tercero siga queriendo decir una sola cosa:
+ * «esto se escribió contra otra base». Si un enlace decidido a propósito se
+ * contara como ES OTRO, el control quedaría rojo para siempre y nadie lo
+ * miraría —y el día que apareciera un ES OTRO de verdad, tampoco—. No es un ES
+ * OTRO perdonado: la marca (`enlazado_a_mano`) la escribe sólo la pantalla de
+ * enlazar, nunca el cruce, y sin ella nada cambia. La decisión vive en
+ * `lib/compras/veredictoDelEnlace.ts`, que es lo que tiene tests.
  */
 
 import { readFileSync } from "node:fs";
@@ -63,6 +74,8 @@ const { createClient } = await import("@supabase/supabase-js");
 const { buscarLeer, dondeApuntaOdoo, hayCredencialesOdoo, avisoDeCredencialesFaltantes } =
   await import("../lib/odoo/client.ts");
 const { normalizarCuit } = await import("../lib/core/cuit.ts");
+const { veredictoDelEnlace } = await import("../lib/compras/veredictoDelEnlace.ts");
+const { traerTodo } = await import("../lib/core/paginado.ts");
 
 if (!hayCredencialesOdoo()) {
   console.error(avisoDeCredencialesFaltantes());
@@ -274,6 +287,8 @@ interface Resultado {
   coinciden: number;
   noExisten: { id: number; decia: string }[];
   sonOtro: { id: number; decia: string; esAhora: string }[];
+  /** Enlaces que una persona decidió a propósito y no coinciden por CUIT. */
+  hechasAMano?: { id: number; decia: string; esAhora: string }[];
 }
 
 const resultados: Resultado[] = [];
@@ -357,13 +372,26 @@ for (const caso of CASOS) {
 
 // ── proveedores_odoo: la prueba es el CUIT, no el nombre ────────
 {
-  const { data: enlaces, error } = await db
-    .from("proveedores_odoo")
-    .select("proveedor_id, odoo_partner_id")
-    .not("odoo_partner_id", "is", null);
+  // `enlazado_a_mano` es la marca del cuarto estado. El orden es la clave
+  // primaria: sin un orden estable, paginar repite o saltea filas.
+  let enlaces: Fila[] | null = null;
+  let errorDeLectura: string | null = null;
+  try {
+    enlaces = await traerTodo<Fila>((desde, hasta) =>
+      db
+        .from("proveedores_odoo")
+        .select("proveedor_id, empresa_id, odoo_partner_id, enlazado_a_mano")
+        .not("odoo_partner_id", "is", null)
+        .order("proveedor_id")
+        .order("empresa_id")
+        .range(desde, hasta)
+    );
+  } catch (e) {
+    errorDeLectura = (e as Error).message;
+  }
 
-  if (error) {
-    console.log(`proveedores_odoo: no se pudo leer — ${error.message}`);
+  if (errorDeLectura) {
+    console.log(`proveedores_odoo: no se pudo leer — ${errorDeLectura}`);
   } else {
     const filas = enlaces ?? [];
     const idsProv = [...new Set(filas.map((f) => f.proveedor_id as string))];
@@ -389,31 +417,33 @@ for (const caso of CASOS) {
       coinciden: 0,
       noExisten: [],
       sonOtro: [],
+      hechasAMano: [],
     };
     let sinCuitDeNuestroLado = 0;
     for (const f of filas) {
       const id = Number(f.odoo_partner_id);
       const nombre = nombrePorProveedor.get(f.proveedor_id as string) ?? "?";
       const p = partners.get(id);
-      if (!p) {
-        r.noExisten.push({ id, decia: nombre });
-        continue;
-      }
       const nuestro = normalizarCuit(cuitPorProveedor.get(f.proveedor_id as string) ?? null);
-      const suyo = normalizarCuit(p.vat === false ? null : (p.vat as string | null));
-      if (!nuestro) {
-        // El cruce sólo enlaza por CUIT, así que una ficha sin CUIT con enlace
-        // guardado es un resto de antes o de otra base: se informa aparte.
-        sinCuitDeNuestroLado++;
-        continue;
-      }
-      if (suyo && nuestro !== suyo) {
-        r.sonOtro.push({ id, decia: `${nombre} (CUIT ${nuestro})`, esAhora: `${p.name} (CUIT ${suyo})` });
-      } else if (!suyo) {
-        r.sonOtro.push({ id, decia: `${nombre} (CUIT ${nuestro})`, esAhora: `${p.name} (sin CUIT en Odoo)` });
-      } else {
-        r.coinciden++;
-      }
+      const suyo = p ? normalizarCuit(p.vat === false ? null : (p.vat as string | null)) : null;
+      const decia = nuestro ? `${nombre} (CUIT ${nuestro})` : `${nombre} (sin CUIT en el SdG)`;
+      const esAhora = p ? `${p.name} (${suyo ? `CUIT ${suyo}` : "sin CUIT en Odoo"})` : "";
+
+      // La decisión vive en `veredictoDelEnlace`, que es lo que tiene tests.
+      const veredicto = veredictoDelEnlace({
+        existeEnOdoo: !!p,
+        enlazadoAMano: f.enlazado_a_mano === true,
+        cuitNuestro: nuestro,
+        cuitDeOdoo: suyo,
+      });
+      if (veredicto === "noExiste") r.noExisten.push({ id, decia: nombre });
+      else if (veredicto === "coincide") r.coinciden++;
+      else if (veredicto === "hechaAMano") r.hechasAMano!.push({ id, decia, esAhora });
+      // El cruce sólo enlaza por CUIT, así que una ficha sin CUIT con enlace
+      // guardado, y sin marca, es un resto de antes o de otra base: se informa
+      // aparte.
+      else if (veredicto === "sinCuitDeNuestroLado") sinCuitDeNuestroLado++;
+      else r.sonOtro.push({ id, decia, esAhora });
     }
     resultados.push(r);
     if (sinCuitDeNuestroLado) {
@@ -439,6 +469,7 @@ for (const r of resultados) {
     r.sonOtro.length > 0 ? "ES OTRO" : r.noExisten.length > 0 ? "falta" : "ok";
   console.log(
     `${estado === "ok" ? "·" : "!"} ${r.titulo}: ${r.coinciden}/${r.total} coinciden` +
+      (r.hechasAMano?.length ? `, ${r.hechasAMano.length} hechos a mano` : "") +
       (r.noExisten.length ? `, ${r.noExisten.length} no existen` : "") +
       (r.sonOtro.length ? `, ${r.sonOtro.length} SON OTRO REGISTRO` : "")
   );
@@ -452,6 +483,18 @@ for (const r of resultados) {
   if (r.noExisten.length > 10) console.log(`     … y ${r.noExisten.length - 10} más`);
   hayOtro += r.sonOtro.length;
   hayFaltante += r.noExisten.length;
+}
+
+// Aparte y sin tocar `hayOtro`: son decisiones de una persona, no un enlace
+// escrito contra otra base. Se listan completos porque son pocos y cada uno es
+// algo que alguien quiso; si la lista creciera sin explicación, ahí hay algo
+// que mirar.
+const hechasAMano = resultados.flatMap((r) => (r.hechasAMano ?? []).map((x) => ({ ...x, titulo: r.titulo })));
+if (hechasAMano.length) {
+  console.log(`\nEnlaces hechos a mano (${hechasAMano.length}), que no coinciden por CUIT y no cuentan como error:`);
+  for (const x of hechasAMano) {
+    console.log(`     partner ${x.id}: «${x.decia}» → «${x.esAhora}»`);
+  }
 }
 
 console.log(`\nTotal: ${hayOtro} enlaces apuntan a otro registro, ${hayFaltante} a uno que no existe.`);
