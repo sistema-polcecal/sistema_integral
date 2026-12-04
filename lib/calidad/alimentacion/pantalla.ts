@@ -215,7 +215,7 @@ export function laFranja(ensayos: EnsayoDeLaBase[], ultimo: EstadoDeLaPlanilla |
       explicacion:
         `La planilla tiene ensayos que el sistema no tiene${cuales.length > 0 ? `: ${cuales.join(" · ")}` : ""}. ` +
         `Hay que importarlos al sistema o sacarlos de la planilla; reintentar no lo arregla, y mientras ` +
-        `tanto lo último que se cargó no está en la planilla que lee gerencia.`,
+        `tanto lo último que se cargó, corrigió o borró puede no estar reflejado en la planilla que lee gerencia.`,
       pendientes,
       detalle: ultimo.error,
       fechasQueSobran: ultimo.fechasQueSobran,
@@ -241,9 +241,12 @@ export function laFranja(ensayos: EnsayoDeLaBase[], ultimo: EstadoDeLaPlanilla |
     // dejan la misma marca—, así que se dicen las dos cosas y no se promete que
     // volver a probar la repone: eso sólo vale para la primera.
     explicacion:
-      "Gerencia lee la planilla, así que todavía no los ve. Puede ser un fallo de Google, y ahí volver a " +
-      "probar puede alcanzar; o que la planilla tenga fechas que el sistema no tiene, y ahí volver a " +
-      "probar no lo arregla: hay que importarlas al sistema o sacarlas de la planilla. «Probar de nuevo» dice cuál es.",
+      "Gerencia lee la planilla, así que puede estar viendo algo distinto de lo que tiene el sistema: un " +
+      "ensayo que falta en la planilla, o uno ya borrado que sigue ahí. Los ensayos nombrados son los " +
+      "marcados, y pueden estar bien: al borrar, la marca queda en los que le quedan al molino. Puede ser un " +
+      "fallo de Google, y ahí volver a probar puede alcanzar; o que la planilla tenga fechas que el sistema " +
+      "no tiene, y ahí volver a probar no lo arregla: hay que importarlas al sistema o sacarlas de la " +
+      "planilla. «Probar de nuevo» dice cuál es.",
     pendientes,
     detalle: null,
     fechasQueSobran: [],
@@ -251,8 +254,47 @@ export function laFranja(ensayos: EnsayoDeLaBase[], ultimo: EstadoDeLaPlanilla |
   };
 }
 
+/**
+ * **No dice en qué dirección discrepan, a propósito.** `sheets_pendiente` la dejan
+ * igual una carga o una corrección (al sistema le sobra algo que la planilla no
+ * muestra) y un borrado (a la planilla le sobra algo que el sistema ya no tiene), y
+ * en el borrado se marcan los ensayos que le *quedan* al molino, que están bien.
+ * Tras recargar el porqué no está, así que afirmar una dirección le diría a
+ * gerencia lo contrario de la verdad en uno de los dos casos.
+ */
 function tituloDeLosPendientes(n: number): string {
+  if (n === 0) return "La planilla no se pudo escribir.";
   return n === 1
-    ? "Hay un ensayo guardado en el sistema que la planilla todavía no muestra."
-    : `Hay ${n} ensayos guardados en el sistema que la planilla todavía no muestra.`;
+    ? "En 1 ensayo el sistema y la planilla no coinciden."
+    : `En ${n} ensayos el sistema y la planilla no coinciden.`;
+}
+
+/** Lo que se le pregunta a quien está por borrar un ensayo. */
+export function mensajeDeBorrado(e: Pick<EnsayoDeLaBase, "molino" | "fecha">): string {
+  return (
+    `Se borra el ensayo de ${nombreDelMolino(e.molino)} del ${fechaLegible(e.fecha)} con sus doce pesos. ` +
+    `No se puede deshacer. Queda registrado quién lo borró, el molino, la fecha y la muestra inicial, ` +
+    `pero no los doce pesos: una vez borrado, lo que se pesó en cada tamiz no se puede recuperar.`
+  );
+}
+
+/** Qué pasó con un guardado, a partir de lo que contestó la ruta. */
+export type DesenlaceDelGuardado =
+  | { tipo: "guardado"; planilla: EstadoDeLaPlanilla }
+  /**
+   * El encabezado cambió en la base y los retenidos no: la ruta contesta 400 **con**
+   * `planilla`. El formulario se queda abierto con el error, pero lo que la pantalla
+   * muestra de fondo ya no es lo que hay guardado, así que hay que refrescarla.
+   */
+  | { tipo: "a-medias"; error: string }
+  /** Rechazo limpio: no se guardó nada. */
+  | { tipo: "rechazado"; error: string };
+
+export function desenlaceDelGuardado(
+  ok: boolean,
+  cuerpo: { error?: string; planilla?: EstadoDeLaPlanilla }
+): DesenlaceDelGuardado {
+  if (ok) return { tipo: "guardado", planilla: cuerpo.planilla as EstadoDeLaPlanilla };
+  const error = cuerpo.error ?? "No se pudo guardar.";
+  return cuerpo.planilla ? { tipo: "a-medias", error } : { tipo: "rechazado", error };
 }

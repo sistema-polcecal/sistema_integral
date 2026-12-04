@@ -9,6 +9,7 @@ import {
   MOLINOS,
   RENGLONES_DE_LOS_SEIS,
   laFranja,
+  mensajeDeBorrado,
   porcentajeLegible,
   type LosSeis,
   type TablaDeUnMolino,
@@ -63,6 +64,17 @@ export default function AlimentacionClient({
     router.refresh();
   }
 
+  /**
+   * El guardado cambió el encabezado y no los retenidos: el formulario sigue abierto
+   * con su error, pero lo de fondo tiene que mostrar lo que hay guardado. Se refresca
+   * para que la tabla y la franja —que sale de `sheets_pendiente`— no esperen a recargar.
+   * `ultimo` se limpia: lo que quedó de una operación anterior ya no describe nada.
+   */
+  function alGuardarAMedias() {
+    setUltimo(null);
+    router.refresh();
+  }
+
   async function reintentar() {
     setReintentando(true);
     try {
@@ -81,7 +93,7 @@ export default function AlimentacionClient({
   async function borrar(e: EnsayoDeLaBase) {
     const ok = await confirm({
       title: "¿Borrar el ensayo?",
-      message: `Se borra el ensayo de ${nombreDelMolino(e.molino)} del ${fechaLegible(e.fecha)} con sus doce pesos. No se puede deshacer; queda registrado quién lo borró.`,
+      message: mensajeDeBorrado(e),
       danger: true,
     });
     if (!ok) return;
@@ -120,6 +132,7 @@ export default function AlimentacionClient({
           <p className="font-semibold">{franja.titulo}</p>
           {franja.pendientes.length > 0 && (
             <p>
+              Marcados:{" "}
               {franja.pendientes
                 .map((p) => `${nombreDelMolino(p.molino)}, ${fechaLegible(p.fecha)}`)
                 .join(" · ")}
@@ -271,6 +284,7 @@ export default function AlimentacionClient({
           hoy={hoy}
           onCerrar={() => setAbierto(null)}
           onGuardado={alGuardar}
+          onGuardadoAMedias={alGuardarAMedias}
         />
       )}
     </div>

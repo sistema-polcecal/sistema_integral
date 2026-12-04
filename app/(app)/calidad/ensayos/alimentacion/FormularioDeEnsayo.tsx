@@ -9,6 +9,7 @@ import type { EnsayoDeLaBase, EstadoDeLaPlanilla } from "@/lib/calidad/alimentac
 import {
   MOLINOS,
   cuerpoDelEnsayo,
+  desenlaceDelGuardado,
   porcentajeLegible,
   valoresDeUnEnsayo,
   valoresVacios,
@@ -37,6 +38,7 @@ export default function FormularioDeEnsayo({
   hoy,
   onCerrar,
   onGuardado,
+  onGuardadoAMedias,
 }: {
   /** El ensayo que se corrige; sin él es una carga nueva. */
   ensayo?: EnsayoDeLaBase;
@@ -44,6 +46,8 @@ export default function FormularioDeEnsayo({
   onCerrar: () => void;
   /** `planilla` es lo que contestó la ruta sobre la planilla de gerencia. */
   onGuardado: (planilla: EstadoDeLaPlanilla) => void;
+  /** El encabezado se guardó y los retenidos no: el formulario sigue abierto, pero la pantalla de fondo tiene que refrescarse. */
+  onGuardadoAMedias: () => void;
 }) {
   const { valores: v, cambiar, tocado, tirar } = useBorrador(
     claveDelBorrador("alimentacion-ensayo", ensayo ? { tipo: "alimentacion-ensayo", id: ensayo.id } : null),
@@ -71,16 +75,19 @@ export default function FormularioDeEnsayo({
         }
       );
       const cuerpo = await res.json().catch(() => ({}));
-      // Un PATCH que guardó el encabezado pero no los retenidos contesta 400 **con**
-      // `planilla`: el formulario sigue abierto con el error y lo tipeado ahí.
-      if (!res.ok) {
-        setError(cuerpo.error ?? "No se pudo guardar.");
+      const desenlace = desenlaceDelGuardado(res.ok, cuerpo);
+      if (desenlace.tipo !== "guardado") {
+        setError(desenlace.error);
+        // Un PATCH que guardó el encabezado pero no los retenidos contesta 400 **con**
+        // `planilla`: el formulario sigue abierto con el error y lo tipeado ahí, pero la
+        // pantalla de fondo ya no muestra lo que hay en la base.
+        if (desenlace.tipo === "a-medias") onGuardadoAMedias();
         return;
       }
       // Guardó y cierra: `tirar()` y no `asentar()`, porque al reabrirlo se monta de
       // nuevo contra el registro ya actualizado.
       tirar();
-      onGuardado(cuerpo.planilla as EstadoDeLaPlanilla);
+      onGuardado(desenlace.planilla);
     } catch (e) {
       setError(e instanceof Error ? e.message : "No se pudo guardar.");
     } finally {

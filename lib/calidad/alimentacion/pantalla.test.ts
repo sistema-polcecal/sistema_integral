@@ -5,7 +5,9 @@ import type { EnsayoDeLaBase, EstadoDeLaPlanilla } from "./consultas";
 import {
   RENGLONES_DE_LOS_SEIS,
   cuerpoDelEnsayo,
+  desenlaceDelGuardado,
   laFranja,
+  mensajeDeBorrado,
   losSeisPorMolino,
   porcentajeLegible,
   tablaDeUnMolino,
@@ -170,6 +172,36 @@ describe("vistaPrevia", () => {
   });
 });
 
+describe("desenlaceDelGuardado", () => {
+  it("un guardado que salió bien trae lo que dijo la ruta sobre la planilla", () => {
+    expect(desenlaceDelGuardado(true, { planilla: { ok: true } })).toEqual({ tipo: "guardado", planilla: { ok: true } });
+  });
+
+  it("un 400 con `planilla` es un guardado a medias: el formulario se queda, y la pantalla tiene que refrescarse", () => {
+    const r = desenlaceDelGuardado(false, {
+      error: "Se guardaron los datos del ensayo pero no sus retenidos",
+      planilla: { ok: false, reintentable: true, error: "x" },
+    });
+    expect(r).toEqual({ tipo: "a-medias", error: "Se guardaron los datos del ensayo pero no sus retenidos" });
+  });
+
+  it("un 400 sin `planilla` es un rechazo limpio: no se guardó nada y no hay nada que refrescar", () => {
+    expect(desenlaceDelGuardado(false, { error: "Falta la fecha." })).toEqual({ tipo: "rechazado", error: "Falta la fecha." });
+    expect(desenlaceDelGuardado(false, {})).toEqual({ tipo: "rechazado", error: "No se pudo guardar." });
+  });
+});
+
+describe("mensajeDeBorrado", () => {
+  it("dice que no se deshace y que la auditoría NO guarda los doce pesos", () => {
+    const m = mensajeDeBorrado({ ...base[0], molino: "Filler 1", fecha: "2026-11-25" });
+    expect(m).toContain("molino Filler 1");
+    expect(m).toContain("25/11/2026");
+    expect(m).toMatch(/no se puede deshacer/i);
+    expect(m).toMatch(/muestra inicial/);
+    expect(m).toMatch(/no los doce pesos/);
+  });
+});
+
 describe("laFranja: qué se dice de la planilla", () => {
   const pendiente = (id: string, molino: Molino, fecha: string): EnsayoDeLaBase => ({
     ...base[0],
@@ -201,6 +233,35 @@ describe("laFranja: qué se dice de la planilla", () => {
     expect(f?.explicacion).toMatch(/no se arregla|no lo arregla/);
     // Ni promete ni afirma que reintentar la repone.
     expect(f?.explicacion).not.toMatch(/se repone|queda al día|se arregla solo/);
+  });
+
+  it("no afirma una dirección: dice que no coinciden, y que puede faltar uno o sobrar otro", () => {
+    const f = laFranja([pendiente("p1", "Filler 2", "2026-12-01")], null);
+    // La marca la dejan igual una carga (al sistema le sobra) y un borrado (a la
+    // planilla le sobra), y tras recargar no se sabe cuál fue.
+    expect(f?.titulo).toMatch(/no coinciden/);
+    expect(f?.titulo).not.toMatch(/guardados en el sistema que la planilla todavía no muestra/);
+    expect(f?.explicacion).toMatch(/falta/);
+    expect(f?.explicacion).toMatch(/borrado|sigue/);
+    // Y avisa que los ensayos nombrados pueden estar bien.
+    expect(f?.explicacion).toMatch(/pueden estar bien/);
+  });
+
+  it("el freno no dice que lo último que se cargó falta: también puede ser un borrado", () => {
+    const f = laFranja([], {
+      ok: false,
+      reintentable: false,
+      error: "x",
+      fechasQueSobran: [{ molino: "Filler 1", fecha: "2026-11-30" }],
+    });
+    expect(f?.explicacion).not.toMatch(/lo último que se cargó no está/);
+    expect(f?.explicacion).toMatch(/cargó|corrigió|borró/);
+  });
+
+  it("un fallo sin ningún ensayo marcado no dice «Hay 0 ensayos»", () => {
+    const f = laFranja(alDia, { ok: false, reintentable: true, error: "boom" });
+    expect(f?.titulo).not.toMatch(/\b0\b/);
+    expect(f?.detalle).toBe("boom");
   });
 
   it("el freno dice que reintentar no lo arregla", () => {
