@@ -157,67 +157,101 @@ export function filasParaGuardar(
   };
 }
 
-/** Un enlace que una persona hizo a mano (`enlazado_a_mano = true`). */
-export interface EnlaceAMano {
+/** Una fila de `proveedores_odoo` tal como está hoy en la base. */
+export interface EnlaceExistente {
   proveedor_id: string;
   empresa_id: string;
   odoo_partner_id: number;
+  /** `true` si lo enlazó una persona: el cruce no lo toca. */
+  enlazado_a_mano: boolean;
 }
 
-export interface ChoqueConUnEnlaceAMano {
-  proveedorId: string;
+export interface ChoqueConOtro {
+  proveedor: string;
   partnerId: number;
 }
 
 /**
- * Saca de lo que el cruce por CUIT va a escribir lo que una persona ya decidió.
+ * Qué escribiría el cruce, contado en **una sola unidad: el enlace**, o sea un
+ * par (proveedor, empresa). Es la unidad de `proveedores_odoo` y la de las
+ * filas que se guardan, así que previa y guardado pueden sumar:
  *
- * El enlace a mano existe para los proveedores que el CUIT no puede resolver, así
- * que lo que el cruce escribiría encima es, por construcción, peor: sin esto, el
- * botón masivo reemplaza una decisión humana sin dejar rastro, porque el cruce
- * no audita. Dos cosas se sacan, y las dos se cuentan para que se vean:
+ *   propuestos = aEscribir + respetadasAMano + chocaronConOtro
  *
- * - **Respetadas**: la clave `(proveedor, empresa)` ya la tiene una persona.
+ * Esa igualdad es el control. Si alguien vuelve a contar lo propuesto en vez de
+ * lo escrito, la pantalla de la previa deja de coincidir con la del guardado.
+ *
+ * Lo que se saca, y por qué:
+ *
+ * - **Respetadas**: la clave `(proveedor, empresa)` la hizo una persona. El
+ *   enlace a mano existe para lo que el CUIT no resuelve, así que lo que el
+ *   cruce escribiría encima es, por construcción, peor — y el cruce no audita.
  * - **Chocan**: el cruce quiere el partner P para B, pero P ya es de otro
- *   proveedor *a mano* en esa empresa. El único `(empresa, partner)` de la tabla
- *   lo rechazaría con un 23505; se detecta antes para no depender del error, y
- *   para que la vista previa pueda decirlo sin escribir nada.
- *
- * Sólo mira lo hecho a mano: un choque contra un enlace automático lo atrapa la
- * ruta al guardar, que es donde se puede saber con la tabla en la mano.
+ *   proveedor en esa empresa (a mano o no). El único `(empresa, partner)` de la
+ *   tabla lo rechazaría con un 23505; se detecta antes para que la previa pueda
+ *   decirlo. Si el otro dueño se va a mover en esta misma corrida igual se
+ *   cuenta como choque: la unicidad se verifica fila a fila y fallaría igual.
  */
-export function sinLoHechoAMano(
-  filas: FilaDeEnlace[],
-  aMano: EnlaceAMano[],
+export function repartirElCruce(
+  propuestas: FilaDeEnlace[],
+  existentes: EnlaceExistente[],
   /** Para nombrar en el aviso a quien chocó; si falta, va el id. */
   nombreDe?: (proveedorId: string) => string | undefined
-): { filas: FilaDeEnlace[]; respetadasAMano: number; chocaronConOtro: { proveedor: string; partnerId: number }[] } {
-  const clavesAMano = new Set(aMano.map((e) => `${e.proveedor_id}|${e.empresa_id}`));
+): {
+  aEscribir: FilaDeEnlace[];
+  respetadasAMano: number;
+  chocaronConOtro: ChoqueConOtro[];
+} {
+  const clavesAMano = new Set(
+    existentes.filter((e) => e.enlazado_a_mano).map((e) => `${e.proveedor_id}|${e.empresa_id}`)
+  );
   const duenoDelPartner = new Map(
-    aMano.map((e) => [`${e.empresa_id}|${e.odoo_partner_id}`, e.proveedor_id])
+    existentes.map((e) => [`${e.empresa_id}|${e.odoo_partner_id}`, e.proveedor_id])
   );
 
-  const quedan: FilaDeEnlace[] = [];
-  const chocaron: { proveedor: string; partnerId: number }[] = [];
+  const aEscribir: FilaDeEnlace[] = [];
+  const chocaronConOtro: ChoqueConOtro[] = [];
   let respetadasAMano = 0;
 
-  for (const fila of filas) {
+  for (const fila of propuestas) {
     if (clavesAMano.has(`${fila.proveedor_id}|${fila.empresa_id}`)) {
       respetadasAMano++;
       continue;
     }
     const dueno = duenoDelPartner.get(`${fila.empresa_id}|${fila.odoo_partner_id}`);
     if (dueno !== undefined && dueno !== fila.proveedor_id) {
-      chocaron.push({
+      chocaronConOtro.push({
         proveedor: nombreDe?.(fila.proveedor_id) ?? fila.proveedor_id,
         partnerId: fila.odoo_partner_id,
       });
       continue;
     }
-    quedan.push(fila);
+    aEscribir.push(fila);
   }
 
-  return { filas: quedan, respetadasAMano, chocaronConOtro: chocaron };
+  return { aEscribir, respetadasAMano, chocaronConOtro };
+}
+
+/**
+ * Cuenta lo que quedó (o quedaría) escrito, **a partir de las filas** y no de lo
+ * propuesto: un proveedor está «en las dos empresas» sólo si tiene dos enlaces
+ * efectivamente escritos, no porque el cruce se los haya propuesto.
+ */
+export function contarLoEscrito(filas: FilaDeEnlace[]): {
+  enlaces: number;
+  proveedores: number;
+  enLasDosEmpresas: number;
+} {
+  const porProveedor = new Map<string, Set<string>>();
+  for (const f of filas) {
+    if (!porProveedor.has(f.proveedor_id)) porProveedor.set(f.proveedor_id, new Set());
+    porProveedor.get(f.proveedor_id)!.add(f.empresa_id);
+  }
+  return {
+    enlaces: filas.length,
+    proveedores: porProveedor.size,
+    enLasDosEmpresas: [...porProveedor.values()].filter((e) => e.size > 1).length,
+  };
 }
 
 /**

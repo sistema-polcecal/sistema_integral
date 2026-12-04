@@ -548,6 +548,8 @@ type Ensayo = {
   resultado: {
     enlazarian: number;
     deEsos_enLasDosEmpresas: number;
+    propuestos: number;
+    enlacesQueSeEscribirian: number;
     quedarianAfuera: number;
     porMotivo: MotivosDeAfuera;
     cuitRepetidoEnSdG: number;
@@ -560,6 +562,7 @@ type ChoqueConOtro = { proveedor: string; partnerId: number };
 
 type Guardado = {
   guardadas: number;
+  propuestos: number;
   proveedoresEnlazados: number;
   enLasDosEmpresas: number;
   sinEnlazar: number;
@@ -658,8 +661,10 @@ function ModalCruceConOdoo({ onClose }: { onClose: (guardo: boolean) => void }) 
           <div className="space-y-2">
             <p className="font-semibold text-emerald-800">Enlaces guardados.</p>
             <ul className="space-y-1">
-              <li>{guardado.proveedoresEnlazados} proveedores quedaron enlazados ({guardado.guardadas} enlaces en total).</li>
-              <li>{guardado.enLasDosEmpresas} de ellos están en las dos empresas.</li>
+              <li>
+                Se guardaron {guardado.guardadas} enlaces (un enlace es un proveedor con una empresa):
+                {" "}{guardado.proveedoresEnlazados} proveedores, {guardado.enLasDosEmpresas} de ellos con las dos empresas.
+              </li>
               {guardado.compartidoPisado > 0 && (
                 <li>
                   En {guardado.compartidoPisado} casos Odoo tenía un partner compartido y
@@ -673,6 +678,10 @@ function ModalCruceConOdoo({ onClose }: { onClose: (guardo: boolean) => void }) 
                 </li>
               )}
             </ul>
+            <p className="text-xs text-slate-500">
+              Cuentan así: {guardado.propuestos} enlaces propuestos = {guardado.guardadas} guardados
+              + {guardado.respetadasAMano} respetados + {guardado.chocaronConOtro.length} que chocaron.
+            </p>
             <ListaDeChoques choques={guardado.chocaronConOtro} />
             <p className="text-xs text-slate-500">
               {guardado.sinEnlazar} proveedores siguen sin enlace: es lo esperado, muchos
@@ -686,15 +695,14 @@ function ModalCruceConOdoo({ onClose }: { onClose: (guardo: boolean) => void }) 
               {ensayo!.padrones.sdg} proveedores del SdG con {ensayo!.padrones.odoo} de Odoo, por CUIT.
             </p>
             <p>
-              <strong>{r.enlazarian}</strong> proveedores se enlazarían, y {r.deEsos_enLasDosEmpresas}{" "}
+              Se escribirían <strong>{r.enlacesQueSeEscribirian}</strong> enlaces (un enlace es un
+              proveedor con una empresa): {r.enlazarian} proveedores, {r.deEsos_enLasDosEmpresas}{" "}
               de ellos con las dos empresas.
             </p>
-            {r.respetadasAMano > 0 && (
-              <p className="text-xs text-slate-500">
-                De esos, {r.respetadasAMano} {r.respetadasAMano === 1 ? "enlace ya lo hizo" : "enlaces ya los hizo"} una
-                persona a mano y no se tocan.
-              </p>
-            )}
+            <p className="text-xs text-slate-500">
+              {r.propuestos} enlaces propuestos = {r.enlacesQueSeEscribirian} a escribir
+              + {r.respetadasAMano} respetados (los hizo una persona a mano) + {r.chocaronConOtro.length} que chocan.
+            </p>
             <ListaDeChoques choques={r.chocaronConOtro} />
             <div>
               <p><strong>{r.quedarianAfuera}</strong> quedarían sin enlace:</p>
@@ -735,7 +743,7 @@ function ModalCruceConOdoo({ onClose }: { onClose: (guardo: boolean) => void }) 
             </button>
           )}
           {!guardado && r && (
-            <button type="button" onClick={guardar} disabled={trabajando || r.enlazarian === 0}
+            <button type="button" onClick={guardar} disabled={trabajando || r.enlacesQueSeEscribirian === 0}
               className="rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-semibold text-white hover:bg-[var(--primary-dark)] disabled:opacity-50">
               {trabajando ? "Guardando…" : "Guardar los enlaces"}
             </button>

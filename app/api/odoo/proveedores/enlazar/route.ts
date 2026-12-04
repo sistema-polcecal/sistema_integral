@@ -4,8 +4,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { es_admin_check } from "@/lib/core/route-utils";
 import { traerTodo } from "@/lib/core/paginado";
 import { buscarLeer, avisoDeCredencialesFaltantes, hayCredencialesOdoo } from "@/lib/odoo/client";
-import { cruzarProveedores, filasParaGuardar, sinLoHechoAMano } from "@/lib/odoo/proveedores";
-import type { EnlaceAMano, PartnerDeOdoo, ProveedorSdG } from "@/lib/odoo/proveedores";
+import { cruzarProveedores, contarLoEscrito, filasParaGuardar, repartirElCruce } from "@/lib/odoo/proveedores";
+import type { EnlaceExistente, FilaDeEnlace, PartnerDeOdoo, ProveedorSdG } from "@/lib/odoo/proveedores";
 
 /**
  * Guardar los enlaces proveedor del SdG ↔ partner de Odoo.
@@ -48,13 +48,12 @@ export async function POST() {
         "company_id",
       ], { limite: 2000, orden: "name asc" }),
       admin.from("empresas").select("id, nombre, odoo_company_id"),
-      // Lo que una persona enlazó a mano: el cruce no lo pisa. `traerTodo` porque
-      // esta tabla crece con cada enlace y el corte de 1000 no avisa.
-      traerTodo<EnlaceAMano>((desde, hasta) =>
+      // Lo que ya hay: lo hecho a mano no se pisa y cualquier partner ya tomado
+      // es un choque. `traerTodo` porque el corte de 1000 no avisa.
+      traerTodo<EnlaceExistente>((desde, hasta) =>
         admin
           .from("proveedores_odoo")
-          .select("proveedor_id, empresa_id, odoo_partner_id")
-          .eq("enlazado_a_mano", true)
+          .select("proveedor_id, empresa_id, odoo_partner_id, enlazado_a_mano")
           .order("proveedor_id")
           .order("empresa_id")
           .range(desde, hasta)
@@ -88,7 +87,7 @@ export async function POST() {
     // Lo hecho a mano se saca antes de escribir y se cuenta, para que el modal
     // pueda decir «respeté N» en vez de «enlacé todo».
     const nombreDe = new Map(delSdG.map((p) => [p.id, p.nombre]));
-    const { filas, respetadasAMano, chocaronConOtro } = sinLoHechoAMano(
+    const { aEscribir: filas, respetadasAMano, chocaronConOtro } = repartirElCruce(
       propuestas.filas,
       aMano,
       (id) => nombreDe.get(id)
@@ -104,9 +103,9 @@ export async function POST() {
      * juntan para informarlas.
      */
     let guardadas = 0;
-    // Quiénes quedaron escritos de verdad: no es `cruce.enlaces`, que cuenta lo
-    // propuesto y no lo que se respetó o chocó.
-    const escritos = new Set<string>();
+    // Lo escrito de verdad, fila a fila: de acá sale todo lo que se cuenta, no
+    // de `cruce.enlaces`, que es lo propuesto.
+    const escritas: FilaDeEnlace[] = [];
     for (let i = 0; i < filas.length; i += 200) {
       const lote = filas.slice(i, i + 200);
       const { error } = await admin
@@ -115,7 +114,7 @@ export async function POST() {
 
       if (!error) {
         guardadas += lote.length;
-        for (const f of lote) escritos.add(f.proveedor_id);
+        escritas.push(...lote);
         continue;
       }
 
@@ -135,7 +134,7 @@ export async function POST() {
           .upsert(fila, { onConflict: "proveedor_id,empresa_id" });
         if (!errorFila) {
           guardadas++;
-          escritos.add(fila.proveedor_id);
+          escritas.push(fila);
         } else if (errorFila.code === "23505") {
           chocaronConOtro.push({
             proveedor: nombreDe.get(fila.proveedor_id) ?? fila.proveedor_id,
@@ -156,10 +155,14 @@ export async function POST() {
     const porMotivo = { "sin cuit": 0, "cuit invalido": 0, "no esta en odoo": 0 };
     for (const s of cruce.sinEnlazar) porMotivo[s.motivo]++;
 
+    const escrito = contarLoEscrito(escritas);
+
     return NextResponse.json({
       guardadas,
-      proveedoresEnlazados: escritos.size,
-      enLasDosEmpresas: cruce.enlaces.filter((e) => e.partners.length > 1 && escritos.has(e.proveedorId)).length,
+      proveedoresEnlazados: escrito.proveedores,
+      enLasDosEmpresas: escrito.enLasDosEmpresas,
+      // Propuestos = guardadas + respetadasAMano + chocaronConOtro, todo en enlaces.
+      propuestos: propuestas.filas.length,
       sinEnlazar: cruce.sinEnlazar.length,
       porMotivo,
       cuitRepetidoEnSdG: cruce.cuitRepetidoEnSdG.length,

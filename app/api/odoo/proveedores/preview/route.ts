@@ -4,8 +4,8 @@ import { es_admin_check } from "@/lib/core/route-utils";
 import { traerTodo } from "@/lib/core/paginado";
 import { buscarLeer, avisoDeCredencialesFaltantes, hayCredencialesOdoo } from "@/lib/odoo/client";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { cruzarProveedores, filasParaGuardar, sinLoHechoAMano } from "@/lib/odoo/proveedores";
-import type { EnlaceAMano, PartnerDeOdoo, ProveedorSdG } from "@/lib/odoo/proveedores";
+import { cruzarProveedores, contarLoEscrito, filasParaGuardar, repartirElCruce } from "@/lib/odoo/proveedores";
+import type { EnlaceExistente, PartnerDeOdoo, ProveedorSdG } from "@/lib/odoo/proveedores";
 
 /**
  * Qué pasaría si enlazáramos el padrón de proveedores con Odoo.
@@ -66,11 +66,10 @@ export async function GET() {
     const admin = createAdminClient();
     const [{ data: empresas }, aMano] = await Promise.all([
       admin.from("empresas").select("id, odoo_company_id"),
-      traerTodo<EnlaceAMano>((desde, hasta) =>
+      traerTodo<EnlaceExistente>((desde, hasta) =>
         admin
           .from("proveedores_odoo")
-          .select("proveedor_id, empresa_id, odoo_partner_id")
-          .eq("enlazado_a_mano", true)
+          .select("proveedor_id, empresa_id, odoo_partner_id, enlazado_a_mano")
           .order("proveedor_id")
           .order("empresa_id")
           .range(desde, hasta)
@@ -81,22 +80,29 @@ export async function GET() {
       if (e.odoo_company_id !== null) empresaPorOdoo.set(e.odoo_company_id, e.id);
     }
     const nombreDe = new Map(delSdG.map((p) => [p.id, p.nombre]));
-    const { respetadasAMano, chocaronConOtro } = sinLoHechoAMano(
-      filasParaGuardar(cruce, empresaPorOdoo).filas,
+    const propuestas = filasParaGuardar(cruce, empresaPorOdoo).filas;
+    const { aEscribir, respetadasAMano, chocaronConOtro } = repartirElCruce(
+      propuestas,
       aMano,
       (id) => nombreDe.get(id)
     );
 
+    const escribirian = contarLoEscrito(aEscribir);
+
     const porMotivo = { "sin cuit": 0, "cuit invalido": 0, "no esta en odoo": 0 };
     for (const s of cruce.sinEnlazar) porMotivo[s.motivo]++;
-
-    const enDosEmpresas = cruce.enlaces.filter((e) => e.partners.length > 1).length;
 
     return NextResponse.json({
       padrones: { sdg: delSdG.length, odoo: deOdoo.length },
       resultado: {
-        enlazarian: cruce.enlaces.length,
-        deEsos_enLasDosEmpresas: enDosEmpresas,
+        // Unidad: proveedores que quedarían con algún enlace escrito. Los
+        // respetados y los que chocan ya no cuentan acá.
+        enlazarian: escribirian.proveedores,
+        deEsos_enLasDosEmpresas: escribirian.enLasDosEmpresas,
+        // Unidad: enlaces (proveedor x empresa). propuestos = escribirian +
+        // respetadasAMano + chocaronConOtro.length, y el guardado dice lo mismo.
+        propuestos: propuestas.length,
+        enlacesQueSeEscribirian: escribirian.enlaces,
         quedarianAfuera: cruce.sinEnlazar.length,
         porMotivo,
         cuitRepetidoEnSdG: cruce.cuitRepetidoEnSdG.length,
