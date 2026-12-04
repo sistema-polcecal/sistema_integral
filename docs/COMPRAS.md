@@ -989,7 +989,11 @@ y el plan en
 Medido el 03/12/2026, de 333 proveedores hay 130 enlazados (221 filas en
 `proveedores_odoo`, porque un proveedor puede tener un partner por empresa) y
 **203 sueltos**: 63 con un CUIT que sí está en Odoo, 20 con un CUIT que no está y
-120 sin CUIT. Ninguno de los 221 enlaces guardados estaba roto.
+120 sin CUIT. Ninguno de los 221 enlaces guardados estaba roto: lo dio
+`comprobar-enlaces-de-odoo.mts` corrido desde un checkout local, contra el Odoo
+de staging, y para esta tabla sí se puede afirmar porque `res.partner` es dato
+maestro y es el mismo en las dos instancias —con órdenes de compra y facturas
+no valdría, ver más abajo—.
 
 Tres cosas que no se deducen del código:
 
@@ -1045,9 +1049,14 @@ Y tres que salieron de implementarlo y no se pueden reconstruir después:
 ### Lo que sólo se puede comprobar después de desplegar
 
 Nada de esto se vio funcionando, porque está detrás del login y los ids de Odoo
-son los de la instancia conectada. La migración `20261204085232` **va antes del
-código**: sin la columna, el `select` de la lista nombra algo que no existe. La
-corre una persona a mano en el editor SQL.
+son los de la instancia conectada. La migración `20261204085232` **ya está
+aplicada**: se comprobó contra producción por PostgREST el 04/12/2026, con un
+`select` que nombra `enlazado_a_mano` y contesta bien. Lo que contesta si está
+aplicada no es la memoria de nadie sino el catálogo —el archivo es
+idempotente—. Iba antes del código porque sin la columna el `select` de la lista
+nombra algo que no existe; vale para quien la vea en otra base. Ese día había
+**221 filas y las 221 con `false`**: el botón no se apretó nunca, así que el
+mecanismo entero sigue sin ejercitarse con datos reales.
 
 Después, **una persona** enlaza a mano uno de los 120 sin CUIT —eligiendo la
 empresa y confirmando que el CUIT no coincidía— y mira las cuatro

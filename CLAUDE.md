@@ -224,11 +224,9 @@ Antes de escribir una, leer las once trampas del
   del 04/12/2026, **enlazar o desenlazar a mano un proveedor con su partner de
   Odoo** (`compras/proveedores/[id]/odoo`), con `corregir` y el par partner
   anterior → nuevo, porque decide a qué proveedor de Odoo le llega la orden de
-  compra: es lo único de lo que se escribe acá que ganaría algo que el
-  docstring de la ruta no dice, y es que **`enlazado_a_mano = true` es lo que
-  impide que el cruce masivo pise la decisión de una persona**, y que el
-  `DELETE` borra el enlace sea quien sea que lo haya hecho, también uno que
-  vino del cruce. Y del 16/11/2026, **corregir o borrar un período de vacaciones**
+  compra. **`enlazado_a_mano = true` es lo que impide que el cruce masivo pise
+  la decisión de una persona**, y el `DELETE` borra el enlace venga de donde
+  venga, también uno que salió del cruce. Y del 16/11/2026, **corregir o borrar un período de vacaciones**
   (`rrhh/vacaciones/[id]`), que es la primera que **no llama a `auditar()` en su
   archivo**: lo hace a través de
   [lib/rrhh/auditoriaDelPeriodo.ts](lib/rrhh/auditoriaDelPeriodo.ts), el segundo
