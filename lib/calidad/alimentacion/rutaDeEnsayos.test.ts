@@ -346,19 +346,47 @@ describe("corregir un ensayo", () => {
     expect((await res.json()).error).toContain("08/07/2026");
   });
 
-  it("si el encabezado se guardó y los retenidos no, no redibuja —sería publicar un ensayo mezclado— y deja el pendiente", async () => {
+  it("si el encabezado se guardó y los retenidos no, **devuelve el encabezado a como estaba**: la base nunca queda con un ensayo mezclado", async () => {
     cargar(ensayoCargado("e1", "Filler 1", "2026-07-08"), ensayoCargado("e3", "Filler 2", "2026-07-08"));
     reglas.alActualizar = (tabla) =>
       tabla === "calidad_alimentacion_retenidos" ? { message: "canceling statement due to statement timeout" } : null;
+
+    const res = await patch("e1", cuerpoDeEnsayo({ muestra_inicial_g: 999, observaciones: "nuevo", retenidos: retenidosDe(50) }));
+    const cuerpo = await res.json();
+
+    expect(res.status).toBe(400);
+    expect(cuerpo.error).toContain("canceling statement due to statement timeout");
+    expect(cuerpo.error).toMatch(/no se cambió nada/i);
+    // No hay nada que refrescar ni nada pendiente: la base quedó como estaba.
+    expect(cuerpo.planilla).toBeUndefined();
+    expect(cuerpo.inconsistente).toBeUndefined();
+    const e1 = base.estado.tablas.calidad_alimentacion_ensayos[0];
+    expect(e1).toMatchObject({ muestra_inicial_g: 200.41, observaciones: null });
+    expect(e1.sheets_pendiente).not.toBe(true);
+    expect(e1.actualizado_por ?? null).toBeNull();
+    expect(escribirBloque).not.toHaveBeenCalled();
+  });
+
+  it("si ni siquiera se puede devolver el encabezado, lo dice con todas las letras, marca el ensayo y no redibuja", async () => {
+    cargar(ensayoCargado("e1", "Filler 1", "2026-07-08"), ensayoCargado("e3", "Filler 2", "2026-07-08"));
+    reglas.alActualizar = (tabla, fila) => {
+      if (tabla === "calidad_alimentacion_retenidos") return { message: "canceling statement due to statement timeout" };
+      // El primer `update` (muestra 999) entra; el de devolver (muestra 200,41) no.
+      if (tabla === "calidad_alimentacion_ensayos" && fila.muestra_inicial_g === 200.41) return { message: "connection reset" };
+      return null;
+    };
 
     const res = await patch("e1", cuerpoDeEnsayo({ muestra_inicial_g: 999, retenidos: retenidosDe(50) }));
     const cuerpo = await res.json();
 
     expect(res.status).toBe(400);
+    expect(cuerpo.inconsistente).toBe(true);
+    // Qué quedó mal, por qué y qué hacer, con lo que dijo la base sin traducir.
     expect(cuerpo.error).toContain("canceling statement due to statement timeout");
-    expect(cuerpo.planilla.ok).toBe(false);
-    expect(cuerpo.planilla.reintentable).toBe(true);
-    // El encabezado ya cambió en el sistema y la planilla no lo sabe: eso queda marcado.
+    expect(cuerpo.error).toContain("connection reset");
+    expect(cuerpo.error).toMatch(/muestra inicial/i);
+    expect(cuerpo.error).toMatch(/volvé a guardarlo|corregilo de nuevo/i);
+    // El encabezado nuevo quedó con los pesos viejos: se marca, y no se publica.
     expect(base.estado.tablas.calidad_alimentacion_ensayos[0]).toMatchObject({ muestra_inicial_g: 999, sheets_pendiente: true });
     expect(escribirBloque).not.toHaveBeenCalled();
   });

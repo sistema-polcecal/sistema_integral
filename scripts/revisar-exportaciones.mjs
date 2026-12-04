@@ -423,8 +423,9 @@ export const REGISTRO = {
     estrategia: "cola",
     porque:
       "Corregir marca `sheets_pendiente` en el ensayo si la planilla no se deja, y también " +
-      "si el encabezado se guardó y los retenidos no (ahí no redibuja, para no publicar un " +
-      "ensayo mezclado, pero queda marcado). Borrar no tiene fila donde dejar la marca —el " +
+      "si el encabezado se guardó y los retenidos no: ahí **devuelve el encabezado a como " +
+      "estaba** (no puede quedar un ensayo mezclado en la base) y no escribe nada; sólo si ni " +
+      "eso se puede queda marcado, sin redibujar para no publicarlo. Borrar no tiene fila donde dejar la marca —el " +
       "ensayo ya no existe—: marca los que le quedan al molino y, si no queda ninguno o no " +
       "se pudieron leer, **todos**, para que nunca quede la planilla atrasada sin una marca " +
       "que lo diga; si no queda ningún ensayo en el sistema, la respuesta lo dice. Es el " +

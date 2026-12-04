@@ -46,8 +46,8 @@ export default function FormularioDeEnsayo({
   onCerrar: () => void;
   /** `planilla` es lo que contestó la ruta sobre la planilla de gerencia. */
   onGuardado: (planilla: EstadoDeLaPlanilla) => void;
-  /** El encabezado se guardó y los retenidos no: el formulario sigue abierto, pero la pantalla de fondo tiene que refrescarse. */
-  onGuardadoAMedias: () => void;
+  /** El encabezado se guardó, los retenidos no y no se pudo devolver: el formulario sigue abierto, pero la pantalla de fondo tiene que refrescarse. */
+  onGuardadoAMedias: (error: string) => void;
 }) {
   const { valores: v, cambiar, tocado, tirar } = useBorrador(
     claveDelBorrador("alimentacion-ensayo", ensayo ? { tipo: "alimentacion-ensayo", id: ensayo.id } : null),
@@ -81,7 +81,7 @@ export default function FormularioDeEnsayo({
         // Un PATCH que guardó el encabezado pero no los retenidos contesta 400 **con**
         // `planilla`: el formulario sigue abierto con el error y lo tipeado ahí, pero la
         // pantalla de fondo ya no muestra lo que hay en la base.
-        if (desenlace.tipo === "a-medias") onGuardadoAMedias();
+        if (desenlace.tipo === "a-medias") onGuardadoAMedias(desenlace.error);
         return;
       }
       // Guardó y cierra: `tirar()` y no `asentar()`, porque al reabrirlo se monta de

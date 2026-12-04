@@ -29,8 +29,12 @@ import type { Molino } from "@/lib/calidad/alimentacion/tipos";
  * el reintento se va a negar nombrándola; hay que sacar esa columna a mano. Es el
  * costo de que el único que confirme sea quien acaba de pedir el borrado.
  *
- * Y si el encabezado de un PATCH se guardó pero sus retenidos no, tampoco se
- * redibuja —publicaría un ensayo mezclado— pero sí queda marcado.
+ * Y si el encabezado de un PATCH se guardó pero sus retenidos no, **se devuelve el
+ * encabezado a como estaba** (leído antes de tocarlo): la base no puede quedar con un
+ * ensayo mezclado, porque los porcentajes son gramos sobre la muestra inicial y salen
+ * falsos donde se lean, no sólo en la planilla. Si ni eso se puede, la respuesta es 400
+ * con `inconsistente: true` y un texto que dice qué quedó mal y qué hacer; queda marcado y
+ * no se redibuja, porque redibujar lo publicaría.
  */
 
 type Contexto = { params: Promise<{ id: string }> };
@@ -53,7 +57,7 @@ export async function PATCH(request: Request, { params }: Contexto) {
   // de antes, y esa fecha es la que se va.
   const { data: antes } = await supabase
     .from("calidad_alimentacion_ensayos")
-    .select("molino, fecha")
+    .select("molino, fecha, muestra_inicial_g, observaciones, actualizado_por, actualizado_en")
     .eq("id", id)
     .maybeSingle();
   if (!antes) return NextResponse.json({ error: "Ese ensayo no existe" }, { status: 404 });
@@ -90,16 +94,50 @@ export async function PATCH(request: Request, { params }: Contexto) {
     );
 
   if (errorRetenidos) {
-    // El encabezado ya cambió en el sistema —la fecha, la muestra inicial— y la
-    // planilla todavía no lo sabe. **No se redibuja**: con los retenidos viejos y
-    // el encabezado nuevo se publicaría un ensayo mezclado en la planilla que mira
-    // gerencia. Pero tampoco se calla: queda `sheets_pendiente` en este ensayo,
-    // que es lo único que dice que la planilla y el sistema discrepan.
+    // El encabezado ya cambió y los retenidos no: un ensayo **mezclado**. Los
+    // porcentajes son gramos sobre la muestra inicial, así que una muestra nueva con
+    // los doce pesos viejos da números falsos donde se lea —la pantalla tanto como la
+    // planilla—, y no sólo si llega a la planilla.
+    //
+    // PostgREST no da transacciones de dos llamadas, así que **se devuelve el
+    // encabezado a como estaba** (compensación). Quedó leído arriba, antes de tocarlo.
+    const { error: alDevolver } = await supabase
+      .from("calidad_alimentacion_ensayos")
+      .update({
+        molino: antes.molino,
+        fecha: antes.fecha,
+        muestra_inicial_g: antes.muestra_inicial_g,
+        observaciones: antes.observaciones,
+        actualizado_por: antes.actualizado_por,
+        actualizado_en: antes.actualizado_en,
+      })
+      .eq("id", id);
+
+    if (!alDevolver) {
+      // Todo o nada, que es lo que la persona espera. No hay planilla que anotar ni
+      // nada que refrescar: la base quedó como estaba.
+      return NextResponse.json(
+        {
+          error:
+            `No se cambió nada: no se pudieron guardar los retenidos (${errorRetenidos.message}). ` +
+            `El ensayo sigue como estaba; probá de nuevo.`,
+        },
+        { status: 400 }
+      );
+    }
+
+    // **Ni siquiera se pudo devolver.** Ahora el ensayo es mezclado de verdad: encabezado
+    // nuevo con los pesos viejos. No se redibuja —se publicaría—, se marca, y se le dice a la
+    // persona qué quedó mal y qué hacer, con lo que contestó la base sin traducir. Volver a
+    // guardar el ensayo con sus pesos escribe el par entero y redibuja.
     const error =
-      `Se guardaron los datos del ensayo pero no sus retenidos: ${errorRetenidos.message}. ` +
-      `Volvé a cargar la granulometría.`;
+      `El ensayo quedó inconsistente. Se cambiaron la fecha, la muestra inicial y las observaciones, ` +
+      `pero no los doce pesos (${errorRetenidos.message}), y no se pudo devolver lo anterior ` +
+      `(${alDevolver.message}). Hasta que se corrija, los porcentajes de este ensayo —calculados sobre la ` +
+      `muestra inicial— son falsos. Corregilo de nuevo desde «Corregir» y volvé a guardarlo con sus pesos; ` +
+      `no uses «Probar de nuevo», que publicaría este ensayo tal como está.`;
     const planilla = await anotarLaPlanilla(supabase, { ok: false, error }, [id]);
-    return NextResponse.json({ error, planilla }, { status: 400 });
+    return NextResponse.json({ error, planilla, inconsistente: true }, { status: 400 });
   }
 
   const cambioDeClave = antes.molino !== validado.ensayo.molino || antes.fecha !== validado.ensayo.fecha;
