@@ -104,6 +104,35 @@ export function loQueVieronLasTresFases(
   return { sinBuzon: unir("sinBuzon"), conBuzon: unir("conBuzon") };
 }
 
+/**
+ * Las casillas sin buzón, por usuario, para la pantalla del padrón.
+ *
+ * **`comprobado: false` no es lo mismo que cero**, y ésa es toda la función.
+ * Entre el push y la migración `20261204090526` —que la corre una persona— la
+ * tabla no existe, la lectura falla y `/administracion/usuarios` tiene que
+ * seguir andando **diciendo que no pudo comprobarlo**. Devolver un `{}` mudo
+ * ahí sería afirmar que no hay ninguna, que es justo la clase de silencio que
+ * este trabajo entero viene a sacar.
+ *
+ * Es una consulta aparte y **no un embed**: `usuarios` ya tiene más de un
+ * camino a varias tablas, y un embed ambiguo contesta 300 PGRST201 que ningún
+ * test local ve —lo resuelve PostgREST del otro lado del cable—.
+ */
+export async function leerLasCasillasSinBuzon(
+  supabase: SupabaseClient
+): Promise<{ porUsuario: Record<string, string>; comprobado: boolean }> {
+  const { data, error } = await supabase
+    .from("agenda_casillas_sin_buzon")
+    .select("usuario_id, casilla");
+  if (error || !data) return { porUsuario: {}, comprobado: false };
+
+  const porUsuario: Record<string, string> = {};
+  for (const f of data as { usuario_id: string; casilla: string }[]) {
+    porUsuario[f.usuario_id] = f.casilla;
+  }
+  return { porUsuario, comprobado: true };
+}
+
 /** Los ids que entran en un `.in()` de PostgREST sin que la URL explote. */
 const POR_LOTE = 200;
 

@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { es_admin_check } from "@/lib/core/route-utils";
 import { generarLinkAcceso, intentarEnviarCorreo, urlBase } from "@/lib/core/auth-links";
 import { cuerpoJson } from "@/lib/core/cuerpo";
+import { leerLasCasillasSinBuzon } from "@/lib/agenda/casillasSinBuzon";
 import {
   comprobarElBuzon,
   elCartelDeLaCasillaQueNoExiste,
@@ -21,7 +22,18 @@ export async function GET() {
     .select("id, email, nombre, apellido, rol, activo, puede_usar_asistente, usuario_modulos(id, modulo, nivel)")
     .order("email");
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json(usuarios);
+
+  // Consulta aparte y no un embed: `usuarios` ya tiene más de un camino a
+  // varias tablas y un embed ambiguo contesta 300 PGRST201, que no lo ve ni
+  // `tsc` ni ningún test de acá. Y si la tabla todavía no existe —la
+  // migración la corre una persona— la pantalla sigue andando: lo dice
+  // `sinBuzonComprobado`, que no es lo mismo que «no hay ninguna».
+  const casillas = await leerLasCasillasSinBuzon(admin);
+  return NextResponse.json({
+    usuarios,
+    sinBuzon: casillas.porUsuario,
+    sinBuzonComprobado: casillas.comprobado,
+  });
 }
 
 /**

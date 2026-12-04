@@ -1,6 +1,11 @@
 import { describe, it, expect } from "vitest";
 
-import { laTablaQueQueda, reconciliarCasillasSinBuzon, loQueVieronLasTresFases } from "./casillasSinBuzon";
+import {
+  laTablaQueQueda,
+  reconciliarCasillasSinBuzon,
+  loQueVieronLasTresFases,
+  leerLasCasillasSinBuzon,
+} from "./casillasSinBuzon";
 import { baseEnMemoria } from "./baseEnMemoria.testhelper";
 
 const MALA = "prueba.compras@polcecal.com";
@@ -189,5 +194,36 @@ describe("loQueVieronLasTresFases", () => {
     const r = loQueVieronLasTresFases({ sinBuzon: [], conBuzon: ["sano0@polcecal.com"] }, vacia, vacia);
     expect(r.conBuzon).toEqual(["sano0@polcecal.com"]);
     expect(r.sinBuzon).toEqual([]);
+  });
+});
+
+/**
+ * La lectura para la pantalla. Lo que importa es la ventana entre el push y
+ * la migracion: la tabla todavia no existe y `/administracion/usuarios` tiene
+ * que seguir andando y DECIR que no pudo comprobarlo, no callar ni romperse.
+ */
+describe("leerLasCasillasSinBuzon", () => {
+  const clienteQue = (r: { data: unknown; error: unknown }) =>
+    ({ from: () => ({ select: () => Promise.resolve(r) }) }) as never;
+
+  it("si la tabla todavia no existe, dice que no se pudo comprobar", async () => {
+    const r = await leerLasCasillasSinBuzon(
+      clienteQue({ data: null, error: { message: 'relation "public.agenda_casillas_sin_buzon" does not exist' } })
+    );
+    expect(r.comprobado).toBe(false);
+    expect(r.porUsuario).toEqual({});
+  });
+
+  it("una tabla vacia SI esta comprobada: cero no es lo mismo que no saber", async () => {
+    const r = await leerLasCasillasSinBuzon(clienteQue({ data: [], error: null }));
+    expect(r.comprobado).toBe(true);
+    expect(r.porUsuario).toEqual({});
+  });
+
+  it("devuelve la casilla por usuario", async () => {
+    const r = await leerLasCasillasSinBuzon(
+      clienteQue({ data: [{ usuario_id: "umalo", casilla: MALA }], error: null })
+    );
+    expect(r).toEqual({ comprobado: true, porUsuario: { umalo: MALA } });
   });
 });
