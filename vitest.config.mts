@@ -35,7 +35,21 @@ export default defineConfig({
      *
      * Se agrega a los `exclude` que vitest ya trae —node_modules, dist— en vez
      * de reemplazarlos, que es lo que pasa si uno escribe la lista a mano.
+     *
+     * `.superpowers/` es lo mismo por otra puerta, y mordió el 04/12/2026.
+     * Ahí viven los artefactos de un plan en ejecución —el registro, los
+     * briefs, los diffs— y también lo que un revisor escribe para medir. Uno
+     * dejó `escribir.old.ts` y un `escribir.test.ts` al lado: una copia
+     * **deliberadamente rota** del código, con el ordenamiento viejo, que
+     * existía justamente para comprobar que el test nuevo falla contra ella.
+     * Sin esta línea vitest la levanta como propia y `npm test` queda en rojo
+     * por un archivo que **tiene** que estar roto.
+     *
+     * Lo caro no es el rojo sino lo contrario: mientras el plan corre, cada
+     * `npm test` mezcla los tests del repo con los que un agente dejó tirados,
+     * así que el número deja de significar algo y un verde puede ser de otra
+     * cosa. Es el mismo argumento del párrafo de arriba y la misma defensa.
      */
-    exclude: [...configDefaults.exclude, ".claude/**"],
+    exclude: [...configDefaults.exclude, ".claude/**", ".superpowers/**"],
   },
 });
