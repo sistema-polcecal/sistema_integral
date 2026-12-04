@@ -54,6 +54,10 @@ export function EnlazarConOdoo({
     proveedor, eleccion, empresas, enlaces.map((e) => e.empresaId)
   );
   const declara = declaraEmpresa(proveedor);
+  // «A medio cargar» es lo que costó algo hacer: la empresa elegida, una
+  // búsqueda que ya fue a Odoo, un candidato marcado o el texto cambiado. El
+  // texto de partida no cuenta. Mientras envía no pregunta: salir no corta el POST.
+  const tocado = eleccion !== "" || busqueda !== null || elegido !== null || q !== (proveedor.cuit ?? proveedor.nombre);
 
   async function buscar() {
     if (!consultaValida(q) || buscando) return;
@@ -141,7 +145,7 @@ export function EnlazarConOdoo({
   const juicioDelElegido = juicios.find((x) => x.c.id === elegido)?.j ?? null;
 
   return (
-    <Modal titulo={`Enlazar con Odoo: ${proveedor.nombre}`} alSalir={salir} ancho="ancho">
+    <Modal titulo={`Enlazar con Odoo: ${proveedor.nombre}`} alSalir={salir} tocado={tocado && !enviando} ancho="ancho">
       <div className="space-y-4 text-sm text-slate-700">
         <p>
           CUIT en el SdG:{" "}
