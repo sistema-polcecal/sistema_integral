@@ -43,10 +43,14 @@
  *   esos ids. No usa una hora a propósito: `cargado_en` lo escribe el `now()` de
  *   la base y un reloj de esta máquina adelantado haría que un `cargado_en >=
  *   '<hora local>'` no borre nada y no avise. Un id no depende de ningún reloj.
- *   El `on delete cascade` se lleva los retenidos. Mientras nadie cargue desde
- *   la pantalla, `delete from public.calidad_alimentacion_ensayos;` también
- *   alcanza (las dos tablas estaban vacías antes de importar).
- *   Al arrancar a escribir el script imprime la base a la que apunta.
+ *   El `on delete cascade` se lleva los retenidos. Si un alta falla sin respuesta
+ *   (timeout) la fila pudo haberse creado sin que su id llegue: entonces el
+ *   script lo dice en vez de afirmar que no hay nada, y la próxima corrida la
+ *   nombra por el control de ensayos a medio cargar.
+ *   Si el proceso muere, no imprime nada: por eso, antes de escribir, imprime junto
+ *   a la base a la que apunta el respaldo
+ *   `delete from public.calidad_alimentacion_ensayos where cargado_por is null;`
+ *   (el script nunca llena `cargado_por`; la pantalla siempre lo llena).
  *
  * UN ENSAYO A MEDIO CARGAR NO SE ESCONDE
  *   Antes de escribir se leen también los retenidos: un ensayo de la base que no
@@ -93,7 +97,17 @@ for (const linea of readFileSync(rutaEnv, "utf8").split(/\r?\n/)) {
 
 const { leerValores } = await import("../lib/core/sheets.ts");
 const { leerElLayout, leerLosSeisDeLaPlanilla } = await import("../lib/calidad/alimentacion/planilla/leer.ts");
-const { prepararLaImportacion, compararLosSeis, compararRetenidos, compararPromediosPorTamiz, ensayosIncompletos, TOLERANCIA_DE_LOS_SEIS } = await import(
+const {
+  prepararLaImportacion,
+  compararLosSeis,
+  compararRetenidos,
+  compararPromediosPorTamiz,
+  ensayosIncompletos,
+  ensayosQueLaPlanillaAporta,
+  lineasParaDeshacer,
+  RETENIDOS_POR_ENSAYO,
+  TOLERANCIA_DE_LOS_SEIS,
+} = await import(
   "../lib/calidad/alimentacion/importacion.ts"
 );
 const { traerTodo } = await import("../lib/core/paginado.ts");
@@ -181,6 +195,22 @@ if (!comparacion.coincide) {
 }
 console.log("Los seis coinciden.");
 
+// El plan contra la cuenta de las columnas de fecha de la planilla: si el plan perdió un ensayo sin decirlo,
+// todo lo que sigue compararía lo que quedó contra sí mismo y se leería como éxito.
+const ensayosEsperados = ensayosQueLaPlanillaAporta(layout.bloques, plan);
+const retenidosEsperados = ensayosEsperados * RETENIDOS_POR_ENSAYO;
+console.log(
+  `\nEnsayos que el plan va a importar: ${plan.aInsertar.length} · los que salen de contar las columnas de fecha de la planilla menos lo omitido: ${ensayosEsperados} (${retenidosEsperados} retenidos)`
+);
+if (plan.aInsertar.length !== ensayosEsperados) {
+  console.error(
+    `\nEL PLAN NO TIENE LOS ENSAYOS QUE DEBERÍA: tiene ${plan.aInsertar.length} y la planilla aporta ${ensayosEsperados}. ` +
+      "Se perdió o sobra un ensayo sin figurar en «Lo que se deja afuera». NO SIGAS; no se escribe nada."
+  );
+  cierre();
+  process.exit(1);
+}
+
 // La misma pestaña sin formato: los números tal como los guarda la planilla, sin el redondeo de lo que se ve.
 const grillaCruda = await leerValores(ID, HOJA, { sinFormato: true });
 const layoutCrudo = leerElLayout(grillaCruda);
@@ -223,6 +253,17 @@ const urlDeLaBase = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const db = createClient(urlDeLaBase, process.env.SUPABASE_SERVICE_ROLE_KEY!);
 const hostDeLaBase = new URL(urlDeLaBase).host;
 console.log(`\nBase: ${hostDeLaBase}`);
+// Antes de cualquier escritura, para que esté en pantalla aunque la corrida muera (Ctrl+C, tapa cerrada, conexión caída):
+// los ids que se anotan viven sólo en memoria y un proceso muerto no imprime nada.
+console.log(
+  `\n== SI ESTA CORRIDA SE CORTA A MEDIAS (${escribir ? "va a escribir en" : "si la corrieras con --escribir, escribiría en"} ${hostDeLaBase}) ==\n` +
+    "Los ids de lo creado sólo existen en memoria: si el proceso muere, no se imprime ningún delete por id. Para dejar las dos tablas como estaban:\n" +
+    "  delete from public.calidad_alimentacion_ensayos where cargado_por is null;\n" +
+    "(el cascade se lleva los retenidos). Es seguro porque este script nunca llena `cargado_por` y la pantalla siempre lo llena con quien carga:\n" +
+    "borra lo que importó el script y no lo cargado desde la pantalla. Una salvedad: un ensayo importado y luego corregido desde la pantalla sigue\n" +
+    "con `cargado_por` en null y también se borraría. Si nadie cargó nada desde la pantalla, `delete from public.calidad_alimentacion_ensayos;` alcanza igual.\n" +
+    "Antes de borrar, contar: select count(*) from public.calidad_alimentacion_ensayos where cargado_por is null;"
+);
 
 let yaEstan = new Set<string>();
 try {
@@ -272,20 +313,17 @@ if (!escribir) {
 console.log(`\nEscribiendo en ${hostDeLaBase}.`);
 // Se deshace por id y no por hora: ver «CÓMO SE DESHACE» arriba.
 const creados: string[] = [];
+// El alta que se mandó y todavía no volvió con respuesta: si el upsert falla por un timeout, el servidor pudo
+// haber confirmado la fila y su id no llega nunca a `creados`. Se limpia sólo cuando hay respuesta.
+let dudoso: { molino: "Filler 1" | "Filler 2"; fecha: string; motivo: string } | null = null;
 function deshacer() {
-  if (creados.length === 0) {
-    console.log("\nEsta corrida no dejó ningún ensayo creado: no hay nada que deshacer.");
-    return;
-  }
-  console.log("\nPara deshacer todo lo que cargó esta corrida (el cascade se lleva los retenidos):");
-  console.log(
-    `  delete from public.calidad_alimentacion_ensayos where id in (${creados.map((i) => `'${i}'`).join(", ")});`
-  );
+  for (const l of lineasParaDeshacer(creados, dudoso)) console.log(l);
 }
 let insertados = 0;
 let salteados = 0;
 
 for (const e of nuevos) {
+  dudoso = { molino: e.molino, fecha: e.fecha, motivo: "sin respuesta del servidor" };
   const { data, error } = await db
     .from("calidad_alimentacion_ensayos")
     .upsert(
@@ -294,10 +332,13 @@ for (const e of nuevos) {
     )
     .select("id");
   if (error) {
+    // Un error no prueba que la fila no se creó: un timeout puede llegar después de que el servidor confirmó.
+    dudoso = { molino: e.molino, fecha: e.fecha, motivo: error.message };
     console.error(`${e.molino} ${e.fecha}: no se pudo crear el ensayo: ${error.message}. Me detengo.`);
     deshacer();
     process.exit(1);
   }
+  dudoso = null;
   if (!data || data.length === 0) {
     salteados++; // lo creó otro entre la lectura y ahora: se respeta
     continue;
@@ -331,7 +372,8 @@ const ens = await traerTodo((desde, hasta) =>
 );
 const filasRet = await traerTodo((desde, hasta) =>
   db.from("calidad_alimentacion_retenidos").select("ensayo_id, abertura_mm, retenido_g").order("ensayo_id").order("abertura_mm").range(desde, hasta)
-);const delaBase = ens.map((e) => ({
+);
+const delaBase = ens.map((e) => ({
   id: e.id as string,
   molino: e.molino as "Filler 1" | "Filler 2",
   fecha: e.fecha as string,
@@ -365,4 +407,13 @@ if (exacto.difieren.length > 0) {
   process.exit(1);
 }
 console.log("Ninguno difiere.");
+if (exacto.comparados !== retenidosEsperados) {
+  console.error(
+    `\nSE COMPARARON ${exacto.comparados} VALORES Y DEBÍAN SER ${retenidosEsperados} (${ensayosEsperados} ensayos × ${RETENIDOS_POR_ENSAYO}): ` +
+      '"ninguno difiere" NO vale como éxito, porque faltó comparar parte de lo que se tenía que importar. Revisalo; para deshacer, usá el delete impreso arriba.'
+  );
+  cierre();
+  process.exit(1);
+}
+console.log(`Se compararon los ${retenidosEsperados} valores esperados (${ensayosEsperados} ensayos × ${RETENIDOS_POR_ENSAYO}).`);
 cierre();

@@ -185,6 +185,57 @@ export function ensayosIncompletos(
     .filter((e) => e.tiene !== RETENIDOS_POR_ENSAYO);
 }
 
+/**
+ * Cuántos ensayos tendría que traer la planilla, contados desde sus columnas de
+ * fecha y no desde `aInsertar`: es la cuenta independiente contra la que se
+ * controla el plan. Una columna de fecha es un ensayo salvo que figure en
+ * `omitidos` (un bloque entero pierde todas las suyas; una fecha repetida, las
+ * `veces` que aparece). Si el plan perdió un ensayo sin decirlo, esta cuenta y
+ * `aInsertar.length` dejan de coincidir.
+ */
+export function ensayosQueLaPlanillaAporta(bloques: Pick<BloqueLeido, "molino" | "fechas">[], plan: Preparado): number {
+  let columnas = 0;
+  for (const b of bloques) columnas += b.fechas.length;
+  const repetidas = new Map(plan.repetidas.map((r) => [`${r.molino}|${r.fecha}`, r.veces]));
+  let perdidas = 0;
+  for (const o of plan.omitidos) {
+    if (o.fecha === null) perdidas += bloques.find((b) => b.molino === o.molino)?.fechas.length ?? 0;
+    else perdidas += repetidas.get(`${o.molino}|${o.fecha}`) ?? 1;
+  }
+  return columnas - perdidas;
+}
+
+/**
+ * Lo que `deshacer()` del script imprime. `dudoso` es el alta que se mandó y de
+ * la que no volvió respuesta: si el servidor ya había confirmado cuando se cortó
+ * la conexión, el ensayo existe y su id nunca llegó acá. Por eso «no tengo ids»
+ * y «no se escribió nada» son dos frases distintas, y sólo la primera es siempre cierta.
+ */
+export function lineasParaDeshacer(
+  creados: string[],
+  dudoso: { molino: Molino; fecha: string; motivo: string } | null
+): string[] {
+  const lineas: string[] = [];
+  if (creados.length > 0) {
+    lineas.push("\nPara deshacer todo lo que cargó esta corrida (el cascade se lleva los retenidos):");
+    lineas.push(`  delete from public.calidad_alimentacion_ensayos where id in (${creados.map((i) => `'${i}'`).join(", ")});`);
+  }
+  if (dudoso) {
+    lineas.push(
+      `\nOJO: el alta de ${dudoso.molino} ${dudoso.fecha} no devolvió respuesta (${dudoso.motivo}). ` +
+        "Puede haber quedado creada en la base aunque no tenga su id para listarla, y sin sus retenidos."
+    );
+    lineas.push("Cómo encontrarla: volver a correr el script (en seco alcanza): el control de ensayos a medio cargar la nombra con su delete.");
+    lineas.push(
+      `  O mirarla ya: select id, cargado_en from public.calidad_alimentacion_ensayos where molino = '${dudoso.molino}' and fecha = '${dudoso.fecha}';`
+    );
+  }
+  if (creados.length === 0 && !dudoso) {
+    lineas.push("\nNinguna alta de esta corrida terminó creando un ensayo (todas devolvieron respuesta): no hay ids que listar ni nada que deshacer.");
+  }
+  return lineas;
+}
+
 export interface FilaDePromedio {
   molino: Molino;
   rotulo: string;
