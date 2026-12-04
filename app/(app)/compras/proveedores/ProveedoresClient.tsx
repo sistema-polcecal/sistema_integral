@@ -555,6 +555,13 @@ function ModalCruceConOdoo({ onClose }: { onClose: (guardo: boolean) => void }) 
   const [guardado, setGuardado] = useState<Guardado | null>(null);
   const [trabajando, setTrabajando] = useState(false);
   const [error, setError] = useState("");
+  /*
+   * Si se llegó a mandar el POST. El refresco al cerrar depende de esto y no de
+   * que haya terminado bien: desde que sale, la lista puede estar vieja aunque
+   * falle a mitad (hay lotes ya escritos) o se cierre antes de ver el resultado.
+   * El ensayo no escribe, así que después de buscar solo no hay nada que refrescar.
+   */
+  const [intentoGuardar, setIntentoGuardar] = useState(false);
 
   async function llamar<T>(url: string, metodo: "GET" | "POST"): Promise<T | null> {
     setTrabajando(true);
@@ -563,7 +570,11 @@ function ModalCruceConOdoo({ onClose }: { onClose: (guardo: boolean) => void }) 
       const res = await fetch(url, { method: metodo });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(body.error ?? `Odoo no contestó (${res.status}).`);
+        const parcial =
+          typeof body.guardadasAntesDeFallar === "number" && body.guardadasAntesDeFallar > 0
+            ? ` (antes de fallar ya se habían guardado ${body.guardadasAntesDeFallar} enlaces)`
+            : "";
+        setError((body.error ?? `Odoo no contestó (${res.status}).`) + parcial);
         return null;
       }
       return body as T;
@@ -581,6 +592,7 @@ function ModalCruceConOdoo({ onClose }: { onClose: (guardo: boolean) => void }) 
   }
 
   async function guardar() {
+    setIntentoGuardar(true);
     const r = await llamar<Guardado>("/api/odoo/proveedores/enlazar", "POST");
     if (r) setGuardado(r);
   }
@@ -588,7 +600,7 @@ function ModalCruceConOdoo({ onClose }: { onClose: (guardo: boolean) => void }) 
   const r = ensayo?.resultado;
 
   return (
-    <Modal titulo="Enlazar proveedores con Odoo" alSalir={() => onClose(guardado !== null)} ancho="ancho">
+    <Modal titulo="Enlazar proveedores con Odoo" alSalir={() => { if (!trabajando) onClose(intentoGuardar); }} ancho="ancho">
       <div className="space-y-4 text-sm text-slate-700">
         {guardado ? (
           <div className="space-y-2">
@@ -628,7 +640,7 @@ function ModalCruceConOdoo({ onClose }: { onClose: (guardo: boolean) => void }) 
             </div>
             {r.cuitRepetidoEnSdG > 0 && (
               <p className="text-xs text-slate-500">
-                {r.cuitRepetidoEnSdG} CUIT figuran en más de un proveedor del SdG.
+                {r.cuitRepetidoEnSdG} CUIT figuran en más de un proveedor del SdG: esos proveedores no se enlazan.
               </p>
             )}
           </div>
@@ -646,7 +658,7 @@ function ModalCruceConOdoo({ onClose }: { onClose: (guardo: boolean) => void }) 
         )}
 
         <PieDeModal>
-          <button type="button" onClick={() => onClose(guardado !== null)} disabled={trabajando}
+          <button type="button" onClick={() => onClose(intentoGuardar)} disabled={trabajando}
             className="rounded-lg border border-slate-300 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50">
             {guardado ? "Cerrar" : "Cancelar"}
           </button>
