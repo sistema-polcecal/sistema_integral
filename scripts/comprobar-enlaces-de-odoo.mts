@@ -64,10 +64,30 @@ import { readFileSync } from "node:fs";
  *   ODOO_URL=https://polcecal.odoo.com ODOO_DB=la-base \
  *     npx tsx scripts/comprobar-enlaces-de-odoo.mts
  */
+
+/*
+ * Todo lo que impide mirar sale con **2** y no con el 1 de Node: el 1 quiere
+ * decir ES OTRO —«hay un enlace apuntando a otra base»— y «no pude mirar» es
+ * otra cosa. Vale para la configuración (archivo de entorno, credenciales,
+ * cliente) y, por el `process.on`, para cualquier error que nadie previó: un
+ * rechazo sin dueño no puede terminar leyéndose como un hallazgo.
+ */
+function noSePudoArrancar(motivo: string): never {
+  console.error(`NO SE PUDO COMPROBAR: ${motivo}`);
+  process.exit(2);
+}
+const motivoDe = (e: unknown) => String((e as Error)?.message ?? e);
+process.on("uncaughtException", (e) => noSePudoArrancar(motivoDe(e)));
+process.on("unhandledRejection", (e) => noSePudoArrancar(motivoDe(e)));
+
 const RUTA_ENV = process.env.ENV_PATH ?? ".env.local";
-for (const linea of readFileSync(RUTA_ENV, "utf8").split(/\r?\n/)) {
-  const m = linea.match(/^([A-Z0-9_]+)=(.*)$/);
-  if (m && !process.env[m[1]]) process.env[m[1]] = m[2].trim();
+try {
+  for (const linea of readFileSync(RUTA_ENV, "utf8").split(/\r?\n/)) {
+    const m = linea.match(/^([A-Z0-9_]+)=(.*)$/);
+    if (m && !process.env[m[1]]) process.env[m[1]] = m[2].trim();
+  }
+} catch (e) {
+  noSePudoArrancar(`no se pudo leer el archivo de entorno ${RUTA_ENV} — ${motivoDe(e)}`);
 }
 
 const { createClient } = await import("@supabase/supabase-js");
@@ -78,8 +98,7 @@ const { veredictoDelEnlace } = await import("../lib/compras/veredictoDelEnlace.t
 const { traerTodo } = await import("../lib/core/paginado.ts");
 
 if (!hayCredencialesOdoo()) {
-  console.error(avisoDeCredencialesFaltantes());
-  process.exit(1);
+  noSePudoArrancar(avisoDeCredencialesFaltantes());
 }
 
 const apunta = dondeApuntaOdoo();
@@ -94,6 +113,9 @@ if (apunta.esStaging) {
 }
 console.log();
 
+if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
+  noSePudoArrancar("faltan NEXT_PUBLIC_SUPABASE_URL o SUPABASE_SERVICE_ROLE_KEY");
+}
 const db = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.SUPABASE_SERVICE_ROLE_KEY!,
@@ -334,8 +356,8 @@ for (const caso of CASOS) {
   try {
     enOdoo = await leerPorId(caso.modelo, ids, pedidos);
   } catch (e) {
-    console.log(`${caso.titulo}: no se pudo leer ${caso.modelo} en Odoo — ${(e as Error).message}`);
-    noSePudoLeer.push(`${caso.titulo} (Odoo ${caso.modelo}): ${(e as Error).message}`);
+    console.log(`${caso.titulo}: no se pudo leer ${caso.modelo} en Odoo — ${motivoDe(e)}`);
+    noSePudoLeer.push(`${caso.titulo} (Odoo ${caso.modelo}): ${motivoDe(e)}`);
     continue;
   }
 
@@ -406,7 +428,7 @@ for (const caso of CASOS) {
         .range(desde, hasta)
     );
   } catch (e) {
-    errorDeLectura = (e as Error).message;
+    errorDeLectura = motivoDe(e);
   }
 
   if (errorDeLectura) {
@@ -437,7 +459,7 @@ for (const caso of CASOS) {
       const ids = [...new Set(filas.map((f) => Number(f.odoo_partner_id)))];
       partners = await leerPorId<Fila>("res.partner", ids, ["name", "vat"]);
     } catch (e) {
-      porQueNoSePudo = (e as Error).message;
+      porQueNoSePudo = motivoDe(e);
     }
     if (porQueNoSePudo) {
       console.log(`Enlaces proveedor → partner: no se pudo leer — ${porQueNoSePudo}`);
