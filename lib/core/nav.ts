@@ -353,9 +353,12 @@ export const NAV: NavItem[] = [
         label: "Ensayos",
         href: "/calidad/ensayos",
         modulo: "calidad",
-        // El tercer frente, y el único sin planilla: acá el SdG es el único
-        // lugar. Conviene saberlo antes de tocar una ruta, porque los otros dos
-        // espejan a Sheets y para lados contrarios.
+        // El tercer frente. Las muestras no tienen planilla —ahí el SdG es el
+        // único lugar—, pero «Alimentación F1 y F2» **sí escribe una**: la que
+        // lee gerencia, que el sistema redibuja entera y nunca vuelve a leer
+        // para cargar (manda el sistema, como Producción). Conviene saberlo antes
+        // de tocar una ruta: no es el único frente sin planilla, y los otros dos
+        // espejan a Sheets para lados contrarios.
         //
         // Las muestras primero: es la pantalla que se abre para ver si algo se
         // fue de límite. Los productos y los límites son configuración y se
@@ -365,6 +368,7 @@ export const NAV: NavItem[] = [
         children: [
           { label: "Las muestras", href: "/calidad/ensayos", modulo: "calidad" },
           { label: "Cargar muestra", href: "/calidad/ensayos/nueva", modulo: "calidad" },
+          { label: "Alimentación F1 y F2", href: "/calidad/ensayos/alimentacion", modulo: "calidad" },
           { label: "Indicadores", href: "/calidad/ensayos/indicadores", modulo: "calidad" },
           { label: "Curva granulométrica", href: "/calidad/ensayos/curva", modulo: "calidad" },
           { label: "Reporte del día", href: "/calidad/ensayos/reporte", modulo: "calidad" },

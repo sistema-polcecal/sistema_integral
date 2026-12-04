@@ -1,0 +1,302 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useConfirm } from "@/components/ConfirmProvider";
+import { nombreDelMolino } from "@/lib/produccion/molinos/formato";
+import { fechaLegible, type EnsayoDeLaBase, type EstadoDeLaPlanilla } from "@/lib/calidad/alimentacion/consultas";
+import {
+  MOLINOS,
+  RENGLONES_DE_LOS_SEIS,
+  laFranja,
+  porcentajeLegible,
+  type LosSeis,
+  type TablaDeUnMolino,
+} from "@/lib/calidad/alimentacion/pantalla";
+import type { Molino } from "@/lib/calidad/alimentacion/tipos";
+import FormularioDeEnsayo from "./FormularioDeEnsayo";
+
+type Abierto = { tipo: "nuevo" } | { tipo: "corregir"; ensayo: EnsayoDeLaBase } | null;
+
+function cuantosEnsayos(n: number): string {
+  return n === 1 ? "1 ensayo" : `${n} ensayos`;
+}
+
+/**
+ * La alimentación de los molinos.
+ *
+ * En este orden: la franja sobre la planilla (sólo si hay algo que decir), los
+ * seis números que mira gerencia, y una tabla por molino con cada ensayo en su
+ * columna. Los números van tal cual, con dos decimales en los dos molinos: no se
+ * comparan con nada, así que no hay límites, colores ni alertas.
+ */
+export default function AlimentacionClient({
+  ensayos,
+  losSeis,
+  tablas,
+  puedeEditar,
+  hoy,
+}: {
+  ensayos: EnsayoDeLaBase[];
+  losSeis: Record<Molino, LosSeis>;
+  tablas: Record<Molino, TablaDeUnMolino>;
+  puedeEditar: boolean;
+  hoy: string;
+}) {
+  const router = useRouter();
+  const confirm = useConfirm();
+  const [abierto, setAbierto] = useState<Abierto>(null);
+  /**
+   * Lo que contestó la última operación sobre la planilla **en esta sesión**. Trae
+   * el porqué (Google, o el freno), que la base no guarda; recargar la página lo
+   * pierde y queda sólo la marca `sheets_pendiente`, que sí es durable.
+   */
+  const [ultimo, setUltimo] = useState<EstadoDeLaPlanilla | null>(null);
+  const [reintentando, setReintentando] = useState(false);
+  const [errorDeBorrado, setErrorDeBorrado] = useState<string | null>(null);
+
+  const franja = laFranja(ensayos, ultimo);
+
+  function alGuardar(planilla: EstadoDeLaPlanilla) {
+    setUltimo(planilla);
+    setAbierto(null);
+    router.refresh();
+  }
+
+  async function reintentar() {
+    setReintentando(true);
+    try {
+      const res = await fetch("/api/calidad/alimentacion/planilla", { method: "POST" });
+      const cuerpo = await res.json().catch(() => ({}));
+      if (cuerpo.planilla) setUltimo(cuerpo.planilla as EstadoDeLaPlanilla);
+      else setUltimo({ ok: false, reintentable: true, error: cuerpo.error ?? `Falló el reintento (${res.status}).` });
+      router.refresh();
+    } catch (e) {
+      setUltimo({ ok: false, reintentable: true, error: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setReintentando(false);
+    }
+  }
+
+  async function borrar(e: EnsayoDeLaBase) {
+    const ok = await confirm({
+      title: "¿Borrar el ensayo?",
+      message: `Se borra el ensayo de ${nombreDelMolino(e.molino)} del ${fechaLegible(e.fecha)} con sus doce pesos. No se puede deshacer; queda registrado quién lo borró.`,
+      danger: true,
+    });
+    if (!ok) return;
+    setErrorDeBorrado(null);
+    const res = await fetch(`/api/calidad/alimentacion/ensayos/${e.id}`, { method: "DELETE" });
+    const cuerpo = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setErrorDeBorrado(cuerpo.error ?? `No se pudo borrar (${res.status}).`);
+      return;
+    }
+    setUltimo((cuerpo.planilla as EstadoDeLaPlanilla) ?? null);
+    router.refresh();
+  }
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-4 p-4 md:p-6">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900">Alimentación F1 y F2</h1>
+          <p className="text-sm text-slate-500">
+            La granulometría de la piedra que entra a cada molino, por fecha, con cuánta es piedra, binder y arena.
+          </p>
+        </div>
+        {puedeEditar && (
+          <button type="button" className="btn-primary" onClick={() => setAbierto({ tipo: "nuevo" })}>
+            Cargar ensayo
+          </button>
+        )}
+      </div>
+
+      {franja && (
+        <div
+          role="alert"
+          className="space-y-2 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900"
+        >
+          {franja.tipo === "freno" ? (
+            <>
+              <p className="font-semibold">La planilla no se redibujó.</p>
+              <p>
+                Tiene ensayos que el sistema no tiene
+                {franja.fechasQueSobran.length > 0 && (
+                  <>
+                    :{" "}
+                    {franja.fechasQueSobran
+                      .map((f) => `${nombreDelMolino(f.molino)}, ${fechaLegible(f.fecha)}`)
+                      .join(" · ")}
+                  </>
+                )}
+                . Hay que importarlos al sistema o sacarlos de la planilla; reintentar no lo arregla, y mientras tanto
+                lo último que se cargó no está en la planilla que lee gerencia.
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="font-semibold">
+                {franja.pendientes.length === 1
+                  ? "Hay un ensayo guardado en el sistema que la planilla todavía no muestra."
+                  : `Hay ${franja.pendientes.length} ensayos guardados en el sistema que la planilla todavía no muestra.`}
+              </p>
+              {franja.pendientes.length > 0 && (
+                <p>
+                  {franja.pendientes
+                    .map((p) => `${nombreDelMolino(p.molino)}, ${fechaLegible(p.fecha)}`)
+                    .join(" · ")}
+                  . Gerencia lee la planilla, así que todavía no los ve.
+                </p>
+              )}
+              {franja.detalle && (
+                <p>
+                  Lo que dijo Google: <span className="break-words font-mono text-xs">{franja.detalle}</span>
+                </p>
+              )}
+            </>
+          )}
+          {franja.puedeReintentar && puedeEditar && (
+            <button type="button" className="btn-secondary" disabled={reintentando} onClick={() => void reintentar()}>
+              {reintentando ? "Reintentando…" : "Reintentar"}
+            </button>
+          )}
+        </div>
+      )}
+
+      {errorDeBorrado && (
+        <p role="alert" className="rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+          {errorDeBorrado}
+        </p>
+      )}
+
+      <section className="space-y-2">
+        <h2 className="text-base font-semibold text-slate-900">Los seis números</h2>
+        <div className="overflow-x-auto rounded border border-slate-200 bg-white">
+          <table className="w-full text-sm">
+            <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500">
+              <tr>
+                <th className="px-3 py-2"></th>
+                {MOLINOS.map((m) => (
+                  <th key={m} className="px-3 py-2 text-right">
+                    {nombreDelMolino(m)}
+                    <span className="block font-normal normal-case tracking-normal text-slate-400">
+                      {cuantosEnsayos(losSeis[m].cuantos)}
+                    </span>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {RENGLONES_DE_LOS_SEIS.map((r) => (
+                <tr key={r.balde}>
+                  <td className="px-3 py-2 text-slate-700">{r.rotulo}</td>
+                  {MOLINOS.map((m) => (
+                    <td key={m} className="px-3 py-2 text-right text-base font-semibold tabular-nums text-slate-900">
+                      {losSeis[m].cuantos === 0 ? "—" : `${porcentajeLegible(losSeis[m][r.balde])} %`}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="text-xs text-slate-500">
+          Promedio de los porcentajes de cada fecha. La arena incluye lo que pasó el último tamiz.
+        </p>
+      </section>
+
+      {MOLINOS.map((m) => {
+        const tabla = tablas[m];
+        const delMolino = ensayos.filter((e) => e.molino === m);
+        return (
+          <section key={m} className="space-y-2">
+            <h2 className="text-base font-semibold text-slate-900">{nombreDelMolino(m)}</h2>
+            {tabla.columnas.length === 0 ? (
+              <p className="rounded border border-slate-200 bg-white px-3 py-6 text-center text-sm text-slate-500">
+                Todavía no hay ensayos de {nombreDelMolino(m)}.
+              </p>
+            ) : (
+              <div className="overflow-x-auto rounded border border-slate-200 bg-white">
+                <table className="w-full text-sm">
+                  <thead className="bg-slate-50 text-xs text-slate-500">
+                    <tr>
+                      <th className="px-3 py-2 text-left uppercase tracking-wide">Tamiz (% de la muestra)</th>
+                      {tabla.columnas.map((c, i) => (
+                        <th key={c.id} className="px-3 py-2 text-right align-top font-medium">
+                          <span className="text-slate-800">{fechaLegible(c.fecha)}</span>
+                          <span className="block font-normal text-slate-400">
+                            {c.muestra_inicial_g.toLocaleString("es-AR")} g
+                          </span>
+                          {c.problema && (
+                            <span className="mt-0.5 block max-w-36 whitespace-normal text-left font-normal text-amber-700">
+                              Revisar: {c.problema}
+                            </span>
+                          )}
+                          {puedeEditar && (
+                            <span className="mt-1 flex justify-end gap-1">
+                              <button type="button" className="btn-ghost" onClick={() => setAbierto({ tipo: "corregir", ensayo: delMolino[i] })}>
+                                Corregir
+                              </button>
+                              <button type="button" className="btn-ghost-danger" onClick={() => void borrar(delMolino[i])}>
+                                Borrar
+                              </button>
+                            </span>
+                          )}
+                        </th>
+                      ))}
+                      <th className="border-l border-slate-200 px-3 py-2 text-right">Promedio</th>
+                      <th className="px-3 py-2 text-right">Ponderado</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 tabular-nums">
+                    {tabla.filas.map((f) => (
+                      <tr key={f.rotulo}>
+                        <td className="px-3 py-1.5 text-left text-slate-700">
+                          {f.rotulo} <span className="text-xs text-slate-400">{f.balde}</span>
+                        </td>
+                        {f.porEnsayo.map((p, i) => (
+                          <td key={tabla.columnas[i].id} className="px-3 py-1.5 text-right">
+                            {porcentajeLegible(p)}
+                          </td>
+                        ))}
+                        <td className="border-l border-slate-200 px-3 py-1.5 text-right font-medium">
+                          {porcentajeLegible(f.simple)}
+                        </td>
+                        <td className="px-3 py-1.5 text-right">{porcentajeLegible(f.ponderado)}</td>
+                      </tr>
+                    ))}
+                    <tr className="bg-slate-50">
+                      <td className="px-3 py-1.5 text-left text-slate-700">
+                        Pasante <span className="text-xs text-slate-400">arena</span>
+                      </td>
+                      {tabla.pasante.porEnsayo.map((p, i) => (
+                        <td key={tabla.columnas[i].id} className="px-3 py-1.5 text-right">
+                          {porcentajeLegible(p)}
+                        </td>
+                      ))}
+                      <td className="border-l border-slate-200 px-3 py-1.5 text-right font-medium">
+                        {porcentajeLegible(tabla.pasante.simple)}
+                      </td>
+                      <td className="px-3 py-1.5 text-right">{porcentajeLegible(tabla.pasante.ponderado)}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        );
+      })}
+
+      {abierto && (
+        <FormularioDeEnsayo
+          key={abierto.tipo === "corregir" ? abierto.ensayo.id : "nuevo"}
+          ensayo={abierto.tipo === "corregir" ? abierto.ensayo : undefined}
+          hoy={hoy}
+          onCerrar={() => setAbierto(null)}
+          onGuardado={alGuardar}
+        />
+      )}
+    </div>
+  );
+}
