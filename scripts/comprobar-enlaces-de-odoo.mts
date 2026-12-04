@@ -288,10 +288,18 @@ interface Resultado {
   noExisten: { id: number; decia: string }[];
   sonOtro: { id: number; decia: string; esAhora: string }[];
   /** Enlaces que una persona decidió a propósito y no coinciden por CUIT. */
-  hechasAMano?: { id: number; decia: string; esAhora: string }[];
+  hechasAMano?: { id: number; decia: string; esAhora: string; proveedorId: string; empresaId: string }[];
 }
 
 const resultados: Resultado[] = [];
+
+/*
+ * Lo que no se pudo leer. **No es 0 ni es ES OTRO**: «no encontré nada» y «no
+ * miré» no pueden terminar en el mismo código de salida, porque un control que
+ * no mira y sale bien es peor que uno que falla. Sale con 2, distinto del 1 de
+ * ES OTRO, que quiere decir otra cosa.
+ */
+const noSePudoLeer: string[] = [];
 
 for (const caso of CASOS) {
   const columnas = [
@@ -307,6 +315,7 @@ for (const caso of CASOS) {
 
   if (error) {
     console.log(`${caso.titulo}: no se pudo leer ${caso.tabla} — ${error.message}`);
+    noSePudoLeer.push(`${caso.titulo} (${caso.tabla}): ${error.message}`);
     continue;
   }
 
@@ -392,6 +401,7 @@ for (const caso of CASOS) {
 
   if (errorDeLectura) {
     console.log(`proveedores_odoo: no se pudo leer — ${errorDeLectura}`);
+    noSePudoLeer.push(`Enlaces proveedor → partner (proveedores_odoo): ${errorDeLectura}`);
   } else {
     const filas = enlaces ?? [];
     const idsProv = [...new Set(filas.map((f) => f.proveedor_id as string))];
@@ -438,7 +448,13 @@ for (const caso of CASOS) {
       });
       if (veredicto === "noExiste") r.noExisten.push({ id, decia: nombre });
       else if (veredicto === "coincide") r.coinciden++;
-      else if (veredicto === "hechaAMano") r.hechasAMano!.push({ id, decia, esAhora });
+      else if (veredicto === "hechaAMano") r.hechasAMano!.push({
+          id,
+          decia,
+          esAhora,
+          proveedorId: f.proveedor_id as string,
+          empresaId: f.empresa_id as string,
+        });
       // El cruce sólo enlaza por CUIT, así que una ficha sin CUIT con enlace
       // guardado, y sin marca, es un resto de antes o de otra base: se informa
       // aparte.
@@ -489,11 +505,15 @@ for (const r of resultados) {
 // escrito contra otra base. Se listan completos porque son pocos y cada uno es
 // algo que alguien quiso; si la lista creciera sin explicación, ahí hay algo
 // que mirar.
-const hechasAMano = resultados.flatMap((r) => (r.hechasAMano ?? []).map((x) => ({ ...x, titulo: r.titulo })));
+const hechasAMano = resultados.flatMap((r) => r.hechasAMano ?? []);
 if (hechasAMano.length) {
   console.log(`\nEnlaces hechos a mano (${hechasAMano.length}), que no coinciden por CUIT y no cuentan como error:`);
   for (const x of hechasAMano) {
-    console.log(`     partner ${x.id}: «${x.decia}» → «${x.esAhora}»`);
+    // proveedor y empresa bastan para ir a la fila: el enlace es por empresa y
+    // un proveedor puede tener dos hechas a mano que sólo se distinguen en eso.
+    console.log(
+      `     proveedor ${x.proveedorId} · empresa ${x.empresaId} · partner ${x.id}: «${x.decia}» → «${x.esAhora}»`
+    );
   }
 }
 
@@ -504,4 +524,10 @@ if (hayOtro) {
       "Hay que borrarlos o rehacerlos antes de que alguien los siga."
   );
 }
-process.exit(hayOtro ? 1 : 0);
+if (noSePudoLeer.length) {
+  console.log(`\nNO SE PUDO COMPROBAR ${noSePudoLeer.length} cosa(s); el resultado de arriba está incompleto:`);
+  for (const m of noSePudoLeer) console.log(`     ${m}`);
+  console.log("Que no salga ES OTRO no quiere decir que esté bien: no se miró.");
+}
+// 1 = hay enlaces a otra base; 2 = no se pudo mirar; 0 = se miró todo y está bien.
+process.exit(hayOtro ? 1 : noSePudoLeer.length ? 2 : 0);
