@@ -26,17 +26,15 @@ export interface FechaDeUnMolino {
   fecha: string;
 }
 
-const mismaFecha = (a: FechaDeUnMolino, b: FechaDeUnMolino) => a.molino === b.molino && a.fecha === b.fecha;
-
 /**
  * Redibuja la planilla con los ensayos que tiene el sistema.
  *
  * `sacadas` son las fechas que **esta operación** hizo desaparecer del sistema —el
- * ensayo que se borró, o la fecha vieja de uno que se corrigió—. Sólo si lo único
- * que sobra en la planilla es eso se confirma el encogimiento: es lo que la
- * persona acaba de pedir. Si además hay una fecha que **nadie cargó en el sistema**,
- * se respeta el freno y no se escribe nada: confirmar a ciegas borraría un ensayo
- * que existe sólo en la planilla, que es exactamente lo que el freno cuida.
+ * ensayo que se borró, o la fecha vieja de uno que se corrigió—. Sólo esas se le
+ * dejan borrar al freno (`puedenSacarse`): es lo que la persona acaba de pedir. Si
+ * además hay una fecha que **nadie cargó en el sistema**, el freno se respeta y no
+ * se escribe nada: confirmar a ciegas borraría un ensayo que existe sólo en la
+ * planilla, que es exactamente lo que el freno cuida.
  *
  * Sin `sacadas` —cargar un ensayo, el reintento— **nunca se confirma nada**.
  *
@@ -63,13 +61,8 @@ export async function redibujarConLoQueHay(
     };
   }
 
-  const primero = await redibujarLaPlanilla(ensayos);
-  if (primero.ok || !primero.fechasQueSobran || sacadas.length === 0) {
-    return { resultado: primero, ensayos };
-  }
-
-  const soloLoQueSeSaco = primero.fechasQueSobran.every((f) => sacadas.some((s) => mismaFecha(s, f)));
-  if (!soloLoQueSeSaco) return { resultado: primero, ensayos };
-
-  return { resultado: await redibujarLaPlanilla(ensayos, { confirmarEncogimiento: true }), ensayos };
+  // Una sola lectura de la planilla: lo que se puede sacar viaja adentro del mismo
+  // pedido, así que no hay una segunda pasada donde una fecha tipeada a mano en el
+  // medio se confirme por arrastre.
+  return { resultado: await redibujarLaPlanilla(ensayos, { puedenSacarse: sacadas }), ensayos };
 }

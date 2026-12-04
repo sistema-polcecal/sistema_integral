@@ -346,7 +346,15 @@ export function supabaseDeMentira(opciones: OpcionesDeLaBase = {}): BaseDeMentir
         const choca = this.accion === "upsert" && this.conflicto
           ? filas.find((f) => this.chocan(f, nueva))
           : undefined;
-        if (choca) { aActualizar.push([choca, nueva]); continue; }
+        if (choca) {
+          // Una fila que choca se actualiza, y la base puede negarse a dejarla así.
+          const seNego = opciones.alActualizar?.(
+            this.tabla, { ...choca, ...nueva }, filas.filter((o) => o !== choca)
+          ) ?? null;
+          if (seNego) return { data: null, error: seNego };
+          aActualizar.push([choca, nueva]);
+          continue;
+        }
         const seNego = opciones.alInsertar?.(this.tabla, nueva, [...filas, ...aAgregar]) ?? null;
         if (seNego) return { data: null, error: seNego };
         aAgregar.push({

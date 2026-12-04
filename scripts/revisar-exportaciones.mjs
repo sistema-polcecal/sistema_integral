@@ -418,11 +418,17 @@ export const REGISTRO = {
   "app/api/calidad/alimentacion/ensayos/[id]/route.ts": {
     estrategia: "cola",
     porque:
-      "Corregir marca `sheets_pendiente` en el ensayo si la planilla no se deja. Borrar no " +
-      "tiene fila donde dejar la marca —el ensayo ya no existe—, así que marca los que le " +
-      "quedan al molino; y es el único camino que levanta el freno, **sólo** para la fecha " +
-      "que acaba de sacar (`redibujarConLoQueHay`): una fecha que está únicamente en la " +
-      "planilla se respeta y se nombra. Audita con `borrar` **antes** de borrar.",
+      "Corregir marca `sheets_pendiente` en el ensayo si la planilla no se deja, y también " +
+      "si el encabezado se guardó y los retenidos no (ahí no redibuja, para no publicar un " +
+      "ensayo mezclado, pero queda marcado). Borrar no tiene fila donde dejar la marca —el " +
+      "ensayo ya no existe—: marca los que le quedan al molino y, si no queda ninguno o no " +
+      "se pudieron leer, **todos**, para que nunca quede la planilla atrasada sin una marca " +
+      "que lo diga; si no queda ningún ensayo en el sistema, la respuesta lo dice. Es el " +
+      "único camino que levanta el freno, y **sólo** para la fecha que acaba de sacar " +
+      "(`puedenSacarse`, en una sola lectura de la planilla): una fecha que está únicamente " +
+      "en la planilla se respeta y se nombra. Audita con `borrar` **antes** de borrar. Lo " +
+      "que **no** anota es la negativa del freno por una fecha ajena: ahí no hay un " +
+      "pendiente que reintentar sino una decisión de una persona.",
   },
   "app/api/calidad/alimentacion/planilla/route.ts": {
     estrategia: "cola",
