@@ -132,3 +132,70 @@ export function loQueImpideCancelar(args: {
   // Reusa las reglas de la nota (vacío, tope de largo) en vez de repetirlas.
   return validarNota(justificacion);
 }
+
+/**
+ * El cuerpo que la pantalla le manda al PATCH para cancelar una orden.
+ *
+ * ── POR QUÉ ESTO ES UNA FUNCIÓN Y NO TRES LÍNEAS EN EL MODAL ────────────────
+ *
+ * Porque lo que decide no es un valor sino **qué claves lleva el pedido**, y
+ * eso es lo que estuvo mal. Hasta el 04/12/2026 el modal armaba el cuerpo a
+ * mano y omitía `fecha_cierre` siempre, con el comentario «cancelar nunca la
+ * pone, y la ruta rechaza si viaja». La primera mitad es cierta; la segunda
+ * no: la ruta rechaza la **fecha guardada**, no la clave. Su `elCierre` es el
+ * cierre con el que la orden **queda** —`body.fecha_cierre !== undefined`
+ * manda sobre lo guardado—, así que mandar la clave en `null` es justamente
+ * lo que la destraba.
+ *
+ * El resultado de omitirla era un callejón sin salida: una orden en el estado
+ * **«Parcial»** —abierta **con** fecha de cierre, que es lo que deja
+ * «Registrar el trabajo» con resultado parcial— recibía «Una orden cancelada
+ * no lleva fecha de cierre: esa fecha dice que se hizo» cada vez, sin ningún
+ * camino desde la pantalla. Le pasó a la OT 3296 el 03/12/2026.
+ *
+ * ── LA CLAVE VIAJA SÓLO SI LA PANTALLA VIO UN CIERRE, Y ESO LA PROTEGE ──────
+ *
+ * La orden llega del listado, o sea con los campos que tenía al dibujarlo, y
+ * el error de esa foto vieja cae para el lado seguro en las dos direcciones:
+ *
+ * - **Apareció un cierre después de dibujar** (alguien registró el trabajo en
+ *   el medio): el cuerpo no manda la clave, la ruta mira el guardado y
+ *   rechaza. Correcto: esta pantalla nunca mostró esa fecha, así que no puede
+ *   borrarla sin que nadie la haya visto.
+ * - **El cierre se fue después de dibujar**: el cuerpo manda `null` sobre algo
+ *   que ya es null y no pasa nada.
+ *
+ * ── LO QUE CUESTA, Y SE DICE EN PANTALLA ────────────────────────────────────
+ *
+ * Mandar la clave prende `tocaElCierre` en la ruta, y eso **reescribe la celda
+ * W** —que lleva la justificación del cierre adelantado y las observaciones
+ * juntas— dejándola sólo con la justificación, o vacía. O sea que las
+ * observaciones que hubiera en esa celda se van. El encabezado de
+ * `celdasParaRegistrar` ya lo tenía escrito como costo aceptado con el
+ * argumento de que «hoy no hay ningún llamador así»: éste es el primero.
+ *
+ * **No se rearma, y no es por pereza:** `observaciones` no tiene columna en
+ * `ordenes_trabajo` —vive en `mantenimientos_ejecuciones.observations`— y una
+ * OT puede tener varias ejecuciones. La W lleva lo que mandó el **último
+ * PATCH**, que no es lo mismo que la última ejecución: `RegistrarOTModal`
+ * arranca con las observaciones en blanco y `/mantenimiento/ejecuciones` crea
+ * filas que nunca tocaron la planilla. Reconstruirla desde la base sería
+ * inventar una regla que puede escribir en la celda algo que nunca estuvo
+ * ahí, que es «enlazar al que se le parece» con otro nombre.
+ *
+ * Así que el modal **lo dice antes de que la persona apriete**. Medido el
+ * 04/12/2026, el riesgo real hoy es nulo: hay **una sola** OT en «Parcial» de
+ * 2.677 —la 3176, sin observaciones— y de las 26 órdenes con observaciones
+ * cargadas, **cero** están en ese estado.
+ */
+export function elCuerpoDeLaCancelacion(
+  orden: { id: string; fecha_cierre?: string | null },
+  motivo: string
+): { id: string; estado: string; justificacion: string; fecha_cierre?: null } {
+  const cuerpo = {
+    id: orden.id,
+    estado: ESTADO_CANCELADA,
+    justificacion: motivo.trim(),
+  };
+  return vino(orden.fecha_cierre) ? { ...cuerpo, fecha_cierre: null } : cuerpo;
+}

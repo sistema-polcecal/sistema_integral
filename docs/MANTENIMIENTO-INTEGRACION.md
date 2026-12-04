@@ -4184,19 +4184,36 @@ ciclo**, y el ciclo pasó a decir `crear vuelta 1` para el 05/12. La 3255 quedó
 como está: ésa es el cambio de verdad. Cinco cosas que la receta de arriba no
 decía y que valen para la próxima:
 
-- **Una madre de más puede volver a medio registrar, y entonces la pantalla no
-  la puede cancelar.** La 3296 estaba `EN_PROCESO` **con** `fecha_cierre` —el
-  estado «Parcial»—, porque quien la vio reaparecer le cargó el mismo trabajo
-  que a la 3255: 1 h, los mismos tres operarios y la misma justificación. Y
-  `CancelarOTModal` manda el estado y el motivo **sin** `fecha_cierre` a
-  propósito («cancelar nunca la pone»), mientras la ruta mira el cierre
-  **guardado**: contesta «Una orden cancelada no lleva fecha de cierre». O sea
-  que desde la pantalla esa orden no se cancela, y no hay cartel que diga por
-  dónde salir. La ruta **sí** acepta el pedido que la limpia, porque su
-  `elCierre` es el que la orden *va a* tener —`body.fecha_cierre !== undefined`
-  manda sobre el guardado—: `{estado: CANCELADA, fecha_cierre: null,
-  justificacion: …}` pasa la regla. Es un callejón de la pantalla, no de la
-  regla.
+- **Una madre de más puede volver a medio registrar, y hasta ese día la
+  pantalla no la podía cancelar.** La 3296 estaba `EN_PROCESO` **con**
+  `fecha_cierre` —el estado «Parcial»—, porque quien la vio reaparecer le cargó
+  el mismo trabajo que a la 3255: 1 h, los mismos tres operarios y la misma
+  justificación. Y `CancelarOTModal` mandaba el estado y el motivo **sin**
+  `fecha_cierre` a propósito («cancelar nunca la pone, y la ruta rechaza si
+  viaja»), mientras la ruta mira el cierre **guardado**: contestaba «Una orden
+  cancelada no lleva fecha de cierre», y no había cartel que dijera por dónde
+  salir. **La segunda mitad de ese comentario era falsa**, y ahí estaba todo:
+  la ruta rechaza la fecha **guardada**, no la clave, porque su `elCierre` es el
+  que la orden *va a* tener —`body.fecha_cierre !== undefined` manda sobre lo
+  guardado—, así que mandar la clave en `null` es justamente lo que la destraba.
+  Fue un callejón de la pantalla y no de la regla, **y se cerró el mismo
+  04/12/2026**: qué claves lleva el pedido lo decide ahora
+  `elCuerpoDeLaCancelacion` (en `lib/mantenimiento/cancelacion.ts`, con tests),
+  que manda `fecha_cierre: null` **sólo si la pantalla vio un cierre**. Ese
+  «sólo si» no es prolijidad: la orden llega del listado, o sea con los campos
+  que tenía al dibujarlo, y así el error de esa foto vieja cae para el lado
+  seguro en las dos direcciones —un cierre que apareció después se rechaza, que
+  es correcto porque esta pantalla nunca lo mostró, y uno que se fue manda un
+  `null` sobre algo que ya es null—. Lo que cuesta, y por eso el modal lo dice
+  **antes** de que alguien apriete: mandar la clave prende `tocaElCierre` en la
+  ruta, que **reescribe la celda W** sin las observaciones. No se rearma, y no
+  es por pereza —`observaciones` no tiene columna en `ordenes_trabajo`, vive en
+  `mantenimientos_ejecuciones.observations`, una OT puede tener varias, y la W
+  lleva lo que mandó el **último PATCH**, que no es lo mismo que la última
+  ejecución—: reconstruirla sería escribir en la celda algo que quizá nunca
+  estuvo ahí. Medido ese día, el riesgo real hoy es nulo: **una sola** OT en
+  «Parcial» de 2.677 —la 3176, sin observaciones— y de las 26 órdenes con
+  observaciones cargadas, **cero** en ese estado.
 - **Vaciar el cierre se lleva su justificación y la celda W**, porque
   `cierre_justificacion` existe sólo para explicar un cierre anterior al inicio:
   sin cierre queda afirmando «Cerrada antes del inicio» sobre una orden que no
@@ -4211,9 +4228,15 @@ decía y que valen para la próxima:
   ciclo se pone a crear la rotación con la 3296 todavía adentro, y la limpieza
   queda a mitad de camino con una OT nueva encima.
 - **El evento de la agenda queda vivo**, que es la punta ya anotada en «La
-  rotación que resultó ser un cambio»: `CANCELADA` no borra ninguno. Al
-  04/12/2026 la 3296 y la 3298 siguen con su evento en los cinco calendarios
-  —el de la 3298, el mismo 04/12 a las 11:00—, y sacarlos es a mano.
+  rotación que resultó ser un cambio»: `CANCELADA` no borra ninguno. Los dos de
+  la 3296 y la 3298 —el de la 3298, el mismo 04/12 a las 11:00— se sacaron a
+  mano ese día, y la receta es la del paso 7 de `fue-un-cambio` y no sólo
+  `borrarLosEventosDeLasOT`: esa función borra en Google y **no toca la fila**,
+  así que después hay que borrar la de `agenda_eventos`. Dejarla es peor que no
+  haber borrado nada — el barrido la lee, ve el evento cancelado y manda un push
+  de divergencia a las mismas cinco personas. **Que el borrado siga siendo a
+  mano es lo que queda abierto**, y no es cosa de este ciclo: cancelar una OT
+  por cualquier camino deja su evento vivo.
 
 ## La rotación que resultó ser un cambio (26/11/2026)
 

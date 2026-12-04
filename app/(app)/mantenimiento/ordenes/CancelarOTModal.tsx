@@ -6,7 +6,8 @@ import { useBorrador } from "@/lib/core/useBorrador";
 import { claveDelBorrador } from "@/lib/core/borradorDeFormulario";
 import { avisoDelPendiente } from "@/lib/mantenimiento/reintentoDePendientes";
 import { MAXIMO_DE_NOTA } from "@/lib/mantenimiento/notas";
-import { ESTADO_CANCELADA } from "@/lib/mantenimiento/cancelacion";
+import { elCuerpoDeLaCancelacion } from "@/lib/mantenimiento/cancelacion";
+import { comoSeLee } from "@/lib/core/fechas";
 
 /**
  * Cancelar una orden: decir que no se va a hacer nunca, y por qué.
@@ -28,6 +29,18 @@ import { ESTADO_CANCELADA } from "@/lib/mantenimiento/cancelacion";
  * botón hace. Sus siete hermanos lo llaman así porque ahí no hay ambigüedad. El
  * efecto es el mismo que en todos —cerrar tirando lo escrito—, y «Descartar» es
  * la palabra que ya usa el docstring de `useBorrador` para nombrarlo.
+ *
+ * ── LA ORDEN QUE YA TIENE FECHA DE CIERRE ───────────────────────────────────
+ *
+ * Una orden puede estar abierta **y** tener fecha de cierre: es el estado
+ * «Parcial», lo que deja «Registrar el trabajo» cuando el trabajo no terminó.
+ * Hasta el 04/12/2026 ésas no se podían cancelar desde acá —el modal omitía
+ * `fecha_cierre` siempre y la ruta miraba el cierre guardado, así que contestaba
+ * «una orden cancelada no lleva fecha de cierre» sin decir por dónde salir—. Qué
+ * claves lleva el pedido lo decide ahora `elCuerpoDeLaCancelacion`, con el porqué
+ * escrito; lo que le toca a esta pantalla es **decir lo que se va a borrar antes
+ * de que alguien apriete**, porque vaciar el cierre se lleva también la
+ * justificación del cierre adelantado y la celda de observaciones de la planilla.
  */
 export default function CancelarOTModal({
   orden, onCerrar, onCancelada,
@@ -37,6 +50,7 @@ export default function CancelarOTModal({
     ot_number: number | null;
     equipo_raw: string | null;
     descripcion: string | null;
+    fecha_cierre?: string | null;
   };
   onCerrar: () => void;
   onCancelada: () => void;
@@ -53,19 +67,21 @@ export default function CancelarOTModal({
   const [error, setError] = useState("");
   const [aviso, setAviso] = useState("");
 
+  // El cierre que la pantalla vio al dibujar el listado, que es exactamente el
+  // que `elCuerpoDeLaCancelacion` mira para decidir si manda la clave. Sale de
+  // la misma fuente a propósito: el cartel y el pedido no pueden decir cosas
+  // distintas. `comoSeLee` y no `new Date()`, porque es una columna `date` y en
+  // Argentina eso cae al día anterior.
+  const cierreQueSeBorra = orden.fecha_cierre?.trim() ? comoSeLee(orden.fecha_cierre) : null;
+
   async function cancelar() {
     setGuardando(true);
     setError("");
 
-    // Sin `fecha_cierre`: cancelar nunca la pone, y la ruta rechaza si viaja.
     const res = await fetch("/api/mantenimiento/ordenes", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        id: orden.id,
-        estado: ESTADO_CANCELADA,
-        justificacion: motivo.trim(),
-      }),
+      body: JSON.stringify(elCuerpoDeLaCancelacion(orden, motivo)),
     });
     const body = await res.json().catch(() => ({}));
     setGuardando(false);
@@ -115,6 +131,22 @@ export default function CancelarOTModal({
           Si sólo se posterga, dejala abierta y justificá por qué todavía no se hizo.
           El motivo queda en el historial de la orden y en la planilla.
         </p>
+
+        {/*
+          Se dice antes de apretar y no después, que es la diferencia entre un
+          aviso y una explicación de lo que ya pasó. Nombra las tres cosas que
+          se van —la fecha, su justificación y la línea de observaciones de la
+          planilla— y las dos que quedan, porque «se pierden datos» a secas
+          hace dudar también de las horas, que no se tocan.
+        */}
+        {cierreQueSeBorra && !terminada && (
+          <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+            Esta orden está abierta pero tiene fecha de cierre: <strong>{cierreQueSeBorra}</strong>.
+            Una orden cancelada no lleva cierre, así que al cancelarla <strong>esa fecha se
+            borra</strong>, y con ella la justificación del cierre adelantado y lo que la
+            planilla tenga escrito en «Observaciones». Las horas y los operarios quedan.
+          </div>
+        )}
 
         {error && (
           <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">{error}</div>

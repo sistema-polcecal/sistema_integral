@@ -1310,9 +1310,21 @@ export async function PATCH(request: Request) {
   //
   // Lo que queda y se acepta: un pedido que traiga `fecha_cierre` y **no**
   // observaciones reescribe la W entera y la deja sólo con la justificación —o
-  // vacía—, llevándose las observaciones que hubiera. Hoy no hay ningún
-  // llamador así: el único que manda `fecha_cierre` es «Registrar el trabajo»,
-  // y manda siempre `observaciones`.
+  // vacía—, llevándose las observaciones que hubiera.
+  //
+  // **Desde el 04/12/2026 hay un llamador así, y este comentario decía que no
+  // había ninguno.** Cancelar desde la pantalla manda `fecha_cierre: null`
+  // cuando la orden tenía una —es lo único que destraba el estado «Parcial»,
+  // abierta **con** cierre— y nunca manda observaciones, así que esa W se
+  // vacía. No se rearma, y no es por pereza: `observaciones` no tiene columna
+  // en `ordenes_trabajo` —vive en `mantenimientos_ejecuciones.observations`, y
+  // una OT puede tener varias— y la W lleva lo que mandó el **último PATCH**,
+  // que no es lo mismo que la última ejecución; reconstruirla sería escribir en
+  // la celda algo que quizá nunca estuvo ahí. Lo que sí se hace es **decirlo en
+  // pantalla antes de que la persona apriete**, en `CancelarOTModal`. Medido
+  // ese día, el riesgo real hoy es nulo: hay **una sola** OT en «Parcial» de
+  // 2.677 —la 3176, sin observaciones— y de las 26 órdenes con observaciones
+  // cargadas, **cero** están en ese estado.
   const paraLaCeldaW = justificacionParaLaPlanilla(
     registro.observaciones !== undefined,
     tocaElCierre,
