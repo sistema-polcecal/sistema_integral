@@ -73,4 +73,20 @@ describe("proyectarElBarrido: lo que el barrido mandaria, sin escribir nada", ()
     expect(van).toEqual([]);
     expect(sinHorario).toHaveLength(1);
   });
+
+  it("una orden con ventana se coloca mirando todos sus dias, como la corrida de verdad", () => {
+    // El 09 ya tiene una mecanica; el 06 esta libre. La hora es una sola.
+    const faltan = [{ orden: orden(1), fecha: "2026-11-06", dias: ["2026-11-06", "2026-11-07", "2026-11-09"] }];
+    const { van } = proyectarElBarrido(faltan, TURNO, (k) => (k.startsWith("2026-11-09") ? 1 : 0), 25);
+    expect(van[0].inicio).toBe("2026-11-06T09:30:00");
+  });
+
+  it("la que se coloca toma su cupo en cada dia de su ventana, no sólo en el primero", () => {
+    const faltan = [
+      { orden: orden(1), fecha: "2026-11-06", dias: ["2026-11-06", "2026-11-07"] },
+      { orden: orden(2), fecha: "2026-11-07" },
+    ];
+    const { van } = proyectarElBarrido(faltan, TURNO, () => 0, 25);
+    expect(van.map((v) => v.inicio.slice(11, 16))).toEqual(["08:00", "09:30"]);
+  });
 });

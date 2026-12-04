@@ -81,8 +81,12 @@ function inicioDe(orden: Atrasable): string {
  * siete días. Escribirla dos veces es cómo se separan dos definiciones de lo
  * mismo: una orden que arrancó hace tres semanas y vencía ayer es de esta
  * semana, y mirando sólo el inicio no lo sería.
+ *
+ * Se exporta porque la ventana del evento de la Agenda (`ventanaDelEvento`)
+ * comparte esta regla; el test de `lib/agenda/evento.test.ts` es lo que impide
+ * que las dos se separen.
  */
-function vencimientoDe(orden: Atrasable): string {
+export function vencimientoDe(orden: Atrasable): string {
   const inicio = inicioDe(orden);
   if (!inicio) return "";
 

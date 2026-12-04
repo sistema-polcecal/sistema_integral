@@ -4,7 +4,10 @@ import {
   CASILLA_DE_MANTENIMIENTO, advertenciaDeReenviarDivergido, duenoDelEventoDeLaOT, faltaConfirmarElPisado,
   invitacionesDeLaOT, leyendaDelDuenoDeLaOT, elCierreQueAdelanta, laFechaQueMandaEnElEvento,
   horarioDeLaOT, invitadosExtraDeLaOT, laOTEstaCerrada, instanteDe, problemasDeMandarLaOT, problemasDelEvento,
+  diasDeAparicion, reglaDeRepeticion, ventanaDelEvento,
 } from "./evento";
+import { sumarDias } from "@/lib/core/fechas";
+import { vencimientoDe } from "@/lib/mantenimiento/alertas";
 import { invitadosLimpios } from "./pedido";
 
 const bueno = { titulo: "x", inicio: "2026-11-03T08:00:00", fin: "2026-11-03T09:30:00", invitados: ["ok@polcecal.com"] };
@@ -371,4 +374,81 @@ describe("el cierre que adelanta al inicio", () => {
     expect(laFechaQueMandaEnElEvento(cerradaEl("2016-01-28", "2026-01-27"))).toBe("2026-01-27");
     expect(laFechaQueMandaEnElEvento({ fecha_ejecucion: null, fecha_cierre: "2026-11-18" })).toBeNull();
   });
+});
+
+describe("la ventana de un evento", () => {
+  const ORDEN = { fecha_ejecucion: "2026-12-02", fecha_cierre: null, estado: "POR_HACER" };
+
+  it("sin fecha_fin dura un día", () =>
+    expect(ventanaDelEvento(ORDEN)).toEqual({ tipo: "un-dia", desde: "2026-12-02" }));
+
+  it("con fecha_fin igual al inicio dura un día", () =>
+    expect(ventanaDelEvento({ ...ORDEN, fecha_fin: "2026-12-02" }))
+      .toEqual({ tipo: "un-dia", desde: "2026-12-02" }));
+
+  it("con fecha_fin anterior al inicio dura un día: es dato sucio", () =>
+    expect(ventanaDelEvento({ ...ORDEN, fecha_fin: "2026-11-20" }))
+      .toEqual({ tipo: "un-dia", desde: "2026-12-02" }));
+
+  // La OT 3071: miércoles 2 a sábado 5 de diciembre, sin domingos en el medio.
+  it("la 3071 son cuatro apariciones", () =>
+    expect(ventanaDelEvento({ ...ORDEN, fecha_fin: "2026-12-05" }))
+      .toEqual({ tipo: "se-repite", desde: "2026-12-02", hasta: "2026-12-05", apariciones: 4 }));
+
+  // La OT 3108: 22 días del 9 al 30 de noviembre, con tres domingos.
+  it("la 3108 son 22 días y 19 apariciones", () =>
+    expect(ventanaDelEvento({ ...ORDEN, fecha_ejecucion: "2026-11-09", fecha_fin: "2026-11-30" })!)
+      .toMatchObject({ tipo: "se-repite", apariciones: 19 }));
+
+  it("90 días todavía es creíble", () =>
+    expect(ventanaDelEvento({ ...ORDEN, fecha_fin: sumarDias("2026-12-02", 90) })!)
+      .toMatchObject({ tipo: "se-repite" }));
+
+  it("91 días no", () =>
+    expect(ventanaDelEvento({ ...ORDEN, fecha_fin: sumarDias("2026-12-02", 91) })!)
+      .toMatchObject({ tipo: "no-creible", dias: 91 }));
+
+  it("la fecha pendiente le gana a la de la planilla", () =>
+    expect(ventanaDelEvento({ ...ORDEN, fecha_ejecucion_pendiente: "2026-12-03", fecha_fin: "2026-12-05" })!)
+      .toMatchObject({ desde: "2026-12-03", apariciones: 3 }));
+
+  it("un cierre adelantado mueve el desde, y la ventana se mide desde ahí", () =>
+    expect(ventanaDelEvento({ ...ORDEN, fecha_cierre: "2026-11-30", fecha_fin: "2026-12-05" })!)
+      .toMatchObject({ desde: "2026-11-30" }));
+
+  it("sin fecha de ejecución no hay ventana", () =>
+    expect(ventanaDelEvento({ ...ORDEN, fecha_ejecucion: null })).toBeNull());
+
+  it("el hasta de la Agenda es el vencimiento de alertas: una sola regla", () => {
+    for (const fin of [null, "2026-12-02", "2026-11-20", "2026-12-05"]) {
+      const o = { ...ORDEN, fecha_fin: fin };
+      const v = ventanaDelEvento(o)!;
+      expect(v.tipo === "se-repite" ? v.hasta : v.desde).toBe(vencimientoDe(o));
+    }
+  });
+});
+
+describe("los días en que aparece", () => {
+  it("saltea los domingos del medio", () =>
+    expect(diasDeAparicion("2026-12-04", "2026-12-08"))
+      .toEqual(["2026-12-04", "2026-12-05", "2026-12-07", "2026-12-08"]));
+
+  it("si el primer día es domingo, ese día igual aparece", () =>
+    expect(diasDeAparicion("2026-12-06", "2026-12-08"))
+      .toEqual(["2026-12-06", "2026-12-07", "2026-12-08"]));
+
+  it("un solo domingo es un solo día", () =>
+    expect(diasDeAparicion("2026-12-06", "2026-12-06")).toEqual(["2026-12-06"]));
+
+  it("un hasta anterior al desde es un solo día y nunca una lista vacía", () =>
+    expect(diasDeAparicion("2026-12-02", "2026-11-20")).toEqual(["2026-12-02"]));
+});
+
+describe("la regla de repetición", () => {
+  it("una sola aparición no lleva regla", () =>
+    expect(reglaDeRepeticion(1)).toBeNull());
+
+  it("cuatro apariciones salen sin domingos", () =>
+    expect(reglaDeRepeticion(4))
+      .toEqual(["RRULE:FREQ=DAILY;BYDAY=MO,TU,WE,TH,FR,SA;COUNT=4"]));
 });

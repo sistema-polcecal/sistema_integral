@@ -43,6 +43,16 @@ export interface PendienteLeido {
   divergencia: string | null;
   /** De qué OT es, o null si lo creó una persona: decide si Google avisa. */
   ot_id: string | null;
+  /**
+   * Hasta cuándo se repite. **Un reintento sin esto le sacaba la repetición al
+   * evento**: el `crear` salía sin `recurrence` y la OT de veintiún días nacía
+   * de un solo día en los cinco calendarios, y el `actualizar` —un `PATCH`, donde
+   * omitirla es «no la toques»— dejaba la regla vieja, que con un recorte
+   * pendiente es Google prometiendo trabajo ya hecho. Nada lo revelaba: no hay
+   * error, no queda pendiente, `queDivergio` mira sólo inicio y fin, y con
+   * `repite_hasta` ya guardado la sincronización dice «nada» para siempre.
+   */
+  repite_hasta: string | null;
 }
 
 /**
@@ -119,7 +129,7 @@ export async function reintentarLosPendientes(
       // (`avisaALosInvitados`): esta cola reintenta tanto eventos de OT como
       // los que creó una persona, y confundirlos le mandaría un correo a
       // cuatro casillas por cada OT que se reintenta.
-      .select("id, titulo, descripcion, lugar, inicio, fin, casilla, google_event_id, divergencia, ot_id")
+      .select("id, titulo, descripcion, lugar, inicio, fin, casilla, google_event_id, divergencia, ot_id, repite_hasta")
       .not("google_pendiente", "is", null)
       .order("id")
       .range(desde, hasta)
@@ -173,7 +183,11 @@ export async function reintentarLosPendientes(
 
     const enGoogle = await escribirEnGoogle(
       f.google_event_id ? "actualizar" : "crear",
-      { casilla: f.casilla, google_event_id: f.google_event_id, inicio: f.inicio, fin: f.fin, ot_id: f.ot_id },
+      {
+        casilla: f.casilla, google_event_id: f.google_event_id, inicio: f.inicio, fin: f.fin, ot_id: f.ot_id,
+        // La ventana viaja con la fila: ver `PendienteLeido.repite_hasta`.
+        repite_hasta: f.repite_hasta,
+      },
       evento
     );
 
