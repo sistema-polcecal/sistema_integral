@@ -169,15 +169,18 @@ export function vistaPrevia(v: ValoresDelEnsayo): { piedra: number; binder: numb
 export interface FranjaDeLaPlanilla {
   /**
    *  - `freno`: la planilla tiene fechas de más y se negó a redibujarse. No se cura reintentando.
-   *  - `fallo`: Google no la dejó escribir; el texto va tal cual.
+   *  - `fallo`: no se pudo escribir. Casi siempre es Google, pero acá cae también lo que
+   *    nunca llegó a Google —la lectura de la base, un fallo de red del navegador—, así
+   *    que el texto va tal cual y la pantalla no nombra al culpable.
    *  - `pendiente`: sólo se sabe lo que quedó anotado en la base: qué ensayos no coinciden.
-   *  - `a-medias`: un guardado dejó el encabezado nuevo con los pesos viejos y no se pudo
-   *    devolver. Reintentar **publicaría** ese ensayo mezclado, así que no hay botón.
+   *  - `a-medias`: un guardado cambió el encabezado, no pudo guardar los pesos y la vuelta
+   *    atrás de alguna de las dos mitades falló, así que no se sabe con cuál se quedó.
+   *    Reintentar **publicaría** ese ensayo tal como está, así que no hay botón.
    */
   tipo: "freno" | "fallo" | "pendiente" | "a-medias";
   /** Los ensayos que el sistema tiene y la planilla no, según `sheets_pendiente`. */
   pendientes: { molino: Molino; fecha: string }[];
-  /** Lo que dijo Google, sin traducir. `null` cuando no hay un texto que mostrar. */
+  /** Lo que contestó Google —o quien haya fallado—, sin traducir. `null` cuando no hay texto. */
   detalle: string | null;
   fechasQueSobran: { molino: Molino; fecha: string }[];
   puedeReintentar: boolean;
@@ -203,6 +206,21 @@ const AVISO_DE_LOS_MARCADOS =
   "Los marcados pueden estar bien: la marca dice que el sistema y la planilla no coinciden, no cuál de los " +
   "dos está mal. Tras un borrado cae en los ensayos que le quedan al molino, o en los del otro molino si el " +
   "borrado lo dejó vacío.";
+
+/**
+ * Lo que hay que saber antes de apretar «Probar de nuevo», y va en **todas** las
+ * variantes que dibujan ese botón.
+ *
+ * El botón redibuja la planilla **entera** y, si sale bien, apaga `sheets_pendiente`
+ * de todos los ensayos: publica también el que un guardado dejó mezclado. Y tras
+ * recargar ese ensayo **no se distingue** de uno que sólo espera a la planilla —es la
+ * misma columna—, así que la franja vuelve como «pendiente», con el botón, sin que
+ * nada recuerde cuál era. Por eso el aviso va en condicional: es lo único cierto en
+ * todos los caminos que llegan acá, el del ensayo sano incluido.
+ */
+const CUIDADO_ANTES_DE_REINTENTAR =
+  "Antes de apretarlo: si el último guardado de un ensayo falló a medias, no uses «Probar de nuevo» y " +
+  "corregí ese ensayo primero, porque redibuja la planilla entera y lo publicaría tal como está.";
 
 /**
  * Qué dice la franja de arriba de todo sobre la planilla, o `null` si no hay nada
@@ -240,11 +258,11 @@ export function laFranja(
       detalle: null,
       fechasQueSobran: [],
       puedeReintentar: false,
-      // Acá el marcado **se sabe que está mal**: no corre el aviso general, que dice lo contrario.
-      avisoDeLosMarcados:
-        pendientes.length > 0
-          ? "El ensayo marcado es el que quedó a medias: sus datos no son de fiar hasta que lo corrijas."
-          : null,
+      // Acá **uno** de los marcados se sabe que está mal: el que la ruta acaba de marcar.
+      // Los demás son los que ya estaban —un fallo de Google anterior deja la misma marca, y
+      // ése es el caso normal, no el raro—, y de ésos sigue valiendo el aviso general. El
+      // singular los acusaba a todos de estar mezclados.
+      avisoDeLosMarcados: avisoDelEnsayoAMedias(pendientes.length),
       queSeHizo: null,
     };
   }
@@ -279,7 +297,16 @@ export function laFranja(
     return {
       tipo: "fallo",
       titulo: tituloDeLosPendientes(pendientes.length),
-      explicacion: "Google no dejó escribir la planilla. Volver a probar puede alcanzar.",
+      // **No se le echa la culpa a Google.** Acá cae todo lo que no es el freno, y eso
+      // incluye lo que nunca llegó a Google: `redibujarConLoQueHay` devuelve «No se
+      // pudieron leer los ensayos…» cuando falla la lectura de la base, y el reintento
+      // del cliente guarda acá hasta un fallo de red del propio navegador. El texto de
+      // abajo (`detalle`) dice qué fue, sin traducir.
+      explicacion:
+        "No se pudo escribir la planilla. Volver a probar puede alcanzar." +
+        // El aviso sólo tiene sentido si hay algo marcado: sin marcas no hay ningún
+        // ensayo que el redibujo pueda publicar de más.
+        (pendientes.length > 0 ? ` ${CUIDADO_ANTES_DE_REINTENTAR}` : ""),
       pendientes,
       detalle: ultimo.error,
       fechasQueSobran: [],
@@ -295,12 +322,18 @@ export function laFranja(
     // Desde la base no se sabe el porqué —un fallo de Google y la negativa del freno
     // dejan la misma marca—, así que se dicen las dos cosas y no se promete que
     // volver a probar la repone: eso sólo vale para la primera.
+    //
+    // **Y hay un tercer caso, que es el que vuelve peligroso al botón**: un ensayo que
+    // un guardado dejó mezclado lleva esa misma marca, así que acá se ve igual que los
+    // otros dos y el botón no puede distinguirlo —lo publicaría—. Por eso la enumeración
+    // dice «esas dos» y no «los dos casos», y el aviso va al final en condicional.
     explicacion:
       "Gerencia lee la planilla, así que puede estar viendo algo distinto de lo que tiene el sistema: un " +
       "ensayo que falta en la planilla, o uno ya borrado que sigue ahí. Puede ser un fallo de Google, y " +
       "ahí volver a probar puede alcanzar; o que la planilla tenga fechas que el sistema no tiene, y ahí " +
       "volver a probar no lo arregla: hay que importarlas al sistema o sacarlas de la planilla. " +
-      "«Probar de nuevo» vuelve a intentarlo y dice cuál de los dos casos es.",
+      "«Probar de nuevo» vuelve a intentarlo y dice cuál de esas dos es. " +
+      CUIDADO_ANTES_DE_REINTENTAR,
     pendientes,
     detalle: null,
     fechasQueSobran: [],
@@ -308,6 +341,26 @@ export function laFranja(
     avisoDeLosMarcados,
     queSeHizo: null,
   };
+}
+
+/**
+ * El aviso de los marcados cuando un guardado de esta sesión dejó un ensayo mezclado.
+ *
+ * **Sólo uno de los marcados es ése**, el que la ruta acaba de marcar; los otros son
+ * los que ya estaban, y un fallo de Google anterior deja exactamente la misma marca.
+ * Con varios no se puede nombrar cuál es, así que se dice que es uno de ellos y de los
+ * demás se dice lo de siempre: que pueden estar bien.
+ */
+function avisoDelEnsayoAMedias(cuantosMarcados: number): string | null {
+  if (cuantosMarcados === 0) return null;
+  if (cuantosMarcados === 1) {
+    return "El ensayo marcado es el que quedó a medias: sus datos no son de fiar hasta que lo corrijas.";
+  }
+  return (
+    "Uno de los marcados es el que quedó a medias y sus datos no son de fiar hasta que lo corrijas; " +
+    "cuál de todos, la pantalla no lo sabe. Los demás pueden estar bien: la marca dice que el sistema y " +
+    "la planilla no coinciden, no cuál de los dos está mal."
+  );
 }
 
 /**
