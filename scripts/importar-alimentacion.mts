@@ -38,15 +38,15 @@
  *   que haya entrado), así que no queda un ensayo sin retenidos.
  *
  * CÓMO SE DESHACE
- *   Al escribir, el script imprime la hora de arranque. Todo lo que cargó tiene
- *   `cargado_por` en null y `cargado_en` desde esa hora:
- *     delete from public.calidad_alimentacion_ensayos
- *      where cargado_por is null and cargado_en >= '<la hora impresa>';
+ *   Al escribir, el script anota el id de cada ensayo que crea y, al terminar (o
+ *   al cortarse por un error), imprime un `delete ... where id in (...)` con
+ *   esos ids. No usa una hora a propósito: `cargado_en` lo escribe el `now()` de
+ *   la base y un reloj de esta máquina adelantado haría que un `cargado_en >=
+ *   '<hora local>'` no borre nada y no avise. Un id no depende de ningún reloj.
  *   El `on delete cascade` se lleva los retenidos. Mientras nadie cargue desde
  *   la pantalla, `delete from public.calidad_alimentacion_ensayos;` también
  *   alcanza (las dos tablas estaban vacías antes de importar).
- *   Al arrancar a escribir el script imprime la base a la que apunta y esta misma
- *   receta con la hora ya puesta.
+ *   Al arrancar a escribir el script imprime la base a la que apunta.
  *
  * UN ENSAYO A MEDIO CARGAR NO SE ESCONDE
  *   Antes de escribir se leen también los retenidos: un ensayo de la base que no
@@ -93,7 +93,7 @@ for (const linea of readFileSync(rutaEnv, "utf8").split(/\r?\n/)) {
 
 const { leerValores } = await import("../lib/core/sheets.ts");
 const { leerElLayout, leerLosSeisDeLaPlanilla } = await import("../lib/calidad/alimentacion/planilla/leer.ts");
-const { prepararLaImportacion, compararLosSeis, compararPromediosPorTamiz, ensayosIncompletos, TOLERANCIA_DE_LOS_SEIS } = await import(
+const { prepararLaImportacion, compararLosSeis, compararRetenidos, compararPromediosPorTamiz, ensayosIncompletos, TOLERANCIA_DE_LOS_SEIS } = await import(
   "../lib/calidad/alimentacion/importacion.ts"
 );
 const { traerTodo } = await import("../lib/core/paginado.ts");
@@ -269,12 +269,19 @@ if (!escribir) {
 }
 
 // ── Escribir ────────────────────────────────────────────────────────────────
-const arranque = new Date().toISOString();
-console.log(`\nEscribiendo en ${hostDeLaBase}. Hora de arranque: ${arranque}`);
-console.log("Para deshacer todo lo que cargue esta corrida (el cascade se lleva los retenidos):");
-console.log(
-  `  delete from public.calidad_alimentacion_ensayos where cargado_por is null and cargado_en >= '${arranque}';`
-);
+console.log(`\nEscribiendo en ${hostDeLaBase}.`);
+// Se deshace por id y no por hora: ver «CÓMO SE DESHACE» arriba.
+const creados: string[] = [];
+function deshacer() {
+  if (creados.length === 0) {
+    console.log("\nEsta corrida no dejó ningún ensayo creado: no hay nada que deshacer.");
+    return;
+  }
+  console.log("\nPara deshacer todo lo que cargó esta corrida (el cascade se lleva los retenidos):");
+  console.log(
+    `  delete from public.calidad_alimentacion_ensayos where id in (${creados.map((i) => `'${i}'`).join(", ")});`
+  );
+}
 let insertados = 0;
 let salteados = 0;
 
@@ -288,6 +295,7 @@ for (const e of nuevos) {
     .select("id");
   if (error) {
     console.error(`${e.molino} ${e.fecha}: no se pudo crear el ensayo: ${error.message}. Me detengo.`);
+    deshacer();
     process.exit(1);
   }
   if (!data || data.length === 0) {
@@ -295,6 +303,7 @@ for (const e of nuevos) {
     continue;
   }
   const id = data[0].id as string;
+  creados.push(id);
   const { error: eRet } = await db
     .from("calidad_alimentacion_retenidos")
     .insert(e.retenidos.map((r) => ({ ensayo_id: id, abertura_mm: r.abertura_mm, retenido_g: r.retenido_g })));
@@ -307,12 +316,14 @@ for (const e of nuevos) {
     } else {
       console.error(`${e.molino} ${e.fecha}: fallaron los retenidos (${eRet.message}); el ensayo recién creado se borró.`);
     }
+    deshacer();
     cierre();
     process.exit(1);
   }
   insertados++;
 }
 console.log(`Insertados: ${insertados} · ya existían: ${salteados}`);
+deshacer();
 
 // ── Y se vuelve a medir, ahora desde la base ────────────────────────────────
 const ens = await traerTodo((desde, hasta) =>
@@ -320,8 +331,7 @@ const ens = await traerTodo((desde, hasta) =>
 );
 const filasRet = await traerTodo((desde, hasta) =>
   db.from("calidad_alimentacion_retenidos").select("ensayo_id, abertura_mm, retenido_g").order("ensayo_id").order("abertura_mm").range(desde, hasta)
-);
-const delaBase = ens.map((e) => ({
+);const delaBase = ens.map((e) => ({
   id: e.id as string,
   molino: e.molino as "Filler 1" | "Filler 2",
   fecha: e.fecha as string,
@@ -337,9 +347,22 @@ for (const f of despues.filas) {
   console.log(`${f.molino.padEnd(9)} ${f.balde.padEnd(7)} base ${f2(f.calculado).padStart(6)}  planilla ${f2(f.planilla).padStart(6)}  ${f.ok ? "ok" : "<<< DIFIERE"}`);
 }
 if (!despues.coincide) {
-  console.error("\nLo que quedó en la base NO coincide con la planilla. Revisalo; para deshacer, mirá el encabezado del script.");
+  console.error("\nLo que quedó en la base NO coincide con la planilla. Revisalo; para deshacer, usá el delete impreso arriba.");
   cierre();
   process.exit(1);
 }
-console.log("Coinciden.");
+console.log("Los seis coinciden.");
+
+// Los seis sólo vigilan piedra y binder: acá se compara cada gramo enviado contra el leído, sin tolerancia.
+const exacto = compararRetenidos(plan.aInsertar, delaBase);
+console.log(`\n== Cada retenido_g enviado contra el que devolvió la base: ${exacto.comparados} valores comparados ==`);
+if (exacto.difieren.length > 0) {
+  for (const d of exacto.difieren) {
+    console.error(`- ${d.molino} ${d.fecha}, abertura ${d.abertura_mm} mm: se envió ${d.enviado}, la base devolvió ${d.leido}`);
+  }
+  console.error(`\n${exacto.difieren.length} valor(es) difieren. Revisalo; para deshacer, usá el delete impreso arriba.`);
+  cierre();
+  process.exit(1);
+}
+console.log("Ninguno difiere.");
 cierre();

@@ -4,6 +4,7 @@ import {
   ROTULOS_DE_LA_COLUMNA_A,
   TOLERANCIA_DE_LOS_SEIS,
   compararLosSeis,
+  compararRetenidos,
   compararPromediosPorTamiz,
   ensayosIncompletos,
   prepararLaImportacion,
@@ -271,6 +272,46 @@ describe("compararPromediosPorTamiz", () => {
     expect(r[6].nuestro).toBeCloseTo(20, 6);
     expect(r[6].planilla).toBeCloseTo(10, 6);
     expect(r[6].diferencia).toBeCloseTo(10, 6);
+  });
+});
+
+describe("compararRetenidos", () => {
+  const ens = (molino: "Filler 1" | "Filler 2", fecha: string, gramos: (number | null)[]) => ({
+    molino,
+    fecha,
+    retenidos: gramos.map((g, i) => ({ abertura_mm: i + 1, retenido_g: g })),
+  });
+
+  it("cuenta todos los valores enviados y no encuentra diferencias si coinciden, incluido el null", () => {
+    const enviados = [ens("Filler 1", "2026-01-01", [1.5, null, 3]), ens("Filler 2", "2026-01-01", [4, 5, 6])];
+    const r = compararRetenidos(enviados, structuredClone(enviados));
+    expect(r.comparados).toBe(6);
+    expect(r.difieren).toEqual([]);
+  });
+
+  it("nombra el ensayo y la abertura de un tamiz fino que cambió, sin tolerancia", () => {
+    const enviados = [ens("Filler 1", "2026-01-01", [1, 2, 3])];
+    const base = [ens("Filler 1", "2026-01-01", [1, 2, 3.0000001])];
+    expect(compararRetenidos(enviados, base).difieren).toEqual([
+      { molino: "Filler 1", fecha: "2026-01-01", abertura_mm: 3, enviado: 3, leido: 3.0000001 },
+    ]);
+  });
+
+  it("un valor que no volvió, o un null que pasó a número, es diferencia", () => {
+    const enviados = [ens("Filler 1", "2026-01-01", [1, null]), ens("Filler 2", "2026-01-02", [7])];
+    const base = [ens("Filler 1", "2026-01-01", [1, 0])];
+    const r = compararRetenidos(enviados, base);
+    expect(r.comparados).toBe(3);
+    expect(r.difieren.map((d) => [d.molino, d.abertura_mm, d.leido])).toEqual([
+      ["Filler 1", 2, 0],
+      ["Filler 2", 1, "falta"],
+    ]);
+  });
+
+  it("ignora lo que la base tiene de más", () => {
+    const enviados = [ens("Filler 1", "2026-01-01", [1])];
+    const base = [ens("Filler 1", "2026-01-01", [1]), ens("Filler 2", "2026-02-02", [9])];
+    expect(compararRetenidos(enviados, base).difieren).toEqual([]);
   });
 });
 
