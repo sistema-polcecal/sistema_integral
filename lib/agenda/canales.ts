@@ -752,7 +752,15 @@ export async function revisarLaCasilla(
   fallos: string[] = [],
   ahora: Date = new Date(),
   conteo: ConteoDeLaRevision = conteoVacio(),
-  limiteEnMsDeEpoca: number = Infinity
+  limiteEnMsDeEpoca: number = Infinity,
+  /**
+   * Si viene, un error de Google con la firma de «esta casilla no es un
+   * buzón» deja de ser un fallo: se empuja la casilla acá y se corta. Sin
+   * balde —el webhook— no cambia nada: va a `fallos` como hasta ahora, que
+   * es lo correcto cuando quien pregunta es una llamada de Google y no una
+   * barrida del padrón contra la que medir.
+   */
+  sinBuzon?: string[]
 ): Promise<{ evento_id: string; divergencia: Divergencia }[]> {
   const filas = await traerTodo<FilaARevisar>((desde, hasta) =>
     supabase
@@ -784,7 +792,14 @@ export async function revisarLaCasilla(
     try {
       enGoogle = await leerEvento(casilla, f.google_event_id);
     } catch (e) {
-      fallos.push(`${casilla}: no se pudo leer de Google el evento ${f.id}: ${textoDe(e)}`);
+      const texto = textoDe(e);
+      if (sinBuzon && esCasillaQueNoExiste(texto)) {
+        // Los otros eventos de esta casilla van a contestar lo mismo: son
+        // hasta 30 s cada uno y la fase tiene presupuesto.
+        sinBuzon.push(casilla);
+        return nuevas;
+      }
+      fallos.push(`${casilla}: no se pudo leer de Google el evento ${f.id}: ${texto}`);
       continue;
     }
 
@@ -857,6 +872,10 @@ export interface DelBarrido {
    * fallo (`veredictoDeCeroEventos`). `null` cuando se miró alguno.
    */
   ceroEventos: { roto: boolean; texto: string } | null;
+  /** Igual que en `DeLosCanales`: las casillas que Google no reconoce como buzón. */
+  sinBuzon: string[];
+  /** Las que leyeron al menos un evento, o sea que **probaron** tener buzón. */
+  conBuzon: string[];
 }
 
 /**
@@ -879,8 +898,13 @@ export async function barrerLasCasillas(
   ahora: Date = new Date(),
   limiteEnMsDeEpoca: number = Infinity
 ): Promise<DelBarrido> {
-  const casillas = [...new Set((await casillasActivas(supabase)).map((u) => comoCasilla(u.email)))];
-  const r: DelBarrido = { casillas: 0, divergencias: [], fallos: [], conteo: conteoVacio(), ceroEventos: null };
+  const activas = await casillasActivas(supabase);
+  const casillas = [...new Set(activas.map((u) => comoCasilla(u.email)))];
+  const r: DelBarrido = {
+    casillas: 0, divergencias: [], fallos: [], conteo: conteoVacio(), ceroEventos: null,
+    sinBuzon: [], conBuzon: [],
+  };
+  const candidatos: string[] = [];
 
   for (let i = 0; i < casillas.length; i++) {
     const casilla = casillas[i];
@@ -889,13 +913,30 @@ export async function barrerLasCasillas(
       break;
     }
     r.casillas++;
+    // `revisadas` sube con cada `leerEvento` que contestó: compararlo antes y
+    // después dice si ESTA casilla probó tener buzón, sin un parámetro más.
+    const revisadasAntes = r.conteo.revisadas;
+    const deLaCasilla: string[] = [];
     try {
-      for (const d of await revisarLaCasilla(supabase, casilla, r.fallos, ahora, r.conteo, limiteEnMsDeEpoca)) {
+      for (const d of await revisarLaCasilla(
+        supabase, casilla, r.fallos, ahora, r.conteo, limiteEnMsDeEpoca, deLaCasilla
+      )) {
         r.divergencias.push({ casilla, ...d });
       }
     } catch (e) {
       r.fallos.push(`${casilla}: no se pudo revisar en el barrido: ${textoDe(e)}`);
     }
+    if (deLaCasilla.length > 0) candidatos.push(casilla);
+    else if (r.conteo.revisadas > revisadasAntes) r.conBuzon.push(casilla);
+  }
+
+  // El mismo portón, contra el padrón entero: ver `elBaldeQueCorresponde`.
+  if (elBaldeQueCorresponde(candidatos, activas.length) === "sistemico") {
+    for (const c of candidatos) {
+      r.fallos.push(`${c}: Google no reconoce esa casilla del dominio al leer sus eventos.`);
+    }
+  } else {
+    r.sinBuzon.push(...candidatos);
   }
 
   // Un cero sin ningún otro fallo es el único que hay que interpretar: con fallos

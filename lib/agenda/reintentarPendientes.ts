@@ -4,6 +4,8 @@ import type { EventoParaGoogle } from "@/lib/core/calendar";
 import { anotarEnLaFila } from "./cargar";
 import { escribirEnGoogle, columnasDespuesDeEscribir } from "./escribirEnGoogle";
 import { eventoParaGoogle } from "./pedido";
+import { casillasActivas, elBaldeQueCorresponde } from "./canales";
+import { esCasillaQueNoExiste } from "@/lib/core/google";
 
 /**
  * La cola de escrituras a Google que fallaron (`google_pendiente`) y su
@@ -80,6 +82,15 @@ export interface DeLosPendientes {
   saltados: number;
   /** Una frase por cada cosa que no quedó bien, con el evento nombrado. */
   fallos: string[];
+  /**
+   * Igual que en las otras dos fases. Un pendiente cuya casilla no es buzón
+   * del Workspace **no cuenta en `siguen`**: no es que la escritura fracasó,
+   * es que no hay a quién escribirle, y contarlo mandaría a alguien a mirar
+   * un evento que no tiene nada de malo.
+   */
+  sinBuzon: string[];
+  /** Las casillas cuyo pendiente Google aceptó: prueban tener buzón. */
+  conBuzon: string[];
 }
 
 const textoDe = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -110,7 +121,11 @@ export async function reintentarLosPendientes(
   ahora: Date = new Date(),
   limiteEnMsDeEpoca: number = Infinity
 ): Promise<DeLosPendientes> {
-  const r: DeLosPendientes = { limpiados: 0, siguen: 0, divergidos: 0, saltados: 0, fallos: [] };
+  const r: DeLosPendientes = {
+    limpiados: 0, siguen: 0, divergidos: 0, saltados: 0, fallos: [], sinBuzon: [], conBuzon: [],
+  };
+  /** Las casillas candidatas a «sin buzón», con la frase que iría a `fallos`. */
+  const candidatos: { casilla: string; frase: string }[] = [];
 
   const filas = await traerTodo<PendienteLeido>((desde, hasta) =>
     supabase
@@ -183,16 +198,40 @@ export async function reintentarLosPendientes(
       : "";
 
     if (enGoogle.pendiente) {
-      r.siguen++;
-      r.fallos.push(`${nombrar(f)}: Google volvió a rechazarlo. Google dijo: ${enGoogle.pendiente}.${alAnotar}`);
+      const frase = `${nombrar(f)}: Google volvió a rechazarlo. Google dijo: ${enGoogle.pendiente}.${alAnotar}`;
+      // Acá la falla llega como una CADENA y no como excepción: es la
+      // diferencia de esta fase con las otras dos.
+      if (esCasillaQueNoExiste(enGoogle.pendiente)) {
+        candidatos.push({ casilla: f.casilla, frase });
+      } else {
+        r.siguen++;
+        r.fallos.push(frase);
+      }
     } else if (errorAlAnotar) {
       // Google lo recibió y la fila sigue diciendo que falta: se reintenta mañana,
       // y crear/actualizar con el mismo contenido no duplica nada.
       r.fallos.push(`${nombrar(f)}: Google lo recibió pero no se pudo limpiar el pendiente: ${errorAlAnotar}.`);
     } else if (enGoogle.divergencia) {
       r.divergidos++;
+      if (!r.conBuzon.includes(f.casilla)) r.conBuzon.push(f.casilla);
     } else {
       r.limpiados++;
+      if (!r.conBuzon.includes(f.casilla)) r.conBuzon.push(f.casilla);
+    }
+  }
+
+  // El portón, con el mismo denominador que las otras dos fases: el padrón
+  // entero. Ver `elBaldeQueCorresponde` en `canales.ts`.
+  if (candidatos.length > 0) {
+    const activas = await casillasActivas(supabase);
+    const casillasMalas = [...new Set(candidatos.map((c) => c.casilla))];
+    if (elBaldeQueCorresponde(casillasMalas, activas.length) === "sistemico") {
+      for (const c of candidatos) {
+        r.siguen++;
+        r.fallos.push(c.frase);
+      }
+    } else {
+      r.sinBuzon.push(...casillasMalas);
     }
   }
   return r;

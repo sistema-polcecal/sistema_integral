@@ -669,6 +669,78 @@ describe("barrerLasCasillas", () => {
 
 // ── El conteo: detectadas contra anotadas ───────────────────────────────────
 
+describe("el barrido y la casilla sin buzon", () => {
+  const futuro = (id: string, casilla: string): Fila => ({
+    id,
+    casilla,
+    google_event_id: `g${id}`,
+    inicio_escrito: "2026-11-04T11:00:00+00:00",
+    fin_escrito: "2026-11-04T12:30:00+00:00",
+    fin: "2026-11-04T12:30:00+00:00",
+    divergencia: null,
+    google_pendiente: null,
+  });
+
+  it("una casilla sin buzon deja de preguntar por sus otros eventos", async () => {
+    const base = baseEnMemoria({
+      agenda_eventos: [futuro("e1", MALA), futuro("e2", MALA), futuro("e3", MALA)],
+    });
+    vi.mocked(leerEvento).mockRejectedValue(new Error(TEXTO_SIN_BUZON));
+
+    const sinBuzon: string[] = [];
+    const fallos: string[] = [];
+    await revisarLaCasilla(base.cliente, MALA, fallos, AHORA, conteoVacio(), Infinity, sinBuzon);
+
+    expect(sinBuzon).toEqual([MALA]);
+    expect(fallos).toEqual([]);
+    expect(vi.mocked(leerEvento).mock.calls).toHaveLength(1);
+  });
+
+  it("sin el balde, el fallo sigue yendo a fallos (el webhook no cambia)", async () => {
+    const base = baseEnMemoria({ agenda_eventos: [futuro("e1", MALA)] });
+    vi.mocked(leerEvento).mockRejectedValue(new Error(TEXTO_SIN_BUZON));
+
+    const fallos: string[] = [];
+    await revisarLaCasilla(base.cliente, MALA, fallos, AHORA);
+
+    expect(fallos).toHaveLength(1);
+    expect(fallos[0]).toContain(TEXTO_SIN_BUZON);
+  });
+
+  it("el barrido cuenta la casilla una vez y no por evento", async () => {
+    const sanos = Array.from({ length: 17 }, (_, i) => ({
+      id: `u${i}`, email: `sano${i}@polcecal.com`, activo: true,
+    }));
+    const base = baseEnMemoria({
+      usuarios: [...sanos, { id: "umalo", email: MALA, activo: true }],
+      agenda_eventos: [futuro("e1", MALA), futuro("e2", MALA), futuro("e3", "sano0@polcecal.com")],
+    });
+    vi.mocked(leerEvento).mockImplementation(async (casilla) => {
+      if (casilla === MALA) throw new Error(TEXTO_SIN_BUZON);
+      return null;
+    });
+
+    const r = await barrerLasCasillas(base.cliente, AHORA);
+
+    expect(r.sinBuzon).toEqual([MALA]);
+    expect(r.fallos).toEqual([]);
+    expect(r.conBuzon).toEqual(["sano0@polcecal.com"]);
+  });
+
+  it("si fallan asi todas las casillas del padron, el barrido vuelve a decir fallo", async () => {
+    const base = baseEnMemoria({
+      usuarios: [{ id: "umalo", email: MALA, activo: true }],
+      agenda_eventos: [futuro("e1", MALA)],
+    });
+    vi.mocked(leerEvento).mockRejectedValue(new Error(TEXTO_SIN_BUZON));
+
+    const r = await barrerLasCasillas(base.cliente, AHORA);
+
+    expect(r.sinBuzon).toEqual([]);
+    expect(r.fallos).toHaveLength(1);
+  });
+});
+
 describe("el conteo de lo detectado contra lo anotado", () => {
   it("lo anotado coincide con lo detectado y no hay nada que decir", async () => {
     const base = baseEnMemoria({ agenda_eventos: [evento("1")] });
