@@ -86,7 +86,26 @@ describe("el árbol no tiene embeds ambiguos", () => {
     return salida;
   }
 
-  it("ni en app/ ni en lib/", () => {
+  /*
+   * El tope de 30 s no es que esto tarde: es que no se puede medir en 5.
+   *
+   * Este test no calcula nada, lee el disco —`readdirSync` + `statSync` +
+   * `readFileSync` sobre `app/` y `lib/` enteros—, así que lo que tarda
+   * depende de cuántos workers de vitest estén leyendo al mismo tiempo y no
+   * de su propia lógica. Medido el 04/12/2026: **solo tarda 718 ms**, y
+   * dentro de la suite completa se pasaba de los 5.000 por omisión y salía
+   * como falla. Dos corridas seguidas, sin nada más compitiendo en la
+   * máquina, así que no era una casualidad.
+   *
+   * Lo caro de dejarlo así no es el rojo sino lo que el rojo enseña: un
+   * fallo que no es un defecto entrena a no mirar la salida, que es el mismo
+   * motivo por el que el lint todavía no está en el CI. Y acá es peor que en
+   * el lint, porque un timeout no dice qué falló: dice que no llegó.
+   *
+   * Si alguna vez tarda de verdad 30 s, lo que cambió es el tamaño del árbol
+   * y entonces sí hay algo que mirar.
+   */
+  it("ni en app/ ni en lib/", { timeout: 30_000 }, () => {
     const malos: string[] = [];
     for (const ruta of [...archivos("app"), ...archivos("lib")]) {
       for (const hallazgo of embedsSinFk(readFileSync(ruta, "utf8"), AMBIGUOS)) {
