@@ -6,6 +6,11 @@
  * archivo con la consulta a Odoo y la traducción de un `res.partner` crudo a
  * `CandidatoParaEnlazar`. Así lo que decide qué se busca y cómo se devuelve vive
  * en un lugar que se puede probar sin levantar una ruta.
+ *
+ * Son dos consultas cuando lo escrito es un CUIT: la ancha, por nombre y por
+ * los últimos seis dígitos, y una exacta por el `vat` entero. Quien escribe un
+ * CUIT completo busca *ese* partner, y no puede depender de que la ancha, que
+ * sale por nombre y con tope, no lo haya cortado.
  */
 import { normalizarCuit } from "@/lib/core/cuit";
 import type { CandidatoParaEnlazar } from "@/lib/compras/enlaceAMano";
@@ -58,19 +63,29 @@ export function conElExactoPrimero<T extends { vat: string | null }>(candidatos:
   return [...exactos, ...candidatos.filter((c) => normalizarCuit(c.vat) !== buscado)];
 }
 
-export async function buscarPartnersParaEnlazar(
-  q: string
-): Promise<{ candidatos: CandidatoParaEnlazar[]; hayMas: boolean }> {
-  const crudos = await buscarLeer<PartnerCrudo>("res.partner", dominioDeBusqueda(q), CAMPOS, {
-    // Uno de más para saber si hay más sin una segunda consulta.
-    limite: TOPE_DE_CANDIDATOS + 1,
-    orden: "name asc",
-    // Un archivado tiene que verse para poder decir «está archivado».
-    contexto: { active_test: false },
-  });
+/** Las formas en que Odoo puede tener guardado un CUIT entero: pelado o con guiones. */
+export function dominioDelVatExacto(q: string): Dominio {
+  const d = normalizarCuit(q);
+  if (!d) return [];
+  return ["|", ["vat", "=", d], ["vat", "=", `${d.slice(0, 2)}-${d.slice(2, 10)}-${d.slice(10)}`]];
+}
 
-  const hayMas = crudos.length > TOPE_DE_CANDIDATOS;
-  const todos = crudos.map((p) => ({
+/**
+ * Los de la consulta exacta al frente, sin repetir los que la ancha ya trajo.
+ * `conElExactoPrimero` sigue acomodando lo que la exacta no vio, por ejemplo un
+ * `vat` guardado con otro formato.
+ */
+export function juntarConLosExactos<T extends { id: number; vat: string | null }>(
+  exactos: T[],
+  anchos: T[],
+  q: string
+): T[] {
+  const ids = new Set(exactos.map((c) => c.id));
+  return conElExactoPrimero([...exactos, ...anchos.filter((c) => !ids.has(c.id))], q);
+}
+
+function aCandidato(p: PartnerCrudo): CandidatoParaEnlazar {
+  return {
     id: p.id,
     nombre: p.name,
     vat: p.vat || null,
@@ -78,7 +93,53 @@ export async function buscarPartnersParaEnlazar(
     activo: p.active,
     esContactoDeOtro: idDeRelacion(p.parent_id) !== null,
     usos: Number(p.supplier_rank ?? 0),
-  }));
-  // El exacto se sube antes de cortar: si no, el tope podría llevárselo.
-  return { candidatos: conElExactoPrimero(todos, q).slice(0, TOPE_DE_CANDIDATOS), hayMas };
+  };
+}
+
+// Un archivado tiene que verse para poder decir «está archivado».
+const SIN_FILTRO_DE_ACTIVOS = { active_test: false };
+
+export interface ResultadoDeLaBusqueda {
+  candidatos: CandidatoParaEnlazar[];
+  hayMas: boolean;
+  /**
+   * Si la consulta exacta del CUIT falló, qué dijo Odoo; `null` si anduvo o no
+   * correspondía. La búsqueda ancha igual se devuelve —vale más que un 502—,
+   * pero sin esto un resultado degradado no se distingue de uno sano, y la
+   * garantía de que el exacto aparece no vale ahí.
+   */
+  avisoDeLaBusquedaExacta: string | null;
+}
+
+export async function buscarPartnersParaEnlazar(q: string): Promise<ResultadoDeLaBusqueda> {
+  const esCuit = normalizarCuit(q) !== null;
+
+  const [crudos, exactos] = await Promise.all([
+    buscarLeer<PartnerCrudo>("res.partner", dominioDeBusqueda(q), CAMPOS, {
+      // Uno de más para saber si hay más sin una segunda consulta.
+      limite: TOPE_DE_CANDIDATOS + 1,
+      orden: "name asc",
+      contexto: SIN_FILTRO_DE_ACTIVOS,
+    }),
+    esCuit
+      ? buscarLeer<PartnerCrudo>("res.partner", dominioDelVatExacto(q), CAMPOS, {
+          limite: 5,
+          contexto: SIN_FILTRO_DE_ACTIVOS,
+        }).then(
+          (filas) => ({ filas, aviso: null as string | null }),
+          (e: unknown) => {
+            const aviso = e instanceof Error ? e.message : String(e);
+            console.warn(`[compras] la consulta exacta del CUIT falló, se devuelve sólo la ancha: ${aviso}`);
+            return { filas: [] as PartnerCrudo[], aviso };
+          }
+        )
+      : Promise.resolve({ filas: [] as PartnerCrudo[], aviso: null as string | null }),
+  ]);
+
+  const candidatos = juntarConLosExactos(exactos.filas.map(aCandidato), crudos.map(aCandidato), q);
+  return {
+    candidatos: candidatos.slice(0, TOPE_DE_CANDIDATOS),
+    hayMas: crudos.length > TOPE_DE_CANDIDATOS || candidatos.length > TOPE_DE_CANDIDATOS,
+    avisoDeLaBusquedaExacta: exactos.aviso,
+  };
 }
