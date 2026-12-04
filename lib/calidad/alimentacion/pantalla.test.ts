@@ -177,12 +177,20 @@ describe("desenlaceDelGuardado", () => {
     expect(desenlaceDelGuardado(true, { planilla: { ok: true } })).toEqual({ tipo: "guardado", planilla: { ok: true } });
   });
 
-  it("un 400 con `planilla` es un guardado a medias: el formulario se queda, y la pantalla tiene que refrescarse", () => {
+  it("un 400 `inconsistente` es un ensayo mezclado en la base: el formulario se queda y la pantalla tiene que refrescarse", () => {
     const r = desenlaceDelGuardado(false, {
-      error: "Se guardaron los datos del ensayo pero no sus retenidos",
+      error: "El ensayo quedó inconsistente.",
       planilla: { ok: false, reintentable: true, error: "x" },
+      inconsistente: true,
     });
-    expect(r).toEqual({ tipo: "a-medias", error: "Se guardaron los datos del ensayo pero no sus retenidos" });
+    expect(r).toEqual({ tipo: "a-medias", error: "El ensayo quedó inconsistente." });
+  });
+
+  it("un 400 donde la ruta devolvió el encabezado a como estaba es un rechazo limpio: no hay nada mezclado ni que refrescar", () => {
+    expect(desenlaceDelGuardado(false, { error: "No se cambió nada: …" })).toEqual({
+      tipo: "rechazado",
+      error: "No se cambió nada: …",
+    });
   });
 
   it("un 400 sin `planilla` es un rechazo limpio: no se guardó nada y no hay nada que refrescar", () => {
@@ -243,8 +251,58 @@ describe("laFranja: qué se dice de la planilla", () => {
     expect(f?.titulo).not.toMatch(/guardados en el sistema que la planilla todavía no muestra/);
     expect(f?.explicacion).toMatch(/falta/);
     expect(f?.explicacion).toMatch(/borrado|sigue/);
-    // Y avisa que los ensayos nombrados pueden estar bien.
-    expect(f?.explicacion).toMatch(/pueden estar bien/);
+  });
+
+  it("el aviso de que los marcados pueden estar bien va en las tres variantes, y dice dónde cae la marca de un borrado", () => {
+    const pend = pendiente("p1", "Filler 2", "2026-12-01");
+    const fallo = laFranja([pend], { ok: false, reintentable: true, error: "x" });
+    const freno = laFranja([pend], {
+      ok: false,
+      reintentable: false,
+      error: "x",
+      fechasQueSobran: [{ molino: "Filler 1", fecha: "2026-11-30" }],
+    });
+    const reload = laFranja([pend], null);
+    for (const f of [fallo, freno, reload]) {
+      expect(f?.avisoDeLosMarcados).toMatch(/pueden estar bien/);
+      // Si el borrado vació un molino la marca cae en el otro, no en «los que quedan».
+      expect(f?.avisoDeLosMarcados).toMatch(/otro molino/);
+    }
+  });
+
+  it("sin ensayos marcados no hay aviso de los marcados", () => {
+    expect(laFranja(alDia, { ok: false, reintentable: true, error: "x" })?.avisoDeLosMarcados).toBeNull();
+  });
+
+  it("tras recargar nombra también el guardado a medias, para que nadie publique un ensayo mezclado", () => {
+    const f = laFranja([pendiente("p1", "Filler 2", "2026-12-01")], null);
+    expect(f?.explicacion).toMatch(/a medias/);
+  });
+
+  it("en la sesión, tras un borrado que no llegó a la planilla, dice qué se borró", () => {
+    const f = laFranja([pendiente("p1", "Filler 1", "2026-09-01")], { ok: false, reintentable: true, error: "x" }, {
+      tipo: "borrado",
+      molino: "Filler 1",
+      fecha: "2026-09-23",
+    });
+    expect(f?.queSeHizo).toMatch(/Borraste el ensayo de molino Filler 1 del 23\/09\/2026/);
+    expect(f?.queSeHizo).toMatch(/todavía puede mostrarlo/);
+  });
+
+  it("un ensayo que quedó a medias no ofrece reintentar —publicaría el ensayo mezclado— y nombra la causa real", () => {
+    const f = laFranja(
+      [pendiente("p1", "Filler 1", "2026-09-01")],
+      { ok: false, reintentable: true, error: "x" },
+      { tipo: "a-medias", error: "El ensayo quedó inconsistente. Corregilo de nuevo." }
+    );
+    expect(f?.tipo).toBe("a-medias");
+    expect(f?.puedeReintentar).toBe(false);
+    expect(f?.explicacion).toBe("El ensayo quedó inconsistente. Corregilo de nuevo.");
+    expect(f?.titulo).toMatch(/a medias/);
+  });
+
+  it("sin nada de la sesión, queSeHizo es null", () => {
+    expect(laFranja([pendiente("p1", "Filler 1", "2026-09-01")], null)?.queSeHizo).toBeNull();
   });
 
   it("el freno no dice que lo último que se cargó falta: también puede ser un borrado", () => {

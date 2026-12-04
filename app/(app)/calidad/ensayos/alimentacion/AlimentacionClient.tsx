@@ -9,6 +9,7 @@ import {
   MOLINOS,
   RENGLONES_DE_LOS_SEIS,
   laFranja,
+  type LoQueSeHizo,
   mensajeDeBorrado,
   porcentajeLegible,
   type LosSeis,
@@ -53,13 +54,16 @@ export default function AlimentacionClient({
    * pierde y queda sólo la marca `sheets_pendiente`, que sí es durable.
    */
   const [ultimo, setUltimo] = useState<EstadoDeLaPlanilla | null>(null);
+  /** Lo último que hizo la persona, si dejó algo que decir. También se pierde al recargar. */
+  const [loQueSeHizo, setLoQueSeHizo] = useState<LoQueSeHizo | null>(null);
   const [reintentando, setReintentando] = useState(false);
   const [errorDeBorrado, setErrorDeBorrado] = useState<string | null>(null);
 
-  const franja = laFranja(ensayos, ultimo);
+  const franja = laFranja(ensayos, ultimo, loQueSeHizo);
 
   function alGuardar(planilla: EstadoDeLaPlanilla) {
     setUltimo(planilla);
+    setLoQueSeHizo(null);
     setAbierto(null);
     router.refresh();
   }
@@ -68,15 +72,19 @@ export default function AlimentacionClient({
    * El guardado cambió el encabezado y no los retenidos: el formulario sigue abierto
    * con su error, pero lo de fondo tiene que mostrar lo que hay guardado. Se refresca
    * para que la tabla y la franja —que sale de `sheets_pendiente`— no esperen a recargar.
-   * `ultimo` se limpia: lo que quedó de una operación anterior ya no describe nada.
+   * `ultimo` se limpia: lo que quedó de una operación anterior ya no describe nada. La
+   * franja pasa a decir la causa real y a **no** ofrecer reintentar, que publicaría el
+   * ensayo mezclado.
    */
-  function alGuardarAMedias() {
+  function alGuardarAMedias(error: string) {
     setUltimo(null);
+    setLoQueSeHizo({ tipo: "a-medias", error });
     router.refresh();
   }
 
   async function reintentar() {
     setReintentando(true);
+    setLoQueSeHizo(null);
     try {
       const res = await fetch("/api/calidad/alimentacion/planilla", { method: "POST" });
       const cuerpo = await res.json().catch(() => ({}));
@@ -104,7 +112,9 @@ export default function AlimentacionClient({
       setErrorDeBorrado(cuerpo.error ?? `No se pudo borrar (${res.status}).`);
       return;
     }
-    setUltimo((cuerpo.planilla as EstadoDeLaPlanilla) ?? null);
+    const planilla = (cuerpo.planilla as EstadoDeLaPlanilla) ?? null;
+    setUltimo(planilla);
+    setLoQueSeHizo(planilla && !planilla.ok ? { tipo: "borrado", molino: e.molino, fecha: e.fecha } : null);
     router.refresh();
   }
 
@@ -130,13 +140,14 @@ export default function AlimentacionClient({
           className="space-y-2 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900"
         >
           <p className="font-semibold">{franja.titulo}</p>
+          {franja.queSeHizo && <p>{franja.queSeHizo}</p>}
           {franja.pendientes.length > 0 && (
             <p>
               Marcados:{" "}
               {franja.pendientes
                 .map((p) => `${nombreDelMolino(p.molino)}, ${fechaLegible(p.fecha)}`)
                 .join(" · ")}
-              .
+              . {franja.avisoDeLosMarcados}
             </p>
           )}
           <p>{franja.explicacion}</p>

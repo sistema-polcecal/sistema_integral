@@ -170,9 +170,11 @@ export interface FranjaDeLaPlanilla {
   /**
    *  - `freno`: la planilla tiene fechas de más y se negó a redibujarse. No se cura reintentando.
    *  - `fallo`: Google no la dejó escribir; el texto va tal cual.
-   *  - `pendiente`: sólo se sabe lo que quedó anotado en la base: qué ensayos no llegaron.
+   *  - `pendiente`: sólo se sabe lo que quedó anotado en la base: qué ensayos no coinciden.
+   *  - `a-medias`: un guardado dejó el encabezado nuevo con los pesos viejos y no se pudo
+   *    devolver. Reintentar **publicaría** ese ensayo mezclado, así que no hay botón.
    */
-  tipo: "freno" | "fallo" | "pendiente";
+  tipo: "freno" | "fallo" | "pendiente" | "a-medias";
   /** Los ensayos que el sistema tiene y la planilla no, según `sheets_pendiente`. */
   pendientes: { molino: Molino; fecha: string }[];
   /** Lo que dijo Google, sin traducir. `null` cuando no hay un texto que mostrar. */
@@ -183,7 +185,24 @@ export interface FranjaDeLaPlanilla {
   titulo: string;
   /** Lo que se sabe y lo que no, sin prometer una recuperación que sólo vale para uno de los casos. */
   explicacion: string;
+  /**
+   * Va debajo de la lista «Marcados:» en **todas** las variantes: los marcados no son
+   * necesariamente los que están mal. `null` si no hay ninguno marcado.
+   */
+  avisoDeLosMarcados: string | null;
+  /** Sólo en la sesión: lo último que hizo la persona, que tras recargar se pierde. */
+  queSeHizo: string | null;
 }
+
+/** Lo que la pantalla recuerda de la última operación **de esta sesión**; recargar lo pierde. */
+export type LoQueSeHizo =
+  | { tipo: "borrado"; molino: Molino; fecha: string }
+  | { tipo: "a-medias"; error: string };
+
+const AVISO_DE_LOS_MARCADOS =
+  "Los marcados pueden estar bien: la marca dice que el sistema y la planilla no coinciden, no cuál de los " +
+  "dos está mal. Tras un borrado cae en los ensayos que le quedan al molino, o en los del otro molino si el " +
+  "borrado lo dejó vacío.";
 
 /**
  * Qué dice la franja de arriba de todo sobre la planilla, o `null` si no hay nada
@@ -200,12 +219,40 @@ export interface FranjaDeLaPlanilla {
  * Son dos mensajes distintos y confundirlos es ofrecer un botón que no puede
  * funcionar: el freno nunca se cura reintentando, así que ahí no hay botón.
  */
-export function laFranja(ensayos: EnsayoDeLaBase[], ultimo: EstadoDeLaPlanilla | null): FranjaDeLaPlanilla | null {
+export function laFranja(
+  ensayos: EnsayoDeLaBase[],
+  ultimo: EstadoDeLaPlanilla | null,
+  loQueSeHizo: LoQueSeHizo | null = null
+): FranjaDeLaPlanilla | null {
   const pendientes = ensayos
     .filter((e) => e.sheets_pendiente)
     .map((e) => ({ molino: e.molino, fecha: e.fecha }));
+  const avisoDeLosMarcados = pendientes.length > 0 ? AVISO_DE_LOS_MARCADOS : null;
+
+  // Un ensayo mezclado en la base gana sobre todo lo demás: es el único caso donde el botón
+  // de reintentar hace daño, y la causa real no es ni Google ni fechas de más.
+  if (loQueSeHizo?.tipo === "a-medias") {
+    return {
+      tipo: "a-medias",
+      titulo: "Un ensayo quedó a medias.",
+      explicacion: loQueSeHizo.error,
+      pendientes,
+      detalle: null,
+      fechasQueSobran: [],
+      puedeReintentar: false,
+      avisoDeLosMarcados,
+      queSeHizo: null,
+    };
+  }
 
   if (ultimo && ultimo.ok) return null;
+
+  // «Borraste X»: sólo si lo último que se hizo fue borrar, y se sabe porque es de esta
+  // sesión. Tras recargar la dirección se pierde y queda el texto neutro.
+  const queSeHizo =
+    loQueSeHizo?.tipo === "borrado"
+      ? `Borraste el ensayo de ${nombreDelMolino(loQueSeHizo.molino)} del ${fechaLegible(loQueSeHizo.fecha)}; la planilla todavía puede mostrarlo.`
+      : null;
 
   if (ultimo && !ultimo.reintentable) {
     const cuales = ultimo.fechasQueSobran.map((f) => `${nombreDelMolino(f.molino)}, ${fechaLegible(f.fecha)}`);
@@ -220,6 +267,8 @@ export function laFranja(ensayos: EnsayoDeLaBase[], ultimo: EstadoDeLaPlanilla |
       detalle: ultimo.error,
       fechasQueSobran: ultimo.fechasQueSobran,
       puedeReintentar: false,
+      avisoDeLosMarcados,
+      queSeHizo,
     };
   }
   if (ultimo) {
@@ -231,6 +280,8 @@ export function laFranja(ensayos: EnsayoDeLaBase[], ultimo: EstadoDeLaPlanilla |
       detalle: ultimo.error,
       fechasQueSobran: [],
       puedeReintentar: true,
+      avisoDeLosMarcados,
+      queSeHizo,
     };
   }
   if (pendientes.length === 0) return null;
@@ -242,15 +293,17 @@ export function laFranja(ensayos: EnsayoDeLaBase[], ultimo: EstadoDeLaPlanilla |
     // volver a probar la repone: eso sólo vale para la primera.
     explicacion:
       "Gerencia lee la planilla, así que puede estar viendo algo distinto de lo que tiene el sistema: un " +
-      "ensayo que falta en la planilla, o uno ya borrado que sigue ahí. Los ensayos nombrados son los " +
-      "marcados, y pueden estar bien: al borrar, la marca queda en los que le quedan al molino. Puede ser un " +
-      "fallo de Google, y ahí volver a probar puede alcanzar; o que la planilla tenga fechas que el sistema " +
-      "no tiene, y ahí volver a probar no lo arregla: hay que importarlas al sistema o sacarlas de la " +
-      "planilla. «Probar de nuevo» dice cuál es.",
+      "ensayo que falta en la planilla, o uno ya borrado que sigue ahí. Puede ser un fallo de Google, y " +
+      "ahí volver a probar puede alcanzar; o que la planilla tenga fechas que el sistema no tiene, y ahí " +
+      "volver a probar no lo arregla: hay que importarlas al sistema o sacarlas de la planilla. Y si el " +
+      "último guardado de un ensayo quedó a medias, no uses «Probar de nuevo»: corregí ese ensayo, porque " +
+      "volver a probar publicaría lo que hay. «Probar de nuevo» dice cuál de los casos es.",
     pendientes,
     detalle: null,
     fechasQueSobran: [],
     puedeReintentar: true,
+    avisoDeLosMarcados,
+    queSeHizo: null,
   };
 }
 
@@ -292,9 +345,11 @@ export type DesenlaceDelGuardado =
 
 export function desenlaceDelGuardado(
   ok: boolean,
-  cuerpo: { error?: string; planilla?: EstadoDeLaPlanilla }
+  cuerpo: { error?: string; planilla?: EstadoDeLaPlanilla; inconsistente?: boolean }
 ): DesenlaceDelGuardado {
   if (ok) return { tipo: "guardado", planilla: cuerpo.planilla as EstadoDeLaPlanilla };
   const error = cuerpo.error ?? "No se pudo guardar.";
-  return cuerpo.planilla ? { tipo: "a-medias", error } : { tipo: "rechazado", error };
+  // Sólo es «a medias» cuando la ruta no pudo devolver el encabezado. Si lo devolvió, la
+  // base quedó como estaba y es un rechazo limpio.
+  return cuerpo.inconsistente ? { tipo: "a-medias", error } : { tipo: "rechazado", error };
 }
