@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { moneda } from "@/lib/compras/constants";
 import type { Proveedor } from "@/lib/compras/types";
-import type { EnlaceDeEmpresa } from "@/lib/compras/enlacesDeOdoo";
+import { sinEnlace, type EnlaceDeEmpresa } from "@/lib/compras/enlacesDeOdoo";
 import Select from "@/components/Select";
 import { Modal, PieDeModal } from "@/components/Modal";
 
@@ -15,7 +15,7 @@ type Estadistica = { pedidos: number; monto: number };
 const AMBAS = "ambas";
 
 export default function ProveedoresClient({
-  proveedores, estadisticas, empresas, canEdit, puedeFusionar,
+  proveedores, estadisticas, empresas, canEdit, puedeFusionar, enlacesOdoo,
 }: {
   proveedores: Proveedor[];
   estadisticas: Record<string, Estadistica>;
@@ -40,6 +40,9 @@ export default function ProveedoresClient({
   const [empresa, setEmpresa] = useState("");
   // Qué proveedor tiene desplegados sus datos. Uno por vez: son ocho campos y
   // varios abiertos a la vez convierten la lista en una pared de texto.
+  // todos / enlazados / sin enlace a Odoo. «Sin enlace» es la lista de trabajo:
+  // son los que no pueden recibir una orden de compra.
+  const [enlace, setEnlace] = useState<"" | "enlazados" | "sinEnlace">("");
   const [abierto, setAbierto] = useState<string | null>(null);
   const [editando, setEditando] = useState<Proveedor | null>(null);
   const [creando, setCreando] = useState(false);
@@ -67,12 +70,17 @@ export default function ProveedoresClient({
           ? porTexto.filter((p) => !p.trabaja_con_ambas && !p.empresa_id)
           : porTexto.filter((p) => p.trabaja_con_ambas || p.empresa_id === empresa);
 
-    return [...base].sort((a, b) =>
+    const porEnlace =
+      enlace === ""
+        ? base
+        : base.filter((p) => sinEnlace(enlacesOdoo[p.id]) === (enlace === "sinEnlace"));
+
+    return [...porEnlace].sort((a, b) =>
       orden === "nombre"
         ? a.nombre.localeCompare(b.nombre, "es")
         : (estadisticas[b.id]?.monto ?? 0) - (estadisticas[a.id]?.monto ?? 0)
     );
-  }, [proveedores, busqueda, empresa, orden, estadisticas]);
+  }, [proveedores, busqueda, empresa, enlace, enlacesOdoo, orden, estadisticas]);
 
   return (
     <div className="space-y-4">
@@ -119,6 +127,16 @@ export default function ProveedoresClient({
           <option value="">Las dos empresas</option>
           {empresas.map((e) => <option key={e.id} value={e.id}>{e.nombre}</option>)}
           <option value="sinDeclarar">Sin declarar</option>
+        </Select>
+        <Select
+          className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+          value={enlace}
+          onChange={(e) => setEnlace(e.target.value as typeof enlace)}
+          aria-label="Enlace a Odoo"
+        >
+          <option value="">Con y sin enlace a Odoo</option>
+          <option value="enlazados">Enlazados con Odoo</option>
+          <option value="sinEnlace">Sin enlace a Odoo</option>
         </Select>
         <Select
           className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
@@ -180,6 +198,18 @@ export default function ProveedoresClient({
                             {empresas.find((e) => e.id === p.empresa_id)?.nombre ?? "otra empresa"}
                           </span>
                         )}
+                        {/*
+                          Enlazado dice con qué empresas. «Sin Odoo» va apagado y
+                          sin alarma: son 203 de 333, y un rojo acá convertiría la
+                          pantalla en una pared que deja de significar algo.
+                        */}
+                        {sinEnlace(enlacesOdoo[p.id]) ? (
+                          <span className="ml-1.5 text-[11px] text-slate-400">sin Odoo</span>
+                        ) : (
+                          <span className="ml-1.5 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+                            Odoo · {enlacesOdoo[p.id].map((en) => en.nombre).join(" y ")}
+                          </span>
+                        )}
                         {!p.activo && <span className="ml-1.5 text-xs text-slate-400">(inactivo)</span>}
                       </td>
                       <td className="px-3 py-2 text-slate-600">{p.rubro ?? "—"}</td>
@@ -205,7 +235,7 @@ export default function ProveedoresClient({
                     {desplegado && (
                       <tr className="bg-slate-50">
                         <td colSpan={canEdit ? 7 : 6} className="px-3 pb-3">
-                          <DatosDelProveedor p={p} />
+                          <DatosDelProveedor p={p} enlaces={enlacesOdoo[p.id] ?? []} />
                         </td>
                       </tr>
                     )}
@@ -240,7 +270,7 @@ export default function ProveedoresClient({
  * Los campos vacíos no se dibujan. Una grilla llena de guiones se lee como
  * "esto está roto"; que falte lo que falta se ve mejor por ausencia.
  */
-function DatosDelProveedor({ p }: { p: Proveedor }) {
+function DatosDelProveedor({ p, enlaces }: { p: Proveedor; enlaces: EnlaceDeEmpresa[] }) {
   const campos: [string, string | null][] = [
     ["CUIT", p.cuit],
     ["Plazo de pago", p.plazo_pago_dias === null ? null : `${p.plazo_pago_dias} días`],
@@ -255,7 +285,7 @@ function DatosDelProveedor({ p }: { p: Proveedor }) {
   ];
   const cargados = campos.filter(([, v]) => v !== null && v !== "");
 
-  if (cargados.length === 0 && !p.notas && !p.comentario) {
+  if (cargados.length === 0 && !p.notas && !p.comentario && enlaces.length === 0) {
     return (
       <p className="card bg-white px-3 py-2.5 text-xs text-slate-400">
         De este proveedor no hay más datos cargados. Los trae la base de datos de
@@ -281,6 +311,22 @@ function DatosDelProveedor({ p }: { p: Proveedor }) {
           </div>
         ))}
       </dl>
+
+      {enlaces.length > 0 && (
+        <ul className="space-y-0.5 border-t border-slate-100 pt-2 text-xs text-slate-700">
+          {enlaces.map((en) => (
+            <li key={en.empresaId}>
+              <span className="font-semibold">{en.nombre}</span>: partner de Odoo{" "}
+              <span className="font-mono">{en.odooPartnerId}</span>
+              {en.cuit ? (
+                <> · enlazado con el CUIT <span className="font-mono">{en.cuit}</span></>
+              ) : (
+                <> · sin CUIT al enlazar</>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
 
       {(p.notas || p.comentario) && (
         <p className="border-t border-slate-100 pt-2 text-xs text-slate-500">
