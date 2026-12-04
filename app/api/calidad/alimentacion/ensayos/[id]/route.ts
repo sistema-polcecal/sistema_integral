@@ -7,6 +7,7 @@ import { puedeEditarCalidad } from "@/lib/calidad/auth";
 import { validarEnsayo, type EnsayoQueLlega } from "@/lib/calidad/alimentacion/cuerpo";
 import { anotarLaPlanilla, fechaLegible } from "@/lib/calidad/alimentacion/consultas";
 import { redibujarConLoQueHay } from "@/lib/calidad/alimentacion/redibujar";
+import { camposQueCambiaron, textoDeLoInconsistente } from "@/lib/calidad/alimentacion/guardadoAMedias";
 import type { Molino } from "@/lib/calidad/alimentacion/tipos";
 
 /**
@@ -29,8 +30,9 @@ import type { Molino } from "@/lib/calidad/alimentacion/tipos";
  * el reintento se va a negar nombrándola; hay que sacar esa columna a mano. Es el
  * costo de que el único que confirme sea quien acaba de pedir el borrado.
  *
- * Y si el encabezado de un PATCH se guardó pero sus retenidos no, **se devuelve el
- * encabezado a como estaba** (leído antes de tocarlo): la base no puede quedar con un
+ * Y si el encabezado de un PATCH se guardó pero sus retenidos no, **se devuelven las
+ * dos mitades a como estaban** (el encabezado y los doce pesos, leídos antes de tocar
+ * ninguno; un error no prueba que el `upsert` no se haya confirmado): la base no puede quedar con un
  * ensayo mezclado, porque los porcentajes son gramos sobre la muestra inicial y salen
  * falsos donde se lean, no sólo en la planilla. Si ni eso se puede, la respuesta es 400
  * con `inconsistente: true` y un texto que dice qué quedó mal y qué hacer; queda marcado y
@@ -61,6 +63,26 @@ export async function PATCH(request: Request, { params }: Contexto) {
     .eq("id", id)
     .maybeSingle();
   if (!antes) return NextResponse.json({ error: "Ese ensayo no existe" }, { status: 404 });
+
+  // **Las dos mitades, antes de tocar ninguna.** Si algo falla se devuelven las dos, y
+  // «no se cambió nada» es cierto aunque el `upsert` de los pesos se haya confirmado y
+  // sólo se haya perdido la respuesta (un `statement timeout` es atómico; una conexión
+  // cortada después del commit, no). Sin los pesos de antes no hay con qué devolverlos,
+  // así que ni se empieza.
+  const { data: pesosDeAntes, error: alLeerLosPesos } = await supabase
+    .from("calidad_alimentacion_retenidos")
+    .select("abertura_mm, retenido_g")
+    .eq("ensayo_id", id);
+  if (alLeerLosPesos || !pesosDeAntes) {
+    return NextResponse.json(
+      {
+        error:
+          `No se cambió nada: no se pudieron leer los pesos actuales del ensayo, y sin ellos no se ` +
+          `podría devolver lo anterior si algo fallara (${alLeerLosPesos?.message ?? "sin respuesta"}).`,
+      },
+      { status: 400 }
+    );
+  }
 
   const { error } = await supabase
     .from("calidad_alimentacion_ensayos")
@@ -99,9 +121,12 @@ export async function PATCH(request: Request, { params }: Contexto) {
     // los doce pesos viejos da números falsos donde se lea —la pantalla tanto como la
     // planilla—, y no sólo si llega a la planilla.
     //
-    // PostgREST no da transacciones de dos llamadas, así que **se devuelve el
-    // encabezado a como estaba** (compensación). Quedó leído arriba, antes de tocarlo.
-    const { error: alDevolver } = await supabase
+    // PostgREST no da transacciones de dos llamadas, así que **se devuelven las dos
+    // mitades a como estaban** (compensación). `errorRetenidos` **no prueba** que el
+    // `upsert` no se confirmó —una conexión cortada después del commit da el mismo
+    // error—, así que los pesos se devuelven siempre, y no sólo el encabezado. Se
+    // intentan las dos aunque la primera falle: lo que se pueda devolver, se devuelve.
+    const { error: alDevolverElEncabezado } = await supabase
       .from("calidad_alimentacion_ensayos")
       .update({
         molino: antes.molino,
@@ -113,7 +138,19 @@ export async function PATCH(request: Request, { params }: Contexto) {
       })
       .eq("id", id);
 
-    if (!alDevolver) {
+    // Sin pesos de antes (un ensayo sin retenidos, que no debería existir) no hay nada
+    // que devolver y no se puede afirmar que los nuevos no quedaron: cuenta como fallo.
+    const { error: alDevolverLosPesos } =
+      pesosDeAntes.length > 0
+        ? await supabase
+            .from("calidad_alimentacion_retenidos")
+            .upsert(
+              pesosDeAntes.map((p) => ({ ensayo_id: id, abertura_mm: p.abertura_mm, retenido_g: p.retenido_g })),
+              { onConflict: "ensayo_id,abertura_mm" }
+            )
+        : { error: { message: "el ensayo no tenía pesos guardados que devolver" } };
+
+    if (!alDevolverElEncabezado && !alDevolverLosPesos) {
       // Todo o nada, que es lo que la persona espera. No hay planilla que anotar ni
       // nada que refrescar: la base quedó como estaba.
       return NextResponse.json(
@@ -126,16 +163,17 @@ export async function PATCH(request: Request, { params }: Contexto) {
       );
     }
 
-    // **Ni siquiera se pudo devolver.** Ahora el ensayo es mezclado de verdad: encabezado
-    // nuevo con los pesos viejos. No se redibuja —se publicaría—, se marca, y se le dice a la
-    // persona qué quedó mal y qué hacer, con lo que contestó la base sin traducir. Volver a
-    // guardar el ensayo con sus pesos escribe el par entero y redibuja.
-    const error =
-      `El ensayo quedó inconsistente. Se cambiaron la fecha, la muestra inicial y las observaciones, ` +
-      `pero no los doce pesos (${errorRetenidos.message}), y no se pudo devolver lo anterior ` +
-      `(${alDevolver.message}). Hasta que se corrija, los porcentajes de este ensayo —calculados sobre la ` +
-      `muestra inicial— son falsos. Corregilo de nuevo desde «Corregir» y volvé a guardarlo con sus pesos; ` +
-      `no uses «Probar de nuevo», que publicaría este ensayo tal como está.`;
+    // **No se pudo devolver todo.** Se marca, no se redibuja —se publicaría— y se dice qué
+    // quedó mal con lo que contestó la base sin traducir. Es el mismo camino para las dos
+    // devoluciones que fallan, y el texto sólo afirma lo que se sabe.
+    const error = textoDeLoInconsistente({
+      cambios: camposQueCambiaron(antes, validado.ensayo),
+      encabezadoDevuelto: !alDevolverElEncabezado,
+      pesosDevueltos: !alDevolverLosPesos,
+      errorDeLosPesos: errorRetenidos.message,
+      errorAlDevolverElEncabezado: alDevolverElEncabezado?.message ?? null,
+      errorAlDevolverLosPesos: alDevolverLosPesos?.message ?? null,
+    });
     const planilla = await anotarLaPlanilla(supabase, { ok: false, error }, [id]);
     return NextResponse.json({ error, planilla, inconsistente: true }, { status: 400 });
   }

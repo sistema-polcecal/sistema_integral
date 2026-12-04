@@ -274,9 +274,23 @@ describe("laFranja: qué se dice de la planilla", () => {
     expect(laFranja(alDia, { ok: false, reintentable: true, error: "x" })?.avisoDeLosMarcados).toBeNull();
   });
 
-  it("tras recargar nombra también el guardado a medias, para que nadie publique un ensayo mezclado", () => {
+  it("tras recargar no se contradice: ni manda a no usar el botón ni dice a la vez que el botón aclara el caso", () => {
+    // Una sola cosa verdadera: el botón vuelve a intentar y dice cuál de las dos causas
+    // conocidas era. No se advierte de un caso raro que desde la base no se distingue.
     const f = laFranja([pendiente("p1", "Filler 2", "2026-12-01")], null);
-    expect(f?.explicacion).toMatch(/a medias/);
+    expect(f?.explicacion).toMatch(/«Probar de nuevo» vuelve a intentarlo y dice cuál/);
+    expect(f?.explicacion).not.toMatch(/no uses/i);
+    expect(f?.explicacion).not.toMatch(/a medias/);
+  });
+
+  it("en el ensayo a medias el marcado es el que está mal, y no dice «pueden estar bien» ni habla de borrados", () => {
+    const f = laFranja(
+      [pendiente("p1", "Filler 1", "2026-09-01")],
+      null,
+      { tipo: "a-medias", error: "El ensayo quedó inconsistente." }
+    );
+    expect(f?.avisoDeLosMarcados).toMatch(/quedó a medias/);
+    expect(f?.avisoDeLosMarcados).not.toMatch(/pueden estar bien|borrado/);
   });
 
   it("en la sesión, tras un borrado que no llegó a la planilla, dice qué se borró", () => {
