@@ -4,6 +4,11 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { es_admin_check } from "@/lib/core/route-utils";
 import { generarLinkAcceso, intentarEnviarCorreo, urlBase } from "@/lib/core/auth-links";
 import { cuerpoJson } from "@/lib/core/cuerpo";
+import {
+  comprobarElBuzon,
+  elCartelDeLaCasillaQueNoExiste,
+  AVISO_SIN_COMPROBAR,
+} from "@/lib/core/buzonDelWorkspace";
 
 export async function GET() {
   const supabase = await createClient();
@@ -47,6 +52,15 @@ export async function POST(request: Request) {
   const { data: yaExiste } = await admin.from("usuarios").select("id").eq("email", email).maybeSingle();
   if (yaExiste) return NextResponse.json({ error: "Ya existe un usuario con ese email" }, { status: 409 });
 
+  // Antes de crear nada: un usuario activo cuya casilla no es buzón del
+  // Workspace pone en rojo las tres fases del cron de la Agenda hasta que
+  // alguien lo desactive. Y sólo se niega ante la firma exacta: si Google no
+  // contesta, el alta sigue con un aviso. Ver `comprobarElBuzon`.
+  const buzon = await comprobarElBuzon(email);
+  if (buzon === "no-existe") {
+    return NextResponse.json({ error: elCartelDeLaCasillaQueNoExiste(email) }, { status: 400 });
+  }
+
   const { data: nuevoAuth, error: errorAuth } = await admin.auth.admin.createUser({ email, email_confirm: true });
   if (errorAuth || !nuevoAuth.user) {
     return NextResponse.json({ error: errorAuth?.message ?? "No se pudo crear la cuenta" }, { status: 400 });
@@ -80,6 +94,8 @@ export async function POST(request: Request) {
       ? `El usuario quedó creado, pero no se pudo generar el link: ${errorLink}`
       : errorCorreo
       ? "El usuario quedó creado. No se pudo enviar el correo, así que pasale el link de acceso vos."
+      : buzon === "no-se-pudo-comprobar"
+      ? AVISO_SIN_COMPROBAR
       : null,
   });
 }
