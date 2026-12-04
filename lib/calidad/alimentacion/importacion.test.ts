@@ -2,7 +2,10 @@
 import { describe, expect, it } from "vitest";
 import {
   ROTULOS_DE_LA_COLUMNA_A,
+  TOLERANCIA_DE_LOS_SEIS,
   compararLosSeis,
+  compararPromediosPorTamiz,
+  ensayosIncompletos,
   prepararLaImportacion,
   problemaDeRotulos,
 } from "./importacion";
@@ -203,6 +206,71 @@ describe("compararLosSeis", () => {
       "Filler 2": { piedra: 10, binder: 20, arena: 70 },
     });
     expect(r.coincide).toBe(false);
+  });
+
+  it("la tolerancia está clavada en 0,05: 0,049 pasa y 0,051 no", () => {
+    expect(TOLERANCIA_DE_LOS_SEIS).toBe(0.05);
+    const planilla = (piedra: number) => ({
+      "Filler 1": { piedra, binder: 20, arena: 100 - piedra - 20 },
+      "Filler 2": { piedra: 10, binder: 20, arena: 70 },
+    });
+    const dos = [ens("Filler 1", g), ens("Filler 2", g)];
+    expect(compararLosSeis(dos, planilla(10.049)).filas.find((f) => f.molino === "Filler 1" && f.balde === "piedra")!.ok).toBe(true);
+    expect(compararLosSeis(dos, planilla(10.051)).filas.find((f) => f.molino === "Filler 1" && f.balde === "piedra")!.ok).toBe(false);
+  });
+});
+
+describe("ensayosIncompletos", () => {
+  const ensayos = [
+    { id: "a", molino: "Filler 1" as const, fecha: "2026-07-08" },
+    { id: "b", molino: "Filler 2" as const, fecha: "2026-07-08" },
+    { id: "c", molino: "Filler 1" as const, fecha: "2026-07-10" },
+  ];
+  const filas = (id: string, n: number) => Array.from({ length: n }, () => ({ ensayo_id: id }));
+
+  it("no nombra a los que tienen sus doce", () => {
+    expect(ensayosIncompletos(ensayos, [...filas("a", 12), ...filas("b", 12), ...filas("c", 12)])).toEqual([]);
+  });
+
+  it("nombra al que no tiene ninguno (el de cabecera sola) y al que tiene de menos, con cuántos tiene", () => {
+    const r = ensayosIncompletos(ensayos, [...filas("a", 12), ...filas("b", 7)]);
+    expect(r).toEqual([
+      { id: "b", molino: "Filler 2", fecha: "2026-07-08", tiene: 7 },
+      { id: "c", molino: "Filler 1", fecha: "2026-07-10", tiene: 0 },
+    ]);
+  });
+
+  it("tampoco acepta de más", () => {
+    expect(ensayosIncompletos(ensayos.slice(0, 1), filas("a", 13))).toHaveLength(1);
+  });
+});
+
+describe("compararPromediosPorTamiz", () => {
+  it("pone el promedio de la planilla (en %) al lado del nuestro y cuenta los tamices sin pesar", () => {
+    const g: (number | string)[] = [...buenos];
+    g[6] = ""; // #12 sin pesar en la primera fecha
+    const gr = grilla({
+      filler1: [
+        { fecha: "8/7/2026", inicial: 100, gramos: g },
+        { fecha: "9/7/2026", inicial: 100, gramos: buenos },
+      ],
+    });
+    const l = leerElLayout(gr);
+    if ("problema" in l) throw new Error(l.problema);
+    const b = l.bloques[0];
+    // El promedio de la planilla vive una columna a la derecha de «Malla»; ahí lo escribimos
+    // tal como lo guarda Sheets: fracción, no porcentaje. La planilla cuenta lo sin pesar como cero.
+    for (let i = 0; i < 12; i++) gr[b.filaPrimerTamiz - 1 + i][b.columnaResumen + 1] = ((buenos[i] + (i === 6 ? 0 : buenos[i])) / 2) / 100;
+    const e = preparar(gr).aInsertar.filter((x) => x.molino === "Filler 1");
+    const r = compararPromediosPorTamiz(e, gr, [b]);
+    expect(r).toHaveLength(12);
+    expect(r[0]).toMatchObject({ molino: "Filler 1", rotulo: '1"', sinPesar: 0 });
+    expect(r[0].diferencia).toBeCloseTo(0, 6);
+    // Nosotros promediamos sólo lo pesado (20), la planilla contó un cero (10): difieren y hay 1 sin pesar.
+    expect(r[6].sinPesar).toBe(1);
+    expect(r[6].nuestro).toBeCloseTo(20, 6);
+    expect(r[6].planilla).toBeCloseTo(10, 6);
+    expect(r[6].diferencia).toBeCloseTo(10, 6);
   });
 });
 

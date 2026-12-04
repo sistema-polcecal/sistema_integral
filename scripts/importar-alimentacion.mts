@@ -45,6 +45,28 @@
  *   El `on delete cascade` se lleva los retenidos. Mientras nadie cargue desde
  *   la pantalla, `delete from public.calidad_alimentacion_ensayos;` también
  *   alcanza (las dos tablas estaban vacías antes de importar).
+ *   Al arrancar a escribir el script imprime la base a la que apunta y esta misma
+ *   receta con la hora ya puesta.
+ *
+ * UN ENSAYO A MEDIO CARGAR NO SE ESCONDE
+ *   Antes de escribir se leen también los retenidos: un ensayo de la base que no
+ *   tenga sus doce (una corrida interrumpida entre los dos inserts, o un rollback
+ *   que falló) se nombra con el `delete` a mano y el script se niega a seguir,
+ *   en seco o no. No se repara solo: borrar filas de producción lo decide una
+ *   persona.
+ *
+ * LO QUE EL CONTROL DE LOS SEIS NO VE
+ *   Compara el promedio simple, que es lo que la planilla calcula (la tablita es
+ *   un SUM de la columna AVERAGE). Pero la arena sale como complemento a cien, así
+ *   que el control sólo vigila de verdad piedra y binder: un error en los siete
+ *   tamices finos no lo mueve. Por eso se imprime también el promedio tamiz por
+ *   tamiz contra el de la planilla; ahí un tamiz sin pesar en alguna fecha difiere
+ *   a propósito (la planilla lo cuenta como cero, nosotros lo dejamos afuera).
+ *
+ * VALIDACIÓN PROPIA
+ *   Este script valida un subconjunto por su cuenta (`prepararLaImportacion`) en
+ *   vez de reusar `validarEnsayo` de `lib/calidad/alimentacion/cuerpo.ts`: las dos
+ *   pueden desviarse. Si cambian las reglas de un ensayo, mirar las dos.
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -71,7 +93,7 @@ for (const linea of readFileSync(rutaEnv, "utf8").split(/\r?\n/)) {
 
 const { leerValores } = await import("../lib/core/sheets.ts");
 const { leerElLayout, leerLosSeisDeLaPlanilla } = await import("../lib/calidad/alimentacion/planilla/leer.ts");
-const { prepararLaImportacion, compararLosSeis, TOLERANCIA_DE_LOS_SEIS } = await import(
+const { prepararLaImportacion, compararLosSeis, compararPromediosPorTamiz, ensayosIncompletos, TOLERANCIA_DE_LOS_SEIS } = await import(
   "../lib/calidad/alimentacion/importacion.ts"
 );
 const { traerTodo } = await import("../lib/core/paginado.ts");
@@ -133,6 +155,16 @@ if (plan.sinTamicesPesados.length > 0) {
 }
 
 // ── El control: los seis calculados contra los seis de la planilla ──────────
+/** Lo raro otra vez, al final: en medio de la salida se pasa por alto. */
+function cierre() {
+  if (plan.sumaRara.length === 0 && plan.omitidos.length === 0) return;
+  console.log("\n== RESUMEN FINAL: para mirar ==");
+  for (const s of plan.sumaRara) {
+    console.log(`- ENTRA, pero revisar: ${s.molino} ${s.fecha}: pasante ${f2(s.pasantePorciento)} % (muestra ${f2(s.inicial)} g, retenido ${f2(s.suma)} g)`);
+  }
+  for (const o of plan.omitidos) console.log(`- NO ENTRA: ${o.molino} ${o.fecha ?? "(bloque entero)"}: ${o.motivo}`);
+}
+
 const comparacion = compararLosSeis(plan.aInsertar, seisDeLaPlanilla);
 console.log(`\n== Los seis: lo que saldría de lo importado, contra las celdas de la planilla (tolerancia ${TOLERANCIA_DE_LOS_SEIS}) ==`);
 for (const f of comparacion.filas) {
@@ -144,18 +176,76 @@ for (const f of comparacion.filas) {
 console.log(`Diferencia máxima: ${comparacion.diferenciaMaxima.toFixed(3)}`);
 if (!comparacion.coincide) {
   console.error("\nALGO SE LEYÓ MAL: NO SIGAS. Los seis no coinciden con los de la planilla; no se escribe nada.");
+  cierre();
   process.exit(1);
 }
 console.log("Los seis coinciden.");
 
+// La misma pestaña sin formato: los números tal como los guarda la planilla, sin el redondeo de lo que se ve.
+const grillaCruda = await leerValores(ID, HOJA, { sinFormato: true });
+const layoutCrudo = leerElLayout(grillaCruda);
+if ("problema" in layoutCrudo) {
+  console.error(`La lectura sin formato no se pudo interpretar: ${layoutCrudo.problema}`);
+  process.exit(1);
+}
+const seisCrudos = leerLosSeisDeLaPlanilla(grillaCruda);
+if (!("problema" in seisCrudos)) {
+  // Sin formato la tablita trae fracciones (0,6925) y no porcentajes: se pasan a porcentaje.
+  const aPorcentaje = Object.fromEntries(
+    (["Filler 1", "Filler 2"] as const).map((m) => [
+      m,
+      { piedra: seisCrudos[m].piedra * 100, binder: seisCrudos[m].binder * 100, arena: seisCrudos[m].arena * 100 },
+    ])
+  ) as typeof seisCrudos;
+  const cruda = compararLosSeis(plan.aInsertar, aPorcentaje);
+  console.log("\n== Los mismos seis contra las celdas SIN redondear (informativo) ==");
+  for (const f of cruda.filas) {
+    console.log(`${f.molino.padEnd(9)} ${f.balde.padEnd(7)} calculado ${f.calculado.toFixed(4).padStart(8)}  planilla ${f.planilla.toFixed(4).padStart(8)}  diferencia ${f.diferencia.toFixed(4)}`);
+  }
+}
+
+console.log("\n== Promedio tamiz por tamiz: planilla contra nuestro (informativo, no es una compuerta) ==");
+console.log("La arena sale como complemento a cien, así que los seis sólo vigilan piedra y binder; esto mira los doce.");
+for (const f of compararPromediosPorTamiz(plan.aInsertar, grillaCruda, layoutCrudo.bloques)) {
+  const nota =
+    f.diferencia <= 0.0005
+      ? ""
+      : f.sinPesar > 0
+        ? `  <- ${f.sinPesar} fecha(s) sin pesar: la planilla las cuenta como cero, nosotros no`
+        : "  <- no se debe a un tamiz sin pesar: mirar las celdas de % de la planilla (ver el informe)";
+  console.log(
+    `${f.molino.padEnd(9)} ${f.rotulo.padEnd(5)} planilla ${f.planilla.toFixed(4).padStart(8)}  nuestro ${f.nuestro.toFixed(4).padStart(8)}  dif ${f.diferencia.toFixed(4)}${nota}`
+  );
+}
+
 // ── La base ─────────────────────────────────────────────────────────────────
-const db = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!);
+const urlDeLaBase = process.env.NEXT_PUBLIC_SUPABASE_URL!;
+const db = createClient(urlDeLaBase, process.env.SUPABASE_SERVICE_ROLE_KEY!);
+const hostDeLaBase = new URL(urlDeLaBase).host;
+console.log(`\nBase: ${hostDeLaBase}`);
 
 let yaEstan = new Set<string>();
 try {
   const filas = await traerTodo((desde, hasta) =>
-    db.from("calidad_alimentacion_ensayos").select("molino, fecha").range(desde, hasta)
+    db.from("calidad_alimentacion_ensayos").select("id, molino, fecha").order("id").range(desde, hasta)
   );
+  const retenidos = await traerTodo((desde, hasta) =>
+    db.from("calidad_alimentacion_retenidos").select("ensayo_id, abertura_mm").order("ensayo_id").order("abertura_mm").range(desde, hasta)
+  );
+  const incompletos = ensayosIncompletos(
+    filas.map((r) => ({ id: r.id as string, molino: r.molino as "Filler 1" | "Filler 2", fecha: r.fecha as string })),
+    retenidos.map((r) => ({ ensayo_id: r.ensayo_id as string }))
+  );
+  if (incompletos.length > 0) {
+    console.error("\n== ENSAYOS A MEDIO CARGAR EN LA BASE (no tienen sus 12 retenidos) ==");
+    for (const i of incompletos) {
+      console.error(`- ${i.molino} ${i.fecha} (id ${i.id}): tiene ${i.tiene} de 12. Para borrarlo a mano:`);
+      console.error(`    delete from public.calidad_alimentacion_ensayos where id = '${i.id}';`);
+    }
+    console.error("No sigo: borralos (decide una persona) y volvé a correr. Quedaría un 'ya está' que esconde un ensayo roto.");
+    cierre();
+    process.exit(1);
+  }
   yaEstan = new Set(filas.map((r) => `${r.molino}|${r.fecha}`));
 } catch (e) {
   if (escribir) {
@@ -174,12 +264,17 @@ for (const molino of ["Filler 1", "Filler 2"]) {
 
 if (!escribir) {
   console.log("\nEn seco: no se escribió nada. Para importar de verdad, correrlo con --escribir.");
+  cierre();
   process.exit(0);
 }
 
 // ── Escribir ────────────────────────────────────────────────────────────────
 const arranque = new Date().toISOString();
-console.log(`\nEscribiendo. Hora de arranque (para deshacer): ${arranque}`);
+console.log(`\nEscribiendo en ${hostDeLaBase}. Hora de arranque: ${arranque}`);
+console.log("Para deshacer todo lo que cargue esta corrida (el cascade se lleva los retenidos):");
+console.log(
+  `  delete from public.calidad_alimentacion_ensayos where cargado_por is null and cargado_en >= '${arranque}';`
+);
 let insertados = 0;
 let salteados = 0;
 
@@ -204,8 +299,15 @@ for (const e of nuevos) {
     .from("calidad_alimentacion_retenidos")
     .insert(e.retenidos.map((r) => ({ ensayo_id: id, abertura_mm: r.abertura_mm, retenido_g: r.retenido_g })));
   if (eRet) {
-    await db.from("calidad_alimentacion_ensayos").delete().eq("id", id);
-    console.error(`${e.molino} ${e.fecha}: fallaron los retenidos (${eRet.message}); se borró el ensayo. Me detengo.`);
+    const { error: eBorrar } = await db.from("calidad_alimentacion_ensayos").delete().eq("id", id);
+    if (eBorrar) {
+      console.error(`${e.molino} ${e.fecha}: fallaron los retenidos (${eRet.message}) Y TAMPOCO SE PUDO BORRAR el ensayo (${eBorrar.message}).`);
+      console.error(`Quedó en la base un ensayo SIN retenidos, id ${id}. Borralo a mano:`);
+      console.error(`  delete from public.calidad_alimentacion_ensayos where id = '${id}';`);
+    } else {
+      console.error(`${e.molino} ${e.fecha}: fallaron los retenidos (${eRet.message}); el ensayo recién creado se borró.`);
+    }
+    cierre();
     process.exit(1);
   }
   insertados++;
@@ -213,16 +315,12 @@ for (const e of nuevos) {
 console.log(`Insertados: ${insertados} · ya existían: ${salteados}`);
 
 // ── Y se vuelve a medir, ahora desde la base ────────────────────────────────
-const { data: ens, error: eLeer } = await db
-  .from("calidad_alimentacion_ensayos")
-  .select("id, molino, fecha, muestra_inicial_g, observaciones");
+const ens = await traerTodo((desde, hasta) =>
+  db.from("calidad_alimentacion_ensayos").select("id, molino, fecha, muestra_inicial_g, observaciones").order("id").range(desde, hasta)
+);
 const filasRet = await traerTodo((desde, hasta) =>
   db.from("calidad_alimentacion_retenidos").select("ensayo_id, abertura_mm, retenido_g").order("ensayo_id").order("abertura_mm").range(desde, hasta)
 );
-if (eLeer || !ens) {
-  console.error(`No pude volver a leer la base para comprobar: ${eLeer?.message}`);
-  process.exit(1);
-}
 const delaBase = ens.map((e) => ({
   id: e.id as string,
   molino: e.molino as "Filler 1" | "Filler 2",
@@ -240,6 +338,8 @@ for (const f of despues.filas) {
 }
 if (!despues.coincide) {
   console.error("\nLo que quedó en la base NO coincide con la planilla. Revisalo; para deshacer, mirá el encabezado del script.");
+  cierre();
   process.exit(1);
 }
 console.log("Coinciden.");
+cierre();
