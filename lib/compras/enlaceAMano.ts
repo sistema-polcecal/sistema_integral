@@ -122,7 +122,10 @@ export type DecisionDeCuit =
 /**
  * Si al enlazar se le copia al proveedor el CUIT del partner.
  *
- * Nunca pisa uno que ya tiene. Y no copia un CUIT que ya es de otro proveedor:
+ * Nunca pisa uno que ya tiene, **ni uno mal cargado**: un CUIT con un dígito
+ * de menos que alguien escribió no normaliza a once dígitos, pero es lo único
+ * que quedó de lo que se quiso decir, y sobrescribirlo lo borra. Sólo un null o
+ * un blanco se completa. Y no copia un CUIT que ya es de otro proveedor:
  * crearía el primer CUIT repetido del padrón, y `cruzarProveedores()` entonces
  * se niega a enlazar a LOS DOS, apagando en silencio el camino automático de un
  * proveedor que andaba bien.
@@ -132,7 +135,7 @@ export function decidirCopiaDeCuit(
   candidato: CandidatoParaEnlazar,
   padron: { id: string; nombre: string; cuit: string | null }[]
 ): DecisionDeCuit {
-  if (normalizarCuit(proveedor.cuit)) return { copiar: false, motivo: "ya tiene" };
+  if (proveedor.cuit?.trim()) return { copiar: false, motivo: "ya tiene" };
 
   const delPartner = normalizarCuit(candidato.vat);
   if (!delPartner) return { copiar: false, motivo: "el partner no tiene" };

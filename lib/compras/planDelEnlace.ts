@@ -117,32 +117,39 @@ export function planDelEnlace(entrada: {
 }
 
 /**
- * Qué CUIT se copia al padrón, si alguno. Envuelve a `decidirCopiaDeCuit` con la
- * única condición que a aquél le falta: **un valor que ya hay no se pisa**, ni
- * siquiera uno mal cargado. `decidirCopiaDeCuit` da «copiar» cuando lo que hay
- * no normaliza a once dígitos, y eso incluye un CUIT con un dígito de menos que
- * alguien escribió: sobrescribirlo borraría el único rastro de lo que se quiso
- * decir. El freno ya avisó de que estaba mal cargado; corregirlo es de quien
- * lo mira desde la ficha.
+ * El aviso de por qué no se copió el CUIT, si hay algo que decir. La decisión de
+ * copiar o no es de `decidirCopiaDeCuit` y sólo de ella —incluida la regla de no
+ * pisar nada que ya esté escrito—; acá se redacta.
  */
-export function cuitAGuardar(
+export function avisoDeLaCopiaDeCuit(
   decision:
     | { copiar: true; cuit: string }
-    | { copiar: false; motivo: "ya tiene" | "el partner no tiene" | "ya es de otro"; deQuien?: string },
-  cuitActual: string | null
-): { cuit: string | null; aviso: string | null } {
-  if (!decision.copiar) {
-    return {
-      cuit: null,
-      aviso: decision.motivo === "ya es de otro"
-        ? `No se copió el CUIT de Odoo al proveedor porque ya es de «${decision.deQuien}»: puede ser un duplicado.`
-        : null,
-    };
+    | { copiar: false; motivo: "ya tiene" | "el partner no tiene" | "ya es de otro"; deQuien?: string }
+): string | null {
+  if (decision.copiar || decision.motivo !== "ya es de otro") return null;
+  return `No se copió el CUIT de Odoo al proveedor porque ya es de «${decision.deQuien}»: puede ser un duplicado.`;
+}
+
+/**
+ * Qué decir cuando el `insert` choca (23505) pese a que la lectura previa dijo
+ * que no. Son dos choques distintos y no se leen igual: la clave primaria
+ * (este proveedor ya tiene enlace en esa empresa) y el único del partner (ya es
+ * de otro). `duenio` es el OTRO proveedor, nunca éste. Si no aparece ninguno de
+ * los dos, no se inventa: se dice que fue un conflicto y lo que contestó la base.
+ */
+export function mensajeDelChoque(datos: {
+  partnerId: number;
+  yaEnlazadoA: number | null;
+  duenio: { nombre: string } | null;
+  mensajeDeLaBase: string;
+}): string {
+  if (datos.yaEnlazadoA !== null) {
+    return datos.yaEnlazadoA === datos.partnerId
+      ? "Ya está enlazado a ese mismo proveedor de Odoo."
+      : `Ya está enlazado a otro proveedor de Odoo (${datos.yaEnlazadoA}): desenlazalo primero si querés cambiarlo.`;
   }
-  if (cuitActual !== null && cuitActual.trim() !== "") {
-    return { cuit: null, aviso: null };
-  }
-  return { cuit: decision.cuit, aviso: null };
+  if (datos.duenio) return mensajeDelPartnerDeOtro(datos.duenio.nombre);
+  return `Chocó con un enlace que ya existía y no se pudo ver cuál: ${datos.mensajeDeLaBase}`;
 }
 
 /** El par que el verbo `corregir` necesita: sin él el registro no dice qué cambió. */

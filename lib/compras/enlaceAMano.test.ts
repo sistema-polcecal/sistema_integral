@@ -121,6 +121,14 @@ describe("decidirCopiaDeCuit", () => {
     const d = decidirCopiaDeCuit({ id: "p1", cuit: "30111111118" }, base, padron);
     expect(d).toEqual({ copiar: false, motivo: "ya tiene" });
   });
+  it("no pisa un CUIT mal cargado: lo que no normaliza igual es lo que se escribió", () => {
+    const d = decidirCopiaDeCuit({ id: "p1", cuit: "20-1269687" }, { ...base, vat: "30111111118" }, padron);
+    expect(d).toEqual({ copiar: false, motivo: "ya tiene" });
+  });
+  it("un blanco sí se completa", () => {
+    const d = decidirCopiaDeCuit({ id: "p1", cuit: "   " }, { ...base, vat: "30111111118" }, padron);
+    expect(d).toEqual({ copiar: true, cuit: "30111111118" });
+  });
   it("no copia si el partner no tiene vat", () => {
     const d = decidirCopiaDeCuit({ id: "p1", cuit: null }, { ...base, vat: null }, padron);
     expect(d).toEqual({ copiar: false, motivo: "el partner no tiene" });

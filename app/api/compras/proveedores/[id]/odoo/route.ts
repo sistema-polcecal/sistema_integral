@@ -16,8 +16,8 @@ import {
 import { empresasDelEnlace, decidirCopiaDeCuit } from "@/lib/compras/enlaceAMano";
 import { empresaParaGuardar } from "@/lib/compras/altaDeProveedor";
 import {
-  planDelEnlace, cuitAGuardar, parDeAuditoria, contextoDeAuditoria,
-  mensajeDelPartnerDeOtro, type EstadoDeUnaEmpresa,
+  planDelEnlace, avisoDeLaCopiaDeCuit, parDeAuditoria, contextoDeAuditoria,
+  mensajeDelChoque, type EstadoDeUnaEmpresa,
 } from "@/lib/compras/planDelEnlace";
 
 /**
@@ -234,7 +234,8 @@ export async function POST(request: Request, { params }: Contexto) {
       { status: 500 }
     );
   }
-  const copia = cuitAGuardar(decidirCopiaDeCuit(proveedor, candidato, padron), proveedor.cuit);
+  const decisionDeCuit = decidirCopiaDeCuit(proveedor, candidato, padron);
+  const cuitPorCopiar = decisionDeCuit.copiar ? decisionDeCuit.cuit : null;
 
   const { data: { user } } = await supabase.auth.getUser();
   const { data: usuario } = await supabase
@@ -268,7 +269,9 @@ export async function POST(request: Request, { params }: Contexto) {
           enlazadoAMano: true,
           avisosConfirmados: plan.avisos,
         }),
-        ...(copia.cuit ? { cuitCopiadoAlPadron: copia.cuit } : {}),
+        // Lo que se va a intentar y no lo que pasó: la fila es inmutable y se escribe
+        // antes. Si el CUIT llegó al padrón lo dice el registro que sigue.
+        ...(cuitPorCopiar ? { cuitQueSeIntentaCopiar: cuitPorCopiar } : {}),
       },
     });
     if (!registro.ok) {
@@ -290,15 +293,24 @@ export async function POST(request: Request, { params }: Contexto) {
     });
 
     if (error) {
-      // Una carrera con otro enlace entre la lectura y la escritura: se lee de
-      // quién es y se dice, igual que `/con-odoo`. Es la señal de un duplicado.
+      // Una carrera con otro enlace entre la lectura y la escritura. Pueden ser
+      // dos choques distintos —la clave primaria o el único del partner— y no se
+      // leen igual, así que se mira cuál fue antes de decir nada.
       if (error.code === "23505") {
-        const { data: duenio } = await admin
-          .from("proveedores_odoo").select("proveedor_id")
-          .eq("empresa_id", empresa.id).eq("odoo_partner_id", candidato.id).maybeSingle();
-        const nombres = duenio ? await nombresDeProveedores(admin, [duenio.proveedor_id as string]) : new Map();
-        const comoSeLlama = duenio ? nombres.get(duenio.proveedor_id as string) ?? "otro proveedor" : "otro proveedor";
-        avisos.push(`${empresa.nombre}: ${mensajeDelPartnerDeOtro(comoSeLlama)}`);
+        const [{ data: propio }, { data: duenio }] = await Promise.all([
+          admin.from("proveedores_odoo").select("odoo_partner_id")
+            .eq("proveedor_id", proveedor.id).eq("empresa_id", empresa.id).maybeSingle(),
+          admin.from("proveedores_odoo").select("proveedor_id")
+            .eq("empresa_id", empresa.id).eq("odoo_partner_id", candidato.id)
+            .neq("proveedor_id", proveedor.id).maybeSingle(),
+        ]);
+        const nombres = duenio ? await nombresDeProveedores(admin, [duenio.proveedor_id as string]) : null;
+        avisos.push(`${empresa.nombre}: ${mensajeDelChoque({
+          partnerId: candidato.id,
+          yaEnlazadoA: propio ? (propio.odoo_partner_id as number) : null,
+          duenio: duenio ? { nombre: nombres?.get(duenio.proveedor_id as string) ?? "otro proveedor" } : null,
+          mensajeDeLaBase: error.message,
+        })}`);
         continue;
       }
       return NextResponse.json({ error: error.message, enlaces }, { status: 500 });
@@ -311,15 +323,39 @@ export async function POST(request: Request, { params }: Contexto) {
   }
 
   // Lo que sigue no deshace el enlace si falla: se informa.
+  const avisoDeCuit = avisoDeLaCopiaDeCuit(decisionDeCuit);
+  if (avisoDeCuit) avisos.push(avisoDeCuit);
+
   let cuitCopiado: string | null = null;
-  if (copia.aviso) avisos.push(copia.aviso);
-  if (copia.cuit) {
-    // `proveedor.cuit` es null o en blanco (lo garantiza `cuitAGuardar`) y el
-    // filtro lo repite para que un valor escrito entre medio no se pise.
-    const q = admin.from("proveedores").update({ cuit: copia.cuit }).eq("id", proveedor.id);
-    const { error } = await (proveedor.cuit === null ? q.is("cuit", null) : q.eq("cuit", proveedor.cuit));
-    if (error) avisos.push(`El enlace quedó hecho pero no se pudo copiar el CUIT al proveedor: ${error.message}`);
-    else cuitCopiado = copia.cuit;
+  if (cuitPorCopiar) {
+    // El filtro repite el valor leído (null o blanco) para no pisar uno escrito
+    // entre medio. Si no empareja, Supabase contesta sin error y con cero filas:
+    // por eso se cuentan, y sólo lo que cambió de verdad se informa.
+    const q = admin.from("proveedores").update({ cuit: cuitPorCopiar }).eq("id", proveedor.id);
+    const { data: cambiadas, error } = await (proveedor.cuit === null ? q.is("cuit", null) : q.eq("cuit", proveedor.cuit))
+      .select("id");
+    if (error) {
+      avisos.push(`El enlace quedó hecho pero no se pudo copiar el CUIT al proveedor: ${error.message}`);
+    } else if (!cambiadas?.length) {
+      avisos.push("El enlace quedó hecho pero el CUIT no se copió: el proveedor cambió mientras tanto.");
+    } else {
+      cuitCopiado = cuitPorCopiar;
+      // El cambio de `proveedores.cuit` es otro paso de un valor a otro y queda
+      // anotado aparte, ya confirmado: la fila del enlace sólo dice que se intentó.
+      const registroDelCuit = await auditar(admin, {
+        modulo: "compras",
+        entidad: "proveedores",
+        entidadId: proveedor.id,
+        accion: "corregir",
+        usuario: actor,
+        valorAnterior: proveedor.cuit,
+        valorNuevo: cuitPorCopiar,
+        motivo: `CUIT copiado del proveedor de Odoo ${candidato.id} («${candidato.nombre}») al enlazarlo a mano`,
+      });
+      if (!registroDelCuit.ok) {
+        avisos.push(`El CUIT se copió pero no se pudo registrar quién lo hizo: ${registroDelCuit.error}`);
+      }
+    }
   }
 
   const declara = proveedor.trabaja_con_ambas || proveedor.empresa_id !== null;

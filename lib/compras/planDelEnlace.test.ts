@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { planDelEnlace, cuitAGuardar, parDeAuditoria, contextoDeAuditoria, type EstadoDeUnaEmpresa } from "./planDelEnlace";
+import { planDelEnlace, avisoDeLaCopiaDeCuit, mensajeDelChoque, parDeAuditoria, contextoDeAuditoria, type EstadoDeUnaEmpresa } from "./planDelEnlace";
 import { filaDeAuditoria } from "@/lib/core/auditoria";
 import type { CandidatoParaEnlazar } from "./enlaceAMano";
 
@@ -70,17 +70,34 @@ describe("planDelEnlace", () => {
   });
 });
 
-describe("cuitAGuardar", () => {
-  it("copia cuando no hay nada escrito", () => {
-    expect(cuitAGuardar({ copiar: true, cuit: "20126968753" }, null).cuit).toBe("20126968753");
-    expect(cuitAGuardar({ copiar: true, cuit: "20126968753" }, "  ").cuit).toBe("20126968753");
+describe("avisoDeLaCopiaDeCuit", () => {
+  it("avisa cuando el CUIT ya es de otro proveedor", () => {
+    expect(avisoDeLaCopiaDeCuit({ copiar: false, motivo: "ya es de otro", deQuien: "ACME" })).toContain("ACME");
   });
-  it("no pisa uno mal cargado: sólo un null o vacío se completa", () => {
-    expect(cuitAGuardar({ copiar: true, cuit: "20126968753" }, "20-1269687").cuit).toBeNull();
+  it("calla cuando simplemente ya hay uno, o no hay de dónde copiar", () => {
+    expect(avisoDeLaCopiaDeCuit({ copiar: false, motivo: "ya tiene" })).toBeNull();
+    expect(avisoDeLaCopiaDeCuit({ copiar: false, motivo: "el partner no tiene" })).toBeNull();
+    expect(avisoDeLaCopiaDeCuit({ copiar: true, cuit: "20126968753" })).toBeNull();
   });
-  it("avisa cuando el CUIT ya es de otro proveedor, y no cuando simplemente ya hay uno", () => {
-    expect(cuitAGuardar({ copiar: false, motivo: "ya es de otro", deQuien: "ACME" }, null).aviso).toContain("ACME");
-    expect(cuitAGuardar({ copiar: false, motivo: "ya tiene" }, "x").aviso).toBeNull();
+});
+
+describe("mensajeDelChoque", () => {
+  const base = { partnerId: 501, yaEnlazadoA: null, duenio: null, mensajeDeLaBase: "duplicate key" };
+  it("la clave primaria no se cuenta como un partner de otro", () => {
+    const m = mensajeDelChoque({ ...base, yaEnlazadoA: 77 });
+    expect(m).toContain("desenlazalo");
+    expect(m).not.toContain("«");
+  });
+  it("la clave primaria con el mismo partner dice que ya estaba", () => {
+    expect(mensajeDelChoque({ ...base, yaEnlazadoA: 501 })).toContain("mismo");
+  });
+  it("el partner de otro nombra al otro", () => {
+    expect(mensajeDelChoque({ ...base, duenio: { nombre: "Garelli S.A." } })).toContain("Garelli S.A.");
+  });
+  it("sin ninguno de los dos no inventa un dueño y dice lo que contestó la base", () => {
+    const m = mensajeDelChoque(base);
+    expect(m).not.toContain("ya está enlazado");
+    expect(m).toContain("duplicate key");
   });
 });
 
