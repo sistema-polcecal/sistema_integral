@@ -240,7 +240,11 @@ export function laFranja(
       detalle: null,
       fechasQueSobran: [],
       puedeReintentar: false,
-      avisoDeLosMarcados,
+      // Acá el marcado **se sabe que está mal**: no corre el aviso general, que dice lo contrario.
+      avisoDeLosMarcados:
+        pendientes.length > 0
+          ? "El ensayo marcado es el que quedó a medias: sus datos no son de fiar hasta que lo corrijas."
+          : null,
       queSeHizo: null,
     };
   }
@@ -295,9 +299,8 @@ export function laFranja(
       "Gerencia lee la planilla, así que puede estar viendo algo distinto de lo que tiene el sistema: un " +
       "ensayo que falta en la planilla, o uno ya borrado que sigue ahí. Puede ser un fallo de Google, y " +
       "ahí volver a probar puede alcanzar; o que la planilla tenga fechas que el sistema no tiene, y ahí " +
-      "volver a probar no lo arregla: hay que importarlas al sistema o sacarlas de la planilla. Y si el " +
-      "último guardado de un ensayo quedó a medias, no uses «Probar de nuevo»: corregí ese ensayo, porque " +
-      "volver a probar publicaría lo que hay. «Probar de nuevo» dice cuál de los casos es.",
+      "volver a probar no lo arregla: hay que importarlas al sistema o sacarlas de la planilla. " +
+      "«Probar de nuevo» vuelve a intentarlo y dice cuál de los dos casos es.",
     pendientes,
     detalle: null,
     fechasQueSobran: [],

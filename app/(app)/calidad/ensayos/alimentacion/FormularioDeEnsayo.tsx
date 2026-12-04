@@ -78,9 +78,9 @@ export default function FormularioDeEnsayo({
       const desenlace = desenlaceDelGuardado(res.ok, cuerpo);
       if (desenlace.tipo !== "guardado") {
         setError(desenlace.error);
-        // Un PATCH que guardó el encabezado pero no los retenidos contesta 400 **con**
-        // `planilla`: el formulario sigue abierto con el error y lo tipeado ahí, pero la
-        // pantalla de fondo ya no muestra lo que hay en la base.
+        // Un PATCH que ni pudo devolver lo anterior contesta 400 con `inconsistente`: el
+        // formulario sigue abierto con el error y lo tipeado ahí, pero la pantalla de fondo
+        // ya no muestra lo que hay en la base. Cualquier otro 400 es un rechazo limpio.
         if (desenlace.tipo === "a-medias") onGuardadoAMedias(desenlace.error);
         return;
       }

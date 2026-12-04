@@ -30,6 +30,10 @@ const reglas: {
   alActualizar?: (tabla: string, fila: Fila) => ErrorDeLaBase | null;
   /** Que la lectura de los ensayos para redibujar falle, como si Supabase se cayera. */
   fallarLaLecturaDeEnsayos?: boolean;
+  /** El primer `upsert` de retenidos se confirma en la base y contesta con un error. */
+  perderLaRespuestaDelPrimerUpsert?: boolean;
+  /** Que leer los pesos de antes falle. */
+  fallarLaLecturaDeLosPesos?: boolean;
 } = {};
 
 // El Supabase de mentira no conoce los índices: la regla `unique (molino, fecha)`
@@ -77,11 +81,40 @@ function consultaQueFalla(): unknown {
   return falla;
 }
 
+const contadorDeUpserts = { n: 0 };
+
 /** El cliente que las rutas reciben de `createClient()`. */
 const clienteDeLaRuta = () =>
   ({
     from: (tabla: string) => {
       const consulta = base.admin.from(tabla) as { select: (c: string) => unknown };
+      if (reglas.fallarLaLecturaDeLosPesos && tabla === "calidad_alimentacion_retenidos") {
+        return new Proxy(consulta, {
+          get: (blanco, nombre) =>
+            nombre === "select"
+              ? () => consultaQueFalla()
+              : (blanco as unknown as Record<string, (...a: unknown[]) => unknown>)[nombre as string].bind(blanco),
+        });
+      }
+      if (reglas.perderLaRespuestaDelPrimerUpsert && tabla === "calidad_alimentacion_retenidos") {
+        // El `upsert` **se confirma** y la respuesta se pierde: la ruta ve un error y los
+        // pesos nuevos ya están en la base. Sólo el primero; la devolución pasa normal.
+        // El contador vive afuera: la ruta pide un `from()` nuevo para cada operación.
+        return new Proxy(consulta, {
+          get: (blanco, nombre) => {
+            if (nombre !== "upsert") return (blanco as unknown as Record<string, (...a: unknown[]) => unknown>)[nombre as string].bind(blanco);
+            return (...a: unknown[]) => {
+              contadorDeUpserts.n += 1;
+              const real = (blanco as unknown as Record<string, (...x: unknown[]) => unknown>).upsert(...a);
+              if (contadorDeUpserts.n > 1) return real;
+              return {
+                then: (resolver: (r: unknown) => unknown) =>
+                  Promise.resolve(real).then(() => resolver({ data: null, error: { message: "connection reset" } })),
+              };
+            };
+          },
+        });
+      }
       if (!reglas.fallarLaLecturaDeEnsayos || tabla !== "calidad_alimentacion_ensayos") return consulta;
       return new Proxy(consulta, {
         get: (blanco, nombre) =>
@@ -174,6 +207,9 @@ beforeEach(() => {
   reglas.alInsertar = undefined;
   reglas.alActualizar = undefined;
   reglas.fallarLaLecturaDeEnsayos = false;
+  reglas.perderLaRespuestaDelPrimerUpsert = false;
+  reglas.fallarLaLecturaDeLosPesos = false;
+  contadorDeUpserts.n = 0;
   leerValores.mockClear();
   escribirBloque.mockClear();
   escribirBloque.mockImplementation(async () => undefined);
@@ -348,8 +384,11 @@ describe("corregir un ensayo", () => {
 
   it("si el encabezado se guardó y los retenidos no, **devuelve el encabezado a como estaba**: la base nunca queda con un ensayo mezclado", async () => {
     cargar(ensayoCargado("e1", "Filler 1", "2026-07-08"), ensayoCargado("e3", "Filler 2", "2026-07-08"));
+    // Un timeout es atómico: falla el primer `upsert` y no deja nada; la devolución entra.
     reglas.alActualizar = (tabla) =>
-      tabla === "calidad_alimentacion_retenidos" ? { message: "canceling statement due to statement timeout" } : null;
+      tabla === "calidad_alimentacion_retenidos" && ++contadorDeUpserts.n === 1
+        ? { message: "canceling statement due to statement timeout" }
+        : null;
 
     const res = await patch("e1", cuerpoDeEnsayo({ muestra_inicial_g: 999, observaciones: "nuevo", retenidos: retenidosDe(50) }));
     const cuerpo = await res.json();
@@ -365,6 +404,84 @@ describe("corregir un ensayo", () => {
     expect(e1.sheets_pendiente).not.toBe(true);
     expect(e1.actualizado_por ?? null).toBeNull();
     expect(escribirBloque).not.toHaveBeenCalled();
+  });
+
+  it("devuelve también quién y cuándo lo había actualizado por última vez", async () => {
+    const e = ensayoCargado("e1", "Filler 1", "2026-07-08");
+    e.ensayo.actualizado_por = "bea";
+    e.ensayo.actualizado_en = "2026-07-01T10:00:00Z";
+    cargar(e, ensayoCargado("e3", "Filler 2", "2026-07-08"));
+    // Un timeout es atómico: falla el primer `upsert` y no deja nada; la devolución entra.
+    reglas.alActualizar = (tabla) =>
+      tabla === "calidad_alimentacion_retenidos" && ++contadorDeUpserts.n === 1
+        ? { message: "canceling statement due to statement timeout" }
+        : null;
+
+    await patch("e1", cuerpoDeEnsayo({ muestra_inicial_g: 999, retenidos: retenidosDe(50) }));
+
+    expect(base.estado.tablas.calidad_alimentacion_ensayos[0]).toMatchObject({
+      actualizado_por: "bea",
+      actualizado_en: "2026-07-01T10:00:00Z",
+    });
+  });
+
+  it("si el upsert SE CONFIRMÓ y sólo se perdió la respuesta, devuelve **también los pesos**: «no se cambió nada» sigue siendo verdad", async () => {
+    cargar(ensayoCargado("e1", "Filler 1", "2026-07-08"), ensayoCargado("e3", "Filler 2", "2026-07-08"));
+    reglas.perderLaRespuestaDelPrimerUpsert = true;
+
+    const res = await patch("e1", cuerpoDeEnsayo({ muestra_inicial_g: 999, retenidos: retenidosDe(50) }));
+    const cuerpo = await res.json();
+
+    expect(res.status).toBe(400);
+    expect(cuerpo.error).toMatch(/no se cambió nada/i);
+    expect(cuerpo.inconsistente).toBeUndefined();
+    expect(base.estado.tablas.calidad_alimentacion_ensayos[0]).toMatchObject({ muestra_inicial_g: 200.41 });
+    // Los doce pesos son los de antes (10…21), no los nuevos (50…61).
+    const pesos = base.estado.tablas.calidad_alimentacion_retenidos
+      .filter((r) => r.ensayo_id === "e1")
+      .map((r) => r.retenido_g);
+    expect(pesos).toEqual(retenidosDe().map((r) => r.retenido_g));
+    expect(escribirBloque).not.toHaveBeenCalled();
+  });
+
+  it("si el upsert se confirmó y no se pueden devolver los pesos, entra por el mismo camino inconsistente y lo dice", async () => {
+    cargar(ensayoCargado("e1", "Filler 1", "2026-07-08"), ensayoCargado("e3", "Filler 2", "2026-07-08"));
+    reglas.perderLaRespuestaDelPrimerUpsert = true;
+    let upserts = 0;
+    reglas.alActualizar = (tabla) => {
+      if (tabla !== "calidad_alimentacion_retenidos") return null;
+      upserts += 1;
+      return upserts > 1 ? { message: "se cayó la devolución" } : null;
+    };
+
+    const res = await patch("e1", cuerpoDeEnsayo({ muestra_inicial_g: 999, retenidos: retenidosDe(50) }));
+    const cuerpo = await res.json();
+
+    expect(cuerpo.inconsistente).toBe(true);
+    expect(cuerpo.error).toContain("se cayó la devolución");
+    expect(cuerpo.error).toMatch(/nuevos o los de antes/);
+    // El encabezado sí se devolvió, así que no dice que haya quedado cambiado.
+    expect(cuerpo.error).not.toMatch(/Quedaron cambiados/);
+    expect(base.estado.tablas.calidad_alimentacion_ensayos[0]).toMatchObject({ muestra_inicial_g: 200.41, sheets_pendiente: true });
+    expect(escribirBloque).not.toHaveBeenCalled();
+  });
+
+  it("si no se pueden leer los pesos de antes, no cambia nada: no hay con qué devolverlos", async () => {
+    cargar(ensayoCargado("e1", "Filler 1", "2026-07-08"));
+    // Sin los pesos de antes no se puede garantizar «no se cambió nada»: ni se empieza.
+    reglas.fallarLaLecturaDeLosPesos = true;
+
+    const res = await patch("e1", cuerpoDeEnsayo({ muestra_inicial_g: 999, retenidos: retenidosDe(50) }));
+
+    expect(res.status).toBe(400);
+    const cuerpo = await res.json();
+    expect(cuerpo.error).toMatch(/no se cambió nada/i);
+    expect(cuerpo.error).toContain("fetch failed");
+    expect(cuerpo.inconsistente).toBeUndefined();
+    expect(base.estado.tablas.calidad_alimentacion_ensayos[0]).toMatchObject({ muestra_inicial_g: 200.41 });
+    expect(base.estado.tablas.calidad_alimentacion_retenidos.map((r) => r.retenido_g)).toEqual(
+      retenidosDe().map((r) => r.retenido_g)
+    );
   });
 
   it("si ni siquiera se puede devolver el encabezado, lo dice con todas las letras, marca el ensayo y no redibuja", async () => {
