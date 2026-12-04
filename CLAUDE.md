@@ -188,12 +188,12 @@ Antes de escribir una, leer las once trampas del
   `remises_empleados_datos.direccion`.
 - **Lo que no se deshace se audita.** Desde el 05/10/2026 hay una tabla
   `auditoria` en el núcleo y una función `auditar()` en
-  [lib/core/auditoria.ts](lib/core/auditoria.ts). Medido el 30/11/2026 con
-  `grep` **contra este árbol**: la llaman **quince rutas y dos ayudantes
-  compartidos**, y hay una decimosexta ruta que audita a través de un ayudante
+  [lib/core/auditoria.ts](lib/core/auditoria.ts). Medido el 04/12/2026 con
+  `grep` **contra este árbol**: la llaman **dieciséis rutas y dos ayudantes
+  compartidos**, y hay una decimoséptima ruta que audita a través de un ayudante
   y por eso **no sale en el grep** (eran nueve el 26/10/2026 y ocho antes; este
   renglón había quedado en «nueve» mientras el árbol llegaba a catorce, que es
-  justo lo que vuelve insegura una cuenta escrita a mano). Las quince: postear
+  justo lo que vuelve insegura una cuenta escrita a mano). Las dieciséis: postear
   un asiento en
   Odoo, mover los permisos de un usuario, cerrar una liquidación, ajustar stock,
   aprobar o denegar una compra, —desde la programación del taller— corregir o
@@ -225,8 +225,8 @@ Antes de escribir una, leer las once trampas del
   (`rrhh/vacaciones/[id]`), que es la primera que **no llama a `auditar()` en su
   archivo**: lo hace a través de
   [lib/rrhh/auditoriaDelPeriodo.ts](lib/rrhh/auditoriaDelPeriodo.ts), el segundo
-  ayudante compartido. Por eso el `grep` de abajo sigue dando quince archivos de
-  ruta aunque los circuitos sean dieciséis: **contar los archivos ya no
+  ayudante compartido. Por eso el `grep` de abajo sigue dando dieciséis archivos de
+  ruta aunque los circuitos sean diecisiete: **contar los archivos ya no
   alcanza.** Ahí el `DELETE` borra la **ausencia** y la cascada se lleva el
   período —borrar sólo el período dejaría la ausencia viva y la persona seguiría
   figurando ausente—, y el `corregir` existe sobre todo por
@@ -249,14 +249,14 @@ Antes de escribir una, leer las once trampas del
   el paso de un valor a otro, y por eso **necesita** `valor_anterior` y
   `valor_nuevo` (la función no lo obliga: lo obliga la ruta que lo llama): sin
   el par el registro dice que alguien corrigió algo y no qué. Para contar de nuevo: `grep -rln "auditar(" app lib` y descartar las
-  que sólo lo nombran en un comentario — al 30/11/2026 son **cinco**:
+  que sólo lo nombran en un comentario — al 04/12/2026 son **cinco**:
   `mantenimiento/cuaderno/generar`, `mantenimiento/cuaderno/repetidos`,
   `mantenimiento/ordenes/[id]/gut`, `mantenimiento/ordenes/[id]/notas` y
   `ventas/oportunidades/[id]` — más `lib/core/auditoria.ts`, que es la
   definición, y `lib/core/mapaDeApis.test.ts`, que es un test. Ese grep da
-  **quince rutas más dos ayudantes**, y la decimosexta ruta
+  **dieciséis rutas más dos ayudantes**, y la decimoséptima ruta
   —`rrhh/vacaciones/[id]`— no aparece porque audita por el ayudante: **el
-  número que importa no es el de archivos sino el de circuitos.**
+  número que importa no es el de archivos sino el de circuitos.** El dieciséis es del 04/12/2026: **enlazar o desenlazar a mano un proveedor con su partner de Odoo** (`compras/proveedores/[id]/odoo`), con el verbo `corregir` y el par partner anterior → nuevo, porque decide a qué proveedor de Odoo le llega la orden de compra.
   **Si agregás una acción irreversible, agregá la llamada** — la escribe la
   aplicación y no un trigger, así que es lo único que puede olvidarse. El
   porqué de esa decisión, medido, está en el

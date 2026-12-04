@@ -146,3 +146,17 @@ export async function buscarPartnersParaEnlazar(q: string): Promise<ResultadoDeL
     avisoDeLaBusquedaExacta: exactos.aviso,
   };
 }
+
+/**
+ * Un partner por su id, leído de nuevo en Odoo. Es lo que usa el enlace para no
+ * confiar en lo que la pantalla dijo del candidato: el id viene del navegador y
+ * lo que se juzga —empresa, contacto, archivado, CUIT— tiene que salir de Odoo.
+ * `null` si no existe en esta instancia.
+ */
+export async function leerPartnerParaEnlazar(id: number): Promise<CandidatoParaEnlazar | null> {
+  const filas = await buscarLeer<PartnerCrudo>("res.partner", [["id", "=", id]], CAMPOS, {
+    limite: 1,
+    contexto: SIN_FILTRO_DE_ACTIVOS,
+  });
+  return filas.length ? aCandidato(filas[0]) : null;
+}

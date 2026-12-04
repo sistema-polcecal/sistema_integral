@@ -1,28 +1,47 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { es_admin_check } from "@/lib/core/route-utils";
 import { validar, errorDeValidacion } from "@/lib/core/validar";
+import { traerTodo } from "@/lib/core/paginado";
+import { normalizarCuit } from "@/lib/core/cuit";
+import { auditar, nombreParaAuditoria } from "@/lib/core/auditoria";
 import {
   hayCredencialesOdoo, avisoDeCredencialesFaltantes, mensajeDeOdoo,
 } from "@/lib/odoo/client";
-import { buscarPartnersParaEnlazar, MINIMO_DE_CARACTERES } from "@/lib/odoo/partnersParaEnlazar";
+import {
+  buscarPartnersParaEnlazar, leerPartnerParaEnlazar, MINIMO_DE_CARACTERES,
+} from "@/lib/odoo/partnersParaEnlazar";
+import { empresasDelEnlace, decidirCopiaDeCuit } from "@/lib/compras/enlaceAMano";
+import { empresaParaGuardar } from "@/lib/compras/altaDeProveedor";
+import {
+  planDelEnlace, cuitAGuardar, parDeAuditoria, contextoDeAuditoria,
+  mensajeDelPartnerDeOtro, type EstadoDeUnaEmpresa,
+} from "@/lib/compras/planDelEnlace";
 
 /**
- * Los partners de Odoo entre los que elegir para enlazar a mano un proveedor.
- * `GET /api/compras/proveedores/<id>/odoo?q=<nombre o CUIT>` — sólo admin.
+ * El enlace a mano de un proveedor del SdG con un `res.partner` de Odoo.
+ * `/api/compras/proveedores/<id>/odoo` — sólo admin.
  *
- * **Sólo lee de Odoo.** El `res.partner` nuevo lo crea la generación de la
- * orden de compra, que es donde hay una compra de verdad detrás.
+ *  - `GET ?q=`  busca los partners entre los que elegir.
+ *  - `POST`     crea el enlace (`proveedores_odoo`, con `enlazado_a_mano`).
+ *  - `DELETE`   lo borra.
  *
- * Devuelve los candidatos sin juzgarlos: qué se puede enlazar lo decide
- * `frenoDelCandidato()` de `lib/compras/enlaceAMano.ts`, que necesita la
- * empresa del enlace y el CUIT del proveedor, y eso lo tiene quien enlaza. El
- * `id` de la ruta no se usa para buscar —la búsqueda es por lo que se tipea—:
- * está en la url para colgarse de la ficha del proveedor.
+ * **Ninguna le escribe a Odoo.** El `res.partner` nuevo lo crea la generación de
+ * la orden de compra, que es donde hay una compra de verdad detrás.
  *
- * Lista corta a propósito (50): no se ordena por parecido, y una lista larga
- * sin orden es peor que pedir que se escriba algo más.
+ * Qué se puede enlazar, qué se avisa y qué CUIT se copia lo deciden
+ * `lib/compras/enlaceAMano.ts` y `lib/compras/planDelEnlace.ts`, con tests;
+ * acá queda lo que no se puede sacar de ahí: leer, escribir y auditar.
+ *
+ * ## Por qué `corregir` y no otro verbo
+ *
+ * Un enlace decide a qué proveedor de Odoo le llega la orden de compra, y
+ * cambiarlo es pasar de un valor a otro (de «ninguno» a un partner, o de un
+ * partner a «ninguno»). Es el único de los nueve verbos que es eso, y es el que
+ * **necesita** `valor_anterior` y `valor_nuevo`. El registro va antes de la
+ * escritura: si no entra, no se escribe.
  */
 export const maxDuration = 60;
 
@@ -30,10 +49,72 @@ const Parametros = z.object({
   q: z.string().trim().min(MINIMO_DE_CARACTERES, "Escribí al menos tres letras o el CUIT"),
 });
 
-export async function GET(request: Request) {
+const CuerpoDelEnlace = z.object({
+  odoo_partner_id: z.number().int().positive("Falta elegir el proveedor de Odoo"),
+  empresa_id: z.string().nullish(),
+  trabaja_con_ambas: z.boolean().nullish(),
+  confirmar: z.boolean().nullish(),
+});
+
+const CuerpoDelDesenlace = z.object({
+  empresa_id: z.string().min(1, "Falta decir de qué empresa es el enlace"),
+});
+
+type Contexto = { params: Promise<{ id: string }> };
+
+const ES_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+interface ProveedorDelEnlace {
+  id: string;
+  nombre: string;
+  cuit: string | null;
+  empresa_id: string | null;
+  trabaja_con_ambas: boolean;
+}
+
+/**
+ * El proveedor de la url, o la respuesta 404. La url nombra al proveedor y una
+ * ruta que no lo mira miente: un id que no existe tiene que contestar 404 y no
+ * una lista de candidatos que parece válida.
+ */
+async function proveedorDeLaUrl(
+  admin: ReturnType<typeof createAdminClient>,
+  id: string
+): Promise<{ proveedor: ProveedorDelEnlace } | { respuesta: NextResponse }> {
+  const noExiste = {
+    respuesta: NextResponse.json({ error: "Ese proveedor no existe" }, { status: 404 }),
+  };
+  // Un id mal formado no es un uuid: Postgres lo rechazaría con un 22P02.
+  if (!ES_UUID.test(id)) return noExiste;
+
+  const { data, error } = await admin
+    .from("proveedores")
+    .select("id, nombre, cuit, empresa_id, trabaja_con_ambas")
+    .eq("id", id)
+    .maybeSingle();
+  if (error) {
+    return { respuesta: NextResponse.json({ error: error.message }, { status: 500 }) };
+  }
+  if (!data) return noExiste;
+  return { proveedor: data as ProveedorDelEnlace };
+}
+
+function errorDeOdoo(e: unknown) {
+  // Lo que dijo Odoo, sin traducir: un diagnóstico que no se distingue de otro
+  // no es un diagnóstico. `as never` como las otras rutas: `ErrorDeOdoo` no se exporta.
+  const mensaje = e instanceof Error ? e.message : mensajeDeOdoo(e as never);
+  return NextResponse.json({ error: `No se pudo leer Odoo: ${mensaje}` }, { status: 502 });
+}
+
+export async function GET(request: Request, { params }: Contexto) {
   const supabase = await createClient();
   const noAutorizado = await es_admin_check(supabase);
   if (noAutorizado) return noAutorizado;
+
+  const { id } = await params;
+  const admin = createAdminClient();
+  const delProveedor = await proveedorDeLaUrl(admin, id);
+  if ("respuesta" in delProveedor) return delProveedor.respuesta;
 
   const url = new URL(request.url);
   const validado = validar(Parametros, { q: url.searchParams.get("q") ?? "" });
@@ -46,9 +127,290 @@ export async function GET(request: Request) {
   try {
     return NextResponse.json(await buscarPartnersParaEnlazar(validado.datos.q));
   } catch (e) {
-    // Lo que dijo Odoo, sin traducir: un diagnóstico que no se distingue de otro
-    // no es un diagnóstico. `as never` como las otras rutas: `ErrorDeOdoo` no se exporta.
-    const mensaje = e instanceof Error ? e.message : mensajeDeOdoo(e as never);
-    return NextResponse.json({ error: `No se pudo leer Odoo: ${mensaje}` }, { status: 502 });
+    return errorDeOdoo(e);
   }
+}
+
+export async function POST(request: Request, { params }: Contexto) {
+  const supabase = await createClient();
+  const noAutorizado = await es_admin_check(supabase);
+  if (noAutorizado) return noAutorizado;
+
+  const { id } = await params;
+  const admin = createAdminClient();
+  const delProveedor = await proveedorDeLaUrl(admin, id);
+  if ("respuesta" in delProveedor) return delProveedor.respuesta;
+  const { proveedor } = delProveedor;
+
+  const cuerpo = await request.json().catch(() => null);
+  const validado = validar(CuerpoDelEnlace, cuerpo ?? {});
+  if (!validado.ok) return errorDeValidacion(validado.problemas);
+  const pedido = validado.datos;
+
+  const { data: todas, error: errorEmpresas } = await admin
+    .from("empresas").select("id, nombre, odoo_company_id");
+  if (errorEmpresas) return NextResponse.json({ error: errorEmpresas.message }, { status: 500 });
+
+  const nombreDeEmpresa = new Map((todas ?? []).map((e) => [e.id as string, e.nombre as string]));
+  const empresas = empresasDelEnlace(
+    proveedor,
+    { empresa_id: pedido.empresa_id, trabaja_con_ambas: pedido.trabaja_con_ambas },
+    (todas ?? []) as { id: string; odoo_company_id: number | null }[]
+  ).map((e) => ({ ...e, nombre: nombreDeEmpresa.get(e.id) ?? e.id }));
+
+  if (empresas.length === 0) {
+    return NextResponse.json(
+      { error: "Falta decir de qué empresa es el proveedor: el SdG no la tiene y no se indicó." },
+      { status: 400 }
+    );
+  }
+
+  if (!hayCredencialesOdoo()) {
+    return NextResponse.json({ error: avisoDeCredencialesFaltantes() }, { status: 503 });
+  }
+
+  // Se relee en Odoo y no se confía en lo que mandó la pantalla: lo que se
+  // juzga —empresa, contacto, archivado, CUIT— tiene que salir de esta instancia.
+  let candidato;
+  try {
+    candidato = await leerPartnerParaEnlazar(pedido.odoo_partner_id);
+  } catch (e) {
+    return errorDeOdoo(e);
+  }
+  if (!candidato) {
+    return NextResponse.json(
+      { error: "Ese proveedor no existe en Odoo (¿se borró o es de otra instancia?)" },
+      { status: 404 }
+    );
+  }
+
+  // El estado de la tabla, antes de escribir, para no chocar con sus dos únicos.
+  const ids = empresas.map((e) => e.id);
+  const [{ data: propios, error: errorPropios }, { data: delPartner, error: errorDelPartner }] = await Promise.all([
+    admin.from("proveedores_odoo").select("empresa_id, odoo_partner_id")
+      .eq("proveedor_id", proveedor.id).in("empresa_id", ids),
+    admin.from("proveedores_odoo").select("empresa_id, proveedor_id")
+      .eq("odoo_partner_id", candidato.id).in("empresa_id", ids),
+  ]);
+  if (errorPropios || errorDelPartner) {
+    return NextResponse.json({ error: (errorPropios ?? errorDelPartner)!.message }, { status: 500 });
+  }
+
+  const nombresDeLosOtros = await nombresDeProveedores(
+    admin, (delPartner ?? []).map((f) => f.proveedor_id as string).filter((p) => p !== proveedor.id)
+  );
+
+  const estado = new Map<string, EstadoDeUnaEmpresa>();
+  for (const e of empresas) {
+    const propio = (propios ?? []).find((f) => f.empresa_id === e.id);
+    const duenio = (delPartner ?? []).find((f) => f.empresa_id === e.id);
+    estado.set(e.id, {
+      yaEnlazadoA: propio ? (propio.odoo_partner_id as number) : null,
+      duenioDelPartner: duenio
+        ? { proveedorId: duenio.proveedor_id as string, nombre: nombresDeLosOtros.get(duenio.proveedor_id as string) ?? "otro proveedor" }
+        : null,
+    });
+  }
+
+  const plan = planDelEnlace({
+    candidato, empresas, estado, proveedor, confirmar: pedido.confirmar === true,
+  });
+  if (plan.tipo === "frena") {
+    return NextResponse.json(
+      { error: plan.error, requiereConfirmar: plan.requiereConfirmar, avisos: plan.avisos },
+      { status: plan.status }
+    );
+  }
+
+  // El CUIT del partner se copia al padrón sólo si el padrón no tiene uno.
+  let padron;
+  try {
+    padron = await traerTodo<{ id: string; nombre: string; cuit: string | null }>((desde, hasta) =>
+      admin.from("proveedores").select("id, nombre, cuit").range(desde, hasta)
+    );
+  } catch (e) {
+    return NextResponse.json(
+      { error: `No se pudo leer el padrón: ${e instanceof Error ? e.message : String(e)}` },
+      { status: 500 }
+    );
+  }
+  const copia = cuitAGuardar(decidirCopiaDeCuit(proveedor, candidato, padron), proveedor.cuit);
+
+  const { data: { user } } = await supabase.auth.getUser();
+  const { data: usuario } = await supabase
+    .from("usuarios").select("nombre, apellido, email").eq("id", user!.id).maybeSingle();
+  const actor = { id: user!.id, nombre: nombreParaAuditoria(usuario) };
+
+  const delProveedorYPartner = normalizarCuit(proveedor.cuit);
+  const delPartnerNormalizado = normalizarCuit(candidato.vat);
+  const cuitCoincidia =
+    delProveedorYPartner && delPartnerNormalizado ? delProveedorYPartner === delPartnerNormalizado : null;
+
+  const enlaces: { empresa: string; partnerId: number }[] = [];
+  const avisos = [...plan.avisos];
+  for (const s of plan.salteadas) avisos.push(`${s.empresa}: ${s.motivo}`);
+
+  for (const empresa of plan.aEnlazar) {
+    // Antes de escribir: si el registro no entra, el enlace no se hace.
+    const registro = await auditar(admin, {
+      modulo: "compras",
+      entidad: "proveedores_odoo",
+      entidadId: proveedor.id,
+      accion: "corregir",
+      usuario: actor,
+      ...parDeAuditoria(null, candidato.id),
+      contexto: {
+        ...contextoDeAuditoria({
+          proveedor: proveedor.nombre,
+          empresa: empresa.nombre,
+          partnerEnOdoo: { id: candidato.id, nombre: candidato.nombre, vat: candidato.vat },
+          cuitCoincidia,
+          enlazadoAMano: true,
+          avisosConfirmados: plan.avisos,
+        }),
+        ...(copia.cuit ? { cuitCopiadoAlPadron: copia.cuit } : {}),
+      },
+    });
+    if (!registro.ok) {
+      return NextResponse.json(
+        {
+          error: `No se pudo registrar quién enlazó, así que no se enlazó${enlaces.length ? " el resto" : ""}: ${registro.error}`,
+          enlaces,
+        },
+        { status: 500 }
+      );
+    }
+
+    const { error } = await admin.from("proveedores_odoo").insert({
+      proveedor_id: proveedor.id,
+      empresa_id: empresa.id,
+      odoo_partner_id: candidato.id,
+      cuit: delPartnerNormalizado,
+      enlazado_a_mano: true,
+    });
+
+    if (error) {
+      // Una carrera con otro enlace entre la lectura y la escritura: se lee de
+      // quién es y se dice, igual que `/con-odoo`. Es la señal de un duplicado.
+      if (error.code === "23505") {
+        const { data: duenio } = await admin
+          .from("proveedores_odoo").select("proveedor_id")
+          .eq("empresa_id", empresa.id).eq("odoo_partner_id", candidato.id).maybeSingle();
+        const nombres = duenio ? await nombresDeProveedores(admin, [duenio.proveedor_id as string]) : new Map();
+        const comoSeLlama = duenio ? nombres.get(duenio.proveedor_id as string) ?? "otro proveedor" : "otro proveedor";
+        avisos.push(`${empresa.nombre}: ${mensajeDelPartnerDeOtro(comoSeLlama)}`);
+        continue;
+      }
+      return NextResponse.json({ error: error.message, enlaces }, { status: 500 });
+    }
+    enlaces.push({ empresa: empresa.nombre, partnerId: candidato.id });
+  }
+
+  if (enlaces.length === 0) {
+    return NextResponse.json({ error: avisos.join(" "), avisos }, { status: 409 });
+  }
+
+  // Lo que sigue no deshace el enlace si falla: se informa.
+  let cuitCopiado: string | null = null;
+  if (copia.aviso) avisos.push(copia.aviso);
+  if (copia.cuit) {
+    // `proveedor.cuit` es null o en blanco (lo garantiza `cuitAGuardar`) y el
+    // filtro lo repite para que un valor escrito entre medio no se pise.
+    const q = admin.from("proveedores").update({ cuit: copia.cuit }).eq("id", proveedor.id);
+    const { error } = await (proveedor.cuit === null ? q.is("cuit", null) : q.eq("cuit", proveedor.cuit));
+    if (error) avisos.push(`El enlace quedó hecho pero no se pudo copiar el CUIT al proveedor: ${error.message}`);
+    else cuitCopiado = copia.cuit;
+  }
+
+  const declara = proveedor.trabaja_con_ambas || proveedor.empresa_id !== null;
+  if (!declara) {
+    const guardar = empresaParaGuardar({
+      empresa_id: pedido.empresa_id, trabaja_con_ambas: pedido.trabaja_con_ambas,
+    });
+    if (guardar.empresa_id !== null || guardar.trabaja_con_ambas) {
+      const { error } = await admin.from("proveedores").update(guardar)
+        .eq("id", proveedor.id).is("empresa_id", null).eq("trabaja_con_ambas", false);
+      if (error) avisos.push(`El enlace quedó hecho pero no se pudo guardar la empresa del proveedor: ${error.message}`);
+    }
+  }
+
+  return NextResponse.json({ enlaces, cuitCopiado, avisos }, { status: 201 });
+}
+
+export async function DELETE(request: Request, { params }: Contexto) {
+  const supabase = await createClient();
+  const noAutorizado = await es_admin_check(supabase);
+  if (noAutorizado) return noAutorizado;
+
+  const { id } = await params;
+  const admin = createAdminClient();
+  const delProveedor = await proveedorDeLaUrl(admin, id);
+  if ("respuesta" in delProveedor) return delProveedor.respuesta;
+  const { proveedor } = delProveedor;
+
+  const cuerpo = await request.json().catch(() => null);
+  const validado = validar(CuerpoDelDesenlace, cuerpo ?? {});
+  if (!validado.ok) return errorDeValidacion(validado.problemas);
+  const empresaId = validado.datos.empresa_id;
+
+  const { data: fila, error: errorLectura } = await admin
+    .from("proveedores_odoo")
+    .select("odoo_partner_id, cuit, enlazado_a_mano")
+    .eq("proveedor_id", proveedor.id)
+    .eq("empresa_id", empresaId)
+    .maybeSingle();
+  if (errorLectura) return NextResponse.json({ error: errorLectura.message }, { status: 500 });
+
+  // Sin fila no hubo paso de un valor a otro, y registrar uno inventaría un hecho.
+  if (!fila) {
+    return NextResponse.json({ error: "Ese enlace ya no existe" }, { status: 404 });
+  }
+
+  const { data: empresa } = await admin.from("empresas").select("nombre").eq("id", empresaId).maybeSingle();
+
+  const { data: { user } } = await supabase.auth.getUser();
+  const { data: usuario } = await supabase
+    .from("usuarios").select("nombre, apellido, email").eq("id", user!.id).maybeSingle();
+
+  const partnerId = fila.odoo_partner_id as number;
+  const registro = await auditar(admin, {
+    modulo: "compras",
+    entidad: "proveedores_odoo",
+    entidadId: proveedor.id,
+    accion: "corregir",
+    usuario: { id: user!.id, nombre: nombreParaAuditoria(usuario) },
+    ...parDeAuditoria(partnerId, null),
+    contexto: contextoDeAuditoria({
+      proveedor: proveedor.nombre,
+      empresa: (empresa?.nombre as string | undefined) ?? empresaId,
+      // No se consulta a Odoo para borrar: sólo se sabe lo que quedó guardado.
+      partnerEnOdoo: { id: partnerId, nombre: null, vat: (fila.cuit as string | null) ?? null },
+      cuitCoincidia: null,
+      enlazadoAMano: fila.enlazado_a_mano === true,
+    }),
+  });
+  if (!registro.ok) {
+    return NextResponse.json(
+      { error: `No se pudo registrar quién desenlazó, así que no se desenlazó: ${registro.error}` },
+      { status: 500 }
+    );
+  }
+
+  const { error } = await admin
+    .from("proveedores_odoo").delete()
+    .eq("proveedor_id", proveedor.id).eq("empresa_id", empresaId);
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+  return NextResponse.json({ borrado: true });
+}
+
+/** Los nombres de unos proveedores por id, sin embeber: la tabla de unión tiene dos caminos. */
+async function nombresDeProveedores(
+  admin: ReturnType<typeof createAdminClient>,
+  ids: string[]
+): Promise<Map<string, string>> {
+  const unicos = [...new Set(ids)];
+  if (!unicos.length) return new Map();
+  const { data } = await admin.from("proveedores").select("id, nombre").in("id", unicos);
+  return new Map((data ?? []).map((p) => [p.id as string, p.nombre as string]));
 }
