@@ -232,7 +232,55 @@ export function compararPromediosPorTamiz(
   return filas;
 }
 
-export type Seis =Record<Molino, { piedra: number; binder: number; arena: number }>;
+export type Seis = Record<Molino, { piedra: number; binder: number; arena: number }>;
+
+interface EnsayoConRetenidos {
+  molino: Molino;
+  fecha: string;
+  retenidos: { abertura_mm: number; retenido_g: number | null }[];
+}
+
+export interface RetenidoQueDifiere {
+  molino: Molino;
+  fecha: string;
+  abertura_mm: number;
+  enviado: number | null;
+  leido: number | null | "falta";
+}
+
+/**
+ * Cada `retenido_g` enviado contra el que la base devuelve, uno por uno y sin
+ * tolerancia: es lo que esta misma corrida puso en memoria contra lo que la base
+ * guardó, así que cualquier diferencia es un defecto y no un redondeo. Sólo mira
+ * lo enviado (la base puede tener otros ensayos); un ensayo o una abertura que no
+ * volvió cuenta como diferencia.
+ */
+export function compararRetenidos(
+  enviados: EnsayoConRetenidos[],
+  deLaBase: EnsayoConRetenidos[]
+): { comparados: number; difieren: RetenidoQueDifiere[] } {
+  const leidos = new Map<string, number | null>();
+  for (const e of deLaBase) {
+    for (const r of e.retenidos) leidos.set(`${e.molino}|${e.fecha}|${r.abertura_mm}`, r.retenido_g);
+  }
+  let comparados = 0;
+  const difieren: RetenidoQueDifiere[] = [];
+  for (const e of enviados) {
+    for (const r of e.retenidos) {
+      comparados++;
+      const clave = `${e.molino}|${e.fecha}|${r.abertura_mm}`;
+      if (!leidos.has(clave)) {
+        difieren.push({ molino: e.molino, fecha: e.fecha, abertura_mm: r.abertura_mm, enviado: r.retenido_g, leido: "falta" });
+        continue;
+      }
+      const leido = leidos.get(clave) as number | null;
+      if (leido !== r.retenido_g) {
+        difieren.push({ molino: e.molino, fecha: e.fecha, abertura_mm: r.abertura_mm, enviado: r.retenido_g, leido });
+      }
+    }
+  }
+  return { comparados, difieren };
+}
 
 export interface FilaDeLosSeis {
   molino: Molino;
