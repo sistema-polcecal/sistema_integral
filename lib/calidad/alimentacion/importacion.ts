@@ -22,7 +22,7 @@
  *   lo que la planilla redondea— y no se toca para que pase.
  */
 import { TAMICES } from "./tamices";
-import { losSeis } from "./promedios";
+import { losSeis, promedioSimple } from "./promedios";
 import { ensayosDeLaGrilla } from "./planilla/leer";
 import type { BloqueLeido } from "./planilla/leer";
 import type { Ensayo, Molino } from "./tipos";
@@ -165,7 +165,74 @@ export function prepararLaImportacion(grilla: unknown[][], bloques: BloqueLeido[
   return { aInsertar, omitidos, repetidas, sumaRara, sinTamicesPesados };
 }
 
-export type Seis = Record<Molino, { piedra: number; binder: number; arena: number }>;
+/** Cuántos retenidos tiene que tener un ensayo entero: uno por tamiz. */
+export const RETENIDOS_POR_ENSAYO = TAMICES.length;
+
+/**
+ * Los ensayos de la base que no tienen sus doce retenidos. Es lo que deja una
+ * importación interrumpida entre sus dos inserts (o un rollback que falló): un
+ * ensayo de cabecera sola que, en la corrida siguiente, figuraría como «ya
+ * está» y nadie lo vería nunca. Un ensayo así se informa; no se repara solo.
+ */
+export function ensayosIncompletos(
+  ensayos: { id: string; molino: Molino; fecha: string }[],
+  retenidos: { ensayo_id: string }[]
+): { id: string; molino: Molino; fecha: string; tiene: number }[] {
+  const cuenta = new Map<string, number>();
+  for (const r of retenidos) cuenta.set(r.ensayo_id, (cuenta.get(r.ensayo_id) ?? 0) + 1);
+  return ensayos
+    .map((e) => ({ ...e, tiene: cuenta.get(e.id) ?? 0 }))
+    .filter((e) => e.tiene !== RETENIDOS_POR_ENSAYO);
+}
+
+export interface FilaDePromedio {
+  molino: Molino;
+  rotulo: string;
+  /** Promedio simple nuestro, en %, sin contar los tamices sin pesar. */
+  nuestro: number;
+  /** El que la planilla trae en su columna de promedio, en %. */
+  planilla: number;
+  diferencia: number;
+  /** En cuántos ensayos de este molino ese tamiz no se pesó. */
+  sinPesar: number;
+}
+
+/**
+ * Tamiz por tamiz, el promedio de la planilla contra el nuestro. **No es una
+ * compuerta**: la planilla promedia con `AVERAGE` sobre las celdas de
+ * porcentaje, y una celda de gramos vacía da `=g/muestra` = 0 y entra como cero,
+ * mientras `promedioSimple` deja afuera lo que no se pesó. Las dos cuentas
+ * difieren legítimamente en un tamiz con `sinPesar > 0`. Existe porque los
+ * seis números sólo miran piedra y binder: la arena es el complemento a cien, y
+ * por eso una diferencia entre los siete tamices finos no se ve en ellos.
+ */
+export function compararPromediosPorTamiz(
+  ensayos: Ensayo[],
+  grilla: unknown[][],
+  bloques: BloqueLeido[]
+): FilaDePromedio[] {
+  const filas: FilaDePromedio[] = [];
+  for (const b of bloques) {
+    const delMolino = ensayos.filter((e) => e.molino === b.molino);
+    const nuestros = promedioSimple(delMolino);
+    TAMICES.forEach((t, i) => {
+      const valor = celda(grilla, b.filaPrimerTamiz + i, b.columnaResumen + 1);
+      const planilla = Number(valor) * 100;
+      const nuestro = nuestros[i].porcentaje ?? NaN;
+      filas.push({
+        molino: b.molino,
+        rotulo: t.rotulo,
+        nuestro,
+        planilla,
+        diferencia: Math.abs(nuestro - planilla),
+        sinPesar: delMolino.filter((e) => e.retenidos.find((r) => r.abertura_mm === t.abertura_mm)?.retenido_g == null).length,
+      });
+    });
+  }
+  return filas;
+}
+
+export type Seis =Record<Molino, { piedra: number; binder: number; arena: number }>;
 
 export interface FilaDeLosSeis {
   molino: Molino;
