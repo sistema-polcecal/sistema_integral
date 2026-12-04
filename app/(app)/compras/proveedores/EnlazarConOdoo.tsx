@@ -4,6 +4,8 @@ import { useRef, useState } from "react";
 import { Modal, PieDeModal } from "@/components/Modal";
 import Select from "@/components/Select";
 import { useConfirm } from "@/components/ConfirmProvider";
+import { useBorrador } from "@/lib/core/useBorrador";
+import { claveDelBorrador } from "@/lib/core/borradorDeFormulario";
 import type { EnlaceDeEmpresa } from "@/lib/compras/enlacesDeOdoo";
 import type { CandidatoParaEnlazar } from "@/lib/compras/enlaceAMano";
 import {
@@ -38,8 +40,18 @@ export function EnlazarConOdoo({
   /** `true` si algo cambió en la base: el llamador refresca la lista. */
   onCerrar: (cambio: boolean) => void;
 }) {
-  const [eleccion, setEleccion] = useState("");
-  const [q, setQ] = useState(proveedor.cuit ?? proveedor.nombre);
+  /*
+   * La clave lleva el proveedor: lo escrito para uno no puede reaparecer sobre
+   * otro. El hook vive acá, que se monta y se desmonta con el modal, y la clave
+   * no cambia con el hook vivo (otro proveedor es otro montaje).
+   */
+  const { valores, cambiar, tocado, tirar } = useBorrador(
+    claveDelBorrador("compras-enlazar-con-odoo", { tipo: "proveedor", id: proveedor.id }),
+    { eleccion: "", q: proveedor.cuit ?? proveedor.nombre },
+  );
+  const { eleccion, q } = valores;
+  const setEleccion = (v: string) => cambiar({ eleccion: v });
+  const setQ = (v: string) => cambiar({ q: v });
   const [buscando, setBuscando] = useState(false);
   const [busqueda, setBusqueda] = useState<Busqueda | null>(null);
   const [elegido, setElegido] = useState<number | null>(null);
@@ -54,10 +66,11 @@ export function EnlazarConOdoo({
     proveedor, eleccion, empresas, enlaces.map((e) => e.empresaId)
   );
   const declara = declaraEmpresa(proveedor);
-  // «A medio cargar» es lo que costó algo hacer: la empresa elegida, una
-  // búsqueda que ya fue a Odoo, un candidato marcado o el texto cambiado. El
-  // texto de partida no cuenta. Mientras envía no pregunta: salir no corta el POST.
-  const tocado = eleccion !== "" || busqueda !== null || elegido !== null || q !== (proveedor.cuit ?? proveedor.nombre);
+  // `tocado` es lo del borrador, que es lo único que se puede prometer al salir:
+  // la empresa elegida y el texto buscado. Los resultados de Odoo y el candidato
+  // marcado no se guardan a propósito: pueden haber cambiado y un candidato
+  // marcado sobre una lista que todavía no volvió no significa nada.
+  // Mientras envía no pregunta: salir no corta el POST.
 
   async function buscar() {
     if (!consultaValida(q) || buscando) return;
@@ -100,7 +113,14 @@ export function EnlazarConOdoo({
       const r = leerRespuestaDelEnlace(res.status, await res.json().catch(() => ({})));
       if (r.tipo === "confirmar") setParaConfirmar(r.motivos);
       else if (r.tipo === "error") { setParaConfirmar(null); setError(r.mensaje); }
-      else { setParaConfirmar(null); setHecho(r); }
+      else {
+        // El guardado cerró el formulario: es `tirar()` y no `asentar()`. Lo
+        // elegido ya quedó en la ficha, y un borrador con la empresa vieja
+        // reaparecería sobre un proveedor que ahora la declara.
+        tirar();
+        setParaConfirmar(null);
+        setHecho(r);
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "No se pudo llamar al servidor.");
     } finally {
@@ -275,7 +295,8 @@ export function EnlazarConOdoo({
         )}
 
         <PieDeModal>
-          <button type="button" onClick={salir} disabled={enviando}
+          {/* «Cancelar» es lo único que tira el borrador; la X y el fondo conservan. */}
+          <button type="button" onClick={() => { tirar(); salir(); }} disabled={enviando}
             className="rounded-lg border border-slate-300 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50">
             Cancelar
           </button>
