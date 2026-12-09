@@ -16,6 +16,7 @@
 import {
   frenoDelCandidato,
   type CandidatoParaEnlazar,
+  type DecisionDeCuit,
 } from "./enlaceAMano";
 
 export interface EmpresaDelEnlace {
@@ -121,11 +122,7 @@ export function planDelEnlace(entrada: {
  * copiar o no es de `decidirCopiaDeCuit` y sólo de ella —incluida la regla de no
  * pisar nada que ya esté escrito—; acá se redacta.
  */
-export function avisoDeLaCopiaDeCuit(
-  decision:
-    | { copiar: true; cuit: string }
-    | { copiar: false; motivo: "ya tiene" | "el partner no tiene" | "ya es de otro"; deQuien?: string }
-): string | null {
+export function avisoDeLaCopiaDeCuit(decision: DecisionDeCuit): string | null {
   if (decision.copiar || decision.motivo !== "ya es de otro") return null;
   return `No se copió el CUIT de Odoo al proveedor porque ya es de «${decision.deQuien}»: puede ser un duplicado.`;
 }
@@ -150,6 +147,53 @@ export function mensajeDelChoque(datos: {
   }
   if (datos.duenio) return mensajeDelPartnerDeOtro(datos.duenio.nombre);
   return `Chocó con un enlace que ya existía y no se pudo ver cuál: ${datos.mensajeDeLaBase}`;
+}
+
+/** La fila que el enlace a mano escribe en `proveedores_odoo`. */
+export interface FilaDelEnlaceAMano {
+  proveedor_id: string;
+  empresa_id: string;
+  odoo_partner_id: number;
+  /** El `vat` que tenía el partner al enlazar, normalizado, o null. */
+  cuit: string | null;
+  /** Siempre `true`: el tipo literal es parte del contrato, ver abajo. */
+  enlazado_a_mano: true;
+}
+
+/**
+ * La fila que escribe el enlace a mano, armada acá y no en la ruta.
+ *
+ * **`enlazado_a_mano: true` es el único hecho del que cuelga todo lo demás** y
+ * por eso tiene función y test propios: la migración `20261204085232` existe
+ * sólo para esa bandera, `repartirElCruce` la respeta y `veredictoDelEnlace` la
+ * consume, pero si se perdiera en la línea que la **produce**, `npm test`, `tsc`
+ * y el build quedarían en verde y el daño saldría por dos lados en silencio —el
+ * próximo cruce masivo pisaría la decisión de una persona (y el cruce no
+ * audita, así que no quedaría rastro) y `comprobar-enlaces-de-odoo.mts`
+ * volvería a contar ese enlace como ES OTRO, el rojo permanente que la columna
+ * vino a evitar—.
+ *
+ * El `true` es literal en el tipo a propósito: cambiarlo por un `boolean` que
+ * alguien pase desde afuera volvería a dejar la decisión en el llamador.
+ *
+ * `cuit` guarda el `vat` que tenía el partner al enlazar y **no afirma que el
+ * enlace se haya hecho por ese CUIT**: el caso central de esta pantalla es
+ * justamente enlazar con un CUIT que no coincide, o sin ninguno.
+ */
+export function filaDelEnlaceAMano(datos: {
+  proveedorId: string;
+  empresaId: string;
+  partnerId: number;
+  /** El `vat` del partner ya normalizado, o null si no tiene o está mal cargado. */
+  cuitDelPartner: string | null;
+}): FilaDelEnlaceAMano {
+  return {
+    proveedor_id: datos.proveedorId,
+    empresa_id: datos.empresaId,
+    odoo_partner_id: datos.partnerId,
+    cuit: datos.cuitDelPartner,
+    enlazado_a_mano: true,
+  };
 }
 
 /** El par que el verbo `corregir` necesita: sin él el registro no dice qué cambió. */

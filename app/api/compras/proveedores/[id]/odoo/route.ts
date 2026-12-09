@@ -17,7 +17,7 @@ import { empresasDelEnlace, decidirCopiaDeCuit } from "@/lib/compras/enlaceAMano
 import { empresaParaGuardar } from "@/lib/compras/altaDeProveedor";
 import {
   planDelEnlace, avisoDeLaCopiaDeCuit, parDeAuditoria, contextoDeAuditoria,
-  mensajeDelChoque, type EstadoDeUnaEmpresa,
+  mensajeDelChoque, filaDelEnlaceAMano, type EstadoDeUnaEmpresa,
 } from "@/lib/compras/planDelEnlace";
 
 /**
@@ -147,8 +147,14 @@ export async function POST(request: Request, { params }: Contexto) {
   if (!validado.ok) return errorDeValidacion(validado.problemas);
   const pedido = validado.datos;
 
+  // Sólo las activas, que es el mismo conjunto que mira la pantalla
+  // (`/compras/proveedores`, que filtra igual). Hoy las dos lo están, pero una
+  // dada de baja con su `odoo_company_id` puesto haría que un
+  // `trabaja_con_ambas` escribiera una fila que `enlacesPorProveedor()` saltea a
+  // propósito: invisible en la ficha, imposible de desenlazar desde ahí, y
+  // ocupando la clave primaria para siempre.
   const { data: todas, error: errorEmpresas } = await admin
-    .from("empresas").select("id, nombre, odoo_company_id");
+    .from("empresas").select("id, nombre, odoo_company_id").eq("activo", true);
   if (errorEmpresas) return NextResponse.json({ error: errorEmpresas.message }, { status: 500 });
 
   const nombreDeEmpresa = new Map((todas ?? []).map((e) => [e.id as string, e.nombre as string]));
@@ -285,13 +291,17 @@ export async function POST(request: Request, { params }: Contexto) {
       );
     }
 
-    const { error } = await admin.from("proveedores_odoo").insert({
-      proveedor_id: proveedor.id,
-      empresa_id: empresa.id,
-      odoo_partner_id: candidato.id,
-      cuit: delPartnerNormalizado,
-      enlazado_a_mano: true,
-    });
+    // La fila la arma `filaDelEnlaceAMano`, con su test: `enlazado_a_mano` es
+    // lo único que impide que el cruce masivo pise esta decisión, y perderlo
+    // acá no rompe nada visible.
+    const { error } = await admin.from("proveedores_odoo").insert(
+      filaDelEnlaceAMano({
+        proveedorId: proveedor.id,
+        empresaId: empresa.id,
+        partnerId: candidato.id,
+        cuitDelPartner: delPartnerNormalizado,
+      })
+    );
 
     if (error) {
       // Una carrera con otro enlace entre la lectura y la escritura. Pueden ser
@@ -350,9 +360,16 @@ export async function POST(request: Request, { params }: Contexto) {
       // un CUIT a un campo que estaba vacío se deshace (vuelve a null), el update
       // es compare-and-set, y un registro escrito antes afirmaría una corrección
       // que no pasó cuando el filtro empareja cero filas con `error: null`, en
-      // una tabla inmutable. Si este registro no entra, el CUIT queda copiado sin
-      // rastro y la respuesta lleva un aviso. No copiar el patrón a un lugar donde
-      // el cambio no se pueda deshacer, ni «arreglarlo» dándolo vuelta.
+      // una tabla inmutable.
+      //
+      // Y lo que lo vuelve seguro y no sólo tolerable: **la fila del enlace, que
+      // sí va antes, ya lleva `cuitQueSeIntentaCopiar`**. O sea que el intento
+      // queda registrado pase lo que pase, y lo único que se pierde si este
+      // segundo insert falla es la confirmación de que el CUIT llegó —no el
+      // rastro de que alguien lo iba a tocar—. Por eso falta poco y no falta
+      // todo. Si este registro no entra, el CUIT queda copiado sin esa
+      // confirmación y la respuesta lleva un aviso. No copiar el patrón a un
+      // lugar donde el cambio no se pueda deshacer, ni «arreglarlo» dándolo vuelta.
       const registroDelCuit = await auditar(admin, {
         modulo: "compras",
         entidad: "proveedores",
@@ -443,10 +460,33 @@ export async function DELETE(request: Request, { params }: Contexto) {
     );
   }
 
-  const { error } = await admin
+  /*
+   * Se borra el partner que el registro nombra y no sólo la clave: entre la
+   * lectura de arriba y esto alguien pudo desenlazar y volver a enlazar, y
+   * entonces la clave `(proveedor, empresa)` apunta a otro partner. Borrarlo
+   * igual dejaría una fila de auditoría —inmutable— afirmando que se quitó un
+   * enlace que sigue vivo, y quitando en cambio uno que nadie decidió quitar.
+   */
+  const { data: borradas, error } = await admin
     .from("proveedores_odoo").delete()
-    .eq("proveedor_id", proveedor.id).eq("empresa_id", empresaId);
+    .eq("proveedor_id", proveedor.id).eq("empresa_id", empresaId)
+    .eq("odoo_partner_id", partnerId)
+    .select("odoo_partner_id");
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+
+  // Cero filas sin error es justamente esa carrera, y callarla sería contestar
+  // «borrado» sobre una fila que sigue ahí. El registro ya entró y queda como lo
+  // que fue: un intento. Es el mismo caso que un 23505 del POST.
+  if (!borradas?.length) {
+    return NextResponse.json(
+      {
+        error:
+          "El enlace cambió mientras tanto: ahora apunta a otro proveedor de Odoo, " +
+          "así que no se borró. Volvé a abrir la ficha para ver cómo quedó.",
+      },
+      { status: 409 }
+    );
+  }
 
   return NextResponse.json({ borrado: true });
 }

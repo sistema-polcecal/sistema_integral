@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { planDelEnlace, avisoDeLaCopiaDeCuit, mensajeDelChoque, parDeAuditoria, contextoDeAuditoria, type EstadoDeUnaEmpresa } from "./planDelEnlace";
+import { planDelEnlace, avisoDeLaCopiaDeCuit, mensajeDelChoque, parDeAuditoria, contextoDeAuditoria, filaDelEnlaceAMano, type EstadoDeUnaEmpresa } from "./planDelEnlace";
 import { filaDeAuditoria } from "@/lib/core/auditoria";
 import type { CandidatoParaEnlazar } from "./enlaceAMano";
 
@@ -98,6 +98,33 @@ describe("mensajeDelChoque", () => {
     const m = mensajeDelChoque(base);
     expect(m).not.toContain("ya está enlazado");
     expect(m).toContain("duplicate key");
+  });
+});
+
+/*
+ * El hecho del que cuelga toda la pantalla del enlace a mano. Antes de esto,
+ * `enlazado_a_mano` la respetaban `repartirElCruce` (9 tests) y
+ * `veredictoDelEnlace` (11) y no la afirmaba nadie del lado que la escribe: un
+ * refactor que se la llevara dejaba `npm test`, `tsc` y el build en verde, y el
+ * daño salía en silencio por los dos lados.
+ */
+describe("la fila que escribe el enlace a mano", () => {
+  const fila = { proveedorId: "p1", empresaId: "e1", partnerId: 501 };
+
+  it("marca `enlazado_a_mano` en true", () => {
+    expect(filaDelEnlaceAMano({ ...fila, cuitDelPartner: "20126968753" })).toEqual({
+      proveedor_id: "p1",
+      empresa_id: "e1",
+      odoo_partner_id: 501,
+      cuit: "20126968753",
+      enlazado_a_mano: true,
+    });
+  });
+
+  it("la marca no depende del CUIT: el caso central es enlazar sin uno que coincida", () => {
+    const sinCuit = filaDelEnlaceAMano({ ...fila, cuitDelPartner: null });
+    expect(sinCuit.enlazado_a_mano).toBe(true);
+    expect(sinCuit.cuit).toBeNull();
   });
 });
 
