@@ -155,6 +155,15 @@ if ("problema" in seisDeLaPlanilla) {
   process.exit(1);
 }
 
+// **Los gramos salen de la grilla CON formato, y es a propósito y no un descuido.** La compuerta de
+// más abajo lee la misma pestaña sin formato, así que la pregunta de por qué no se importa desde ahí
+// se la hace cualquiera. Medido el 09/12/2026 corriendo `prepararLaImportacion` sobre las dos grillas:
+// con formato entran los 31 ensayos y con la cruda entran **cero**. Sin formato los rótulos de tamiz de
+// la columna A llegan como seriales —la fila del `7/8` dice `46241`, porque Google los guardó como fecha—
+// y `problemaDeRotulos` descarta los dos bloques enteros, que es justo lo que tiene que hacer: asignar
+// las doce aberturas por posición con los rótulos ilegibles sería inventar. Los gramos en sí coinciden
+// a cuatro decimales (Filler 2 da 0,0000 en los tres de la compuerta), así que no se gana nada y se
+// pierde la importación entera.
 const plan = prepararLaImportacion(grilla, layout.bloques);
 
 console.log("\n== Qué hay en la planilla ==");
