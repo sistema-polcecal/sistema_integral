@@ -61,8 +61,9 @@ import { readFileSync } from "node:fs";
  * Todo lo que impide mirar sale con **2** y no con el 1 de Node: el 1 quiere
  * decir ES OTRO —«hay un enlace apuntando a otra base»— y «no pude mirar» es
  * otra cosa. Vale para la configuración (archivo de entorno, credenciales,
- * cliente) y, por el `process.on`, para cualquier error que nadie previó: un
- * rechazo sin dueño no puede terminar leyéndose como un hallazgo.
+ * cliente) y para toda lectura que falle. Lo que nadie previó sale también con
+ * 2, pero por `caidaDelScript` y con otra etiqueta —un rechazo sin dueño no
+ * puede terminar leyéndose como un hallazgo, ni como una lectura fallida—.
  */
 function terminarSinComprobar(motivo: string): never {
   console.error(`NO SE PUDO COMPROBAR: ${motivo}`);

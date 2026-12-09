@@ -1019,7 +1019,7 @@ Tres cosas que no se deducen del código:
   que dejaría de cumplirse. Si el proveedor no tiene CUIT y nadie más lo tiene,
   sí se copia: es lo que destraba a los sueltos sin CUIT.
 
-Y tres que salieron de implementarlo y no se pueden reconstruir después:
+Y cuatro que salieron de implementarlo y no se pueden reconstruir después:
 
 - **`enlazado_a_mano` es lo que separa una decisión de una regla.** Migración
   `20261204085232`. El enlace a mano puede hacerse, con confirmación, con un CUIT
@@ -1029,9 +1029,22 @@ Y tres que salieron de implementarlo y no se pueden reconstruir después:
   está siempre rojo no lo mira nadie. Con la marca, el cruce no pisa la fila (el
   resultado cuenta cuántas respetó en `respetadasAMano`) y el script la lista
   aparte como «hecha a mano» sin salir con 1. **No se usó `proveedores_odoo.cuit`
-  en null como marca**: hoy habría funcionado, pero esa columna significa «con
-  qué CUIT se hizo el enlace» y un lector futuro no podría distinguir los dos
-  sentidos.
+  en null como marca**: hoy habría funcionado, pero esa columna ya cargaba un
+  sentido —con qué CUIT se hizo el enlace— y un lector futuro no podría
+  distinguir los dos.
+- **Y `proveedores_odoo.cuit` pasó a significar otra cosa: «el `vat` que tenía
+  el partner al enlazar», y ya no «con qué CUIT se hizo el enlace».** Lo que lo
+  cambió es el enlace a mano, donde el caso central es justamente enlazar con un
+  CUIT que no coincide o que falta: ahí la fila se escribe igual, con el `vat`
+  del partner, y el enlace no se hizo por ningún CUIT. El comentario de la
+  columna sigue diciendo lo viejo y **no se corrigió a propósito**: las dos
+  migraciones que la tocan ya están aplicadas y acá una migración aplicada no se
+  edita, así que escribir una nueva sólo para un comentario cuesta más de lo que
+  arregla. Lo que sí se corrigió es la **pantalla**, que decía «enlazado con el
+  CUIT X» y afirmaba una coincidencia que podía no haber existido; hoy dice
+  «CUIT en Odoo al enlazar». Es la misma sobrecarga de sentido que el párrafo de
+  arriba argumenta para no usar `cuit IS NULL` como marca, por el otro lado: una
+  columna que quiere decir dos cosas no se puede leer.
 - **El `DELETE` de la ruta borra el enlace sea quien sea que lo haya hecho**,
   también uno que vino del cruce masivo y no de una persona. Desenlazar no
   pregunta por el origen: la marca protege de que el cruce pise, no de que un
@@ -1053,8 +1066,12 @@ son los de la instancia conectada. La migración `20261204085232` **ya está
 aplicada**: se comprobó contra producción por PostgREST el 04/12/2026, con un
 `select` que nombra `enlazado_a_mano` y contesta bien. Lo que contesta si está
 aplicada no es la memoria de nadie sino el catálogo —el archivo es
-idempotente—. Iba antes del código porque sin la columna el `select` de la lista
-nombra algo que no existe; vale para quien la vea en otra base. Ese día había
+idempotente—. Iba antes del código, y conviene decir bien **cuál** `select` la
+nombra, porque de eso depende qué se ve roto: son los de las **dos rutas del
+cruce**, el del `DELETE` del enlace y el del script de control. El de la lista
+(`page.tsx`) **no** la nombra, así que sin la columna la pantalla de proveedores
+se vería perfecta mientras «Buscar enlaces en Odoo» muere con un `42703` de
+PostgREST. Vale para quien la vea en otra base. Ese día había
 **221 filas y las 221 con `false`**: el botón no se apretó nunca, así que el
 mecanismo entero sigue sin ejercitarse con datos reales.
 

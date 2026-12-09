@@ -226,9 +226,9 @@ Antes de escribir una, leer las once trampas del
   anterior → nuevo, porque decide a qué proveedor de Odoo le llega la orden de
   compra. **`enlazado_a_mano = true` es lo que impide que el cruce masivo pise
   la decisión de una persona**, y el `DELETE` borra el enlace venga de donde
-  venga, también uno que salió del cruce. Y del 16/11/2026, **corregir o borrar un período de vacaciones**
-  (`rrhh/vacaciones/[id]`), que es la primera que **no llama a `auditar()` en su
-  archivo**: lo hace a través de
+  venga, también uno que salió del cruce. Y del 16/11/2026, **corregir o borrar
+  un período de vacaciones** (`rrhh/vacaciones/[id]`), que es la primera que
+  **no llama a `auditar()` en su archivo**: lo hace a través de
   [lib/rrhh/auditoriaDelPeriodo.ts](lib/rrhh/auditoriaDelPeriodo.ts), el segundo
   ayudante compartido. Por eso el `grep` de abajo sigue dando dieciséis archivos de
   ruta aunque los circuitos sean diecisiete: **contar los archivos ya no
