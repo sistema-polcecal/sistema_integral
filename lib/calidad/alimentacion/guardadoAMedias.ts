@@ -103,12 +103,22 @@ export function textoDeLoInconsistente(s: LoQueSalioMal): string {
 
   // El botón **no está a la vista** mientras se lee esto: la franja «a medias» no lo
   // dibuja. Mandar a no apretar algo que no se ve deja a la persona buscándolo; lo
-  // cierto —y lo peligroso— es que vuelve al recargar, cuando la marca de este ensayo
-  // ya no se distingue de la de cualquier otro pendiente.
+  // peligroso es que vuelve al recargar, cuando la marca de este ensayo ya no se
+  // distingue de la de cualquier otro pendiente.
+  //
+  // **Y «vuelve» va condicionado, porque depende de la marca.** Tras recargar, la franja
+  // sale entera de `sheets_pendiente`: con la marca puesta vuelve como «pendiente» y con
+  // su botón, y sin ella no vuelve nada —la franja sale `null` y la pantalla no dice una
+  // palabra de este ensayo—. Que la marca entre no está garantizado y es justo lo que la
+  // ruta agrega **al final de este texto** (`anotarLaPlanilla`), así que acá se nombra
+  // ese agregado en vez de prometer una recuperación que en ese caso no existe: ahí la
+  // única memoria de cuál ensayo es la persona que está leyendo esto.
   partes.push(
     `Corregilo de nuevo desde «Corregir» y volvé a guardarlo con sus pesos. Hasta que lo hagas no uses ` +
-      `«Probar de nuevo» —ahora no aparece, pero vuelve al recargar la página—, porque redibuja la planilla ` +
-      `entera y publicaría este ensayo tal como está.`
+      `«Probar de nuevo» —ahora no aparece, y vuelve al recargar la página si este ensayo quedó ` +
+      `marcado—, porque redibuja la planilla entera y publicaría este ensayo tal como está. Y si acá ` +
+      `abajo dice que no se pudo anotar que quedó pendiente, al recargar la pantalla no va a decir nada ` +
+      `de este ensayo: anotá cuál es antes de irte.`
   );
   return partes.join(" ");
 }

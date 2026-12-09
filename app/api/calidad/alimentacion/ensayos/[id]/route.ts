@@ -175,7 +175,15 @@ export async function PATCH(request: Request, { params }: Contexto) {
       errorAlDevolverLosPesos: alDevolverLosPesos?.message ?? null,
     });
     const planilla = await anotarLaPlanilla(supabase, { ok: false, error }, [id]);
-    return NextResponse.json({ error, planilla, inconsistente: true }, { status: 400 });
+    // **Se devuelve el texto de `planilla` y no el local.** `anotarLaPlanilla` informa que
+    // la marca no entró de una sola manera: agregándolo a **su** copia del texto. Y esa
+    // marca es el único registro durable de que este ensayo quedó mezclado —si no entra,
+    // al recargar la franja sale `null` y nadie se entera nunca—, así que tirar ese
+    // agregado dejaba el fallo más grave de este camino sin una sola frase en ningún lado.
+    return NextResponse.json(
+      { error: planilla.ok ? error : planilla.error, planilla, inconsistente: true },
+      { status: 400 }
+    );
   }
 
   const cambioDeClave = antes.molino !== validado.ensayo.molino || antes.fecha !== validado.ensayo.fecha;

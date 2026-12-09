@@ -281,7 +281,11 @@ describe("laFranja: qué se dice de la planilla", () => {
     // aviso va en condicional, que es lo único cierto sin saber cuál es el caso.
     const f = laFranja([pendiente("p1", "Filler 2", "2026-12-01")], null);
     expect(f?.puedeReintentar).toBe(true);
-    expect(f?.explicacion).toMatch(/«Probar de nuevo» vuelve a intentarlo y dice cuál/);
+    expect(f?.explicacion).toMatch(/«Probar de nuevo» vuelve a intentarlo y muestra lo que conteste/);
+    // Y no promete que la respuesta sea una de las dos que acaba de enumerar: un
+    // reintento puede fallar leyendo la base o sin salir del navegador.
+    expect(f?.explicacion).not.toMatch(/dice cuál de esas dos es/);
+    expect(f?.explicacion).toMatch(/un fallo de otro tipo/);
     expect(f?.explicacion).toMatch(/no uses «Probar de nuevo»/);
     expect(f?.explicacion).toMatch(/falló a medias/);
     expect(f?.explicacion).toMatch(/publicaría/);
@@ -310,28 +314,37 @@ describe("laFranja: qué se dice de la planilla", () => {
     expect(f?.explicacion).not.toMatch(/Google/);
   });
 
-  it("en el ensayo a medias, con un solo marcado se nombra ese y no dice «pueden estar bien» ni habla de borrados", () => {
+  it("en el ensayo a medias no se acusa a ningún marcado, ni con uno solo: puede no ser ése y puede no estar", () => {
+    // Con UN marcado el texto decía «el ensayo marcado es el que quedó a medias», y en el
+    // caso normal es falso: ese marcado es el de un fallo de Google anterior, y el que
+    // acaba de quedar mezclado todavía no está en esta lista —la marca la escribe la ruta
+    // y la pantalla se dibuja antes del `router.refresh()`—. Peor si la marca no entró:
+    // entonces no aparece nunca. Acusaba al sano y dejaba al mezclado sin nombrar.
     const f = laFranja(
       [pendiente("p1", "Filler 1", "2026-09-01")],
       null,
       { tipo: "a-medias", error: "El ensayo quedó inconsistente." }
     );
     expect(f?.avisoDeLosMarcados).toMatch(/quedó a medias/);
-    expect(f?.avisoDeLosMarcados).not.toMatch(/pueden estar bien|borrado/);
+    expect(f?.avisoDeLosMarcados).not.toMatch(/El ensayo marcado es el que/);
+    expect(f?.avisoDeLosMarcados).toMatch(/no sabe cuál de los marcados es/);
+    expect(f?.avisoDeLosMarcados).toMatch(/ni siquiera si está entre ellos/);
+    // Sigue sin hablar de borrados, que es el aviso de la otra variante.
+    expect(f?.avisoDeLosMarcados).not.toMatch(/borrado/);
   });
 
-  it("con varios marcados no dice «el ensayo marcado es el que quedó a medias»: los otros son de antes", () => {
+  it("con varios marcados dice lo mismo: tampoco «uno de los marcados», que es falso si la marca no entró", () => {
     // `pendientes` son TODOS los `sheets_pendiente`, y los de un fallo de Google anterior
-    // siguen ahí. El singular los acusaría a todos de estar mezclados.
+    // siguen ahí. Ni el singular ni el plural pueden afirmar que el mezclado esté en la lista.
     const f = laFranja(
       [pendiente("p1", "Filler 1", "2026-09-01"), pendiente("p2", "Filler 2", "2026-09-02")],
       null,
       { tipo: "a-medias", error: "El ensayo quedó inconsistente." }
     );
-    expect(f?.avisoDeLosMarcados).not.toMatch(/^El ensayo marcado es el que/);
-    expect(f?.avisoDeLosMarcados).toMatch(/Uno de los marcados/);
-    // Y de los demás se dice lo de siempre: que pueden estar bien.
-    expect(f?.avisoDeLosMarcados).toMatch(/pueden estar bien/);
+    expect(f?.avisoDeLosMarcados).not.toMatch(/Uno de los marcados es el que/);
+    expect(f?.avisoDeLosMarcados).toMatch(/no sabe cuál de los marcados es/);
+    // Y de los demás se dice lo de siempre: que la marca no dice cuál de los dos está mal.
+    expect(f?.avisoDeLosMarcados).toMatch(/no cuál de los dos está mal/);
   });
 
   it("en la sesión, tras un borrado que no llegó a la planilla, dice qué se borró", () => {

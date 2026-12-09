@@ -142,4 +142,17 @@ describe("textoDeLoInconsistente", () => {
     expect(t).toMatch(/no uses «Probar de nuevo»/);
     expect(t).toMatch(/recarg/i);
   });
+
+  it("que el botón vuelva al recargar va condicionado a que el ensayo haya quedado marcado", () => {
+    // El botón vuelve porque tras recargar la franja sale de `sheets_pendiente`, o sea de
+    // la marca. Si esa marca NO entró —`anotarLaPlanilla` lo pega al final de este mismo
+    // texto— no vuelve ningún botón y, peor, la pantalla no dice nada de este ensayo: no
+    // hay nada durable que lo recuerde. Prometerlo sin condición era falso justo en el
+    // caso en que la persona es lo único que queda.
+    const t = textoDeLoInconsistente(base);
+    expect(t).not.toMatch(/pero vuelve al recargar la página/);
+    expect(t).toMatch(/si este ensayo quedó marcado/);
+    // Y dice qué hacer si el agregado de abajo cuenta que la marca no entró.
+    expect(t).toMatch(/no va a decir nada de este ensayo/);
+  });
 });
