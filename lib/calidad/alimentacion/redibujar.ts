@@ -3,11 +3,15 @@
  * y decide **cuándo se levanta el freno**.
  *
  * Existe para que esa decisión viva en un solo lugar. `redibujarLaPlanilla` se
- * niega a borrar fechas que la planilla tiene y el sistema no, y el único modo de
- * destrabarlo es `confirmarEncogimiento`. Tres rutas necesitan hablarle —cargar,
- * corregir y borrar— y una cuarta, el reintento, **nunca** puede levantarlo; si
- * cada una decidiera por su cuenta, una de las cuatro tarde o temprano pasaría el
- * `true` de más.
+ * niega a borrar fechas que la planilla tiene y el sistema no, y lo que lo
+ * destraba —lo único que lo destraba hoy— es **`puedenSacarse`**, la lista
+ * angosta de las fechas que esta misma operación acaba de sacar del sistema.
+ * `confirmarEncogimiento` también lo levantaría, pero **no lo pasa nadie en
+ * producción**: lo dice su propio docstring en `escribir.ts`, y este archivo lo
+ * nombraba como si fuera el camino, que es lo que haría buscarlo a quien venga a
+ * destrabar algo. Tres rutas necesitan hablarle —cargar, corregir y borrar— y una
+ * cuarta, el reintento, **nunca** puede levantarlo; si cada una decidiera por su
+ * cuenta, una de las cuatro tarde o temprano pasaría la fecha de más.
  *
  * Quien llama anota el resultado en `sheets_pendiente` (`anotarLaPlanilla`): acá
  * no se anota nada, que es lo que hace de esto un `delega` y no un `cola`.
