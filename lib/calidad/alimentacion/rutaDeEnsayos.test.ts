@@ -322,7 +322,9 @@ describe("cargar un ensayo", () => {
     expect(planilla.ok).toBe(false);
     expect(planilla.reintentable).toBe(false);
     expect(planilla.fechasQueSobran).toEqual([{ molino: "Filler 1", fecha: "2026-11-25" }]);
-    expect(planilla.error).toContain("2026-11-25");
+    // El dato que viaja es ISO —lo consume la pantalla—; el texto, en cambio, lo lee una
+    // persona que va a buscar esa columna en la planilla, y ahí las fechas están en d/m.
+    expect(planilla.error).toContain("molino Filler 1, 25/11/2026");
     expect(escribirBloque).not.toHaveBeenCalled();
     // Reintentar no la cura, pero el ensayo recién cargado **sí** está en el sistema y
     // no en la planilla, y eso tiene que sobrevivir a recargar la pantalla: se marca.

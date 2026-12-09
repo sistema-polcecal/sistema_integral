@@ -176,6 +176,37 @@ describe("textoDeLoInconsistente", () => {
     });
     expect(t).toContain("molino Filler 1 del 08/07/2026");
     expect(t).toContain("molino Filler 2 del 09/07/2026");
+    expect(t).toContain("el molino y la fecha son de lo que quedó en duda");
+  });
+
+  it("si lo único que cambió fue la fecha, no declara en duda también el molino", () => {
+    /*
+     * Las dos claves que se imprimen son correctas —el ensayo puede figurar con la fecha
+     * nueva o con la vieja—, pero la cláusula del final nombraba siempre «el molino y la
+     * fecha», y acá el molino es Filler 1 en las dos. Peor: unas cláusulas antes el mismo
+     * párrafo dice «: fecha puede tener el valor nuevo o el de antes», así que el texto
+     * se contradecía sobre qué campos quedaron en duda. Un texto que afirma de más enseña
+     * a no leerlo la vez que sí importaba, que es la regla de este archivo.
+     */
+    const t = textoDeLoInconsistente({
+      ...base,
+      cambios: ["fecha"],
+      despues: { molino: "Filler 1", fecha: "2026-07-09" },
+    });
+    expect(t).toContain("molino Filler 1 del 08/07/2026");
+    expect(t).toContain("molino Filler 1 del 09/07/2026");
+    expect(t).toContain("la fecha es de lo que quedó en duda");
+    expect(t).not.toContain("el molino y la fecha son de lo que quedó en duda");
+  });
+
+  it("y si lo único que cambió fue el molino, tampoco declara en duda la fecha", () => {
+    const t = textoDeLoInconsistente({
+      ...base,
+      cambios: ["molino"],
+      despues: { molino: "Filler 2", fecha: "2026-07-08" },
+    });
+    expect(t).toContain("el molino es de lo que quedó en duda");
+    expect(t).not.toContain("la fecha es de lo que quedó en duda");
   });
 
   it("si el encabezado se devolvió, la clave es la de antes y no se ofrecen dos", () => {

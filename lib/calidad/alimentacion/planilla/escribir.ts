@@ -37,24 +37,33 @@
  *    que ya pasó por ahí sería una rama que no puede ser verdadera, o sea una
  *    defensa de mentira.
  * 3. **Los dos frenos, y en este orden, que es parte de la regla.** Primero, el
- *    **bloque que quedaría sin ninguna fecha**: aquél del que el sistema no
- *    tiene ni una de las que muestra. Después el freno de siempre: las fechas
- *    que la planilla tiene y el sistema no son las que una redibujada borraría,
- *    y si hay alguna no se escribe nada y se las nombra.
+ *    **molino que en el sistema quedó sin ningún ensayo**: su bloque no tiene de
+ *    dónde volver a llenarse. Después el freno de siempre: las fechas que la
+ *    planilla tiene y el sistema no son las que una redibujada borraría, y si
+ *    hay alguna no se escribe nada y se las nombra.
  *
  *    El orden no es prolijidad. Los dos terminan con una persona decidiendo, y
  *    el segundo le dice que saque esas fechas de la planilla —correcto salvo
  *    cuando son **todas** las que ese bloque tiene, porque un bloque sin fechas
  *    no se distingue de una planilla recalculando: `leerElLayout` se niega y
  *    desde entonces no se puede redibujar nada ni cargar un ensayo de ningún
- *    molino—. Evaluándolo primero, el consejo peligroso salía en casi todos los
- *    caminos que llegan al caso malo, y el aviso bueno sólo en uno.
+ *    molino—.
  *
- *    Y el primero se calcula **sin mirar `puedenSacarse`**: qué se le recomienda
- *    a una persona no puede depender de qué ruta llamó. El borrado pasa la fecha
- *    que acaba de sacar y el reintento no pasa nada, así que con el filtro
- *    puesto la misma planilla contestaba el aviso bueno al borrar y el consejo
- *    contrario al reintentar.
+ *    **Son dos preguntas distintas y confundirlas costó una operación entera.**
+ *    Qué dejaría el borrado a mano de una persona decide **el consejo**; qué
+ *    dejaría la redibujada del sistema decide si **se niega**. Lo segundo es
+ *    sólo «¿a este molino le queda algún ensayo?», porque una fecha que la
+ *    operación en curso acaba de sacar del sistema la reemplaza el dibujo con
+ *    las que sí quedan. Mientras el freno miró lo primero, corregir la fecha del
+ *    único ensayo de un molino se negaba con una negativa **sin reintento**: los
+ *    dos bloques quedaban congelados y desde la app no había salida.
+ *
+ *    Lo que sí se calcula **sin mirar `puedenSacarse`** es el diagnóstico —si
+ *    sacar a mano lo que falta dejaría un bloque sin fechas—, porque **eso** no
+ *    puede depender de qué ruta llamó: el borrado pasa la fecha que acaba de
+ *    sacar y el reintento no pasa nada, así que con el filtro puesto la misma
+ *    planilla daba el aviso bueno al borrar y el consejo contrario al
+ *    reintentar.
  * 4. Recién entonces se dibuja, se asegura que la pestaña tenga las columnas
  *    que se van a escribir —Google rechaza el `batchUpdate` **entero** si una
  *    celda cae fuera de la grilla— y se escribe rectángulo por rectángulo:
@@ -268,7 +277,12 @@ import { letraDeColumna } from "@/lib/core/columnaDeSheets";
 import { asegurarColumnas, escribirBloque, leerValores } from "@/lib/core/sheets";
 import { dibujarLaPlanilla, type Rectangulo } from "./dibujar";
 import { leerElLayout, loQueLaPlanillaTieneDeMas } from "./leer";
+import { fechaLegible } from "../consultas";
 import type { Ensayo, Molino } from "../tipos";
+// El molino se nombra **acompañado** en todo el sistema: «Filler 1» pelado es
+// también un producto en `/calidad/ensayos`, y acá la persona está yendo a buscar
+// esa columna a mano en una planilla donde conviven las dos cosas.
+import { nombreDelMolino } from "@/lib/produccion/molinos/formato";
 
 /**
  * La planilla, leída en cada llamada y no al importar el módulo: un script que
@@ -301,6 +315,58 @@ export type ResultadoDeLaRedibujada =
 const texto = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /**
+ * La negativa de los bloques que se quedarían sin ninguna fecha, que es el único
+ * texto del módulo donde hace falta decir qué **no** hacer.
+ *
+ * **No nombra la acción de sacarlas de la planilla ni para prohibirla**, y no es una
+ * preferencia de estilo: es el único freno donde esa acción rompe algo, y una frase
+ * suelta que la nombre sobrevive a que alguien lea en diagonal.
+ *
+ * Lo llaman los dos estados que llegan acá y que **no tienen las mismas salidas**:
+ *
+ *  - el molino sin ningún ensayo en el sistema (el freno de arriba, que nadie levanta):
+ *    no hay ninguna «fecha nueva», así que escribir algo en la planilla deja el bloque
+ *    sobrando igual y el mensaje se repite palabra por palabra;
+ *  - el bloque cuyas fechas el sistema no tiene pero cuyo molino sí tiene ensayos —una
+ *    corrección de fecha cuya redibujada no llegó—: ahí escribir en la planilla la
+ *    fecha que el sistema tiene destraba en un paso.
+ *
+ * Ofrecer una salida que no sale es lo que enseña a no leer el próximo cartel, así
+ * que la segunda se dice sólo donde vale.
+ */
+function elBloqueQuedariaSinFechas(
+  bloques: readonly { molino: Molino; fechas: { iso: string }[] }[],
+  { sirveEscribirLaFechaNueva }: { sirveEscribirLaFechaNueva: boolean }
+): ResultadoDeLaRedibujada {
+  const uno = bloques.length === 1;
+  return {
+    ok: false,
+    // No es un fallo de la red: reintentar da lo mismo. Lleva lo que esas columnas
+    // tienen, que es lo que se perdería.
+    fechasQueSobran: bloques.flatMap((b) => b.fechas.map((f) => ({ molino: b.molino, fecha: f.iso }))),
+    error:
+      `${bloques.map((b) => `${nombreDelMolino(b.molino)} (${b.fechas.length} en la planilla)`).join(" y ")}: ` +
+      `el sistema no tiene ninguna de las fechas que ${uno ? "ese bloque muestra" : "esos bloques muestran"}, ` +
+      `así que borrar esas columnas ${uno ? "lo" : "los"} dejaría sin ninguna. ` +
+      `No conviene borrar esas columnas a mano: el sistema encuentra ` +
+      `cada bloque por sus fechas, y un bloque sin ninguna no se puede distinguir de una planilla ` +
+      `que está recalculando, así que se negaría a leerlo y a escribirlo; desde entonces no se ` +
+      `podría redibujar nada ni cargar un ensayo nuevo de ningún molino. ` +
+      `${uno ? "Su bloque va" : "Sus bloques van"} a seguir mostrando lo último ` +
+      `que ${uno ? "tuvo" : "tuvieron"}, y cargar un ensayo nuevo de ${uno ? "ese molino" : "esos molinos"} ` +
+      `tampoco lo va a destrabar solo: esas fechas viejas van a seguir sobrando y el freno se ` +
+      `va a negar igual. ` +
+      (sirveEscribirLaFechaNueva
+        ? `Para salir hay dos caminos y los dos los hace una persona: volver a ` +
+          `cargar en el sistema los ensayos que la planilla todavía muestra, o escribir la fecha ` +
+          `nueva encima de la vieja en la planilla. `
+        : `Para salir hay un solo camino y lo hace una persona: volver a cargar en el sistema los ` +
+          `ensayos que la planilla todavía muestra. `) +
+      `No se escribió nada.`,
+  };
+}
+
+/**
  * Escribe en la planilla los dos bloques, sus resúmenes y la tablita, a partir
  * de los ensayos que tiene el sistema.
  *
@@ -327,6 +393,21 @@ const texto = (e: unknown): string => (e instanceof Error ? e.message : String(e
 export async function redibujarLaPlanilla(
   ensayos: Ensayo[],
   opciones: {
+    /**
+     * **Hoy no lo pasa nadie en producción, y el código lo dice en vez de dejarlo
+     * parecer vivo.** El único llamador real es `redibujarConLoQueHay`, que no lo
+     * ofrece a propósito: las cuatro rutas que pasan por ahí —cargar, corregir,
+     * borrar y el reintento— no tienen dónde mostrarle la lista a una persona ni
+     * dónde recoger su sí, y el reintento **nunca** podría pasarlo. Lo pasan sólo
+     * los tests de este archivo, que es donde se fija qué significa.
+     *
+     * Queda porque es la forma escrita de la única decisión que esta función no
+     * puede tomar sola —borrar de la planilla ensayos que nadie cargó en el
+     * sistema— y el día que la pantalla tenga ese botón va a entrar por acá. Lo
+     * que **no** hay que hacer mientras tanto es usarlo como atajo desde una ruta
+     * sin que una persona haya visto la lista: eso es el borrado a ciegas que el
+     * freno existe para impedir.
+     */
     confirmarEncogimiento?: boolean;
     /**
      * Las únicas fechas que el freno deja borrar: las que esta misma operación
@@ -368,74 +449,65 @@ export async function redibujarLaPlanilla(
     };
   }
 
-  // **Sin filtrar por `puedenSacarse`, y es el punto.** Lo que sigue decide qué se le
-  // recomienda a una persona, y eso no puede depender de qué ruta llamó: el borrado
-  // pasa la fecha que acaba de sacar, el reintento no pasa nada, y con el filtro puesto
-  // la misma planilla contestaba el aviso bueno al borrar y el consejo contrario al
-  // reintentar diez segundos después.
+  // **Sin filtrar por `puedenSacarse`, y es el punto** — pero sólo para el
+  // *diagnóstico* de abajo, no para decidir si se escribe. Qué se le recomienda a una
+  // persona no puede depender de qué ruta llamó: el borrado pasa la fecha que acaba de
+  // sacar, el reintento no pasa nada, y con el filtro puesto la misma planilla
+  // contestaba el aviso bueno al borrar y el consejo contrario al reintentar diez
+  // segundos después.
   const deMas = loQueLaPlanillaTieneDeMas(layout.bloques, ensayos);
 
-  // **Un bloque del que el sistema no tiene ni una de las fechas que muestra.** Es el
-  // bloque que quedaría sin ninguna si alguien sacara de la planilla «lo que el sistema
-  // no tiene», que es el consejo que da el freno de abajo — y un bloque sin fechas no
-  // se distingue de una planilla recalculando, así que `leerElLayout` se niega y desde
-  // entonces no se puede redibujar nada ni cargar un ensayo de ningún molino.
+  // **El freno de verdad: el molino que en el sistema quedó sin ningún ensayo.** Es el
+  // único estado del que la redibujada no puede sacar a la planilla sola: `dibujar.ts`
+  // saltea ese bloque, así que sus fechas viejas seguirían sobrando para siempre y ni
+  // confirmando se arregla. Por eso se evalúa antes que nada y no lo levanta nadie.
   //
-  // Son dos situaciones y la condición las cubre a las dos: el molino que en el sistema
-  // quedó sin ningún ensayo —ahí además el dibujo saltea el bloque, así que ni
-  // confirmando se arregla— y el que tiene ensayos pero de otras fechas, que es lo que
-  // deja una corrección de fecha cuya redibujada no llegó. La segunda caía antes en el
-  // freno genérico, que manda a sacar esa fecha sin saber que es la única que hay.
-  const vacioQuedaria = (b: (typeof layout.bloques)[number]) =>
-    // Un bloque sin fechas ya lo paró el lector; el `length > 0` está para que un
-    // `every` sobre una lista vacía no lo declare vacío por omisión.
-    b.fechas.length > 0 && b.fechas.every((f) => deMas.some((d) => d.molino === b.molino && d.fecha === f.iso));
-  const quedarianVacios = layout.bloques.filter(vacioQuedaria);
-  // Confirmar levanta el freno, pero no puede resucitar un bloque que el dibujo saltea:
-  // el molino sin un solo ensayo en el sistema frena igual, porque ahí redibujar no
-  // escribiría nada en ese bloque y sus fechas viejas seguirían sobrando para siempre.
-  const frenanIgual = quedarianVacios.filter((b) => !ensayos.some((e) => e.molino === b.molino));
-  const vaciados = opciones.confirmarEncogimiento ? frenanIgual : quedarianVacios;
+  // **Lo que este freno NO es: «el bloque que quedaría sin fechas».** Esa pregunta —que
+  // es la de `vacioQuedaria`, más abajo— decide el *consejo*, porque describe lo que
+  // dejaría el borrado a mano de una persona; usarla acá mezcla el diagnóstico con la
+  // autorización, y eso ya costó una operación entera: corregir la fecha del único
+  // ensayo de un molino pasa la fecha vieja en `puedenSacarse` —es exactamente lo que
+  // la persona acaba de pedir— y, contada como faltante, frenaba con una negativa que
+  // **no tiene reintento**. Los dos bloques quedaban congelados, el reintento y
+  // cualquier carga posterior repetían el mismo freno, y desde la app no había salida.
+  const vaciados = layout.bloques.filter((b) => !ensayos.some((e) => e.molino === b.molino));
   if (vaciados.length > 0) {
-    const uno = vaciados.length === 1;
-    return {
-      ok: false,
-      // No es un fallo de la red: reintentar da lo mismo. Lleva lo que esas columnas
-      // tienen, que es lo que se perdería.
-      fechasQueSobran: vaciados.flatMap((b) => b.fechas.map((f) => ({ molino: b.molino, fecha: f.iso }))),
-      // **Este texto no nombra la acción de sacarlas de la planilla ni para prohibirla**,
-      // y no es una preferencia de estilo: es el único freno de los dos donde esa acción
-      // rompe algo, y la frase suelta sobrevive a que alguien lea en diagonal.
-      error:
-        `${vaciados.map((b) => `${b.molino} (${b.fechas.length} en la planilla)`).join(" y ")}: ` +
-        `el sistema no tiene ninguna de las fechas que ${uno ? "ese bloque muestra" : "esos bloques muestran"}, ` +
-        `así que borrar esas columnas ${uno ? "lo" : "los"} dejaría sin ninguna. ` +
-        `No conviene borrar esas columnas a mano: el sistema encuentra ` +
-        `cada bloque por sus fechas, y un bloque sin ninguna no se puede distinguir de una planilla ` +
-        `que está recalculando, así que se negaría a leerlo y a escribirlo; desde entonces no se ` +
-        `podría redibujar nada ni cargar un ensayo nuevo de ningún molino. ` +
-        `${uno ? "Su bloque" : "Sus bloques"} va a seguir mostrando lo último ` +
-        `que tuvo, y cargar un ensayo nuevo de ${uno ? "ese molino" : "esos molinos"} ` +
-        `tampoco lo va a destrabar solo: esas fechas viejas van a seguir sobrando y el freno se ` +
-        `va a negar igual. Para salir hay dos caminos y los dos los hace una persona: volver a ` +
-        `cargar en el sistema los ensayos que la planilla todavía muestra, o escribir la fecha ` +
-        `nueva encima de la vieja en la planilla. No se escribió nada.`,
-    };
+    // Con el molino sin un solo ensayo, **no hay ninguna «fecha nueva»** que escribirle
+    // encima a la vieja en la planilla: cualquiera que se escriba es una que el sistema
+    // no tiene, el bloque entero sigue sobrando y este mismo mensaje vuelve palabra por
+    // palabra. Así que acá se ofrece una salida sola, la que sí sale.
+    return elBloqueQuedariaSinFechas(vaciados, { sirveEscribirLaFechaNueva: false });
   }
 
-  // Recién acá el freno de siempre, y **su consejo ya está comprobado**: si sacar esas
-  // fechas dejara un bloque sin ninguna, la rama de arriba se lo habría llevado. Eso es
-  // lo que vuelve seguro decir «sacarlos de la planilla», que es lo que antes se decía
-  // igual en los dos casos y en uno de los dos arruinaba la planilla.
+  // Recién acá el freno de siempre. **Su consejo —sacarlas de la planilla— sólo es
+  // seguro si al bloque le quedan otras fechas**, y eso es lo que se pregunta antes de
+  // darlo: un bloque sin ninguna no se distingue de una planilla recalculando,
+  // `leerElLayout` se niega, y desde entonces no se puede redibujar nada ni cargar un
+  // ensayo de ningún molino.
   const puedenSacarse = opciones.puedenSacarse ?? [];
   const sobran = deMas.filter((f) => !puedenSacarse.some((p) => p.molino === f.molino && p.fecha === f.fecha));
   if (sobran.length > 0 && !opciones.confirmarEncogimiento) {
+    // **Sobre `deMas` y no sobre `sobran`, a propósito**: es el diagnóstico, y tiene que
+    // dar lo mismo en el borrado que pasa su fecha y en el reintento que no pasa nada.
+    // Se equivoca hacia callar el consejo peligroso, que es el lado barato.
+    const vacioQuedaria = (b: (typeof layout.bloques)[number]) =>
+      // Un bloque sin fechas ya lo paró el lector; el `length > 0` está para que un
+      // `every` sobre una lista vacía no lo declare vacío por omisión.
+      b.fechas.length > 0 && b.fechas.every((f) => deMas.some((d) => d.molino === b.molino && d.fecha === f.iso));
+    const quedarianVacios = layout.bloques.filter(vacioQuedaria);
+    if (quedarianVacios.length > 0) {
+      // El molino tiene ensayos, pero de otras fechas: es lo que deja una corrección de
+      // fecha cuya redibujada no llegó. Acá **las dos salidas sirven**, y la segunda es
+      // la corta: escribir en la planilla la fecha que el sistema sí tiene.
+      return elBloqueQuedariaSinFechas(quedarianVacios, { sirveEscribirLaFechaNueva: true });
+    }
     return {
       ok: false,
       fechasQueSobran: sobran,
       error:
         `La planilla tiene ensayos que el sistema no, y redibujarla los borraría: ` +
-        `${sobran.map((f) => `${f.molino} ${f.fecha}`).join(", ")}. No se escribió nada. ` +
+        `${sobran.map((f) => `${nombreDelMolino(f.molino)}, ${fechaLegible(f.fecha)}`).join(" · ")}. ` +
+        `No se escribió nada. ` +
         `Hay que cargarlos en el sistema o sacarlos de la planilla —volver a intentar ` +
         `tal cual está no lo arregla nunca—. Sacarlos es seguro acá y se comprobó antes ` +
         `de decirlo: a cada bloque le quedan fechas que el sistema sí tiene, y un bloque ` +

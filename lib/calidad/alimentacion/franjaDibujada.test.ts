@@ -135,8 +135,12 @@ describe("el freno del bloque que quedaría vacío", () => {
 
     expect(html).toContain("No conviene borrar esas columnas a mano");
     expect(html).toContain("no se podría redibujar nada ni cargar un ensayo nuevo de ningún molino");
-    // Y los dos caminos de salida, que los hace una persona.
-    expect(html).toContain("escribir la fecha nueva encima de la vieja en la planilla");
+    // Y la salida que acá existe de verdad, que la hace una persona. **Una sola**: con el
+    // molino sin ningún ensayo en el sistema no hay ninguna «fecha nueva» que escribir
+    // encima de la vieja, así que ese camino no se ofrece (se comprueba en
+    // `planilla/escribir.test.ts`).
+    expect(html).toContain("volver a cargar en el sistema los ensayos que la planilla todavía muestra");
+    expect(html).not.toContain("encima de la vieja");
   });
 
   it("nada de lo que dice la pantalla recomienda sacar esas columnas de la planilla", async () => {
@@ -165,7 +169,8 @@ describe("el freno de las fechas que sobran", () => {
     // Acá la recomendación es correcta —el bloque no se queda sin fechas— y es el
     // detalle quien la da, una sola vez.
     expect(html.match(/sacarlos de la planilla/g)).toHaveLength(1);
-    expect(html).toContain("2026-11-25");
+    // La fecha como la lee quien va a buscar esa columna en la planilla, no en ISO.
+    expect(html).toContain("molino Filler 1, 25/11/2026");
   });
 });
 
