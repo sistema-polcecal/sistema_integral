@@ -18,8 +18,12 @@
  *   salteado.
  * - **Una fecha repetida no entra ninguna de las dos veces.** `unique (molino,
  *   fecha)` admite una sola, y elegir cuál es decidir qué medición vale.
- * - **El control no es una tolerancia ajustable.** `compararLosSeis` usa 0,05 —
- *   lo que la planilla redondea— y no se toca para que pase.
+ * - **El control no es una tolerancia ajustable, y son dos.** `compararLosSeis`
+ *   recibe cuál usar y sólo acepta una de las dos declaradas acá, justamente
+ *   para que nadie le pase un número elegido para que pase: la compuerta es
+ *   `TOLERANCIA_SIN_REDONDEAR` contra las celdas crudas, y
+ *   `TOLERANCIA_DE_LOS_SEIS` es la informativa contra lo que se ve. Cuál va
+ *   dónde y por qué está en las dos constantes.
  */
 import { TAMICES } from "./tamices";
 import { losSeis, promedioSimple } from "./promedios";
@@ -32,8 +36,50 @@ export const ROTULOS_DE_LA_COLUMNA_A: readonly string[] = [
   "1", "7/8", "5/8", "1/2", "3/8", "4", "12", "20", "50", "100", "200", "325",
 ];
 
-/** Lo que la planilla redondea: más de eso entre las dos cuentas es una lectura mal hecha. */
+/**
+ * Lo que la planilla redondea al **mostrar** los seis. **No es la compuerta y no
+ * puede serlo**, y hay una medición detrás: las celdas de la tablita de Filler 2
+ * tienen formato de **un** decimal y las de Filler 1 de dos, así que el redondeo
+ * de la pantalla solo ya puede valer 0,05 —medido el 09/12/2026: el binder de
+ * Filler 2 daba 7,95 calculado contra 8,00 mostrado, diferencia 0,046, a 0,004 de
+ * abortar la corrida por un motivo de formato—. Usarla de compuerta muerde por
+ * las dos puntas: un ensayo más la pasa y el script se niega diciendo «algo se
+ * leyó mal» sin que nada esté mal, y de paso deja entrar sin nombrarlo un error
+ * de verdad de 0,04 puntos en piedra o binder.
+ */
 export const TOLERANCIA_DE_LOS_SEIS = 0.05;
+
+/**
+ * **La compuerta**: los seis calculados contra las celdas de la tablita leídas
+ * **sin formato**, donde el redondeo de la pantalla no juega ningún papel.
+ *
+ * No es cero, y por qué no lo es importa más que el número: la planilla tiene un
+ * defecto conocido y documentado —las doce celdas `G7:G18`, la fecha 13/07/2026
+ * de Filler 1, dicen `=F7/$D$5` y dividen por la muestra inicial de la fecha
+ * anterior— que deja un residuo de **0,0070** en la piedra de Filler 1 y su
+ * espejo en la arena. **Ahí el número del sistema es el correcto y el de la
+ * planilla no**, así que una compuerta a escala de medición (1e-6) se negaría
+ * todos los días por un defecto que no es nuestro y que nadie puede arreglar
+ * desde acá. Medido el 09/12/2026 sobre los 31 ensayos de la planilla: el mayor
+ * residuo crudo es **0,0073** (arena de Filler 1) y Filler 2 coincide a cuatro
+ * decimales, 0,0000 en los tres.
+ *
+ * 0,01 deja pasar ese residuo y se niega ante los 0,04 que la tolerancia de lo
+ * que se ve dejaba pasar. **El margen crece solo**: el residuo es el promedio de
+ * dieciséis fechas y la mala es una, así que cada ensayo nuevo lo achica. Si
+ * algún día no alcanza, lo que hay que mirar es qué fórmula nueva se arrastró
+ * mal, no este número.
+ */
+export const TOLERANCIA_SIN_REDONDEAR = 0.01;
+
+/**
+ * Las dos tolerancias declaradas, y ninguna otra. `compararLosSeis` pide una de
+ * éstas y no un `number`: el día que alguien quiera subirla para que una corrida
+ * pase, tiene que editar la constante —y su porqué medido está al lado— en vez de
+ * escribir un literal en el llamador, que es como una compuerta deja de serlo sin
+ * que se note en ningún diff.
+ */
+export type ToleranciaDeLosSeis = typeof TOLERANCIA_DE_LOS_SEIS | typeof TOLERANCIA_SIN_REDONDEAR;
 
 const celda = (grilla: unknown[][], fila: number, columna: number): unknown =>
   (grilla[fila - 1] as unknown[] | undefined)?.[columna];
@@ -285,6 +331,24 @@ export function compararPromediosPorTamiz(
 
 export type Seis = Record<Molino, { piedra: number; binder: number; arena: number }>;
 
+/**
+ * Los seis de la lectura **sin formato**, pasados a puntos de porcentaje.
+ *
+ * La misma celda llega distinta según cómo se la lea: con formato trae `69,25%` y
+ * `leerLosSeisDeLaPlanilla` le saca el `%` y lee 69,25; sin formato trae la
+ * fracción que la planilla guarda, 0,6925. Compararlas entre sí sin esta pasada
+ * da una diferencia de cien veces, que ninguna tolerancia perdona y que se leería
+ * como una lectura mal hecha.
+ */
+export function enPorcentaje(seis: Seis): Seis {
+  return Object.fromEntries(
+    (["Filler 1", "Filler 2"] as Molino[]).map((m) => [
+      m,
+      { piedra: seis[m].piedra * 100, binder: seis[m].binder * 100, arena: seis[m].arena * 100 },
+    ])
+  ) as Seis;
+}
+
 interface EnsayoConRetenidos {
   molino: Molino;
   fecha: string;
@@ -343,13 +407,19 @@ export interface FilaDeLosSeis {
 }
 
 /**
- * Los seis calculados con lo que se importaría, al lado de los seis que la
- * planilla muestra. La tolerancia no es un parámetro a propósito: el día que
- * alguien la quiera subir para que pase, tiene que editar esta constante.
+ * Los seis calculados con lo que se importaría, al lado de los seis que trae la
+ * planilla.
+ *
+ * **La tolerancia se pasa y no se elige acá adentro**, porque la misma cuenta se
+ * usa contra dos cosas distintas —las celdas crudas, que es la compuerta, y las
+ * celdas tal como se ven, que es informativo— y meterlas en una sola constante
+ * obligaba a que la compuerta tuviera la tolerancia de lo que se ve. No es un
+ * `number`: sólo entra una de las dos declaradas arriba (`ToleranciaDeLosSeis`).
  */
 export function compararLosSeis(
   ensayos: Ensayo[],
-  planilla: Seis
+  planilla: Seis,
+  tolerancia: ToleranciaDeLosSeis
 ): { filas: FilaDeLosSeis[]; coincide: boolean; diferenciaMaxima: number } {
   const filas: FilaDeLosSeis[] = [];
   for (const molino of ["Filler 1", "Filler 2"] as Molino[]) {
@@ -358,7 +428,7 @@ export function compararLosSeis(
       const calculado = dio[balde];
       const esperado = planilla[molino][balde];
       const diferencia = Math.abs(calculado - esperado);
-      filas.push({ molino, balde, calculado, planilla: esperado, diferencia, ok: diferencia <= TOLERANCIA_DE_LOS_SEIS });
+      filas.push({ molino, balde, calculado, planilla: esperado, diferencia, ok: diferencia <= tolerancia });
     }
   }
   return {

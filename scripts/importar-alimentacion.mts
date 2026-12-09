@@ -6,9 +6,19 @@
  * QUÉ HACE
  *   Lee la pestaña entera (sin rango), deriva el layout con `leerElLayout`, saca
  *   los ensayos con `ensayosDeLaGrilla` y, antes de tocar nada, compara los seis
- *   números que saldrían de lo que se importaría con los seis que la planilla
- *   muestra en su tablita. Si difieren en más de 0,05 sale con código 1 y dice
- *   «algo se leyó mal: no sigas». Esa tolerancia no se ajusta para que pase.
+ *   números que saldrían de lo que se importaría con los seis de la tablita de la
+ *   planilla **leídos sin formato**. Si difieren en más de 0,01 sale con código 1
+ *   y dice «algo se leyó mal: no sigas». Esa tolerancia no se ajusta para que pase.
+ *
+ *   **La comparación contra las celdas tal como se ven quedó de informativa**, y
+ *   el cambio no es cosmético: la tablita de Filler 2 muestra un decimal y la de
+ *   Filler 1 dos, así que el redondeo de la pantalla **solo** puede valer 0,05 —la
+ *   tolerancia entera de esa comparación—. Medido el 09/12/2026: el binder de
+ *   Filler 2 daba 0,046 contra lo que se ve y 0,0000 contra la celda cruda. Con la
+ *   compuerta ahí, un ensayo más la cruzaba y la corrida abortaba por un motivo de
+ *   formato, indistinguible de una lectura mal hecha y sin nada que lo levante; y
+ *   por el otro lado, 0,05 dejaba pasar sin nombrarlo un error real de 0,04 puntos
+ *   en piedra o binder.
  *
  * QUÉ NO HACE
  *   - No escribe la planilla. Nunca: sólo usa `leerValores`.
@@ -67,6 +77,13 @@
  *   tamiz contra el de la planilla; ahí un tamiz sin pesar en alguna fecha difiere
  *   a propósito (la planilla lo cuenta como cero, nosotros lo dejamos afuera).
  *
+ *   Y la compuerta **tampoco da cero**, ni tiene que darlo: la planilla arrastra
+ *   mal una fórmula —las celdas `G7:G18`, el 13/07/2026 de Filler 1, dicen
+ *   `=F7/$D$5` y dividen por la muestra de la fecha anterior—, lo que deja 0,0070
+ *   en la piedra de Filler 1 y su espejo en la arena. Ahí el número del sistema es
+ *   el correcto. Por eso la tolerancia es 0,01 y no 1e-6: el porqué medido está en
+ *   `TOLERANCIA_SIN_REDONDEAR`, en `lib/calidad/alimentacion/importacion.ts`.
+ *
  * VALIDACIÓN PROPIA
  *   Este script valida un subconjunto por su cuenta (`prepararLaImportacion`) en
  *   vez de reusar `validarEnsayo` de `lib/calidad/alimentacion/cuerpo.ts`: las dos
@@ -104,9 +121,11 @@ const {
   compararPromediosPorTamiz,
   ensayosIncompletos,
   ensayosQueLaPlanillaAporta,
+  enPorcentaje,
   lineasParaDeshacer,
   RETENIDOS_POR_ENSAYO,
   TOLERANCIA_DE_LOS_SEIS,
+  TOLERANCIA_SIN_REDONDEAR,
 } = await import(
   "../lib/calidad/alimentacion/importacion.ts"
 );
@@ -179,21 +198,60 @@ function cierre() {
   for (const o of plan.omitidos) console.log(`- NO ENTRA: ${o.molino} ${o.fecha ?? "(bloque entero)"}: ${o.motivo}`);
 }
 
-const comparacion = compararLosSeis(plan.aInsertar, seisDeLaPlanilla);
-console.log(`\n== Los seis: lo que saldría de lo importado, contra las celdas de la planilla (tolerancia ${TOLERANCIA_DE_LOS_SEIS}) ==`);
+// La misma pestaña sin formato: los números tal como los guarda la planilla, sin el redondeo de lo que se ve.
+// **Ésta es la compuerta, y la de las celdas formateadas quedó de informativa**: el formato de la tablita
+// no es el mismo en los dos molinos —Filler 2 muestra un decimal y Filler 1 dos—, así que comparar contra
+// lo que se ve puede diferir 0,05 por el redondeo solo, que es exactamente la tolerancia de esa comparación.
+// Medido el 09/12/2026: el binder de Filler 2 daba 0,046 formateado y 0,0000 crudo. Con la compuerta ahí,
+// un ensayo más la cruzaba y el script abortaba por un motivo de formato, sin modo de distinguirlo de una
+// lectura mal hecha y sin nada que levantarlo.
+const grillaCruda = await leerValores(ID, HOJA, { sinFormato: true });
+const layoutCrudo = leerElLayout(grillaCruda);
+if ("problema" in layoutCrudo) {
+  console.error(`La lectura sin formato no se pudo interpretar: ${layoutCrudo.problema}`);
+  console.error("Es la compuerta de esta corrida: sin ella no hay con qué comparar. No se escribe nada.");
+  cierre();
+  process.exit(1);
+}
+const seisCrudos = leerLosSeisDeLaPlanilla(grillaCruda);
+// Sin `else` esto era un `if` suelto y la única comparación exacta desaparecía **sin una línea**: una
+// tablita que no se pudo leer salía igual que una que coincide. Ahora que es la compuerta, callar sería
+// escribir en la base sin haber comparado nada.
+if ("problema" in seisCrudos) {
+  console.error(`\nNO SE PUDO LEER LA TABLITA SIN FORMATO: ${seisCrudos.problema}`);
+  console.error("Es contra lo que se controla lo que se va a importar. NO SIGAS; no se escribe nada.");
+  cierre();
+  process.exit(1);
+}
+
+const comparacion = compararLosSeis(plan.aInsertar, enPorcentaje(seisCrudos), TOLERANCIA_SIN_REDONDEAR);
+console.log(`\n== LA COMPUERTA: los seis contra las celdas SIN redondear (tolerancia ${TOLERANCIA_SIN_REDONDEAR}) ==`);
 for (const f of comparacion.filas) {
   console.log(
-    `${f.molino.padEnd(9)} ${f.balde.padEnd(7)} calculado ${f2(f.calculado).padStart(6)}  planilla ${f2(f.planilla).padStart(6)}` +
-      `  diferencia ${f.diferencia.toFixed(3)}  ${f.ok ? "ok" : "<<< DIFIERE"}`
+    `${f.molino.padEnd(9)} ${f.balde.padEnd(7)} calculado ${f.calculado.toFixed(4).padStart(8)}  planilla ${f.planilla.toFixed(4).padStart(8)}` +
+      `  diferencia ${f.diferencia.toFixed(4)}  ${f.ok ? "ok" : "<<< DIFIERE"}`
   );
 }
-console.log(`Diferencia máxima: ${comparacion.diferenciaMaxima.toFixed(3)}`);
+console.log(`Diferencia máxima: ${comparacion.diferenciaMaxima.toFixed(4)}`);
 if (!comparacion.coincide) {
   console.error("\nALGO SE LEYÓ MAL: NO SIGAS. Los seis no coinciden con los de la planilla; no se escribe nada.");
   cierre();
   process.exit(1);
 }
 console.log("Los seis coinciden.");
+console.log(
+  "Lo que queda de diferencia en Filler 1 es la fórmula `=F7/$D$5` de la columna del 13/07/2026, que divide " +
+    "por la muestra inicial de la fecha anterior: ahí el número del sistema es el correcto. Ver docs/CALIDAD-ENSAYOS.md."
+);
+
+console.log(`\n== Los mismos seis contra las celdas TAL COMO SE VEN (informativo, tolerancia ${TOLERANCIA_DE_LOS_SEIS}) ==`);
+console.log("No es compuerta: la tablita redondea distinto en cada molino, así que acá el redondeo de la pantalla cuenta.");
+for (const f of compararLosSeis(plan.aInsertar, seisDeLaPlanilla, TOLERANCIA_DE_LOS_SEIS).filas) {
+  console.log(
+    `${f.molino.padEnd(9)} ${f.balde.padEnd(7)} calculado ${f2(f.calculado).padStart(6)}  planilla ${f2(f.planilla).padStart(6)}` +
+      `  diferencia ${f.diferencia.toFixed(3)}${f.ok ? "" : "  <- más que el redondeo: mirar"}`
+  );
+}
 
 // El plan contra la cuenta de las columnas de fecha de la planilla: si el plan perdió un ensayo sin decirlo,
 // todo lo que sigue compararía lo que quedó contra sí mismo y se leería como éxito.
@@ -209,29 +267,6 @@ if (plan.aInsertar.length !== ensayosEsperados) {
   );
   cierre();
   process.exit(1);
-}
-
-// La misma pestaña sin formato: los números tal como los guarda la planilla, sin el redondeo de lo que se ve.
-const grillaCruda = await leerValores(ID, HOJA, { sinFormato: true });
-const layoutCrudo = leerElLayout(grillaCruda);
-if ("problema" in layoutCrudo) {
-  console.error(`La lectura sin formato no se pudo interpretar: ${layoutCrudo.problema}`);
-  process.exit(1);
-}
-const seisCrudos = leerLosSeisDeLaPlanilla(grillaCruda);
-if (!("problema" in seisCrudos)) {
-  // Sin formato la tablita trae fracciones (0,6925) y no porcentajes: se pasan a porcentaje.
-  const aPorcentaje = Object.fromEntries(
-    (["Filler 1", "Filler 2"] as const).map((m) => [
-      m,
-      { piedra: seisCrudos[m].piedra * 100, binder: seisCrudos[m].binder * 100, arena: seisCrudos[m].arena * 100 },
-    ])
-  ) as typeof seisCrudos;
-  const cruda = compararLosSeis(plan.aInsertar, aPorcentaje);
-  console.log("\n== Los mismos seis contra las celdas SIN redondear (informativo) ==");
-  for (const f of cruda.filas) {
-    console.log(`${f.molino.padEnd(9)} ${f.balde.padEnd(7)} calculado ${f.calculado.toFixed(4).padStart(8)}  planilla ${f.planilla.toFixed(4).padStart(8)}  diferencia ${f.diferencia.toFixed(4)}`);
-  }
 }
 
 console.log("\n== Promedio tamiz por tamiz: planilla contra nuestro (informativo, no es una compuerta) ==");
@@ -401,10 +436,12 @@ const delaBase = ens.map((e) => ({
     .filter((r) => r.ensayo_id === e.id)
     .map((r) => ({ abertura_mm: Number(r.abertura_mm), retenido_g: r.retenido_g === null ? null : Number(r.retenido_g) })),
 }));
-const despues = compararLosSeis(delaBase, seisDeLaPlanilla);
-console.log("\n== Los seis, ahora leídos de la base ==");
+// Contra las celdas crudas y con la tolerancia de la compuerta, que es la misma vara con la que se
+// decidió escribir: con la de lo que se ve, lo que quedó en la base se controlaría más flojo que el plan.
+const despues = compararLosSeis(delaBase, enPorcentaje(seisCrudos), TOLERANCIA_SIN_REDONDEAR);
+console.log("\n== Los seis, ahora leídos de la base, contra las celdas sin redondear ==");
 for (const f of despues.filas) {
-  console.log(`${f.molino.padEnd(9)} ${f.balde.padEnd(7)} base ${f2(f.calculado).padStart(6)}  planilla ${f2(f.planilla).padStart(6)}  ${f.ok ? "ok" : "<<< DIFIERE"}`);
+  console.log(`${f.molino.padEnd(9)} ${f.balde.padEnd(7)} base ${f.calculado.toFixed(4).padStart(8)}  planilla ${f.planilla.toFixed(4).padStart(8)}  ${f.ok ? "ok" : "<<< DIFIERE"}`);
 }
 if (!despues.coincide) {
   console.error("\nLo que quedó en la base NO coincide con la planilla. Revisalo; para deshacer, seguí el aviso impreso arriba.");
