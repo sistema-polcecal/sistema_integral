@@ -462,10 +462,11 @@ export async function DELETE(request: Request, { params }: Contexto) {
 
   /*
    * Se borra el partner que el registro nombra y no sólo la clave: entre la
-   * lectura de arriba y esto alguien pudo desenlazar y volver a enlazar, y
-   * entonces la clave `(proveedor, empresa)` apunta a otro partner. Borrarlo
-   * igual dejaría una fila de auditoría —inmutable— afirmando que se quitó un
-   * enlace que sigue vivo, y quitando en cambio uno que nadie decidió quitar.
+   * lectura de arriba y esto alguien pudo desenlazar —y, si además volvió a
+   * enlazar, la clave `(proveedor, empresa)` apunta hoy a otro partner—.
+   * Borrarlo igual dejaría una fila de auditoría —inmutable— afirmando que se
+   * quitó un enlace que sigue vivo, y quitando en cambio uno que nadie decidió
+   * quitar.
    */
   const { data: borradas, error } = await admin
     .from("proveedores_odoo").delete()
@@ -474,15 +475,23 @@ export async function DELETE(request: Request, { params }: Contexto) {
     .select("odoo_partner_id");
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
-  // Cero filas sin error es justamente esa carrera, y callarla sería contestar
-  // «borrado» sobre una fila que sigue ahí. El registro ya entró y queda como lo
-  // que fue: un intento. Es el mismo caso que un 23505 del POST.
+  /*
+   * Cero filas sin error es justamente esa carrera, y callarla sería contestar
+   * «borrado» sobre una fila que sigue ahí. El registro ya entró y queda como lo
+   * que fue: un intento. Es el mismo caso que un 23505 del POST.
+   *
+   * El mensaje no elige entre las dos causas —desenlazado, o reenlazado a otro
+   * partner— **porque desde acá no se sabe cuál fue**: lo único medido es que
+   * no había fila con ese partner. Releerla para distinguirlas es un viaje más
+   * para adornar un error, y nombrar una sola convierte la mitad de las veces
+   * un diagnóstico en una pista falsa, que es peor que no dar ninguna.
+   */
   if (!borradas?.length) {
     return NextResponse.json(
       {
         error:
-          "El enlace cambió mientras tanto: ahora apunta a otro proveedor de Odoo, " +
-          "así que no se borró. Volvé a abrir la ficha para ver cómo quedó.",
+          "El enlace cambió o ya no existe: alguien lo tocó mientras tanto, así que " +
+          "no se borró nada. Mirá cómo quedó la ficha.",
       },
       { status: 409 }
     );

@@ -374,6 +374,22 @@ export function BotonDesenlazar({
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         setError(body.error ?? `No se pudo desenlazar (${res.status}).`);
+        /*
+         * El 409 dice que la fila ya no es la que esta pantalla muestra —la
+         * tocó alguien más—, así que además de decirlo hay que refrescar: el
+         * partner que se ve al lado del error es justo el dato que acaba de
+         * dejar de ser cierto, y sin esto un segundo clic contesta otro 409.
+         * Es la misma regla que el `intentoEnlazar` de arriba, por la otra
+         * punta: desde que la respuesta dice que la base no está como
+         * creíamos, la pantalla está vieja. Los demás errores no refrescan
+         * porque no cambiaron nada.
+         *
+         * Si lo que pasó fue un desenlace, el renglón entero desaparece con el
+         * refresco y se lleva este mensaje puesto. Está bien: el renglón que ya
+         * no está dice lo mismo que el texto, y dejarlo colgado al lado de un
+         * enlace que no existe sería el error de nuevo.
+         */
+        if (res.status === 409) onListo();
         return;
       }
       onListo();
