@@ -6,7 +6,9 @@ import {
   RENGLONES_DE_LOS_SEIS,
   cuerpoDelEnsayo,
   desenlaceDelGuardado,
+  elEnsayoDeLaColumna,
   laFranja,
+  loQueHayQueRevisarEnLosSeis,
   mensajeDeBorrado,
   losSeisPorMolino,
   porcentajeLegible,
@@ -465,5 +467,104 @@ describe("laFranja: qué se dice de la planilla", () => {
 
   it("un reintento que salió bien apaga el fallo aunque la base todavía no se haya refrescado", () => {
     expect(laFranja([pendiente("p1", "Filler 1", "2026-12-01")], { ok: true })).toBeNull();
+  });
+});
+
+describe("loQueHayQueRevisarEnLosSeis", () => {
+  const tablas = (porMolino: Record<Molino, EnsayoDeLaBase[]>) =>
+    ({
+      "Filler 1": tablaDeUnMolino(porMolino["Filler 1"]),
+      "Filler 2": tablaDeUnMolino(porMolino["Filler 2"]),
+    }) as Record<Molino, ReturnType<typeof tablaDeUnMolino>>;
+
+  /** Lo retenido pesa más que la muestra: `repartoDe` le pone `problema`. */
+  const roto = (id: string, molino: Molino): EnsayoDeLaBase => ({
+    id,
+    molino,
+    fecha: "2026-09-23",
+    muestra_inicial_g: 100,
+    observaciones: null,
+    retenidos: TAMICES.map((t) => ({ abertura_mm: t.abertura_mm, retenido_g: 9 })),
+    sheets_pendiente: false,
+  });
+  const sano = (id: string, molino: Molino): EnsayoDeLaBase => ({
+    ...roto(id, molino),
+    fecha: "2026-07-08",
+    retenidos: TAMICES.map((t) => ({ abertura_mm: t.abertura_mm, retenido_g: 7 })),
+  });
+
+  it("no dice nada cuando no hay ningún ensayo", () => {
+    expect(loQueHayQueRevisarEnLosSeis(tablas({ "Filler 1": [], "Filler 2": [] }))).toBeNull();
+  });
+
+  it("no dice nada cuando todos los ensayos promediados están sanos", () => {
+    expect(
+      loQueHayQueRevisarEnLosSeis(tablas({ "Filler 1": [sano("a", "Filler 1")], "Filler 2": [sano("b", "Filler 2")] }))
+    ).toBeNull();
+  });
+
+  it("cuenta sobre los ensayos de ese molino, que son los que entran al promedio", () => {
+    const texto = loQueHayQueRevisarEnLosSeis(
+      tablas({
+        "Filler 1": [sano("a", "Filler 1"), roto("b", "Filler 1"), sano("c", "Filler 1")],
+        "Filler 2": [sano("d", "Filler 2")],
+      })
+    );
+    expect(texto).toContain("molino Filler 1: 1 de 3 ensayos promediados tiene algo para revisar");
+    expect(texto).not.toContain("Filler 2");
+  });
+
+  it("nombra los dos molinos cuando los dos tienen algo, separados por ·", () => {
+    const texto = loQueHayQueRevisarEnLosSeis(
+      tablas({ "Filler 1": [roto("a", "Filler 1")], "Filler 2": [roto("b", "Filler 2"), sano("c", "Filler 2")] })
+    )!;
+    expect(
+      texto.startsWith("molino Filler 1: 1 de 1 ensayo promediado tiene algo para revisar · molino Filler 2:")
+    ).toBe(true);
+  });
+
+  it("concuerda el plural con cuántos son", () => {
+    const texto = loQueHayQueRevisarEnLosSeis(
+      tablas({
+        "Filler 1": [roto("a", "Filler 1"), roto("b", "Filler 1"), sano("c", "Filler 1")],
+        "Filler 2": [],
+      })
+    );
+    expect(texto).toContain("2 de 3 ensayos promediados tienen algo para revisar");
+  });
+
+  /**
+   * Es la razón de ser de la línea y no una preferencia de redacción: la arena sale
+   * como complemento a cien, así que los seis **suman cien siempre** y un ensayo que
+   * devolvió más de lo que se le dio no los corre ni un punto. Sin esta línea, la
+   * única superficie que mira gerencia es la única incapaz de mostrarlo.
+   */
+  it("aparece aunque los seis sigan sumando cien", () => {
+    const t = tablas({ "Filler 1": [roto("a", "Filler 1")], "Filler 2": [] });
+    const seis = losSeis([roto("a", "Filler 1")]);
+    expect(seis.piedra + seis.binder + seis.arena).toBeCloseTo(100, 9);
+    expect(loQueHayQueRevisarEnLosSeis(t)).toContain("algo para revisar");
+  });
+});
+
+describe("elEnsayoDeLaColumna", () => {
+  const uno: EnsayoDeLaBase = { ...base[0], id: "uno" };
+  const dos: EnsayoDeLaBase = { ...base[1], id: "dos" };
+
+  it("devuelve el ensayo cuyo id lleva la columna", () => {
+    expect(elEnsayoDeLaColumna([uno, dos], "dos")).toBe(dos);
+  });
+
+  /**
+   * El defecto que esto cierra: la columna se dibujaba desde un arreglo y el botón
+   * actuaba sobre otro, con el índice como único puente. Acá las dos listas están en
+   * orden distinto a propósito; por índice, «Borrar» se llevaría el de al lado.
+   */
+  it("no depende del orden de la lista", () => {
+    expect(elEnsayoDeLaColumna([dos, uno], "uno")).toBe(uno);
+  });
+
+  it("devuelve undefined si la columna nombra un id que no está", () => {
+    expect(elEnsayoDeLaColumna([uno, dos], "tres")).toBeUndefined();
   });
 });
