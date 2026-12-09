@@ -42,12 +42,24 @@
  *    planilla tiene y el sistema no son las que una redibujada borraría, y si
  *    hay alguna no se escribe nada y se las nombra.
  *
- *    El orden no es prolijidad. Los dos terminan con una persona decidiendo, y
- *    el segundo le dice que saque esas fechas de la planilla —correcto salvo
- *    cuando son **todas** las que ese bloque tiene, porque un bloque sin fechas
- *    no se distingue de una planilla recalculando: `leerElLayout` se niega y
- *    desde entonces no se puede redibujar nada ni cargar un ensayo de ningún
- *    molino—.
+ *    El orden no es prolijidad, y conviene decir **qué compra hoy**, porque no
+ *    es lo que este párrafo decía. No es lo que mantiene el consejo peligroso
+ *    —«sacá esas fechas de la planilla»— lejos del bloque que quedaría sin
+ *    ninguna: de eso se ocupa `vacioQuedaria`, adentro del segundo freno, y
+ *    sobreviviría a un cambio de orden. Lo que compra el orden es **cuál de las
+ *    dos salidas se le ofrece al molino vaciado**. Si el segundo freno fuera
+ *    primero, el molino sin ningún ensayo entra por ahí —todas sus fechas
+ *    sobran y ninguna está en `puedenSacarse`—, `quedarianVacios` recoge su
+ *    bloque y el mensaje sale con `sirveEscribirLaFechaNueva: true`, o sea
+ *    ofreciéndole «escribir la fecha nueva encima de la vieja» a un molino que
+ *    **no tiene ninguna fecha nueva**: cualquiera que se escriba vuelve a
+ *    sobrar y el mismo cartel reaparece palabra por palabra. Es exactamente la
+ *    salida que no sale, y el motivo por el que ese parámetro existe.
+ *
+ *    De paso, el consejo de sacarlas a mano es correcto salvo cuando son
+ *    **todas** las que ese bloque tiene, porque un bloque sin fechas no se
+ *    distingue de una planilla recalculando: `leerElLayout` se niega y desde
+ *    entonces no se puede redibujar nada ni cargar un ensayo de ningún molino.
  *
  *    **Son dos preguntas distintas y confundirlas costó una operación entera.**
  *    Qué dejaría el borrado a mano de una persona decide **el consejo**; qué
@@ -305,8 +317,18 @@ export type ResultadoDeLaRedibujada =
       /**
        * **Es la única señal de «esto no se arregla reintentando»**: presente y no
        * vacía, es una negativa que destraba una persona. Ausente, un fallo que sí
-       * puede ceder. En la negativa del freno son las fechas que el sistema no
-       * tiene; en el molino vaciado, las que tienen esas columnas.
+       * puede ceder.
+       *
+       * **La escriben tres salidas y no dos**, y qué lista trae cada una no es lo
+       * mismo:
+       *
+       *  - el **molino vaciado** (sin un solo ensayo en el sistema): todas las
+       *    fechas que su bloque muestra;
+       *  - el **bloque que quedaría sin fechas teniendo el molino otros ensayos**
+       *    —lo que deja una corrección de fecha cuya redibujada no llegó—: las de
+       *    ese bloque. **No es un molino vaciado**, y por eso es la única de las
+       *    tres que ofrece además escribir la fecha nueva encima de la vieja;
+       *  - el freno de siempre: las fechas que el sistema no tiene, sin más.
        */
       fechasQueSobran?: { molino: Molino; fecha: string }[];
     };
