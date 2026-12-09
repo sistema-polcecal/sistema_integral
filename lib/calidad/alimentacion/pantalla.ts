@@ -180,7 +180,20 @@ export interface FranjaDeLaPlanilla {
   tipo: "freno" | "fallo" | "pendiente" | "a-medias";
   /** Los ensayos que el sistema tiene y la planilla no, según `sheets_pendiente`. */
   pendientes: { molino: Molino; fecha: string }[];
-  /** Lo que contestó Google —o quien haya fallado—, sin traducir. `null` cuando no hay texto. */
+  /**
+   * El texto largo de abajo. **Lo tienen las dos variantes que lo pueden tener, y las
+   * dos lo dibujan**: en el `fallo` es lo que contestó Google —o quien haya fallado—
+   * sin traducir, y en el `freno` es el texto que escribió este sistema para que lo
+   * lea una persona, que es el **único** lugar donde está escrito qué hacer.
+   *
+   * Que estén los dos no es prolijidad. El `freno` del bloque que quedaría vacío trae
+   * acá el aviso de **no borrar a mano** esas columnas —un bloque sin fechas no se
+   * distingue de una planilla recalculando, así que desde entonces no se podría
+   * redibujar nada ni cargar un ensayo de ningún molino—, y mientras esto se calculaba
+   * y no se dibujaba, lo único que la persona leía era la línea genérica, que
+   * recomendaba justo esa acción. `null` sólo en `pendiente` y en `a-medias`, que no
+   * tienen de dónde sacarlo.
+   */
   detalle: string | null;
   fechasQueSobran: { molino: Molino; fecha: string }[];
   puedeReintentar: boolean;
@@ -281,10 +294,19 @@ export function laFranja(
     return {
       tipo: "freno",
       titulo: "La planilla no se redibujó.",
+      // **Acá no va ninguna recomendación, y es lo contrario de lo que decía.** Hay dos
+      // frenos distintos que llegan a esta misma rama: el de las fechas que sobran —donde
+      // sacarlas de la planilla es una salida válida— y el del bloque que quedaría vacío,
+      // donde sacar esas columnas es justo lo que deja la planilla imposible de redibujar
+      // y de cargar, para los dos molinos. Desde acá no se sabe cuál de los dos es; quien
+      // sí lo sabe es el escritor, y lo escribió en `detalle`. Así que la línea genérica
+      // manda a leerlo en vez de aconsejar a ciegas una de las dos cosas.
       explicacion:
         `La planilla tiene ensayos que el sistema no tiene${cuales.length > 0 ? `: ${cuales.join(" · ")}` : ""}. ` +
-        `Hay que importarlos al sistema o sacarlos de la planilla; reintentar no lo arregla, y mientras ` +
-        `tanto lo último que se cargó, corrigió o borró puede no estar reflejado en la planilla que lee gerencia.`,
+        `Lo destraba una persona y reintentar no lo arregla; mientras tanto lo último que se cargó, ` +
+        `corrigió o borró puede no estar reflejado en la planilla que lee gerencia. Qué hay que hacer ` +
+        `depende de qué pasó y lo dice el detalle de acá abajo: leelo antes de tocar la planilla, porque ` +
+        `en uno de los dos casos borrar esas columnas a mano la deja imposible de redibujar.`,
       pendientes,
       detalle: ultimo.error,
       fechasQueSobran: ultimo.fechasQueSobran,
@@ -297,13 +319,21 @@ export function laFranja(
     return {
       tipo: "fallo",
       titulo: tituloDeLosPendientes(pendientes.length),
-      // **No se le echa la culpa a Google.** Acá cae todo lo que no es el freno, y eso
-      // incluye lo que nunca llegó a Google: `redibujarConLoQueHay` devuelve «No se
-      // pudieron leer los ensayos…» cuando falla la lectura de la base, y el reintento
-      // del cliente guarda acá hasta un fallo de red del propio navegador. El texto de
-      // abajo (`detalle`) dice qué fue, sin traducir.
+      // **No se le echa la culpa a Google y tampoco se afirma que no se escribió nada.**
+      // Acá caen cuatro caminos que no son el freno y que dejan la planilla en estados
+      // distintos: un fallo de Google antes de escribir (no se escribió nada), uno **en
+      // el medio** de las escrituras (`escribir.ts` contesta «quedó a medio redibujar»,
+      // y hay un sub-caso donde además sobreviven celdas del resumen viejo que ninguna
+      // redibujada limpia), la lectura de la base que falla sin hablar con Google, y el
+      // fallo de red del propio navegador en el reintento, donde ni se sabe qué llegó a
+      // hacer el servidor. «No se pudo escribir la planilla» era falso en dos de los
+      // cuatro, y lo peor: iba una línea arriba del detalle que decía lo contrario, que
+      // es como se consigue que nadie lo lea. La única frase cierta en los cuatro es que
+      // el intento no terminó bien y que qué quedó escrito lo dice el detalle.
       explicacion:
-        "No se pudo escribir la planilla. Volver a probar puede alcanzar." +
+        "Qué quedó escrito depende de dónde se cortó: puede no haberse escrito nada, puede haber " +
+        "quedado a medio redibujar, o —si lo que se cortó fue la conexión del navegador— puede que " +
+        "ni se sepa. Abajo está lo que contestó. Volver a probar puede alcanzar." +
         // El aviso sólo tiene sentido si hay algo marcado: sin marcas no hay ningún
         // ensayo que el redibujo pueda publicar de más.
         (pendientes.length > 0 ? ` ${CUIDADO_ANTES_DE_REINTENTAR}` : ""),
@@ -332,7 +362,12 @@ export function laFranja(
       "ensayo que falta en la planilla, o uno ya borrado que sigue ahí. Puede ser un fallo de Google, y " +
       "ahí volver a probar puede alcanzar; o que la planilla tenga fechas que el sistema no tiene, y ahí " +
       "volver a probar no lo arregla: hay que importarlas al sistema o sacarlas de la planilla. " +
-      "«Probar de nuevo» vuelve a intentarlo y dice cuál de esas dos es. " +
+      // **No promete que el botón conteste una de esas dos.** Un reintento puede fallar
+      // antes de hablar con Google —la lectura de la base— o ni salir del navegador, y
+      // ahí lo que vuelve es una tercera cosa. Prometer la respuesta que no puede dar es
+      // lo que enseña a no leer la que sí da.
+      "«Probar de nuevo» vuelve a intentarlo y muestra lo que conteste, que puede ser una de esas " +
+      "dos o un fallo de otro tipo —la base, o la conexión— que ni llegó a la planilla. " +
       CUIDADO_ANTES_DE_REINTENTAR,
     pendientes,
     detalle: null,
@@ -346,20 +381,26 @@ export function laFranja(
 /**
  * El aviso de los marcados cuando un guardado de esta sesión dejó un ensayo mezclado.
  *
- * **Sólo uno de los marcados es ése**, el que la ruta acaba de marcar; los otros son
- * los que ya estaban, y un fallo de Google anterior deja exactamente la misma marca.
- * Con varios no se puede nombrar cuál es, así que se dice que es uno de ellos y de los
- * demás se dice lo de siempre: que pueden estar bien.
+ * **No nombra a ninguno, ni con uno solo marcado.** Decía «el ensayo marcado es el que
+ * quedó a medias» cuando había uno, y era falso en el caso normal: `pendientes` sale de
+ * la foto que la pantalla tiene, y la marca del mezclado la escribe la ruta **después**
+ * de que la pantalla se dibuje —`router.refresh()` llega más tarde—, así que con un
+ * marcado de antes (un fallo de Google anterior deja la misma marca) la lista nombraba
+ * al sano, lo acusaba de no ser de fiar, y el mezclado no aparecía en ningún lado. Y si
+ * la marca **no entró** —cosa que la ruta informa pegándolo al texto del error— eso no
+ * se arregla al refrescar: la lista nunca lo va a tener. El plural decía lo mismo con
+ * «uno de los marcados», que es falso por la misma razón.
+ *
+ * Lo que sí es cierto siempre: hay un ensayo mezclado, no es de fiar hasta corregirlo, y
+ * esta pantalla no puede decir cuál de los marcados es ni si está entre ellos.
  */
 function avisoDelEnsayoAMedias(cuantosMarcados: number): string | null {
   if (cuantosMarcados === 0) return null;
-  if (cuantosMarcados === 1) {
-    return "El ensayo marcado es el que quedó a medias: sus datos no son de fiar hasta que lo corrijas.";
-  }
   return (
-    "Uno de los marcados es el que quedó a medias y sus datos no son de fiar hasta que lo corrijas; " +
-    "cuál de todos, la pantalla no lo sabe. Los demás pueden estar bien: la marca dice que el sistema y " +
-    "la planilla no coinciden, no cuál de los dos está mal."
+    "El ensayo que quedó a medias no es de fiar hasta que lo corrijas, y la pantalla no sabe cuál de " +
+    "los marcados es —ni siquiera si está entre ellos: puede ser una lista de antes de guardarlo, o la " +
+    "marca puede no haber entrado—. De los demás vale lo de siempre: la marca dice que el sistema y la " +
+    "planilla no coinciden, no cuál de los dos está mal."
   );
 }
 
@@ -372,7 +413,10 @@ function avisoDelEnsayoAMedias(cuantosMarcados: number): string | null {
  * gerencia lo contrario de la verdad en uno de los dos casos.
  */
 function tituloDeLosPendientes(n: number): string {
-  if (n === 0) return "La planilla no se pudo escribir.";
+  // Sin ningún marcado el título es lo único que encabeza un `fallo`, y **tampoco puede
+  // afirmar que no se escribió nada**: por ahí pasa también la escritura que se cortó en
+  // el medio. Dice lo único cierto en los cuatro caminos, que es que el intento falló.
+  if (n === 0) return "El último intento sobre la planilla falló.";
   return n === 1
     ? "En 1 ensayo el sistema y la planilla no coinciden."
     : `En ${n} ensayos el sistema y la planilla no coinciden.`;

@@ -508,6 +508,39 @@ describe("corregir un ensayo", () => {
     expect(escribirBloque).not.toHaveBeenCalled();
   });
 
+  it("si además no se pudo marcar el ensayo, el 400 lo dice: `anotarLaPlanilla` sólo lo informa agregándolo a su copia del texto", async () => {
+    // El único registro durable de un ensayo mezclado es `sheets_pendiente`. Si esa marca
+    // no entra, tras recargar la pantalla no dice nada de él —la franja sale `null`— y
+    // nadie se entera nunca. `anotarLaPlanilla` lo informa pegándolo al texto **que
+    // devuelve**, no al que recibió, así que la ruta tiene que devolver el suyo y no el
+    // local: con el local, el único aviso de que el vigilante quedó ciego se tiraba.
+    cargar(ensayoCargado("e1", "Filler 1", "2026-07-08"), ensayoCargado("e3", "Filler 2", "2026-07-08"));
+    reglas.alActualizar = (tabla, fila) => {
+      if (tabla !== "calidad_alimentacion_ensayos") {
+        return { message: "canceling statement due to statement timeout" };
+      }
+      // El de devolver el encabezado (vuelve a 200,41) no entra: el ensayo queda mezclado.
+      if (fila.muestra_inicial_g === 200.41) return { message: "connection reset" };
+      // Y el que prende la marca tampoco.
+      if (fila.sheets_pendiente === true) return { message: "permission denied for table" };
+      return null;
+    };
+
+    const res = await patch("e1", cuerpoDeEnsayo({ muestra_inicial_g: 999, retenidos: retenidosDe(50) }));
+    const cuerpo = await res.json();
+
+    expect(res.status).toBe(400);
+    expect(cuerpo.inconsistente).toBe(true);
+    expect(cuerpo.error).toMatch(/no se pudo anotar que quedó pendiente/i);
+    expect(cuerpo.error).toContain("permission denied for table");
+    // Lo que el formulario muestra sale de `cuerpo.error`, así que tiene que ser el mismo
+    // texto que `planilla.error` y no una versión recortada.
+    expect(cuerpo.error).toBe(cuerpo.planilla.error);
+    // Y nada quedó marcado, que es justo lo que el texto tiene que avisar.
+    expect(base.estado.tablas.calidad_alimentacion_ensayos.some((e) => e.sheets_pendiente === true)).toBe(false);
+    expect(escribirBloque).not.toHaveBeenCalled();
+  });
+
   it("un ensayo que no existe contesta 404 y no escribe nada", async () => {
     const res = await patch("no-esta", cuerpoDeEnsayo());
     expect(res.status).toBe(404);

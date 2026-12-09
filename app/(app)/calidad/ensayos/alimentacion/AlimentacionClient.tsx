@@ -17,6 +17,7 @@ import {
 } from "@/lib/calidad/alimentacion/pantalla";
 import type { Molino } from "@/lib/calidad/alimentacion/tipos";
 import FormularioDeEnsayo from "./FormularioDeEnsayo";
+import FranjaDeLaPlanilla from "./FranjaDeLaPlanilla";
 
 type Abierto = { tipo: "nuevo" } | { tipo: "corregir"; ensayo: EnsayoDeLaBase } | null;
 
@@ -135,36 +136,12 @@ export default function AlimentacionClient({
       </div>
 
       {franja && (
-        <div
-          role="alert"
-          className="space-y-2 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900"
-        >
-          <p className="font-semibold">{franja.titulo}</p>
-          {franja.queSeHizo && <p>{franja.queSeHizo}</p>}
-          {franja.pendientes.length > 0 && (
-            <p>
-              Marcados:{" "}
-              {franja.pendientes
-                .map((p) => `${nombreDelMolino(p.molino)}, ${fechaLegible(p.fecha)}`)
-                .join(" · ")}
-              . {franja.avisoDeLosMarcados}
-            </p>
-          )}
-          <p>{franja.explicacion}</p>
-          {franja.tipo === "fallo" && franja.detalle && (
-            <p>
-              {/* No dice «Google»: acá cae también lo que nunca llegó a Google —la lectura
-                  de la base, o un fallo de red del navegador en el reintento—. */}
-              Lo que contestó, sin traducir:{" "}
-              <span className="break-words font-mono text-xs">{franja.detalle}</span>
-            </p>
-          )}
-          {franja.puedeReintentar && puedeEditar && (
-            <button type="button" className="btn-secondary" disabled={reintentando} onClick={() => void reintentar()}>
-              {reintentando ? "Probando…" : "Probar de nuevo"}
-            </button>
-          )}
-        </div>
+        <FranjaDeLaPlanilla
+          franja={franja}
+          puedeEditar={puedeEditar}
+          reintentando={reintentando}
+          onReintentar={() => void reintentar()}
+        />
       )}
 
       {errorDeBorrado && (
