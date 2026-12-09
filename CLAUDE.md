@@ -193,9 +193,11 @@ Antes de escribir una, leer las once trampas del
   03/12/2026: **borrar un ensayo de alimentación**
   (`calidad/alimentacion/ensayos/[id]`), que es irreversible **en los gramos**
   —los doce retenidos se van en cascada y el contexto de la fila guarda molino,
-  fecha y `muestra_inicial_g` y no los pesos—, y a diferencia del cliente del
-  CRM la copia de afuera tampoco sirve: el redibujo siguiente lo borra también
-  de la planilla. El ayudante es
+  fecha y `muestra_inicial_g` y no los pesos—, y la planilla no es una copia
+  que lo salve: el cliente del CRM no tiene ninguna afuera, pero ésta sí la
+  tiene y el redibujo siguiente lo saca también de ahí (salvo que fuera el
+  último ensayo de ese molino: `escribir.ts` se niega a dejar vacío el bloque y
+  la planilla lo conserva). El ayudante es
   [lib/core/borradoDeEspejo.ts](lib/core/borradoDeEspejo.ts): ahí se
   registra el `borrar` de las sincronizaciones que espejan una planilla. Ese
   verbo lo escribía **sólo un proceso** hasta el 03/11/2026, cuando apareció el
@@ -417,12 +419,14 @@ el SdG no se entera y la pisa.
 
 **«La excepción» hay que leerlo en ese sentido estricto —la de una sola
 dirección— y no como «el único lugar donde manda el sistema»**, que es más
-flojo y ya lo era antes: `docs/VARIABLES-VERCEL.md` dice «como en Producción y
+flojo y ya lo era antes: `docs/DESPACHO.md` dice «igual que Producción» y la
+línea de Cantera de `docs/VARIABLES-VERCEL.md` dice «como Producción y
 Despacho», y desde el 03/12/2026 la planilla de alimentación de Calidad también
-la llena el sistema. Lo que **sigue** siendo sólo de Producción es no volver a
-leer: alimentación **sí relee** la pestaña antes de cada redibujada, y de ahí
-sale su freno —si la planilla tiene una fecha que el sistema no tiene, no se
-escribe nada—, que es justamente la defensa que Producción no tiene.
+la llena el sistema. Lo que **no** comparte con esos es para qué lee antes de
+escribir: Producción y Despacho leen para ubicar la fila (encabezados y columna
+A), y la alimentación relee la pestaña antes de cada redibujada **para decidir
+si escribe**, y de ahí sale su freno —si la planilla tiene una fecha que el
+sistema no tiene, no se escribe nada—, que ninguno de los dos tiene.
 
 **En los dos frentes de Calidad que ya tenían planilla manda la planilla, hay un
 tercero que no tiene ninguna y desde el 03/12/2026 un cuarto donde manda el
