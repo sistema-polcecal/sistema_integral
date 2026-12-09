@@ -96,6 +96,53 @@ export function tablaDeUnMolino(ensayos: EnsayoDeLaBase[]): TablaDeUnMolino {
   };
 }
 
+/**
+ * De dónde salen los seis números: cuántos de los ensayos que cada molino promedia
+ * tienen algo para revisar. `null` si no hay ninguno.
+ *
+ * **Existe porque los seis no pueden mostrarlo solos, y eso no es una opinión sino
+ * aritmética.** La arena sale como complemento a cien, así que los tres de un molino
+ * **suman cien siempre**: un ensayo que devolvió más gramos de los que se le dieron
+ * —hay dos en la planilla, uno con pasante −7,95 %— no los corre ni un punto. La
+ * tabla de cada molino sí lo señala, columna por columna; la única superficie que
+ * mira gerencia era la única incapaz de decirlo.
+ *
+ * **Es procedencia y no un límite.** No hay umbral, no hay color y no hay alerta:
+ * se pidió explícitamente que los seis no se comparen con nada. Lo que se cuenta es
+ * el `problema` que `repartoDe` ya calculó para la tabla, así que no hay una segunda
+ * definición de «algo para revisar» que pueda desviarse de la que se dibuja abajo.
+ */
+export function loQueHayQueRevisarEnLosSeis(tablas: Record<Molino, TablaDeUnMolino>): string | null {
+  const partes: string[] = [];
+  for (const m of MOLINOS) {
+    const columnas = tablas[m].columnas;
+    const cuantos = columnas.filter((c) => c.problema).length;
+    if (cuantos === 0) continue;
+    partes.push(
+      `${nombreDelMolino(m)}: ${cuantos} de ${columnas.length} ` +
+        `${columnas.length === 1 ? "ensayo promediado" : "ensayos promediados"} ` +
+        `${cuantos === 1 ? "tiene" : "tienen"} algo para revisar`
+    );
+  }
+  if (partes.length === 0) return null;
+  return `${partes.join(" · ")}. Cuál y por qué lo dice la tabla de cada molino, más abajo.`;
+}
+
+/**
+ * El ensayo sobre el que actúan los botones de una columna, buscado **por el id que
+ * la columna lleva**.
+ *
+ * No es una vuelta de más. La columna se dibuja desde `tabla.columnas` y hasta el
+ * 09/12/2026 los botones se cableaban desde un segundo arreglo, filtrado aparte en
+ * el componente, con el índice como único puente: dos listas que hoy coinciden
+ * —`tablaDeUnMolino` mapea en orden y los dos filtros son el mismo— y que nada
+ * obliga a coincidir. El día que se separaran no habría error ninguno: «Borrar» se
+ * llevaría el ensayo de al lado del que dice el botón, y eso no se deshace.
+ */
+export function elEnsayoDeLaColumna(ensayos: EnsayoDeLaBase[], id: string): EnsayoDeLaBase | undefined {
+  return ensayos.find((e) => e.id === id);
+}
+
 /** Lo que se tipea en el formulario: todo texto, como en cualquier input. */
 export interface ValoresDelEnsayo {
   molino: string;

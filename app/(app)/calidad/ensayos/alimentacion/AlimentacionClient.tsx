@@ -8,8 +8,10 @@ import { fechaLegible, type EnsayoDeLaBase, type EstadoDeLaPlanilla } from "@/li
 import {
   MOLINOS,
   RENGLONES_DE_LOS_SEIS,
+  elEnsayoDeLaColumna,
   laFranja,
   type LoQueSeHizo,
+  loQueHayQueRevisarEnLosSeis,
   mensajeDeBorrado,
   porcentajeLegible,
   type LosSeis,
@@ -32,6 +34,13 @@ function cuantosEnsayos(n: number): string {
  * seis números que mira gerencia, y una tabla por molino con cada ensayo en su
  * columna. Los números van tal cual, con dos decimales en los dos molinos: no se
  * comparan con nada, así que no hay límites, colores ni alertas.
+ *
+ * Debajo de los seis va una línea de **procedencia** —cuántos de los ensayos
+ * promediados tienen algo para revisar—, que no es ninguna de esas tres cosas: los
+ * tres números de un molino suman cien por construcción, así que un ensayo que
+ * devolvió más de lo que se le dio no los mueve, y sin esa línea la superficie que
+ * mira gerencia era la única que no podía decirlo. Va en el mismo gris del renglón
+ * de al lado, a propósito.
  */
 export default function AlimentacionClient({
   ensayos,
@@ -61,6 +70,7 @@ export default function AlimentacionClient({
   const [errorDeBorrado, setErrorDeBorrado] = useState<string | null>(null);
 
   const franja = laFranja(ensayos, ultimo, loQueSeHizo);
+  const hayQueRevisar = loQueHayQueRevisarEnLosSeis(tablas);
 
   function alGuardar(planilla: EstadoDeLaPlanilla) {
     setUltimo(planilla);
@@ -184,11 +194,19 @@ export default function AlimentacionClient({
         <p className="text-xs text-slate-500">
           Promedio de los porcentajes de cada fecha. La arena incluye lo que pasó el último tamiz.
         </p>
+        {/*
+          De dónde salen los seis, y **no** un límite: no lleva color, ícono ni rol de
+          alerta, porque se pidió que estos números no se comparen con nada. Está acá
+          porque los tres de un molino suman cien por construcción —la arena es el
+          complemento—, así que un ensayo que devolvió más de lo que se le dio no los
+          mueve: la tabla de abajo lo señala y ésta era la única superficie que no
+          podía.
+        */}
+        {hayQueRevisar && <p className="text-xs text-slate-500">{hayQueRevisar}</p>}
       </section>
 
       {MOLINOS.map((m) => {
         const tabla = tablas[m];
-        const delMolino = ensayos.filter((e) => e.molino === m);
         return (
           <section key={m} className="space-y-2">
             <h2 className="text-base font-semibold text-slate-900">{nombreDelMolino(m)}</h2>
@@ -202,7 +220,17 @@ export default function AlimentacionClient({
                   <thead className="bg-slate-50 text-xs text-slate-500">
                     <tr>
                       <th className="px-3 py-2 text-left uppercase tracking-wide">Tamiz (% de la muestra)</th>
-                      {tabla.columnas.map((c, i) => (
+                      {tabla.columnas.map((c) => {
+                        // **Por el id de la columna y no por su índice.** La columna se dibuja
+                        // desde `tabla.columnas` y hasta el 09/12/2026 los botones salían de un
+                        // segundo arreglo filtrado acá, unidos sólo por la posición: hoy
+                        // coinciden y nada obliga a que sigan coincidiendo, y el día que no, el
+                        // fallo es silencioso y destructivo —«Borrar» se lleva el ensayo de al
+                        // lado del que nombra el botón—. El `aria-label` dice sobre cuál actúa,
+                        // que es lo que vuelve comprobable que sea el de su columna.
+                        const ensayo = elEnsayoDeLaColumna(ensayos, c.id);
+                        const cual = `el ensayo de ${nombreDelMolino(m)} del ${fechaLegible(c.fecha)}`;
+                        return (
                         <th key={c.id} className="px-3 py-2 text-right align-top font-medium">
                           <span className="text-slate-800">{fechaLegible(c.fecha)}</span>
                           <span className="block font-normal text-slate-400">
@@ -213,18 +241,29 @@ export default function AlimentacionClient({
                               Revisar: {c.problema}
                             </span>
                           )}
-                          {puedeEditar && (
+                          {puedeEditar && ensayo && (
                             <span className="mt-1 flex justify-end gap-1">
-                              <button type="button" className="btn-ghost" onClick={() => setAbierto({ tipo: "corregir", ensayo: delMolino[i] })}>
+                              <button
+                                type="button"
+                                className="btn-ghost"
+                                aria-label={`Corregir ${cual}`}
+                                onClick={() => setAbierto({ tipo: "corregir", ensayo })}
+                              >
                                 Corregir
                               </button>
-                              <button type="button" className="btn-ghost-danger" onClick={() => void borrar(delMolino[i])}>
+                              <button
+                                type="button"
+                                className="btn-ghost-danger"
+                                aria-label={`Borrar ${cual}`}
+                                onClick={() => void borrar(ensayo)}
+                              >
                                 Borrar
                               </button>
                             </span>
                           )}
                         </th>
-                      ))}
+                        );
+                      })}
                       <th className="border-l border-slate-200 px-3 py-2 text-right">Promedio</th>
                       <th className="px-3 py-2 text-right">Ponderado</th>
                     </tr>
