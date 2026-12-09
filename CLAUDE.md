@@ -67,7 +67,7 @@ código.
 | Odoo | [docs/ODOO-INTEGRACION.md](docs/ODOO-INTEGRACION.md) |
 | Login y correos | [docs/AUTENTICACION.md](docs/AUTENTICACION.md) |
 | Respaldo | [docs/RESPALDO.md](docs/RESPALDO.md) |
-| Las APIs | [docs/API.md](docs/API.md) — qué función cumple cada una, cómo está conectada y cómo funciona. El inventario de las 285 rutas lo genera `npm run mapa-de-apis` en [docs/API-MAPA.generado.md](docs/API-MAPA.generado.md) y **no se edita a mano**. Tres cosas de ahí que no se deducen leyendo una ruta: **56 rutas no validan nada en su archivo y no hace falta**, porque las protege el proxy —saberlo pide cruzar su url con la lista de exentos de `lib/supabase/middleware.ts`, y el generador la lee de ahí en vez de copiarla—; **hay un solo reloj para los crons desde el 05/11/2026** (`vercel.json`): antes eran dos y **seis endpoints los disparaban los dos a la vez**, así que `vercel.json` daba una respuesta incompleta. En Actions quedan sólo los dos respaldos, a propósito — ver `## Los crons corren desde Vercel` más abajo; y **108 de 285 usan el cliente admin**, o sea que RLS no corre y el permiso lo pone la ruta, que cambia dónde hay que mirar |
+| Las APIs | [docs/API.md](docs/API.md) — qué función cumple cada una, cómo está conectada y cómo funciona. El inventario lo genera `npm run mapa-de-apis` en [docs/API-MAPA.generado.md](docs/API-MAPA.generado.md) y **no se edita a mano**: **324 rutas al 09/12/2026**, y ese documento lleva arriba la fecha de su última corrida, así que si este número y el suyo discrepan manda el generado —decía 285 mientras el generado ya iba por 321, que es lo que vuelve insegura una cuenta copiada a mano—. Tres cosas de ahí que no se deducen leyendo una ruta: **56 rutas no validan nada en su archivo y no hace falta**, porque las protege el proxy —saberlo pide cruzar su url con la lista de exentos de `lib/supabase/middleware.ts`, y el generador la lee de ahí en vez de copiarla—; **hay un solo reloj para los crons desde el 05/11/2026** (`vercel.json`): antes eran dos y **seis endpoints los disparaban los dos a la vez**, así que `vercel.json` daba una respuesta incompleta. En Actions quedan sólo los dos respaldos, a propósito — ver `## Los crons corren desde Vercel` más abajo; y **126 de 324 usan el cliente admin**, o sea que RLS no corre y el permiso lo pone la ruta, que cambia dónde hay que mirar |
 | Variables de entorno | [docs/VARIABLES-VERCEL.md](docs/VARIABLES-VERCEL.md) |
 | Migraciones | [supabase/migrations/README.md](supabase/migrations/README.md) |
 
@@ -163,11 +163,12 @@ Antes de escribir una, leer las once trampas del
   `remises_empleados_datos.direccion`.
 - **Lo que no se deshace se audita.** Desde el 05/10/2026 hay una tabla
   `auditoria` en el núcleo y una función `auditar()` en
-  [lib/core/auditoria.ts](lib/core/auditoria.ts). Medido el 13/11/2026 con
-  `grep` **contra este árbol**: la llaman **catorce rutas y un ayudante
-  compartido** (eran nueve el 26/10/2026 y ocho antes; este renglón había
-  quedado en «nueve» mientras el árbol llegaba a catorce, que es justo lo que
-  vuelve insegura una cuenta escrita a mano). Las catorce: postear un asiento en
+  [lib/core/auditoria.ts](lib/core/auditoria.ts). Medido el 09/12/2026 con
+  `git grep -c "await auditar(" -- app` **contra este árbol**: la llaman
+  **quince rutas y un ayudante compartido** (eran nueve el 26/10/2026 y ocho
+  antes; este renglón había quedado en «nueve» mientras el árbol llegaba a
+  catorce, y después en «catorce» mientras llegaba a quince, que es justo lo
+  que vuelve insegura una cuenta escrita a mano). Las quince: postear un asiento en
   Odoo, mover los permisos de un usuario, cerrar una liquidación, ajustar stock,
   aprobar o denegar una compra, —desde la programación del taller— corregir o
   borrar una ausencia **por las dos puntas** (`rrhh/ausencias/[id]` y
@@ -188,7 +189,13 @@ Antes de escribir una, leer las once trampas del
   contactos, sus oportunidades y todo su historial de conversaciones — y a
   diferencia del renglón del cuaderno, acá **no hay archivo de origen en ningún
   bucket**, así que la fila de `auditoria` es lo único que queda: por eso lleva
-  la razón social, el CUIT y cuántas filas colgaban. El ayudante es
+  la razón social, el CUIT y cuántas filas colgaban. Y la decimoquinta, del
+  03/12/2026: **borrar un ensayo de alimentación**
+  (`calidad/alimentacion/ensayos/[id]`), que es irreversible **en los gramos**
+  —los doce retenidos se van en cascada y el contexto de la fila guarda molino,
+  fecha y `muestra_inicial_g` y no los pesos—, y a diferencia del cliente del
+  CRM la copia de afuera tampoco sirve: el redibujo siguiente lo borra también
+  de la planilla. El ayudante es
   [lib/core/borradoDeEspejo.ts](lib/core/borradoDeEspejo.ts): ahí se
   registra el `borrar` de las sincronizaciones que espejan una planilla. Ese
   verbo lo escribía **sólo un proceso** hasta el 03/11/2026, cuando apareció el
@@ -408,6 +415,15 @@ una sola dirección, que el SdG nunca vuelve a leer. El riesgo asumido está
 escrito en [docs/PRODUCCION.md](docs/PRODUCCION.md): si alguien la edita a mano,
 el SdG no se entera y la pisa.
 
+**«La excepción» hay que leerlo en ese sentido estricto —la de una sola
+dirección— y no como «el único lugar donde manda el sistema»**, que es más
+flojo y ya lo era antes: `docs/VARIABLES-VERCEL.md` dice «como en Producción y
+Despacho», y desde el 03/12/2026 la planilla de alimentación de Calidad también
+la llena el sistema. Lo que **sigue** siendo sólo de Producción es no volver a
+leer: alimentación **sí relee** la pestaña antes de cada redibujada, y de ahí
+sale su freno —si la planilla tiene una fecha que el sistema no tiene, no se
+escribe nada—, que es justamente la defensa que Producción no tiene.
+
 **En los dos frentes de Calidad que ya tenían planilla manda la planilla, hay un
 tercero que no tiene ninguna y desde el 03/12/2026 un cuarto donde manda el
 sistema.** La raíz `/calidad` es un **tablero** con las tres
@@ -425,15 +441,17 @@ sale de la planilla y Odoo quedó controlando, en `/calidad/conciliacion`: dice
 qué camión entró sin orden de compra. Lo que evita el lazo ahí **no es
 `sheets_fila` sino el id del movimiento, escrito en la columna `K`** de la
 planilla; el número de fila no servía porque se insertan filas en el medio. Y en
-**Ensayos** (`/calidad/ensayos`, las muestras del laboratorio) **no hay planilla
-ninguna**: el SdG es el único lugar, así que en las cuatro tablas de
-`calidad_ensayos_*` no existen `sheets_fila` ni `sheets_pendiente` — ver
-[docs/CALIDAD-ENSAYOS.md](docs/CALIDAD-ENSAYOS.md). **Eso vale para las muestras
-y dejó de valer para la pantalla entera el 03/12/2026**, cuando debajo de Ensayos
-apareció **Alimentación F1 y F2** (`/calidad/ensayos/alimentacion`), que sí
-escribe una planilla y donde **manda el sistema**, como en Producción:
-`calidad_alimentacion_ensayos` tiene su `sheets_pendiente`. O sea que Calidad
-tiene hoy **las tres direcciones conviviendo** y la de al lado no se hereda.
+**Ensayos** (`/calidad/ensayos`) **no hay planilla sólo en las muestras del
+laboratorio**: para ellas el SdG es el único lugar, así que en las cuatro tablas
+de `calidad_ensayos_*` no existen `sheets_fila` ni `sheets_pendiente` — ver
+[docs/CALIDAD-ENSAYOS.md](docs/CALIDAD-ENSAYOS.md). **Para la pantalla entera
+dejó de valer el 03/12/2026**, cuando debajo de Ensayos apareció **Alimentación
+F1 y F2** (`/calidad/ensayos/alimentacion`), que sí escribe una planilla y donde
+**manda el sistema**: `calidad_alimentacion_ensayos` tiene su `sheets_pendiente`.
+Esto decía «no hay planilla ninguna» en negrita y lo corregía recién la oración
+siguiente, que es la forma de quedarse con lo falso en un archivo que se hojea.
+O sea que Calidad tiene hoy **las tres direcciones conviviendo** y la de al lado
+no se hereda.
 
 **Seguridad e Higiene tampoco tiene planilla**, como las muestras de Ensayos:
 reemplaza un Excel

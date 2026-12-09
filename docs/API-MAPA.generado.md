@@ -4,7 +4,7 @@
 > Lo escrito a mano —para qué sirve cada módulo, cómo está armada una ruta y
 > las trampas— está en [API.md](API.md). Acá sólo hay lo que sale del código.
 
-Al 2026-11-26: **321 rutas** y **501 handlers** en 25 carpetas.
+Al 2026-12-09: **324 rutas** y **505 handlers** en 25 carpetas.
 
 ## Cómo leer la columna «guarda»
 
@@ -42,7 +42,7 @@ de PostgREST en 1000 filas; `zod` es que valida el cuerpo con el helper.
 | secreto del cron | 21 |
 | secreto propio | 3 |
 | token contra la base | 1 |
-| permiso de módulo | 209 |
+| permiso de módulo | 212 |
 | sesión | 31 |
 | el proxy | 56 |
 | **ABIERTA** | 0 |
@@ -83,10 +83,13 @@ de PostgREST en 1000 filas; `zod` es que valida el cuerpo con el helper.
 |---|---|---|---|---|
 | `/api/buscar` | GET | sesión | `choferes`, `empleados`, `equipos`, `vehiculos` | — |
 
-## calidad (13)
+## calidad (16)
 
 | Ruta | Métodos | Guarda | Tablas | Marcas |
 |---|---|---|---|---|
+| `/api/calidad/alimentacion/ensayos/[id]` | PATCH, DELETE | permiso de módulo · `puedeEditarCalidad` | `calidad_alimentacion_ensayos`, `calidad_alimentacion_retenidos`, `usuarios` | audita |
+| `/api/calidad/alimentacion/ensayos` | POST | permiso de módulo · `puedeEditarCalidad` | `calidad_alimentacion_ensayos`, `calidad_alimentacion_retenidos` | — |
+| `/api/calidad/alimentacion/planilla` | POST | permiso de módulo · `puedeEditarCalidad` | — | — |
 | `/api/calidad/carbonilleros` | GET, POST | permiso de módulo · `tieneAccesoCalidad` | `calidad_carbonilleros`, `calidad_odoo_sin_reconocer` | — |
 | `/api/calidad/conteos` | GET, POST | permiso de módulo · `tieneAccesoCalidad` | `calidad_conteos`, `calidad_movimientos` | — |
 | `/api/calidad/ensayos/curva/export` | POST | permiso de módulo · `nivelCalidadDe` | — | — |
@@ -516,6 +519,9 @@ tabla puede tocar seis a través de un módulo compartido.
 | `/api/agenda/google` | `lib/agenda/avisoDeDivergencia`, `lib/agenda/canales`, `lib/core/sincronizaciones`, `lib/supabase/admin` |
 | `/api/asistente` | `lib/asistente/catalogo`, `lib/asistente/consulta`, `lib/asistente/documentos`, `lib/asistente/prompt`, `lib/asistente/urlDeCarga`, `lib/core/access`, `lib/core/cuerpo`, `lib/core/fechas`, `lib/core/types`, `lib/supabase/server` |
 | `/api/buscar` | `lib/supabase/server` |
+| `/api/calidad/alimentacion/ensayos/[id]` | `lib/calidad/alimentacion/consultas`, `lib/calidad/alimentacion/cuerpo`, `lib/calidad/alimentacion/guardadoAMedias`, `lib/calidad/alimentacion/redibujar`, `lib/calidad/alimentacion/tipos`, `lib/calidad/auth`, `lib/core/auditoria`, `lib/core/cuerpo`, `lib/core/sesion`, `lib/supabase/server` |
+| `/api/calidad/alimentacion/ensayos` | `lib/calidad/alimentacion/consultas`, `lib/calidad/alimentacion/cuerpo`, `lib/calidad/alimentacion/redibujar`, `lib/calidad/auth`, `lib/core/cuerpo`, `lib/core/sesion`, `lib/supabase/server` |
+| `/api/calidad/alimentacion/planilla` | `lib/calidad/alimentacion/consultas`, `lib/calidad/alimentacion/redibujar`, `lib/calidad/auth`, `lib/core/sesion`, `lib/supabase/server` |
 | `/api/calidad/carbonilleros` | `lib/calidad/auth`, `lib/calidad/consultas`, `lib/calidad/types`, `lib/core/cuerpo`, `lib/core/sesion`, `lib/supabase/server` |
 | `/api/calidad/conteos` | `lib/calidad/auth`, `lib/calidad/consultas`, `lib/calidad/conteos`, `lib/calidad/espejo`, `lib/calidad/types`, `lib/core/cuerpo`, `lib/core/sesion`, `lib/supabase/server` |
 | `/api/calidad/ensayos/curva/export` | `lib/calidad/auth`, `lib/calidad/ensayos/comparacion`, `lib/calidad/ensayos/consultas`, `lib/calidad/ensayos/hojaDeLaCurva`, `lib/calidad/ensayos/imagenesDeLaHoja`, `lib/calidad/ensayos/muestrasPedidas`, `lib/calidad/ensayos/nombreDelArchivo`, `lib/core/sesion`, `lib/core/xlsxExport`, `lib/supabase/server` |
