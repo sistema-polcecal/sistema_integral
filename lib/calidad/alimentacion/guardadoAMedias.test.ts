@@ -28,13 +28,18 @@ const base = {
   errorDeLosPesos: "canceling statement due to statement timeout",
   errorAlDevolverElEncabezado: "connection reset",
   errorAlDevolverLosPesos: null as string | null,
+  antes: { molino: "Filler 1", fecha: "2026-07-08" },
+  despues: { molino: "Filler 1", fecha: "2026-07-08" },
 };
 
 describe("textoDeLoInconsistente", () => {
   it("dice qué cambió de verdad, sin nombrar lo que no cambió", () => {
     const t = textoDeLoInconsistente(base);
-    expect(t).toContain("muestra inicial");
-    expect(t).not.toMatch(/fecha|observaciones|molino/);
+    // La lista de los campos en duda es la que no puede nombrar de más; el texto entero
+    // sí dice «molino», porque el ensayo se nombra por su molino y su fecha.
+    expect(t).toMatch(/: muestra inicial puede tener el valor nuevo o el de antes/);
+    expect(t).not.toMatch(/observaciones/);
+    expect(t).not.toMatch(/, fecha|fecha,/);
   });
 
   it("incluye el molino cuando es lo que cambió", () => {
@@ -143,16 +148,47 @@ describe("textoDeLoInconsistente", () => {
     expect(t).toMatch(/recarg/i);
   });
 
-  it("que el botón vuelva al recargar va condicionado a que el ensayo haya quedado marcado", () => {
-    // El botón vuelve porque tras recargar la franja sale de `sheets_pendiente`, o sea de
-    // la marca. Si esa marca NO entró —`anotarLaPlanilla` lo pega al final de este mismo
-    // texto— no vuelve ningún botón y, peor, la pantalla no dice nada de este ensayo: no
-    // hay nada durable que lo recuerde. Prometerlo sin condición era falso justo en el
-    // caso en que la persona es lo único que queda.
+  it("no condiciona la vuelta del botón a la marca de ESTE ensayo: alcanza con que haya cualquiera marcado", () => {
+    // «Vuelve al recargar si este ensayo quedó marcado» es suficiente y no necesaria. En
+    // el caso normal —otro ensayo ya pendiente, que es de lo que trata toda esta
+    // pantalla— el botón vuelve igual; quien lea el condicional y lo vea concluye que la
+    // marca entró, y se saltea justo la frase que le dice cuál era el ensayo.
     const t = textoDeLoInconsistente(base);
-    expect(t).not.toMatch(/pero vuelve al recargar la página/);
-    expect(t).toMatch(/si este ensayo quedó marcado/);
-    // Y dice qué hacer si el agregado de abajo cuenta que la marca no entró.
+    expect(t).not.toMatch(/si este ensayo quedó marcado/);
+    expect(t).toMatch(/puede ser otro/);
     expect(t).toMatch(/no va a decir nada de este ensayo/);
+  });
+
+  it("nombra el ensayo en vez de pedir que lo anoten: la ruta tiene el molino y la fecha ahí al lado", () => {
+    const t = textoDeLoInconsistente(base);
+    expect(t).not.toMatch(/anotá cuál es/i);
+    expect(t).toContain("molino Filler 1 del 08/07/2026");
+  });
+
+  it("si la clave cambió y el encabezado quedó en duda, imprime las dos claves posibles", () => {
+    // El mismo texto dice dos frases antes que molino y fecha «pueden tener el valor
+    // nuevo o el de antes»: nombrar una sola sería contradecirse, y pedir que la anoten
+    // sería pedir un dato que la pantalla acaba de declarar que no sabe.
+    const t = textoDeLoInconsistente({
+      ...base,
+      cambios: ["molino", "fecha"],
+      despues: { molino: "Filler 2", fecha: "2026-07-09" },
+    });
+    expect(t).toContain("molino Filler 1 del 08/07/2026");
+    expect(t).toContain("molino Filler 2 del 09/07/2026");
+  });
+
+  it("si el encabezado se devolvió, la clave es la de antes y no se ofrecen dos", () => {
+    const t = textoDeLoInconsistente({
+      ...base,
+      cambios: ["molino", "fecha"],
+      despues: { molino: "Filler 2", fecha: "2026-07-09" },
+      encabezadoDevuelto: true,
+      pesosDevueltos: false,
+      errorAlDevolverElEncabezado: null,
+      errorAlDevolverLosPesos: "se cayó",
+    });
+    expect(t).toContain("molino Filler 1 del 08/07/2026");
+    expect(t).not.toContain("Filler 2");
   });
 });

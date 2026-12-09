@@ -27,8 +27,13 @@ import type { Molino } from "@/lib/calidad/alimentacion/tipos";
  * que le quedan al molino y, si no queda ninguno o no se pudieron leer, todos (el
  * porqué está donde se decide). **Ojo**: el reintento (`/planilla`) nunca levanta
  * el freno, así que si lo que falló fue el borrado y la fecha sigue en la planilla,
- * el reintento se va a negar nombrándola; hay que sacar esa columna a mano. Es el
- * costo de que el único que confirme sea quien acaba de pedir el borrado.
+ * el reintento se va a negar nombrándola y lo destraba una persona. **Cómo lo
+ * destraba lo dice el escritor y no este comentario**, que hasta el 09/12/2026
+ * decía «hay que sacar esa columna a mano»: si esa fecha es la única que el bloque
+ * muestra, sacarla lo deja sin ninguna y desde entonces no se puede redibujar nada
+ * ni cargar un ensayo de ningún molino. `redibujarLaPlanilla` distingue los dos
+ * casos y su texto trae el camino que corresponde. Es el costo de que el único que
+ * confirme sea quien acaba de pedir el borrado.
  *
  * Y si el encabezado de un PATCH se guardó pero sus retenidos no, **se devuelven las
  * dos mitades a como estaban** (el encabezado y los doce pesos, leídos antes de tocar
@@ -168,6 +173,12 @@ export async function PATCH(request: Request, { params }: Contexto) {
     // devoluciones que fallan, y el texto sólo afirma lo que se sabe.
     const error = textoDeLoInconsistente({
       cambios: camposQueCambiaron(antes, validado.ensayo),
+      // **El ensayo se nombra**, con las mismas dos columnas que acaban de alimentar
+      // `camposQueCambiaron`. Hasta acá el texto pedía que la persona anotara cuál era
+      // antes de irse, y la identidad la tenía el servidor en la mano; cuando la clave
+      // misma quedó en duda se imprimen las dos, que es lo único honesto.
+      antes: { molino: antes.molino as string, fecha: antes.fecha as string },
+      despues: { molino: validado.ensayo.molino, fecha: validado.ensayo.fecha },
       encabezadoDevuelto: !alDevolverElEncabezado,
       pesosDevueltos: !alDevolverLosPesos,
       errorDeLosPesos: errorRetenidos.message,

@@ -66,6 +66,35 @@ function planillaConOchoFechas(): string[][] {
   return g;
 }
 
+/** La misma forma que la de arriba, con las fechas que se le pidan en cada bloque. */
+function planillaCon(deFiller1: string[], deFiller2: string[]): string[][] {
+  const g: string[][] = Array.from({ length: 60 }, () => []);
+  const bloque = (indiceDelNombre: number, nombre: string, fechas: string[]) => {
+    g[indiceDelNombre] = [nombre];
+    g[indiceDelNombre + 1] = ["Fecha:", ...fechas.flatMap((f) => [f, ""]), "Promedio"];
+    g[indiceDelNombre + 2] = ["Muestra inicial (g)", ...fechas.map(() => "200")];
+    g[indiceDelNombre + 3] = [
+      "Tamiz",
+      ...fechas.flatMap(() => ["Retenido (g)", "Retenido (%)"]),
+      "Malla (mm)",
+      "Retenido (%)",
+      "Retenido (%)",
+    ];
+  };
+  bloque(2, "Filler 1", deFiller1);
+  bloque(20, "Filler 2", deFiller2);
+  const c = 3 + 2 * Math.max(deFiller1.length, deFiller2.length) + 8;
+  g[3][c] = "Tamaño aproximado";
+  g[3][c + 1] = "Filler 1";
+  g[3][c + 2] = "Filler 2";
+  ["Arena (0 a 6mm)", "Binder (6 a 10mm)", "Piedra (mayor a 12)"].forEach((rotulo, i) => {
+    g[4 + i][c] = rotulo;
+    g[4 + i][c + 1] = "30,00%";
+    g[4 + i][c + 2] = "30,00%";
+  });
+  return g;
+}
+
 function ensayo(molino: Molino, dia: number): Ensayo {
   return {
     id: `${molino}-${dia}`,
@@ -163,6 +192,50 @@ describe("lo que dice el resultado cuando algo no sale", () => {
     expect(resultado.fechasQueSobran!.length).toBeGreaterThan(0);
     expect(resultado.fechasQueSobran).toContainEqual({ molino: "Filler 1", fecha: "2026-07-08" });
     expect(escribirBloque).not.toHaveBeenCalled();
+  });
+
+  it("cuando sí manda a sacar las fechas de la planilla, dice que comprobó que ningún bloque queda sin ninguna", async () => {
+    // El consejo es correcto acá —a cada bloque le quedan las fechas que el sistema sí
+    // tiene—, y decir que se comprobó es lo que lo separa del otro freno, donde la misma
+    // acción deja la planilla imposible de leer. Antes la frase era la misma en los dos
+    // y lo único que cambiaba era cuál de los dos se había activado.
+    const resultado = await redibujarLaPlanilla(DOS_POR_MOLINO);
+    expect(resultado.ok).toBe(false);
+    if (resultado.ok) return;
+    expect(resultado.error).toMatch(/sacarlos de la planilla/);
+    expect(resultado.error).toMatch(/se comprobó antes de decirlo/);
+    expect(resultado.error).toMatch(/le quedan fechas que el sistema sí tiene/);
+  });
+
+  it("un bloque del que el sistema no tiene ni una de sus fechas frena, aunque el molino sí tenga ensayos", async () => {
+    // La planilla muestra el 1/7 de Filler 2 y el sistema tiene el 2/7: una corrección de
+    // fecha cuya redibujada no llegó. El molino **tiene** ensayos, así que el freno del
+    // molino vaciado no lo veía y contestaba el genérico, que manda a sacar esa fecha de
+    // la planilla —y es la única que ese bloque tiene—.
+    grilla = planillaCon(["1/7/2026"], ["1/7/2026"]);
+    const resultado = await redibujarLaPlanilla([ensayo("Filler 1", 1), ensayo("Filler 2", 2)]);
+    expect(resultado.ok).toBe(false);
+    if (resultado.ok) return;
+    expect(resultado.error).toMatch(/No conviene borrar esas columnas a mano/);
+    expect(resultado.error).not.toMatch(/sacarlos de la planilla|sacarlas de la planilla/);
+    // Y no afirma que el molino no tenga ningún ensayo, porque tiene uno.
+    expect(resultado.error).not.toMatch(/no tiene ningún ensayo de ese molino/);
+    expect(resultado.fechasQueSobran).toEqual([{ molino: "Filler 2", fecha: "2026-07-01" }]);
+    expect(escribirBloque).not.toHaveBeenCalled();
+  });
+
+  it("el diagnóstico no depende de quién llamó: con y sin `puedenSacarse` dice lo mismo", async () => {
+    // El borrado pasa la fecha que acaba de sacar y el reintento no pasa nada. Mientras
+    // el aviso de no borrar a mano se decidiera después del freno genérico, la misma
+    // planilla contestaba una cosa al borrar y la contraria al reintentar.
+    grilla = planillaCon(["1/7/2026"], ["1/7/2026"]);
+    const quedan = [ensayo("Filler 1", 1)];
+    const alBorrar = await redibujarLaPlanilla(quedan, {
+      puedenSacarse: [{ molino: "Filler 2", fecha: "2026-07-01" }],
+    });
+    const alReintentar = await redibujarLaPlanilla(quedan);
+    expect(alBorrar).toEqual(alReintentar);
+    expect(alBorrar.ok === false && alBorrar.error).toMatch(/No conviene borrar esas columnas a mano/);
   });
 
   it("vaciar un molino ni confirmando se puede: no se reintenta y dice qué fechas tiene esa columna", async () => {
