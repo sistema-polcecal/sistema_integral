@@ -836,9 +836,13 @@ en «los seis coinciden» como si fuera un control del tamizado entero.
 **Y de ahí sale la línea que la pantalla lleva debajo de los seis desde el
 09/12/2026**: cuántos de los ensayos promediados de cada molino tienen algo para
 revisar. El motivo es el mismo y es aritmético: la arena es el complemento, así
-que los tres números de un molino **suman cien siempre** y un ensayo que devolvió
-más gramos de los que se le dieron —el de Filler 1 del 23/09/2026, pasante
-−7,95 %— no los corre ni un punto. La tabla de cada molino lo marcaba columna por
+que los tres números de un molino **suman cien siempre** y por eso no pueden
+delatar un ensayo que devolvió más gramos de los que se le dieron. **No es que
+ese ensayo los deje quietos**: medido el 09/12/2026 sacando de a uno contra la
+planilla viva (16 ensayos de Filler 1, 15 de Filler 2), el de Filler 1 del
+23/09/2026 (pasante −7,95 %) mueve los tres números del molino 0,97 / 0,02 /
+0,96 puntos y el de Filler 2 del 17/11/2026 (pasante −0,30 %) los mueve
+1,18 / 0,71 / 0,47 — un punto es lo que alguien actuaría. La tabla de cada molino lo marcaba columna por
 columna y los seis lo promediaban sin una palabra: la única superficie que mira
 gerencia era la única incapaz de decirlo. **Es procedencia y no un límite**: sin
 color, sin ícono y sin alerta, porque se pidió que estos números no se comparen

@@ -100,9 +100,10 @@ describe("los seis números dibujados", () => {
 
   /**
    * Es la razón de ser de la línea: los seis suman 100 por construcción —la arena
-   * es el complemento—, así que un ensayo que devolvió más de lo que se le dio no
-   * los mueve ni un punto. Sin la línea, la única superficie que mira gerencia es
-   * la única que no puede mostrarlo.
+   * es el complemento—, así que no pueden delatar un ensayo que devolvió más de lo
+   * que se le dio (no que lo resistan: medido el 09/12/2026, de a uno sobre 16 de
+   * Filler 1 y 15 de Filler 2, mueve hasta 0,97 y 1,18 puntos). Sin la línea, la
+   * única superficie que mira gerencia es la única que no puede mostrarlo.
    */
   it("nombran los dos molinos cuando los dos tienen algo para revisar", () => {
     const texto = comoSeLee(

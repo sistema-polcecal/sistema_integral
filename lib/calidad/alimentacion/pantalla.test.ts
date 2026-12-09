@@ -535,9 +535,11 @@ describe("loQueHayQueRevisarEnLosSeis", () => {
 
   /**
    * Es la razón de ser de la línea y no una preferencia de redacción: la arena sale
-   * como complemento a cien, así que los seis **suman cien siempre** y un ensayo que
-   * devolvió más de lo que se le dio no los corre ni un punto. Sin esta línea, la
-   * única superficie que mira gerencia es la única incapaz de mostrarlo.
+   * como complemento a cien, así que los seis **suman cien siempre** y no pueden
+   * delatar un ensayo que devolvió más de lo que se le dio (que no los deje quietos
+   * es otra cosa: medido el 09/12/2026, de a uno sobre 16 de Filler 1 y 15 de
+   * Filler 2, los mueve hasta 0,97 y 1,18 puntos). Sin esta línea, la única
+   * superficie que mira gerencia es la única incapaz de mostrarlo.
    */
   it("aparece aunque los seis sigan sumando cien", () => {
     const t = tablas({ "Filler 1": [roto("a", "Filler 1")], "Filler 2": [] });
