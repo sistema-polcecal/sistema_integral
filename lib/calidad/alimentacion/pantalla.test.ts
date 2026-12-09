@@ -390,6 +390,36 @@ describe("laFranja: qué se dice de la planilla", () => {
     expect(f?.detalle).toBe("boom");
   });
 
+  it("la línea genérica del freno no levanta un peligro que no puede nombrar ni repite la lista del detalle", () => {
+    // Decía que «en uno de los dos casos» borrar esas columnas a mano deja la planilla
+    // imposible de redibujar, sin decir nunca cuáles son los dos ni cuál es éste: un
+    // aviso que quien lo lee no puede descargar, justo arriba de la acción que avisa.
+    // Hoy el detalle trae el consejo correcto para el caso que sea, así que acá no hay
+    // nada que advertir ni que repetir.
+    const f = laFranja([], {
+      ok: false,
+      reintentable: false,
+      error: "La planilla tiene ensayos que el sistema no, y redibujarla los borraría: Filler 1 2026-11-30.",
+      fechasQueSobran: [{ molino: "Filler 1", fecha: "2026-11-30" }],
+    });
+    expect(f?.explicacion).not.toMatch(/en uno de los dos casos/);
+    expect(f?.explicacion).not.toMatch(/borrar esas columnas a mano/);
+    // La lista va una sola vez, en el detalle, que es el que sabe de cuál freno habla.
+    expect(f?.explicacion).not.toMatch(/2026-11-30|30\/11\/2026/);
+    expect(f?.explicacion).toMatch(/detalle/);
+  });
+
+  it("con sólo la marca tampoco se manda a sacar fechas de la planilla: desde ahí no se sabe si eso vacía un bloque", () => {
+    // La franja «pendiente» no tiene `ultimo`, así que no puede saber si las fechas que
+    // sobran son todas las de un bloque. Recomendar sacarlas era recomendar a ciegas la
+    // acción que deja la planilla imposible de leer, y es el estado que una persona ve
+    // apenas recarga después de borrar el último ensayo de un molino.
+    const f = laFranja([pendiente("p1", "Filler 1", "2026-12-01")], null);
+    expect(f?.tipo).toBe("pendiente");
+    expect(f?.explicacion).not.toMatch(/sacarlas de la planilla|sacarlos de la planilla/);
+    expect(f?.explicacion).toMatch(/Probar de nuevo/);
+  });
+
   it("el freno dice que reintentar no lo arregla", () => {
     const f = laFranja([], {
       ok: false,

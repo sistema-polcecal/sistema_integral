@@ -271,10 +271,10 @@ export function laFranja(
       detalle: null,
       fechasQueSobran: [],
       puedeReintentar: false,
-      // Acá **uno** de los marcados se sabe que está mal: el que la ruta acaba de marcar.
-      // Los demás son los que ya estaban —un fallo de Google anterior deja la misma marca, y
-      // ése es el caso normal, no el raro—, y de ésos sigue valiendo el aviso general. El
-      // singular los acusaba a todos de estar mezclados.
+      // Hay un ensayo mezclado y esta pantalla **no puede decir cuál de los marcados es,
+      // ni si está entre ellos**: el porqué medido está en el docstring de
+      // `avisoDelEnsayoAMedias`, que existe justamente para retractar lo que este
+      // comentario afirmaba —que el que la ruta acaba de marcar se sabe cuál es—.
       avisoDeLosMarcados: avisoDelEnsayoAMedias(pendientes.length),
       queSeHizo: null,
     };
@@ -290,23 +290,26 @@ export function laFranja(
       : null;
 
   if (ultimo && !ultimo.reintentable) {
-    const cuales = ultimo.fechasQueSobran.map((f) => `${nombreDelMolino(f.molino)}, ${fechaLegible(f.fecha)}`);
     return {
       tipo: "freno",
       titulo: "La planilla no se redibujó.",
-      // **Acá no va ninguna recomendación, y es lo contrario de lo que decía.** Hay dos
-      // frenos distintos que llegan a esta misma rama: el de las fechas que sobran —donde
-      // sacarlas de la planilla es una salida válida— y el del bloque que quedaría vacío,
-      // donde sacar esas columnas es justo lo que deja la planilla imposible de redibujar
-      // y de cargar, para los dos molinos. Desde acá no se sabe cuál de los dos es; quien
-      // sí lo sabe es el escritor, y lo escribió en `detalle`. Así que la línea genérica
-      // manda a leerlo en vez de aconsejar a ciegas una de las dos cosas.
+      // **Acá no va ninguna recomendación ni ningún aviso, y las dos ausencias son
+      // deliberadas.** Hay dos frenos distintos que llegan a esta misma rama y desde acá
+      // no se sabe cuál es; quien sí lo sabe es el escritor, y escribió en `detalle` qué
+      // hacer —y, en el del bloque que quedaría sin fechas, qué no—. Aconsejar a ciegas
+      // era mandar a vaciar un bloque; **advertir** a ciegas, que es lo que decía
+      // después («en uno de los dos casos borrar esas columnas a mano la deja imposible
+      // de redibujar»), era levantar un peligro que el lector no puede descargar, sin
+      // decirle nunca cuáles son los dos casos ni cuál es el suyo — y una línea arriba
+      // del detalle que sí se lo dice, que es como se consigue que no lo lea.
+      //
+      // Tampoco repite la lista de fechas: la trae el detalle, una sola vez y en el
+      // mismo renglón donde dice qué hacer con ellas.
       explicacion:
-        `La planilla tiene ensayos que el sistema no tiene${cuales.length > 0 ? `: ${cuales.join(" · ")}` : ""}. ` +
-        `Lo destraba una persona y reintentar no lo arregla; mientras tanto lo último que se cargó, ` +
-        `corrigió o borró puede no estar reflejado en la planilla que lee gerencia. Qué hay que hacer ` +
-        `depende de qué pasó y lo dice el detalle de acá abajo: leelo antes de tocar la planilla, porque ` +
-        `en uno de los dos casos borrar esas columnas a mano la deja imposible de redibujar.`,
+        `La planilla y el sistema no coinciden, y la planilla quedó sin redibujar. Lo destraba una ` +
+        `persona y reintentar no lo arregla; mientras tanto lo último que se cargó, corrigió o borró ` +
+        `puede no estar reflejado en la planilla que lee gerencia. Qué hay que hacer lo dice el ` +
+        `detalle de acá abajo, que es el único que sabe cuál de los dos frenos se activó.`,
       pendientes,
       detalle: ultimo.error,
       fechasQueSobran: ultimo.fechasQueSobran,
@@ -361,7 +364,14 @@ export function laFranja(
       "Gerencia lee la planilla, así que puede estar viendo algo distinto de lo que tiene el sistema: un " +
       "ensayo que falta en la planilla, o uno ya borrado que sigue ahí. Puede ser un fallo de Google, y " +
       "ahí volver a probar puede alcanzar; o que la planilla tenga fechas que el sistema no tiene, y ahí " +
-      "volver a probar no lo arregla: hay que importarlas al sistema o sacarlas de la planilla. " +
+      // **Y acá no se dice «sacarlas de la planilla», aunque sea una de las dos salidas.**
+      // Desde la marca sola no se sabe si esas fechas son *todas* las de un bloque, y si lo
+      // son, sacarlas lo deja sin ninguna: la planilla no se puede volver a leer ni a
+      // escribir, para ningún molino. Éste es el estado que una persona ve apenas recarga
+      // después de borrar el último ensayo de un molino —o sea justo el caso malo—, así
+      // que la salida se nombra sin la acción y el botón es el que trae el consejo
+      // correcto, que el escritor sí puede calcular.
+      "volver a probar no lo arregla, pero sí dice qué pasó y qué hacer con esas fechas. " +
       // **No promete que el botón conteste una de esas dos.** Un reintento puede fallar
       // antes de hablar con Google —la lectura de la base— o ni salir del navegador, y
       // ahí lo que vuelve es una tercera cosa. Prometer la respuesta que no puede dar es

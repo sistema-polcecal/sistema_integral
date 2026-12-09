@@ -38,6 +38,12 @@ export interface FechaDeUnMolino {
  *
  * Sin `sacadas` —cargar un ensayo, el reintento— **nunca se confirma nada**.
  *
+ * **Lo que `sacadas` no mueve: el freno del bloque que quedaría sin fechas.** Ése se
+ * calcula sin mirar esta lista, justamente para que el diagnóstico no dependa de qué
+ * ruta llamó: el borrado pasa la fecha que acaba de sacar y el reintento no pasa
+ * nada, y mientras eso decidía cuál de los dos frenos salía, la misma planilla
+ * contestaba el aviso bueno al borrar y el consejo contrario al reintentar.
+ *
  * Devuelve también los ensayos leídos, para que la ruta sepa a cuáles marcar si la
  * planilla no se deja. `null` si no se pudieron leer, y entonces no se escribió
  * nada.

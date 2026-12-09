@@ -10,6 +10,8 @@
  * El caso base —se devolvió todo— no pasa por acá: ahí la ruta dice «No se cambió
  * nada».
  */
+import { nombreDelMolino } from "@/lib/produccion/molinos/formato";
+import { fechaLegible } from "./consultas";
 
 export interface EncabezadoDelEnsayo {
   molino: string;
@@ -32,6 +34,15 @@ export function camposQueCambiaron(antes: EncabezadoDelEnsayo, despues: Encabeza
 export interface LoQueSalioMal {
   /** Los campos del encabezado que **cambiaron de valor** (`camposQueCambiaron`). */
   cambios: string[];
+  /**
+   * Cómo se llamaba el ensayo antes del guardado. Molino y fecha son su clave y es
+   * como lo busca una persona en la pantalla; la ruta los tiene leídos dos líneas
+   * antes —se los pasa a `camposQueCambiaron`—, así que pedirle a alguien que los
+   * anote era pedirle un dato que el servidor estaba sosteniendo.
+   */
+  antes: { molino: string; fecha: string };
+  /** Cómo quedaría si el `update` del encabezado se hubiera confirmado. */
+  despues: { molino: string; fecha: string };
   /** Si el encabezado se pudo devolver a como estaba. Irrelevante si no cambió nada. */
   encabezadoDevuelto: boolean;
   /** Si los doce pesos se pudieron devolver a como estaban. */
@@ -106,19 +117,51 @@ export function textoDeLoInconsistente(s: LoQueSalioMal): string {
   // peligroso es que vuelve al recargar, cuando la marca de este ensayo ya no se
   // distingue de la de cualquier otro pendiente.
   //
-  // **Y «vuelve» va condicionado, porque depende de la marca.** Tras recargar, la franja
-  // sale entera de `sheets_pendiente`: con la marca puesta vuelve como «pendiente» y con
-  // su botón, y sin ella no vuelve nada —la franja sale `null` y la pantalla no dice una
-  // palabra de este ensayo—. Que la marca entre no está garantizado y es justo lo que la
-  // ruta agrega **al final de este texto** (`anotarLaPlanilla`), así que acá se nombra
-  // ese agregado en vez de prometer una recuperación que en ese caso no existe: ahí la
-  // única memoria de cuál ensayo es la persona que está leyendo esto.
+  // **«Vuelve si este ensayo quedó marcado» era suficiente y no necesaria, y por eso ya
+  // no se dice así.** Tras recargar, la franja sale entera de `sheets_pendiente` y le
+  // alcanza **cualquier** ensayo marcado: con otro pendiente —el caso normal, el que
+  // esta pantalla entera existe para atender— el botón vuelve aunque la marca de éste no
+  // haya entrado. Quien leyera el condicional y después viera el botón concluiría que
+  // entró, justo antes de saltearse la frase que le dice cuál era el ensayo.
   partes.push(
-    `Corregilo de nuevo desde «Corregir» y volvé a guardarlo con sus pesos. Hasta que lo hagas no uses ` +
-      `«Probar de nuevo» —ahora no aparece, y vuelve al recargar la página si este ensayo quedó ` +
-      `marcado—, porque redibuja la planilla entera y publicaría este ensayo tal como está. Y si acá ` +
-      `abajo dice que no se pudo anotar que quedó pendiente, al recargar la pantalla no va a decir nada ` +
-      `de este ensayo: anotá cuál es antes de irte.`
+    `Corregilo de nuevo desde «Corregir» y volvé a guardarlo con sus pesos: es ${comoSeLlama(s)}. ` +
+      `Hasta que lo hagas no uses «Probar de nuevo» —ahora no aparece, y vuelve al recargar en cuanto ` +
+      `haya cualquier ensayo marcado, que puede ser otro: verlo no quiere decir que éste haya quedado ` +
+      `anotado—, porque redibuja la planilla entera y publicaría este ensayo tal como está.`
+  );
+  // **Y si la marca no entró, el nombre de arriba es lo único que queda.** Que entre no
+  // está garantizado, y la ruta lo cuenta pegando una frase al final de este texto
+  // (`anotarLaPlanilla`). Acá no se cita esa frase: son **dos**, según si el `update`
+  // falló o si no quedó ningún ensayo donde anotar, y la anterior nombraba una sola —la
+  // otra significa lo mismo y no contenía las palabras que esta frase mandaba buscar—.
+  partes.push(
+    `Si acá abajo se dice que no quedó anotado que la planilla está desactualizada, al recargar la ` +
+      `pantalla no va a decir nada de este ensayo y el nombre de arriba es lo único que queda de cuál es.`
   );
   return partes.join(" ");
+}
+
+/**
+ * Cómo nombrar el ensayo que quedó a medias, que es lo que la pantalla no va a poder
+ * decir después.
+ *
+ * **Cuando la clave misma quedó en duda se imprimen las dos.** Si lo que cambió fue el
+ * molino o la fecha y el encabezado no se pudo devolver, este mismo texto dice dos
+ * frases antes que esos campos «pueden tener el valor nuevo o el de antes»: nombrar uno
+ * solo sería contradecirlo, y no nombrar ninguno sería lo de antes —pedirle a la persona
+ * que anote un dato que la pantalla acaba de declarar que no sabe—. Las dos claves son
+ * dos lugares donde mirar, que es poco y es cierto.
+ */
+function comoSeLlama(s: LoQueSalioMal): string {
+  const nombre = (k: { molino: string; fecha: string }) =>
+    `${nombreDelMolino(k.molino)} del ${fechaLegible(k.fecha)}`;
+  const cambioLaClave = s.antes.molino !== s.despues.molino || s.antes.fecha !== s.despues.fecha;
+  if (cambioLaClave && !s.encabezadoDevuelto) {
+    return (
+      `el de ${nombre(s.antes)} o el de ${nombre(s.despues)} —el molino y la fecha son de lo que quedó ` +
+      `en duda, así que puede figurar con cualquiera de las dos—`
+    );
+  }
+  // Sin cambio de clave, o con el encabezado devuelto, la clave es la de antes.
+  return `el de ${nombre(s.antes)}`;
 }
