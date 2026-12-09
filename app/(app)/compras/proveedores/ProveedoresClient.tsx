@@ -361,10 +361,17 @@ function DatosDelProveedor({ p, enlaces }: { p: Proveedor; enlaces: EnlaceDeEmpr
             <li key={en.empresaId}>
               <span className="font-semibold">{en.nombre}</span>: partner de Odoo{" "}
               <span className="font-mono">{en.odooPartnerId}</span>
+              {/*
+                * No dice «enlazado con el CUIT X»: `proveedores_odoo.cuit` es el
+                * `vat` que tenía el partner al enlazar, y un enlace hecho a mano
+                * pudo hacerse con un CUIT que no coincidía —ése es justamente su
+                * caso central—. Afirmar una coincidencia que no hubo es peor que
+                * no decir nada.
+                */}
               {en.cuit ? (
-                <> · enlazado con el CUIT <span className="font-mono">{en.cuit}</span></>
+                <> · CUIT en Odoo al enlazar: <span className="font-mono">{en.cuit}</span></>
               ) : (
-                <> · sin CUIT al enlazar</>
+                <> · sin CUIT en Odoo al enlazar</>
               )}
             </li>
           ))}

@@ -59,6 +59,14 @@ export function EnlazarConOdoo({
   const [error, setError] = useState("");
   const [paraConfirmar, setParaConfirmar] = useState<string[] | null>(null);
   const [hecho, setHecho] = useState<{ enlaces: { empresa: string; partnerId: number }[]; avisos: string[]; cuitCopiado: string | null } | null>(null);
+  /*
+   * Si se llegó a mandar el POST. El refresco al cerrar depende de esto y no de
+   * que haya terminado bien, por lo mismo que en `ModalCruceConOdoo`: desde que
+   * sale, la lista puede estar vieja aunque falle a mitad. Con «las dos
+   * empresas» la ruta escribe una fila por empresa, así que un 500 en la
+   * segunda vuelve con la primera ya enlazada y `hecho` en null.
+   */
+  const [intentoEnlazar, setIntentoEnlazar] = useState(false);
   // Una búsqueda lenta no puede pisar a la que se pidió después.
   const pedido = useRef(0);
 
@@ -88,7 +96,19 @@ export function EnlazarConOdoo({
         setError(body.error ?? `Odoo no contestó (${res.status}).`);
         return;
       }
-      setBusqueda(body as Busqueda);
+      // Un 200 sin la lista se mira acá y no en el render: `candidatos.map`
+      // corre fuera del `try` y reventaría la pantalla entera en vez de decirlo.
+      const cuerpo = body as Partial<Busqueda>;
+      if (!Array.isArray(cuerpo.candidatos)) {
+        setBusqueda(null);
+        setError("El servidor contestó bien pero sin la lista de proveedores de Odoo. Probá de nuevo.");
+        return;
+      }
+      setBusqueda({
+        candidatos: cuerpo.candidatos,
+        hayMas: cuerpo.hayMas === true,
+        avisoDeLaBusquedaExacta: cuerpo.avisoDeLaBusquedaExacta ?? null,
+      });
     } catch (e) {
       if (este === pedido.current) setError(e instanceof Error ? e.message : "No se pudo llamar al servidor.");
     } finally {
@@ -99,6 +119,7 @@ export function EnlazarConOdoo({
   async function enlazar(confirmar: boolean) {
     if (elegido === null || enviando) return;
     setEnviando(true);
+    setIntentoEnlazar(true);
     setError("");
     try {
       const res = await fetch(`/api/compras/proveedores/${proveedor.id}/odoo`, {
@@ -128,7 +149,7 @@ export function EnlazarConOdoo({
     }
   }
 
-  const salir = () => { if (!enviando) onCerrar(hecho !== null); };
+  const salir = () => { if (!enviando) onCerrar(intentoEnlazar); };
 
   if (hecho) {
     return (
