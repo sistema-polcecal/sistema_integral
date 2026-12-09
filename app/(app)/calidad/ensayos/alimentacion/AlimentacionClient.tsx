@@ -37,8 +37,9 @@ function cuantosEnsayos(n: number): string {
  *
  * Debajo de los seis va una línea de **procedencia** —cuántos de los ensayos
  * promediados tienen algo para revisar—, que no es ninguna de esas tres cosas: los
- * tres números de un molino suman cien por construcción, así que un ensayo que
- * devolvió más de lo que se le dio no los mueve, y sin esa línea la superficie que
+ * tres números de un molino suman cien por construcción, así que no pueden delatar
+ * un ensayo que devolvió más de lo que se le dio (no que lo resistan: mueve hasta
+ * 0,97 y 1,18 puntos, medido el 09/12/2026), y sin esa línea la superficie que
  * mira gerencia era la única que no podía decirlo. Va en el mismo gris del renglón
  * de al lado, a propósito.
  */

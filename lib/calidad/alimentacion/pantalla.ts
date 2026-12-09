@@ -100,12 +100,17 @@ export function tablaDeUnMolino(ensayos: EnsayoDeLaBase[]): TablaDeUnMolino {
  * De dónde salen los seis números: cuántos de los ensayos que cada molino promedia
  * tienen algo para revisar. `null` si no hay ninguno.
  *
- * **Existe porque los seis no pueden mostrarlo solos, y eso no es una opinión sino
- * aritmética.** La arena sale como complemento a cien, así que los tres de un molino
- * **suman cien siempre**: un ensayo que devolvió más gramos de los que se le dieron
- * —hay dos en la planilla, uno con pasante −7,95 %— no los corre ni un punto. La
- * tabla de cada molino sí lo señala, columna por columna; la única superficie que
- * mira gerencia era la única incapaz de decirlo.
+ * **Existe porque los seis no pueden mostrarlo solos, y eso es aritmética.** La
+ * arena sale como complemento a cien, así que los tres de un molino **suman cien
+ * siempre**: no pueden delatar un ensayo que devolvió más gramos de los que se le
+ * dieron. Ojo, que eso NO quiere decir que un ensayo así los deje casi quietos: que
+ * la suma no cambie no es que cada número no se mueva. Medido el 09/12/2026 sacando
+ * de a uno contra la planilla viva (16 ensayos de Filler 1, 15 de Filler 2), el de
+ * Filler 1 del 23/09 (pasante −7,95 %) mueve los tres números del molino 0,97 / 0,02
+ * / 0,96 puntos y el de Filler 2 del 17/11 (pasante −0,30 %) los mueve 1,18 / 0,71 /
+ * 0,47: un punto es justo lo que alguien actuaría. La tabla de cada molino sí lo
+ * señala, columna por columna; la única superficie que mira gerencia era la única
+ * incapaz de decirlo.
  *
  * **Es procedencia y no un límite.** No hay umbral, no hay color y no hay alerta:
  * se pidió explícitamente que los seis no se comparen con nada. Lo que se cuenta es
