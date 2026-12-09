@@ -233,6 +233,46 @@ export function repartirElCruce(
 }
 
 /**
+ * De los que el cruce no pudo emparejar por CUIT, los que **de verdad** siguen
+ * sin enlace: los que además no tienen ninguna fila en `proveedores_odoo`.
+ *
+ * `cruzarProveedores()` no sabe nada de esa tabla —clasifica por CUIT y nada
+ * más—, así que su `sinEnlazar` quiere decir «el CUIT no lo resolvió» y no «no
+ * tiene enlace». Hasta que existió el enlace a mano las dos cosas eran la
+ * misma; desde entonces no, y justo en el caso central: **el proveedor cuyo
+ * CUIT no está en Odoo** —los 20 que el enlace a mano vino a destrabar— sigue
+ * sin emparejar por CUIT para siempre, enlazado o no, y lo mismo el que no
+ * tiene CUIT. Sin este descarte, la pantalla diría «N siguen sin enlace»
+ * contando a los que una persona acaba de enlazar, y el número no bajaría
+ * nunca: es una afirmación sobre el estado y no sobre esta corrida.
+ *
+ * Se descuenta por proveedor y no por par (proveedor, empresa): acá la unidad
+ * es el proveedor —así la cuentan las dos pantallas— y «sin enlace» es cero
+ * filas, nunca «le falta una empresa» (el porqué está en
+ * `lib/compras/enlacesDeOdoo.ts`).
+ *
+ * **No toca la identidad `propuestos = aEscribir + respetados + chocaron`** de
+ * `repartirElCruce`: nadie que el cruce proponga está en `sinEnlazar`, porque
+ * para proponerlo tuvo que emparejar su CUIT.
+ */
+export function losQueSiguenSinEnlace(
+  sinEnlazar: ProveedorSinEnlazar[],
+  existentes: { proveedor_id: string }[]
+): ProveedorSinEnlazar[] {
+  const yaTienen = new Set(existentes.map((e) => e.proveedor_id));
+  return sinEnlazar.filter((s) => !yaTienen.has(s.proveedorId));
+}
+
+/** Cuántos de cada motivo, en las claves que la pantalla ya conoce. */
+export function contarMotivos(
+  sinEnlazar: ProveedorSinEnlazar[]
+): Record<ProveedorSinEnlazar["motivo"], number> {
+  const porMotivo = { "sin cuit": 0, "cuit invalido": 0, "no esta en odoo": 0 };
+  for (const s of sinEnlazar) porMotivo[s.motivo]++;
+  return porMotivo;
+}
+
+/**
  * Cuenta lo que quedó (o quedaría) escrito, **a partir de las filas** y no de lo
  * propuesto: un proveedor está «en las dos empresas» sólo si tiene dos enlaces
  * efectivamente escritos, no porque el cruce se los haya propuesto.

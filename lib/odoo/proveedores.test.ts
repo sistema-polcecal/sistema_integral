@@ -6,10 +6,12 @@ import {
   filasParaGuardar,
   normalizarCuit,
   contarLoEscrito,
+  contarMotivos,
+  losQueSiguenSinEnlace,
   repartirElCruce,
   type PartnerCandidato,
 } from "./proveedores";
-import type { PartnerDeOdoo, ProveedorSdG } from "./proveedores";
+import type { PartnerDeOdoo, ProveedorSdG, ProveedorSinEnlazar } from "./proveedores";
 
 /**
  * Los CUITs de los fixtures son reales, sacados de los dos padrones el
@@ -486,3 +488,59 @@ describe("el cruce no pisa lo que decidió una persona", () => {
     expect(repartirElCruce(filas, []).aEscribir).toEqual(filas);
   });
 });
+
+/*
+ * «Sigue sin enlace» no es lo mismo que «el CUIT no lo resolvió», y la
+ * diferencia nace con el enlace a mano: el caso central de esa pantalla —el
+ * proveedor cuyo CUIT no está en Odoo, o que no tiene— no empareja nunca, así
+ * que sin este descarte el número que la pantalla llama «siguen sin enlace» no
+ * baja aunque alguien los enlace a todos.
+ */
+describe("los que de verdad siguen sin enlace", () => {
+  const suelto = (id: string, motivo: ProveedorSinEnlazar["motivo"]): ProveedorSinEnlazar => ({
+    proveedorId: id,
+    nombre: id,
+    cuit: motivo === "sin cuit" ? null : "30708699574",
+    motivo,
+  });
+
+  it("descuenta al que ya tiene fila aunque su CUIT no empareje", () => {
+    const r = losQueSiguenSinEnlace(
+      [suelto("A", "no esta en odoo"), suelto("B", "sin cuit")],
+      [{ proveedor_id: "A" }]
+    );
+    expect(r.map((s) => s.proveedorId)).toEqual(["B"]);
+  });
+
+  it("una fila en una sola empresa ya alcanza: la unidad es el proveedor", () => {
+    expect(losQueSiguenSinEnlace([suelto("A", "sin cuit")], [{ proveedor_id: "A" }])).toEqual([]);
+  });
+
+  it("sin filas previas no descuenta a nadie", () => {
+    const sueltos = [suelto("A", "cuit invalido"), suelto("B", "sin cuit")];
+    expect(losQueSiguenSinEnlace(sueltos, [])).toEqual(sueltos);
+  });
+
+  it("los motivos se cuentan sobre lo que queda, no sobre el cruce entero", () => {
+    const sueltos = [suelto("A", "no esta en odoo"), suelto("B", "sin cuit"), suelto("C", "sin cuit")];
+    expect(contarMotivos(sueltos)).toEqual({ "sin cuit": 2, "cuit invalido": 0, "no esta en odoo": 1 });
+    expect(contarMotivos(losQueSiguenSinEnlace(sueltos, [{ proveedor_id: "B" }])))
+      .toEqual({ "sin cuit": 1, "cuit invalido": 0, "no esta en odoo": 1 });
+  });
+
+  it("no toca la identidad del reparto: lo propuesto nunca está acá", () => {
+    // Para que el cruce lo proponga tuvo que emparejar su CUIT, y entonces no
+    // está en `sinEnlazar`. Se fija para que agregar un motivo nuevo lo recuerde.
+    const propuestas = [
+      { proveedor_id: "A", empresa_id: "e1", odoo_partner_id: 10, cuit: "30708699574" },
+    ];
+    const existentes = [
+      { proveedor_id: "A", empresa_id: "e1", odoo_partner_id: 10, enlazado_a_mano: true },
+    ];
+    const r = repartirElCruce(propuestas, existentes);
+    expect(r.aEscribir.length + r.respetadasAMano + r.chocaronConOtro.length).toBe(propuestas.length);
+    expect(losQueSiguenSinEnlace([suelto("B", "sin cuit")], existentes).map((s) => s.proveedorId))
+      .toEqual(["B"]);
+  });
+});
+

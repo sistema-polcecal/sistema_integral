@@ -4,7 +4,10 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { es_admin_check } from "@/lib/core/route-utils";
 import { traerTodo } from "@/lib/core/paginado";
 import { buscarLeer, avisoDeCredencialesFaltantes, hayCredencialesOdoo } from "@/lib/odoo/client";
-import { cruzarProveedores, contarLoEscrito, filasParaGuardar, repartirElCruce } from "@/lib/odoo/proveedores";
+import {
+  cruzarProveedores, contarLoEscrito, contarMotivos, filasParaGuardar,
+  losQueSiguenSinEnlace, repartirElCruce,
+} from "@/lib/odoo/proveedores";
 import type { EnlaceExistente, FilaDeEnlace, PartnerDeOdoo, ProveedorSdG } from "@/lib/odoo/proveedores";
 
 /**
@@ -152,8 +155,13 @@ export async function POST() {
       }
     }
 
-    const porMotivo = { "sin cuit": 0, "cuit invalido": 0, "no esta en odoo": 0 };
-    for (const s of cruce.sinEnlazar) porMotivo[s.motivo]++;
+    /*
+     * «Siguen sin enlace» es una afirmación sobre el estado y no sobre esta
+     * corrida: los que ya tienen fila —los que enlazó una persona— se descuentan
+     * con la misma función que usa la previa. Ver `losQueSiguenSinEnlace`.
+     */
+    const siguenSinEnlace = losQueSiguenSinEnlace(cruce.sinEnlazar, aMano);
+    const porMotivo = contarMotivos(siguenSinEnlace);
 
     const escrito = contarLoEscrito(escritas);
 
@@ -163,7 +171,7 @@ export async function POST() {
       enLasDosEmpresas: escrito.enLasDosEmpresas,
       // Propuestos = guardadas + respetadasAMano + chocaronConOtro, todo en enlaces.
       propuestos: propuestas.filas.length,
-      sinEnlazar: cruce.sinEnlazar.length,
+      sinEnlazar: siguenSinEnlace.length,
       porMotivo,
       cuitRepetidoEnSdG: cruce.cuitRepetidoEnSdG.length,
       empresaDesconocida,
