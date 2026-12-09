@@ -865,7 +865,7 @@ no compuerta— y en la planilla son cuatro:
 | Molino | Fecha | Inicial | Σ retenidos | Pasante | Qué parece |
 |---|---|---|---|---|---|
 | Filler 1 | 23/09/2026 | 373,17 g | 402,84 g | **−7,95 %** | 29,67 g de más: hay un retenido mal tipeado. Físicamente imposible |
-| Filler 1 | 07/08/2026 | 305,42 g | 127,03 g | **58,41 %** | dos tercios pasando la `#325` no es creíble en alimentación de molino |
+| Filler 1 | 07/08/2026 | 305,42 g | 127,03 g | **58,41 %** | que casi el 60 % de la muestra pase la `#325` no es creíble en alimentación de molino |
 | Filler 1 | 08/07/2026 | 200,41 g | 178,11 g | **11,13 %** | apenas sobre el umbral |
 | Filler 2 | 17/11/2026 | 367,40 g | 368,49 g | **−0,30 %** | 1,09 g de más: puede ser redondeo |
 
@@ -879,9 +879,15 @@ de Ensayos, donde recortar a cero escondería justo lo que hay que corregir—.
 Vale al lado otro dato que no cambia nada de lo construido pero sí cómo se lee el
 promedio: **los seis promedian cosas muy dispersas.** La arena de Filler 1 va de
 8,42 % (23/09) a 69,73 % (07/08); sacando sólo el ensayo del 07/08 el promedio
-pasaría de 22,90 % a ~17,7 %. El promedio no se cambia —reproducirlo es el
-anti-goal— pero la pantalla muestra **cuántos ensayos lo forman** al lado, que es
-lo mínimo para que un promedio de quince no se lea como una medición.
+pasaría de 22,90 % a **19,56 %**. Los cuatro números salen de correr `losSeis` y
+`repartoDe` sobre el fixture `lib/calidad/alimentacion/fixtures/ensayos-2026-12-03.json`,
+que son los mismos quince ensayos que la planilla tenía ese día. **El 19,56
+estuvo escrito «~17,7» hasta el 09/12/2026**, y queda anotado porque el modo de
+falla es el del repo entero: los otros tres de esa oración estaban bien
+medidos, así que nada le decía al lector cuál desconfiar. El promedio no se
+cambia —reproducirlo es el anti-goal— pero la pantalla muestra **cuántos ensayos
+lo forman** al lado, que es lo mínimo para que un promedio de quince no se lea
+como una medición.
 
 ### Nada de la planilla se escribe en código, y la historia son seis días
 
@@ -952,10 +958,17 @@ defecto que motivó el trabajo. Nunca un delta.
   con el punto y la coma al revés, **los dos en silencio**.
 - **Los dos resúmenes se alinean, y eso mueve columnas una vez.** Hoy cada
   resumen está pegado a su última fecha, así que flotan: Filler 1 en la columna 31
-  y Filler 2 en la 29, y la misma columna es el `Malla (mm)` de uno y el
-  `Ponderado` del otro en filas distintas. La regla los manda a los dos a la 33,
-  o sea que **la primera redibujada corre el resumen de Filler 1 dos columnas a la
-  derecha**. Es una decisión del constructor y no del usuario.
+  (`AF`) y Filler 2 en la 29 (`AD`), y la misma columna es el `Malla (mm)` de uno
+  y el `Ponderado` del otro en filas distintas. `dibujar.ts` calcula **una sola**
+  `columnaResumen` para los dos bloques, sobre el más largo
+  (`1 + 2 × max(ensayos) + 2`), así que con 15 y 14 ensayos los manda a los dos a
+  la 33 (`AH`): **la primera redibujada corre el de Filler 1 dos columnas a la
+  derecha y el de Filler 2 cuatro.** Son los dos y no uno — este renglón decía
+  sólo Filler 1, que es el que menos se mueve. Y de ahí sale lo otro que hay que
+  mirar esa primera vez: el resumen viejo de Filler 2 arranca en la 29, así que
+  **su ensayo número 15 va a caer justo ahí**, sobre una celda que hoy dice
+  `Malla (mm)` y que nunca tuvo formato de fecha. Es una decisión del constructor
+  y no del usuario.
 - **El orden de las escrituras no es prolijidad: primero el rectángulo que sólo
   borra, después el resto de derecha a izquierda.** `leer.ts` encuentra el resumen
   y la tablita **por su rótulo** y gana el de más a la izquierda, así que un corte
@@ -968,10 +981,17 @@ defecto que motivó el trabajo. Nunca un delta.
   redibujadas siguientes se niegan**, hasta que una persona retipee un rótulo que
   nada le dice. La regla que sale de ahí: **la escritura que saca un ancla vieja
   es la que pone la nueva.**
-- **`asegurarColumnas()` antes de escribir.** La pestaña tenía 42 columnas y la
-  última usada era la 42: hace falta en la **primera** escritura, no dentro de unos
-  meses. Google rechaza el `batchUpdate` **entero** si una celda cae fuera de la
-  grilla.
+- **`asegurarColumnas()` antes de escribir.** Google rechaza el `batchUpdate`
+  **entero** si una celda cae fuera de la grilla, así que va siempre. **Pero hoy
+  no tiene nada que hacer**: medido el 03/12/2026, con 15 y 14 ensayos el dibujo
+  pide 42 columnas (`AP`) y la pestaña tiene 42. Empieza a hacer falta en la
+  primera redibujada que sea **un alta**: a 16 fechas en el bloque más largo la
+  `columnaResumen` pasa a 35 (`AJ`) y el dibujo pide 44 (`AR`). O sea que el día
+  que esto importe va a ser una carga común y no la puesta en marcha — que es al
+  revés de como estaba escrito acá, y la diferencia es dónde mirar si un
+  `batchUpdate` se rechaza entero. (La medición de las 42 presentes es el ancho
+  de la fila más larga que devuelve la lectura de valores, no `gridProperties`:
+  coincide con lo que midió el spec, pero no lo prueba.)
 - **El formato de las celdas nuevas se documenta y no se programa.** Las columnas
   que el redibujo coloniza no traen el formato de lo que se escribe ahí, así que
   en la primera corrida una fecha podría verse `46212` y un porcentaje `0,2291`.
@@ -1033,14 +1053,24 @@ freno le decía a la persona que sacara de la planilla las fechas que sobran,
 correcto salvo cuando son **todas** las que ese bloque tiene. **La pantalla tardó
 cuatro rondas en dejar de recomendarlo**, y lo que lo cerró no fue más texto sino
 que el consejo saliera del mismo cálculo que detecta el bloque vaciado. Hoy lo
-sostienen dos invariantes, asertadas sobre **59.136 estados** por un barrido
-diferencial de la función vieja contra la de hoy:
+sostienen **tres** invariantes, asertadas sobre **59.136 estados** por un barrido
+exhaustivo contra la función de verdad, con cero violaciones:
 
 - cuando el texto dice «sacarlos de la planilla», sacarlos deja a los **dos**
   bloques con al menos una fecha;
 - cuando el redibujo contesta `ok`, los dos molinos tienen algún ensayo — lo que
   junto con el `aDibujar` de `dibujar.ts` quiere decir que **el redibujo del propio
-  sistema no puede producir un bloque sin fechas**.
+  sistema no puede producir un bloque sin fechas**;
+- **«escribir la fecha nueva encima de la vieja» no se ofrece nunca para un
+  molino sin ensayos**, porque no hay ninguna fecha nueva que escribir. Es la
+  tercera y la que importa para el párrafo de abajo: es exactamente la propiedad
+  que se rompe si alguien da vuelta los dos frenos.
+
+**Y el barrido diferencial es otra cosa**, corrida sobre el mismo espacio de
+estados: compara la función de hoy contra la de `286e4912` y clasifica cada
+diferencia, para poder decir qué cambió ese commit en vez de creerle a una tabla
+escrita a mano. Son dos pasadas y no una, y confundirlas hace sonar a las
+invariantes como un subproducto de la comparación.
 
 **Y acá va la trampa, que está viva y a propósito**: el orden de los dos frenos
 en `lib/calidad/alimentacion/planilla/escribir.ts` **es portante**, pero el
@@ -1123,7 +1153,10 @@ mal: no sigas» — **esa tolerancia no se ajusta para que pase**. Es idempotent
   **antes** de escribir: `delete … where cargado_por is null`. Su seguridad
   descansa en un hecho verificado por las tres puntas —la columna es nullable sin
   default, el `POST` de la pantalla la llena **siempre** con `user.id` y es el
-  único insert fuera del script, y el `PATCH` sólo toca `actualizado_*`—. La
+  único insert fuera del script, y el `PATCH` **nunca escribe `cargado_por`**
+  —sí escribe `molino`, `fecha`, `muestra_inicial_g`, `observaciones` y los dos
+  `actualizado_*`, que es lo que este renglón decía mal: lo que sostiene el
+  respaldo no es que el `PATCH` toque poco sino que no toque **esa** columna—. La
   salvedad está dicha en la salida: **un ensayo importado y después corregido
   desde la pantalla sigue con `cargado_por` en null y también se borraría.**
 - **Un ensayo a medio cargar no se esconde.** Antes de escribir se leen también
@@ -1159,8 +1192,9 @@ Y dos cosas que hay que decirle al usuario cuando se despliegue, porque se ven:
 por celda y **deja una fecha afuera en los dos bloques**, que es el defecto que
 originó todo esto; medido el 02/12/2026, el del `1"` de Filler 1 decía 28,15 %
 sobre trece de las catorce fechas que había entonces, y el redibujo las incluye
-todas— y **la primera escritura mueve el resumen de Filler 1 dos columnas a la
-derecha**, una sola vez.
+todas— y **la primera escritura mueve los dos resúmenes a la columna 33 (`AH`)**,
+una sola vez: el de Filler 1 dos columnas a la derecha y el de Filler 2 cuatro,
+porque hoy están en la 31 y en la 29 y la regla nueva los alinea.
 
 ### Lo que queda afuera de Alimentación a propósito
 
@@ -1213,11 +1247,18 @@ derecha**, una sola vez.
   la hoja `Cal` son dos muestras del mismo día, de verdad. El precio está
   asumido: dos filas idénticas no se pueden frenar.
 
-## Dónde está cada cosa
+## Dónde está cada cosa — de las muestras del laboratorio
+
+**Esta tabla es la de las muestras y no la de la pantalla.** Desde el 03/12/2026
+`app/(app)/calidad/ensayos` tiene abajo **Alimentación F1 y F2**, que vive en sus
+propias carpetas y tiene su propia tabla: [Dónde está cada cosa de
+Alimentación](#dónde-está-cada-cosa-de-alimentación). Lo que sigue no la nombra,
+y leerlo como el inventario completo de `/calidad/ensayos` deja afuera un frente
+entero — que es lo mismo que le pasó acá a «no hay planilla ninguna».
 
 | | |
 |---|---|
-| Frente | `app/(app)/calidad/ensayos`, `lib/calidad/ensayos`, `app/api/calidad/ensayos` |
+| Frente | `app/(app)/calidad/ensayos` (sin `/alimentacion`), `lib/calidad/ensayos`, `app/api/calidad/ensayos` (sin `/alimentacion`) |
 | Las tres cuentas de una línea | `lib/calidad/ensayos/determinaciones.ts` |
 | Retenidos y acumulados | `lib/calidad/ensayos/granulometria.ts` |
 | La curva de una muestra, con los tamices apagados | `lib/calidad/ensayos/curva.ts` |
@@ -1229,7 +1270,7 @@ derecha**, una sola vez.
 | El juego de tamices | `lib/calidad/ensayos/mallas.ts` |
 | Las lecturas | `lib/calidad/ensayos/consultas.ts`, todas con `traerTodo()` |
 | El formulario, compartido | `app/(app)/calidad/ensayos/FormularioDeMuestra.tsx` |
-| Pantallas | `/calidad/ensayos` (listado), `/nueva` (carga), `/[id]` (detalle), `/curva` (curva granulométrica por muestra), `/indicadores`, `/reporte`, `/productos` y `/limites` (admin) |
+| Pantallas | `/calidad/ensayos` (listado), `/nueva` (carga), `/[id]` (detalle), `/curva` (curva granulométrica por muestra), `/indicadores`, `/reporte`, `/productos` y `/limites` (admin). **`/alimentacion` no está en esta lista a propósito**: es el otro frente |
 | Migración | `20261006110617_calidad_ensayos.sql` |
 
 Las cuatro determinaciones se calculan **con las mismas funciones puras en el
