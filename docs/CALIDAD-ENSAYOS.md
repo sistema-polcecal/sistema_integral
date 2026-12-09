@@ -763,9 +763,19 @@ topado con la misma ambigüedad.
 `20261203103109_calidad_alimentacion.sql` **sí está aplicada** —comprobado el
 04/12/2026 contra el catálogo de producción y no contra la palabra de nadie: las
 dos tablas contestan 200 con **0 filas**—, pero `scripts/importar-alimentacion.mts`
-**nunca se corrió**: su rama de escritura no se ejercitó nunca y el histórico de
-29 ensayos sigue existiendo **sólo en la planilla**. El orden del despliegue está
+**nunca se corrió**: su rama de escritura no se ejercitó nunca y el histórico
+sigue existiendo **sólo en la planilla**. El orden del despliegue está
 al final de esta sección y el paso 0 no es el último.
+
+**Y cuántos son se mueve todos los días, así que ningún número de esta sección
+vale sin su fecha.** Nadie le dijo todavía a quien carga en la planilla que deje
+de hacerlo, de modo que el histórico crece mientras esto espera: eran **29 (15
+Filler 1 · 14 Filler 2) el 03/12/2026** y son **31 (16 · 15) medido el
+09/12/2026**. Lo que sigue lleva la fecha y el N de cada medición; con una de
+otro día, lo que corresponde es volver a correr
+`npx tsx scripts/importar-alimentacion.mts --simular` y no creerle a esta página.
+Los números que salen del **fixture congelado** son la excepción y lo dicen: ésos
+no cambian nunca, porque el fixture no se vuelve a leer de la planilla.
 
 ### El juego de tamices son pulgadas y mallas, y por eso no entra al catálogo
 
@@ -802,10 +812,19 @@ propósito.
 
 Gerencia mira seis: piedra, binder y arena de cada molino. Reproducirlos era el
 anti-goal del trabajo y se cumple — calculados desde los gramos crudos del
-fixture del 03/12/2026 dan **69,26 · 7,84 · 22,90** para Filler 1 y
-**59,58 · 7,97 · 32,45** para Filler 2, contra los `69,25 / 7,84 / 22,91` y
-`59,6 / 8,0 / 32,4` de la planilla; la diferencia mayor es 0,048 y la tolerancia
-0,05, que no se tocó para que pasara.
+**fixture congelado** del 03/12/2026 (29 ensayos) dan **69,26 · 7,84 · 22,90**
+para Filler 1 y **59,58 · 7,97 · 32,45** para Filler 2, contra los
+`69,25 / 7,84 / 22,91` y `59,6 / 8,0 / 32,4` de la planilla; la diferencia mayor
+es 0,048 y la tolerancia de **ese test** 0,05, que no se tocó para que pasara.
+Esos seis no se vuelven a medir: el fixture no cambia.
+
+**Esa tolerancia de 0,05 ya no es la de la importación**, y conviene no
+confundirlas: la compuerta de `scripts/importar-alimentacion.mts` pasó el
+09/12/2026 a comparar contra las celdas **sin formato** con tolerancia **0,01**
+(`TOLERANCIA_SIN_REDONDEAR`). El porqué medido está en esa constante; en una
+línea: la tablita de Filler 2 se muestra con un decimal y la de Filler 1 con dos,
+así que contra lo que **se ve** el redondeo solo puede valer 0,05 —la tolerancia
+entera— y el binder de Filler 2 ya daba 0,046.
 
 **Pero la arena sale como complemento a cien**, y la tablita de la planilla suma
 también el renglón del pasante. O sea que **los seis sólo vigilan de verdad
@@ -814,6 +833,29 @@ tamiz existe como información y no como compuerta, y por eso la importación
 imprime además el promedio tamiz por tamiz. Saber esto es lo que impide confiar
 en «los seis coinciden» como si fuera un control del tamizado entero.
 
+**Y de ahí sale la línea que la pantalla lleva debajo de los seis desde el
+09/12/2026**: cuántos de los ensayos promediados de cada molino tienen algo para
+revisar. El motivo es el mismo y es aritmético: la arena es el complemento, así
+que los tres números de un molino **suman cien siempre** y un ensayo que devolvió
+más gramos de los que se le dieron —el de Filler 1 del 23/09/2026, pasante
+−7,95 %— no los corre ni un punto. La tabla de cada molino lo marcaba columna por
+columna y los seis lo promediaban sin una palabra: la única superficie que mira
+gerencia era la única incapaz de decirlo. **Es procedencia y no un límite**: sin
+color, sin ícono y sin alerta, porque se pidió que estos números no se comparen
+con nada. Lo que cuenta es el mismo `problema` que `repartoDe` ya calcula para la
+tabla, así que no hay una segunda definición que pueda desviarse de la de abajo.
+Que llegue al HTML lo fija `lib/calidad/alimentacion/seisDibujados.test.ts`, que
+dibuja la pantalla — el defecto gemelo (texto bien calculado y nunca dibujado) ya
+había pasado en este módulo con el `detalle` de la franja.
+
+**Los botones de cada columna actúan sobre el ensayo de esa columna, buscado por
+`c.id`.** Hasta el 09/12/2026 la columna se dibujaba desde `tabla.columnas` y los
+botones se cableaban desde un segundo arreglo filtrado en el componente, unidos
+sólo por el índice; hoy coinciden y nada obliga a que sigan coincidiendo, y el
+día que no, no hay error: «Borrar» se lleva el ensayo de al lado del que nombra
+el botón. Llevan además un `aria-label` con el molino y la fecha, que es lo que
+vuelve comprobable —en el HTML y no en un comentario— que son el mismo.
+
 **Y el residuo de Filler 1 no era redondeo: la planilla tiene una fórmula mal
 arrastrada.** Reproducido de forma independiente por dos agentes leyendo las
 fórmulas con `valueRenderOption=FORMULA`: las doce celdas `G7:G18` —la fecha
@@ -821,28 +863,58 @@ fórmulas con `valueRenderOption=FORMULA`: las doce celdas `G7:G18` —la fecha
 inicial de la fecha anterior** (`D5` = 300,2) en vez de por la suya (`F5` =
 299,74). Barridos los 37 renglones del libro, son las únicas doce cuyo
 denominador no es el de su propia columna. Corre los cuatro tamices de piedra
-0,0012 + 0,0020 + 0,0016 + 0,0022 = **0,0070**, que es exactamente el residuo que
-no cerraba. **El número del sistema es el correcto y el de la planilla no.** Con
-las celdas sin redondear, Filler 2 coincide a cuatro decimales.
+0,0012 + 0,0020 + 0,0016 + 0,0022 = **0,0070** (medido el 03/12/2026 sobre 29
+ensayos), que es exactamente el residuo que no cerraba. **El número del sistema
+es el correcto y el de la planilla no.** Con las celdas sin redondear, Filler 2
+coincide a cuatro decimales.
+
+Ese residuo **se achica solo con cada ensayo nuevo**, porque es el promedio de
+todas las fechas del molino y la mala es una: medido el 09/12/2026 sobre 31
+ensayos da 0,0012 + 0,0019 + 0,0015 + 0,0020 = **0,0066** en piedra y 0,0073 en
+arena, que es el máximo de la corrida. Es también el motivo por el que la
+compuerta de la importación no puede ser 1e-6: se negaría todos los días por un
+defecto de la planilla que no es nuestro y que desde el SdG no se arregla.
 
 **Hay además una diferencia de política que todavía nadie decidió**, y conviene
 no dejarla pasar como un defecto: para un tamiz que alguien no pesó, la planilla
 lo cuenta como **0 %** (`=g/muestra` sobre una celda vacía da cero y entra al
 `AVERAGE`) y `promedioSimple` lo **deja afuera** del promedio de ese tamiz.
-Medido: `#12` de Filler 1 da 3,1193 en la planilla y 3,3425 acá; `#325` de
-Filler 1, 0,1070 contra 0,1459; `#12` de Filler 2, 8,3778 contra **9,0222**;
-`#325` de Filler 2, 0,2261 contra 0,3165. **No toca a los seis** —caen todos en
-arena, ver abajo—, pero el promedio por tamiz que muestra el SdG **no es el de la
-planilla**, y eso se ve. Está escrito acá porque es una decisión del usuario sin
-tomar y no un error: cuál de las dos cuentas quiere, no lo contesta el código.
+Medido el **09/12/2026 sobre 31 ensayos** (16 Filler 1 · 15 Filler 2), que es la
+foto contra la que conviene decidir:
 
-### Vacío y cero son distintos, y hoy las diez celdas vacías caen todas en Arena
+| Tamiz | Planilla | Nuestro | Diferencia | Fechas sin pesar |
+|---|---|---|---|---|
+| `#12` de Filler 1 | 3,3789 | 3,6044 | 0,2255 | 1 |
+| `#325` de Filler 1 | 0,1003 | 0,1459 | 0,0456 | 5 |
+| **`#12` de Filler 2** | **8,4382** | **9,0410** | **0,6027** | **1** |
+| `#325` de Filler 2 | 0,2110 | 0,3165 | 0,1055 | 5 |
 
-De los 29 ensayos de la planilla, **12 tienen algún cero explícito** —casi todos
-en `7/8"`, donde no quedó nada retenido— y **8 tienen alguna celda vacía**: seis
-sólo en `#325` y dos en `#12` y `#325`, **diez celdas en total**. La planilla las
-trata igual. No son lo mismo: un cero dice «se tamizó y no quedó nada», un vacío
-dice «no se pesó».
+La más grande sigue siendo `#12` de Filler 2 y sigue saliendo de **una sola
+fecha** sin pesar. (El 03/12/2026, sobre 29 ensayos, las mismas cuatro daban
+3,1193 contra 3,3425; 0,1070 contra 0,1459; 8,3778 contra **9,0222**; y 0,2261
+contra 0,3165: se mueven con cada carga, así que la decisión conviene tomarla
+contra una medición del día y no contra esta tabla.)
+
+**No toca a los seis** —caen todos en arena, ver abajo—, pero el promedio por
+tamiz que muestra el SdG **no es el de la planilla**, y eso se ve. Está escrito
+acá porque es una decisión del usuario sin tomar y no un error: cuál de las dos
+cuentas quiere, no lo contesta el código. Se vuelve a medir con
+`npx tsx scripts/importar-alimentacion.mts --simular`, en el bloque «Promedio
+tamiz por tamiz».
+
+### Vacío y cero son distintos, y hoy las celdas vacías caen todas en Arena
+
+Medido el 03/12/2026 sobre los 29 ensayos de la planilla: **12 tienen algún cero
+explícito** —casi todos en `7/8"`, donde no quedó nada retenido— y **8 tienen
+alguna celda vacía**: seis sólo en `#325` y dos en `#12` y `#325`, **diez celdas
+en total**. La planilla las trata igual. No son lo mismo: un cero dice «se tamizó
+y no quedó nada», un vacío dice «no se pesó».
+
+(El conteo de vacías se movió: el 09/12/2026, sobre 31 ensayos, el `--simular`
+informa 1 fecha sin pesar en `#12` y 5 en `#325` **de cada molino**, o sea **doce
+celdas**. Los ceros explícitos no se volvieron a contar. Lo que no se movió es la
+conclusión del párrafo de abajo, que es lo único que decide algo: las vacías
+siguen cayendo todas en `#12` y `#325`.)
 
 `retenido_g` guarda `null` para el vacío y `0` para el cero; las doce filas de
 `calidad_alimentacion_retenidos` existen siempre, así que «qué tamices tiene este
@@ -850,7 +922,7 @@ ensayo» nunca es una pregunta. En pantalla un vacío se dibuja `—` y un cero
 `0,00`.
 
 **Y eso hoy no mueve ningún número, por una razón que hay que saber antes de
-confiar en ella:** las diez celdas vacías están en `#12` y `#325`, que caen en
+confiar en ella:** las celdas vacías están todas en `#12` y `#325`, que caen en
 **Arena**, y el pasante —que absorbe lo que no se pesó— también. Mover gramos
 entre dos casillas del mismo balde no cambia el balde. **El día que aparezca un
 vacío en los cinco gruesos, sí movería los seis**, y lo haría en silencio: por
@@ -860,7 +932,9 @@ eso la diferencia se guarda aunque hoy no cambie nada.
 
 El pasante se despeja como `(inicial − Σ retenidos) / inicial`. La importación
 señala todo ensayo con pasante **menor a 0 o mayor a 10 %** —umbral de reporte,
-no compuerta— y en la planilla son cuatro:
+no compuerta— y en la planilla son cuatro (medido el 03/12/2026 sobre 29 ensayos
+y **vuelto a medir el 09/12/2026 sobre 31**: siguen siendo estos cuatro y con los
+mismos números):
 
 | Molino | Fecha | Inicial | Σ retenidos | Pasante | Qué parece |
 |---|---|---|---|---|---|
@@ -880,8 +954,11 @@ Vale al lado otro dato que no cambia nada de lo construido pero sí cómo se lee
 promedio: **los seis promedian cosas muy dispersas.** La arena de Filler 1 va de
 8,42 % (23/09) a 69,73 % (07/08); sacando sólo el ensayo del 07/08 el promedio
 pasaría de 22,90 % a **19,56 %**. Los cuatro números salen de correr `losSeis` y
-`repartoDe` sobre el fixture `lib/calidad/alimentacion/fixtures/ensayos-2026-12-03.json`,
-que son los mismos quince ensayos que la planilla tenía ese día. **El 19,56
+`repartoDe` sobre el **fixture congelado**
+`lib/calidad/alimentacion/fixtures/ensayos-2026-12-03.json`, que son los quince
+ensayos que Filler 1 tenía el 03/12/2026 —hoy son dieciséis, así que el promedio
+de la pantalla ya no es ése; éstos no se vuelven a medir porque el fixture no
+cambia—. **El 19,56
 estuvo escrito «~17,7» hasta el 09/12/2026**, y queda anotado porque el modo de
 falla es el del repo entero: los otros tres de esa oración estaban bien
 medidos, así que nada le decía al lector cuál desconfiar. El promedio no se
@@ -957,18 +1034,24 @@ defecto que motivó el trabajo. Nunca un delta.
   cambia el locale a la planilla, las fechas pasarían a leerse m/d y los números
   con el punto y la coma al revés, **los dos en silencio**.
 - **Los dos resúmenes se alinean, y eso mueve columnas una vez.** Hoy cada
-  resumen está pegado a su última fecha, así que flotan: Filler 1 en la columna 31
-  (`AF`) y Filler 2 en la 29 (`AD`), y la misma columna es el `Malla (mm)` de uno
-  y el `Ponderado` del otro en filas distintas. `dibujar.ts` calcula **una sola**
-  `columnaResumen` para los dos bloques, sobre el más largo
-  (`1 + 2 × max(ensayos) + 2`), así que con 15 y 14 ensayos los manda a los dos a
-  la 33 (`AH`): **la primera redibujada corre el de Filler 1 dos columnas a la
-  derecha y el de Filler 2 cuatro.** Son los dos y no uno — este renglón decía
-  sólo Filler 1, que es el que menos se mueve. Y de ahí sale lo otro que hay que
-  mirar esa primera vez: el resumen viejo de Filler 2 arranca en la 29, así que
-  **su ensayo número 15 va a caer justo ahí**, sobre una celda que hoy dice
-  `Malla (mm)` y que nunca tuvo formato de fecha. Es una decisión del constructor
-  y no del usuario.
+  resumen está pegado a su última fecha, así que flotan. `dibujar.ts` calcula
+  **una sola** `columnaResumen` para los dos bloques, sobre el más largo
+  (`1 + 2 × max(ensayos) + 2`), de modo que **la primera redibujada corre el de
+  Filler 1 dos columnas a la derecha y el de Filler 2 cuatro.** Son los dos y no
+  uno — este renglón decía sólo Filler 1, que es el que menos se mueve. El salto
+  de dos y cuatro es lo estable; **las columnas concretas se corren con cada
+  carga**, así que van con su fecha:
+
+  | Medido | Ensayos | Resumen de Filler 1 | Resumen de Filler 2 | Los manda a |
+  |---|---|---|---|---|
+  | 03/12/2026 | 15 · 14 | 31 (`AF`) | 29 (`AD`) | 33 (`AH`) |
+  | 09/12/2026 | 16 · 15 | 33 (`AH`) | 31 (`AF`) | 35 (`AJ`) |
+
+  Y de ahí sale lo otro que hay que mirar esa primera vez: **el ensayo que lleva
+  a Filler 2 a una fecha más cae justo sobre el `Malla (mm)` de su propio resumen
+  viejo**, una celda que nunca tuvo formato de fecha. Es una decisión del
+  constructor y no del usuario. (La columna concreta también se corre: era la 29
+  el 03/12 y es la 31 el 09/12.)
 - **El orden de las escrituras no es prolijidad: primero el rectángulo que sólo
   borra, después el resto de derecha a izquierda.** `leer.ts` encuentra el resumen
   y la tablita **por su rótulo** y gana el de más a la izquierda, así que un corte
@@ -982,18 +1065,19 @@ defecto que motivó el trabajo. Nunca un delta.
   nada le dice. La regla que sale de ahí: **la escritura que saca un ancla vieja
   es la que pone la nueva.**
 - **`asegurarColumnas()` antes de escribir.** Google rechaza el `batchUpdate`
-  **entero** si una celda cae fuera de la grilla, así que va siempre. **Pero hoy
-  no tiene nada que hacer**: medido el 03/12/2026, con 15 y 14 ensayos el dibujo
-  pide 42 columnas (`AP`) y la pestaña tiene 42. Empieza a hacer falta en la
-  primera redibujada que sea **un alta que lleve el bloque más largo a 16
-  fechas** —hoy el de 15—; un alta al de 14 lo deja en 15 y no cambia nada,
-  porque la `columnaResumen` es una sola y la fija el más largo—: ahí pasa a 35
-  (`AJ`) y el dibujo pide 44 (`AR`). O sea que el día
-  que esto importe va a ser una carga común y no la puesta en marcha — que es al
-  revés de como estaba escrito acá, y la diferencia es dónde mirar si un
-  `batchUpdate` se rechaza entero. (La medición de las 42 presentes es el ancho
-  de la fila más larga que devuelve la lectura de valores, no `gridProperties`:
-  coincide con lo que midió el spec, pero no lo prueba.)
+  **entero** si una celda cae fuera de la grilla, así que va siempre. **Pero
+  sigue sin tener nada que hacer**, y el empate se repite: medido el 03/12/2026,
+  con 15 y 14 ensayos el dibujo pedía 42 columnas (`AP`) y la pestaña tenía 42;
+  medido el **09/12/2026**, con **16 y 15**, pide **44** (`AR`) y la pestaña
+  tiene 44. O sea que **el umbral que este renglón anunciaba ya se cruzó** —el
+  bloque más largo llegó a 16 fechas, `columnaResumen` pasó a 35 (`AJ`)— y la
+  pestaña creció con él, así que el empate no era una propiedad sino una
+  coincidencia que se renovó. Lo que queda en pie es lo otro: el día que esto
+  importe va a ser **una carga común y no la puesta en marcha**, y ahí es donde
+  hay que mirar si un `batchUpdate` se rechaza entero. (Las dos mediciones del
+  ancho presente son el ancho de la fila más larga que devuelve la lectura de
+  valores, no `gridProperties`: coinciden con lo que midió el spec, pero no lo
+  prueban.)
 - **El formato de las celdas nuevas se documenta y no se programa.** Las columnas
   que el redibujo coloniza no traen el formato de lo que se escribe ahí, así que
   en la primera corrida una fecha podría verse `46212` y un porcentaje `0,2291`.
@@ -1028,17 +1112,22 @@ peligros**:
 - **La planilla dibujada desde una tabla vacía.** El deploy es automático y la
   migración la corre una persona, así que entre «migración aplicada» e
   «importación corrida» una carga redibujaría los bloques desde cero y **borraría
-  los 29 ensayos, que hoy sólo existen ahí**. Con el freno, esa escritura se niega
-  sola y nombra las 29 fechas que no reconoce. **Un procedimiento no alcanzaba;
-  esto sí** — y es el estado en el que el módulo está hoy.
+  todo el histórico, que hoy sólo existe ahí** (31 ensayos medidos el
+  09/12/2026). Con el freno, esa escritura se niega sola y nombra las fechas que
+  no reconoce. **Un procedimiento no alcanzaba; esto sí** — y es el estado en el
+  que el módulo está hoy.
 
 Es la misma familia que `laPlanillaEncogio()` de `lib/core/sheets.ts` y el tope de
-50 filas de `borradoDeEspejo.ts`. **Lo levanta `confirmar_encogimiento` y sólo
+50 filas de `borradoDeEspejo.ts`. **Lo levanta `puedenSacarse`, y sólo
 para la fecha que la operación acaba de sacar** —el borrado de un ensayo o el
 cambio de su fecha, con `useConfirm()`—: el reintento no pasa ninguna, así que
 nunca lo levanta, y una fecha que está únicamente en la planilla sigue trabando y
 se nombra. Quién puede levantarlo se decide en un solo lugar,
-`lib/calidad/alimentacion/redibujar.ts`.
+`lib/calidad/alimentacion/redibujar.ts`. (Hasta el 09/12/2026 este párrafo
+nombraba un `confirmar_encogimiento` que **ninguna ruta pasa y que no existe en
+el árbol**; el que levanta el freno es `puedenSacarse`. `confirmarEncogimiento`
+es una opción de `redibujarLaPlanilla` que hoy sólo pasan sus tests, y su propio
+docstring lo dice.)
 
 ### Un bloque sin ninguna fecha deja las dos pestañas sin poder redibujarse
 
@@ -1074,14 +1163,16 @@ diferencia, para poder decir qué cambió ese commit en vez de creerle a una tab
 escrita a mano. Son dos pasadas y no una, y confundirlas hace sonar a las
 invariantes como un subproducto de la comparación.
 
-**Y acá va la trampa, que está viva y a propósito**: el orden de los dos frenos
-en `lib/calidad/alimentacion/planilla/escribir.ts` **es portante**, pero el
-comentario de su encabezado lo justifica por un motivo que ya no lo sostiene —hoy
-la protección viene del chequeo anidado adentro de la segunda rama—. Darlos vuelta
-hace que un molino sin ensayos caiga en la rama de sobrantes y se le ofrezca
-«escribir la fecha nueva» sin tener ninguna, que es un defecto que ya se arregló
-una vez. **O sea que ese comentario invita a un reordenamiento «seguro» que
-reintroduce el bug.** Queda anotado y sin tocar.
+**Y acá iba una trampa, cerrada el 09/12/2026**: el orden de los dos frenos en
+`lib/calidad/alimentacion/planilla/escribir.ts` **es portante**, pero el
+comentario de su encabezado lo justificaba por un motivo que ya no lo sostenía
+—decía que es lo que mantiene el consejo peligroso lejos del bloque que quedaría
+sin fechas, cuando de eso se ocupa el chequeo anidado adentro de la segunda rama,
+que sobreviviría a un cambio de orden—. **O sea que ese comentario invitaba a un
+reordenamiento «seguro» que reintroduce el bug.** Hoy dice lo que el orden
+compra de verdad: darlos vuelta hace que un molino sin ensayos caiga en la rama
+de sobrantes y se le ofrezca «escribir la fecha nueva» sin tener ninguna, que es
+un defecto que ya se arregló una vez. El orden no cambió; el comentario sí.
 
 Dos cosas más que son consecuencia de lo mismo:
 
@@ -1139,12 +1230,33 @@ recargar, el freno al reintentar— en vez de fijar un render.
 
 ### La importación de una sola vez
 
-`scripts/importar-alimentacion.mts` lee la pestaña y escribe los 29 ensayos. **No
-es una ruta ni un cron**, nunca escribe la planilla, y sin `--escribir` es una
-corrida en seco. Antes de tocar nada compara los seis que saldrían contra los que
-la planilla muestra: si difieren en más de 0,05 sale con 1 y dice «algo se leyó
-mal: no sigas» — **esa tolerancia no se ajusta para que pase**. Es idempotente por
-`unique (molino, fecha)`.
+`scripts/importar-alimentacion.mts` lee la pestaña y escribe el histórico entero
+—31 ensayos medidos el 09/12/2026—. **No es una ruta ni un cron**, nunca escribe
+la planilla, y sin `--escribir` es una corrida en seco.
+
+**La compuerta son los seis contra las celdas SIN formato, con tolerancia 0,01**
+(`TOLERANCIA_SIN_REDONDEAR`): si difieren más que eso sale con 1 y dice «algo se
+leyó mal: no sigas» — **esa tolerancia no se ajusta para que pase**. La
+comparación contra las celdas **tal como se ven**, con 0,05, quedó de informativa
+el 09/12/2026, y el cambio no es cosmético en ninguna de las dos direcciones: la
+tablita de Filler 2 se muestra con un decimal y la de Filler 1 con dos, así que
+el redondeo de la pantalla **solo** puede valer 0,05 —la tolerancia entera de esa
+comparación— y el binder de Filler 2 ya daba 0,046 contra 0,0000 crudo, a 0,004
+de abortar la corrida por un motivo de formato y sin nada que lo levante; por el
+otro lado, 0,05 dejaba pasar sin nombrarlo un error real de 0,04 puntos en piedra
+o binder. **La compuerta no es 1e-6 y no puede serlo**: la planilla arrastra mal
+la fórmula de una columna y eso deja 0,0073 que no es nuestro (ver más arriba).
+
+Y **si la tablita sin formato no se puede leer, el script sale con 1**: antes esa
+comparación desaparecía sin una línea, que con la compuerta ahí sería escribir en
+la base sin haber comparado nada. Es idempotente por `unique (molino, fecha)`.
+
+- **Los gramos salen de la grilla CON formato, a propósito.** Medido el
+  09/12/2026: con formato entran los 31 ensayos y desde la cruda entran **cero**,
+  porque sin formato los rótulos de tamiz de la columna A llegan como seriales
+  —`46241` donde dice `7/8`— y `problemaDeRotulos` descarta los dos bloques
+  enteros, que es lo correcto. Los gramos coinciden a cuatro decimales, así que
+  cambiarlo no ganaba nada.
 
 - **Cómo se deshace: por id, y nunca por hora.** El script anota el id de cada
   ensayo que crea y al terminar —o al cortarse— imprime el `delete … where id in
@@ -1165,8 +1277,10 @@ mal: no sigas» — **esa tolerancia no se ajusta para que pase**. Es idempotent
   los retenidos: uno que no tenga sus doce se nombra con su `delete` y el script se
   niega a seguir, en seco o no. Sin eso caería en «ya están» en la corrida
   siguiente, contado como éxito — un huérfano permanente que el rerun esconde.
-- El control posterior compara los **348** `retenido_g` contra lo que se mandó, y
-  no sólo los seis, justamente porque los seis no miran los tamices finos.
+- El control posterior compara **cada** `retenido_g` contra lo que se mandó, y no
+  sólo los seis, justamente porque los seis no miran los tamices finos. Son doce
+  por ensayo: 348 el 03/12/2026 con 29 ensayos y **372 el 09/12/2026 con 31**, y
+  el script imprime el número de la corrida en vez de llevarlo escrito.
 
 ### Lo que falta de una persona, en este orden
 
@@ -1196,7 +1310,9 @@ originó todo esto; medido el 02/12/2026, el del `1"` de Filler 1 decía 28,15 %
 sobre trece de las catorce fechas que había entonces, y el redibujo las incluye
 todas— y **la primera escritura mueve los dos resúmenes a la columna 33 (`AH`)**,
 una sola vez: el de Filler 1 dos columnas a la derecha y el de Filler 2 cuatro,
-porque hoy están en la 31 y en la 29 y la regla nueva los alinea.
+porque están pegados a su última fecha y la regla nueva los alinea. (En qué
+columnas están se corre con cada carga: 31 y 29 el 03/12/2026, **33 y 31 el
+09/12/2026**. La tabla de arriba las lleva con su fecha.)
 
 ### Lo que queda afuera de Alimentación a propósito
 
@@ -1218,6 +1334,8 @@ porque hoy están en la 31 y en la 29 y la regla nueva los alinea.
 | Los doce tamices | `lib/calidad/alimentacion/tamices.ts` |
 | De un ensayo a sus porcentajes y sus tres baldes | `lib/calidad/alimentacion/reparto.ts` — `repartoDe` |
 | Promedio simple y ponderado, y los seis | `lib/calidad/alimentacion/promedios.ts` — `losSeis` |
+| Lo que la pantalla decide (la franja, la tabla de un molino, la línea de procedencia de los seis, el ensayo de cada columna) | `lib/calidad/alimentacion/pantalla.ts` — `laFranja`, `tablaDeUnMolino`, `loQueHayQueRevisarEnLosSeis`, `elEnsayoDeLaColumna` |
+| Que lo que se decide se **dibuje** | `lib/calidad/alimentacion/franjaDibujada.test.ts` y `lib/calidad/alimentacion/seisDibujados.test.ts` |
 | Dónde está cada cosa en la planilla | `lib/calidad/alimentacion/planilla/leer.ts` — `leerElLayout`, `leerLosSeisDeLaPlanilla` |
 | De los ensayos a los rectángulos de celdas | `lib/calidad/alimentacion/planilla/dibujar.ts` |
 | La escritura, los dos frenos y el orden | `lib/calidad/alimentacion/planilla/escribir.ts` |
