@@ -38,11 +38,17 @@ export interface FechaDeUnMolino {
  *
  * Sin `sacadas` —cargar un ensayo, el reintento— **nunca se confirma nada**.
  *
- * **Lo que `sacadas` no mueve: el freno del bloque que quedaría sin fechas.** Ése se
- * calcula sin mirar esta lista, justamente para que el diagnóstico no dependa de qué
- * ruta llamó: el borrado pasa la fecha que acaba de sacar y el reintento no pasa
- * nada, y mientras eso decidía cuál de los dos frenos salía, la misma planilla
- * contestaba el aviso bueno al borrar y el consejo contrario al reintentar.
+ * **Lo que `sacadas` no mueve: el diagnóstico de si un bloque quedaría sin fechas.**
+ * Ése se calcula sin mirar esta lista, justamente para que **el consejo** no dependa
+ * de qué ruta llamó: el borrado pasa la fecha que acaba de sacar y el reintento no
+ * pasa nada, y mientras eso decidía qué se recomendaba, la misma planilla contestaba
+ * el aviso bueno al borrar y el consejo contrario al reintentar.
+ *
+ * **Lo que `sacadas` sí mueve, y es la otra mitad: si se escribe o no.** Son dos
+ * preguntas distintas y confundirlas costó una operación entera —corregir la fecha
+ * del único ensayo de un molino se negaba con una negativa sin reintento, dejando
+ * los dos bloques congelados—. Lo que frena de verdad es que a un molino no le quede
+ * **ningún** ensayo en el sistema, y eso no depende de esta lista.
  *
  * Devuelve también los ensayos leídos, para que la ruta sepa a cuáles marcar si la
  * planilla no se deja. `null` si no se pudieron leer, y entonces no se escribió

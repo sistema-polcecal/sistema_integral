@@ -222,6 +222,48 @@ describe("lo que dice el resultado cuando algo no sale", () => {
     expect(resultado.error).not.toMatch(/no tiene ningún ensayo de ese molino/);
     expect(resultado.fechasQueSobran).toEqual([{ molino: "Filler 2", fecha: "2026-07-01" }]);
     expect(escribirBloque).not.toHaveBeenCalled();
+    // **Acá las dos salidas existen las dos**, y la segunda es la que le sirve: el molino
+    // tiene el 2/7, así que escribirlo encima del 1/7 en la planilla destraba.
+    expect(resultado.error).toMatch(/hay dos caminos/);
+    expect(resultado.error).toMatch(/escribir la fecha\s+nueva encima de la vieja/);
+    // Y nombra el molino y la fecha como el resto de la pantalla.
+    expect(resultado.error).toMatch(/molino Filler 2 \(1 en la planilla\)/);
+  });
+
+  it("corregir la fecha del único ensayo de un molino redibuja: lo que la persona acaba de pedir no es un bloque que se vacía", async () => {
+    /*
+     * **El test que habría atrapado la regresión de la ronda 6.** La planilla muestra
+     * el 8/7 de Filler 2, alguien corrige ese ensayo al 9/7 y el PATCH pasa el 8/7
+     * como `puedenSacarse`: es exactamente lo que la persona acaba de pedir que
+     * desaparezca. Mientras el freno del bloque que quedaría vacío se evaluó sobre
+     * `deMas` **sin filtrar**, esa fecha contaba como faltante, el freno salía, y la
+     * negativa no tiene botón de reintento: los dos molinos quedaban congelados para
+     * siempre y desde la app no había salida.
+     *
+     * Las tres corridas con `puedenSacarse` que había en la suite tenían el molino sin
+     * ningún ensayo, o sea que la mitad que **escribe** de este camino no la ejercitaba
+     * nadie.
+     */
+    grilla = planillaCon(["8/7/2026"], ["8/7/2026"]);
+    const resultado = await redibujarLaPlanilla([ensayo("Filler 1", 8), ensayo("Filler 2", 9)], {
+      puedenSacarse: [{ molino: "Filler 2", fecha: "2026-07-08" }],
+    });
+    expect(resultado).toEqual({ ok: true });
+    expect(escribirBloque).toHaveBeenCalled();
+  });
+
+  it("y el mismo borrado que sí vacía el molino sigue frenando, porque ahí el sistema no tiene ningún ensayo suyo", async () => {
+    // El control negativo del de arriba: también pasa `puedenSacarse`, también es lo que
+    // la persona pidió, y acá sí frena — lo que decide es que a Filler 2 no le queda
+    // ningún ensayo, no que esa fecha esté en la lista.
+    grilla = planillaCon(["8/7/2026"], ["8/7/2026"]);
+    const resultado = await redibujarLaPlanilla([ensayo("Filler 1", 8)], {
+      puedenSacarse: [{ molino: "Filler 2", fecha: "2026-07-08" }],
+    });
+    expect(resultado.ok).toBe(false);
+    if (resultado.ok) return;
+    expect(resultado.error).toMatch(/No conviene borrar esas columnas a mano/);
+    expect(escribirBloque).not.toHaveBeenCalled();
   });
 
   it("el diagnóstico no depende de quién llamó: con y sin `puedenSacarse` dice lo mismo", async () => {
@@ -263,11 +305,47 @@ describe("lo que dice el resultado cuando algo no sale", () => {
      */
     expect(resultado.error).toMatch(/tampoco lo va a destrabar solo/);
     expect(resultado.error).toMatch(/volver a cargar en el sistema/);
-    expect(resultado.error).toMatch(/escribir la fecha\s+nueva encima de la vieja/);
+    /*
+     * **Y acá hay una sola salida, no dos.** «Escribir la fecha nueva encima de la
+     * vieja» se escribió pensando en la corrección de fecha, que hasta la ronda
+     * anterior no podía llegar a este freno. Con el molino sin ningún ensayo en el
+     * sistema no hay ninguna «fecha nueva»: cualquiera que se escriba en la planilla
+     * es una que el sistema no tiene, el bloque sigue entero en lo que sobra y el
+     * mensaje se repite palabra por palabra. Ofrecer una salida que no sale es lo que
+     * enseña a no leer el próximo cartel.
+     */
+    expect(resultado.error).not.toMatch(/encima de la vieja/);
+    expect(resultado.error).toMatch(/un solo camino/);
     // Las ocho fechas del bloque que se vaciaría, y de ningún otro.
     expect(resultado.fechasQueSobran).toHaveLength(8);
     expect(resultado.fechasQueSobran!.every((f) => f.molino === "Filler 1")).toBe(true);
     expect(escribirBloque).not.toHaveBeenCalled();
+    // El molino, como lo dice el resto de la pantalla: «Filler 1» pelado es además un
+    // producto en `/calidad/ensayos` (ver `nombreDelMolino`).
+    expect(resultado.error).toMatch(/molino Filler 1 \(8 en la planilla\)/);
+  });
+
+  it("con los dos bloques vacíos el plural concuerda: «sus bloques van a seguir mostrando lo último que tuvieron»", async () => {
+    // El día uno, o una base recién restaurada: la planilla con su historia y el sistema
+    // sin un solo ensayo. Es el único estado que ejercita la rama del plural, y la
+    // escribía en singular —«Sus bloques va a seguir mostrando lo último que tuvo»—.
+    const resultado = await redibujarLaPlanilla([]);
+    expect(resultado.ok).toBe(false);
+    if (resultado.ok) return;
+    expect(resultado.error).toMatch(/Sus bloques van a seguir mostrando lo último que tuvieron/);
+    expect(resultado.error).toMatch(/molino Filler 1 \(8 en la planilla\) y molino Filler 2 \(8 en la planilla\)/);
+  });
+
+  it("la lista de las fechas que sobran se escribe como la pantalla: molino acompañado y fecha d/m/aaaa", async () => {
+    // El detalle del freno es lo único que una persona tiene para encontrar esa columna
+    // en la planilla, y la planilla escribe las fechas en d/m. «Filler 1 2026-11-25» no
+    // se parece a nada de lo que esa persona ve.
+    grilla = planillaCon(["1/7/2026", "25/11/2026"], ["1/7/2026"]);
+    const resultado = await redibujarLaPlanilla([ensayo("Filler 1", 1), ensayo("Filler 2", 1)]);
+    expect(resultado.ok).toBe(false);
+    if (resultado.ok) return;
+    expect(resultado.error).toMatch(/molino Filler 1, 25\/11\/2026/);
+    expect(resultado.error).not.toMatch(/2026-11-25/);
   });
 
   it("un fallo de Google a mitad de camino no declara que no se pueda reintentar", async () => {

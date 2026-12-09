@@ -151,14 +151,25 @@ export function textoDeLoInconsistente(s: LoQueSalioMal): string {
  * solo sería contradecirlo, y no nombrar ninguno sería lo de antes —pedirle a la persona
  * que anote un dato que la pantalla acaba de declarar que no sabe—. Las dos claves son
  * dos lugares donde mirar, que es poco y es cierto.
+ *
+ * **La cláusula del final nombra los campos que de verdad cambiaron y no los dos
+ * siempre.** La clave son dos campos pero se corrige uno solo casi siempre, y decir
+ * «el molino y la fecha» de una corrección de fecha afirma de más —el molino es el
+ * mismo en las dos claves impresas— **y se contradice con la frase de dos antes**, que
+ * ahí dice «: fecha puede tener el valor nuevo o el de antes». Las dos claves que se
+ * imprimen siguen siendo las correctas: lo que se angosta es la explicación.
  */
 function comoSeLlama(s: LoQueSalioMal): string {
   const nombre = (k: { molino: string; fecha: string }) =>
     `${nombreDelMolino(k.molino)} del ${fechaLegible(k.fecha)}`;
-  const cambioLaClave = s.antes.molino !== s.despues.molino || s.antes.fecha !== s.despues.fecha;
-  if (cambioLaClave && !s.encabezadoDevuelto) {
+  const deLaClaveEnDuda = [
+    s.antes.molino !== s.despues.molino ? "el molino" : null,
+    s.antes.fecha !== s.despues.fecha ? "la fecha" : null,
+  ].filter((c): c is string => c !== null);
+  if (deLaClaveEnDuda.length > 0 && !s.encabezadoDevuelto) {
     return (
-      `el de ${nombre(s.antes)} o el de ${nombre(s.despues)} —el molino y la fecha son de lo que quedó ` +
+      `el de ${nombre(s.antes)} o el de ${nombre(s.despues)} —${deLaClaveEnDuda.join(" y ")} ` +
+      `${deLaClaveEnDuda.length === 1 ? "es" : "son"} de lo que quedó ` +
       `en duda, así que puede figurar con cualquiera de las dos—`
     );
   }
