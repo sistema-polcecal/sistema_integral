@@ -985,8 +985,10 @@ defecto que motivó el trabajo. Nunca un delta.
   **entero** si una celda cae fuera de la grilla, así que va siempre. **Pero hoy
   no tiene nada que hacer**: medido el 03/12/2026, con 15 y 14 ensayos el dibujo
   pide 42 columnas (`AP`) y la pestaña tiene 42. Empieza a hacer falta en la
-  primera redibujada que sea **un alta**: a 16 fechas en el bloque más largo la
-  `columnaResumen` pasa a 35 (`AJ`) y el dibujo pide 44 (`AR`). O sea que el día
+  primera redibujada que sea **un alta que lleve el bloque más largo a 16
+  fechas** —hoy el de 15—; un alta al de 14 lo deja en 15 y no cambia nada,
+  porque la `columnaResumen` es una sola y la fija el más largo—: ahí pasa a 35
+  (`AJ`) y el dibujo pide 44 (`AR`). O sea que el día
   que esto importe va a ser una carga común y no la puesta en marcha — que es al
   revés de como estaba escrito acá, y la diferencia es dónde mirar si un
   `batchUpdate` se rechaza entero. (La medición de las 42 presentes es el ancho
