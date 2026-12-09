@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   ROTULOS_DE_LA_COLUMNA_A,
   TOLERANCIA_DE_LOS_SEIS,
+  TOLERANCIA_SIN_REDONDEAR,
   compararLosSeis,
+  enPorcentaje,
   compararRetenidos,
   compararPromediosPorTamiz,
   ensayosIncompletos,
@@ -185,7 +187,8 @@ describe("compararLosSeis", () => {
   it("coincide cuando la cuenta da lo mismo que las celdas", () => {
     const r = compararLosSeis(
       [ens("Filler 1", g), ens("Filler 2", g)],
-      { "Filler 1": { piedra: 10, binder: 20, arena: 70 }, "Filler 2": { piedra: 10, binder: 20, arena: 70 } }
+      { "Filler 1": { piedra: 10, binder: 20, arena: 70 }, "Filler 2": { piedra: 10, binder: 20, arena: 70 } },
+      TOLERANCIA_DE_LOS_SEIS
     );
     expect(r.coincide).toBe(true);
     expect(r.filas).toHaveLength(6);
@@ -195,7 +198,8 @@ describe("compararLosSeis", () => {
   it("no coincide cuando algo difiere en más de 0,05, y lo marca en la fila", () => {
     const r = compararLosSeis(
       [ens("Filler 1", g), ens("Filler 2", g)],
-      { "Filler 1": { piedra: 10.2, binder: 20, arena: 69.8 }, "Filler 2": { piedra: 10, binder: 20, arena: 70 } }
+      { "Filler 1": { piedra: 10.2, binder: 20, arena: 69.8 }, "Filler 2": { piedra: 10, binder: 20, arena: 70 } },
+      TOLERANCIA_DE_LOS_SEIS
     );
     expect(r.coincide).toBe(false);
     expect(r.filas.filter((f) => !f.ok).map((f) => `${f.molino}/${f.balde}`)).toEqual([
@@ -205,22 +209,82 @@ describe("compararLosSeis", () => {
   });
 
   it("un molino sin ensayos que importar NO coincide: ceros contra la planilla es una diferencia", () => {
-    const r = compararLosSeis([ens("Filler 1", g)], {
-      "Filler 1": { piedra: 10, binder: 20, arena: 70 },
-      "Filler 2": { piedra: 10, binder: 20, arena: 70 },
-    });
+    const r = compararLosSeis(
+      [ens("Filler 1", g)],
+      {
+        "Filler 1": { piedra: 10, binder: 20, arena: 70 },
+        "Filler 2": { piedra: 10, binder: 20, arena: 70 },
+      },
+      TOLERANCIA_DE_LOS_SEIS
+    );
     expect(r.coincide).toBe(false);
   });
 
-  it("la tolerancia está clavada en 0,05: 0,049 pasa y 0,051 no", () => {
+  const planilla = (piedra: number) => ({
+    "Filler 1": { piedra, binder: 20, arena: 100 - piedra - 20 },
+    "Filler 2": { piedra: 10, binder: 20, arena: 70 },
+  });
+  const piedraDeF1 = (r: ReturnType<typeof compararLosSeis>) =>
+    r.filas.find((f) => f.molino === "Filler 1" && f.balde === "piedra")!.ok;
+
+  it("la tolerancia de lo que se ve está clavada en 0,05: 0,049 pasa y 0,051 no", () => {
     expect(TOLERANCIA_DE_LOS_SEIS).toBe(0.05);
-    const planilla = (piedra: number) => ({
-      "Filler 1": { piedra, binder: 20, arena: 100 - piedra - 20 },
-      "Filler 2": { piedra: 10, binder: 20, arena: 70 },
-    });
     const dos = [ens("Filler 1", g), ens("Filler 2", g)];
-    expect(compararLosSeis(dos, planilla(10.049)).filas.find((f) => f.molino === "Filler 1" && f.balde === "piedra")!.ok).toBe(true);
-    expect(compararLosSeis(dos, planilla(10.051)).filas.find((f) => f.molino === "Filler 1" && f.balde === "piedra")!.ok).toBe(false);
+    expect(piedraDeF1(compararLosSeis(dos, planilla(10.049), TOLERANCIA_DE_LOS_SEIS))).toBe(true);
+    expect(piedraDeF1(compararLosSeis(dos, planilla(10.051), TOLERANCIA_DE_LOS_SEIS))).toBe(false);
+  });
+
+  it("la de las celdas sin redondear está clavada en 0,01: 0,009 pasa y 0,011 no", () => {
+    expect(TOLERANCIA_SIN_REDONDEAR).toBe(0.01);
+    const dos = [ens("Filler 1", g), ens("Filler 2", g)];
+    expect(piedraDeF1(compararLosSeis(dos, planilla(10.009), TOLERANCIA_SIN_REDONDEAR))).toBe(true);
+    expect(piedraDeF1(compararLosSeis(dos, planilla(10.011), TOLERANCIA_SIN_REDONDEAR))).toBe(false);
+  });
+
+  /**
+   * Es la razón de ser de la compuerta nueva, y las dos mitades importan:
+   * un error de 0,04 puntos **pasa** con la tolerancia de lo que se ve —ahí se
+   * confunde con el redondeo de una celda de un decimal— y **no pasa** contra
+   * las celdas sin redondear, donde el redondeo no juega.
+   */
+  it("un error de 0,04 pasa contra lo que se ve y no pasa contra lo sin redondear", () => {
+    const dos = [ens("Filler 1", g), ens("Filler 2", g)];
+    expect(piedraDeF1(compararLosSeis(dos, planilla(10.04), TOLERANCIA_DE_LOS_SEIS))).toBe(true);
+    expect(piedraDeF1(compararLosSeis(dos, planilla(10.04), TOLERANCIA_SIN_REDONDEAR))).toBe(false);
+  });
+
+  /**
+   * El residuo medido de Filler 1 —0,0073 el 09/12/2026, la fórmula `=F7/$D$5`
+   * que divide por la muestra de la fecha anterior— tiene que seguir pasando: es
+   * un defecto conocido de la planilla, no una lectura mal hecha, y una compuerta
+   * que se niegue por él no se distingue de una que encontró algo.
+   */
+  it("el residuo conocido de la planilla (0,0073) pasa la compuerta sin redondear", () => {
+    const dos = [ens("Filler 1", g), ens("Filler 2", g)];
+    expect(compararLosSeis(dos, planilla(10.0073), TOLERANCIA_SIN_REDONDEAR).coincide).toBe(true);
+  });
+});
+
+describe("enPorcentaje", () => {
+  it("pasa las fracciones de la lectura cruda a puntos de porcentaje", () => {
+    const r = enPorcentaje({
+      "Filler 1": { piedra: 0.696936, binder: 0.075282, arena: 0.227781 },
+      "Filler 2": { piedra: 0.5958, binder: 0.079541, arena: 0.324659 },
+    });
+    expect(r["Filler 1"].piedra).toBeCloseTo(69.6936, 9);
+    expect(r["Filler 1"].binder).toBeCloseTo(7.5282, 9);
+    expect(r["Filler 1"].arena).toBeCloseTo(22.7781, 9);
+    expect(r["Filler 2"].piedra).toBeCloseTo(59.58, 9);
+    expect(r["Filler 2"].binder).toBeCloseTo(7.9541, 9);
+    expect(r["Filler 2"].arena).toBeCloseTo(32.4659, 9);
+  });
+
+  it("devuelve los dos molinos y no pierde ninguno", () => {
+    const r = enPorcentaje({
+      "Filler 1": { piedra: 0.1, binder: 0.2, arena: 0.7 },
+      "Filler 2": { piedra: 0.3, binder: 0.4, arena: 0.3 },
+    });
+    expect(Object.keys(r).sort()).toEqual(["Filler 1", "Filler 2"]);
   });
 });
 
