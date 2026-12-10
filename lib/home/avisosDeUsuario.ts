@@ -121,7 +121,7 @@ async function avisosDeLosModulos(
     facturacionSinVincular, calidadEnvasesSinPlanilla, calidadCarbonillaBandeja,
     trituracionSinPlanilla,
     tallerVialSinEquipo, tallerVialSinService, syhVencidas, syhSinCompletar, syhFotosSinRespaldar, filasRitmo,
-    agendaDivergencias, salud, mensajesMencionesSinLeer,
+    agendaDivergencias, salud, mensajesMencionesSinLeer, casillasSinBuzon,
   ] = await Promise.all([
     tiene("rrhh") ? sinClasificarDelUltimoDiaHabil(supabase, hoy) : Promise.resolve(0),
     contarSiTiene("mantenimiento", () => head("ordenes_trabajo")
@@ -210,6 +210,22 @@ async function avisosDeLosModulos(
     // los permisos de la persona nombrada y con la sesión `usuarios` sólo deja
     // leer la fila propia. Ver `mensajesMencionesSinLeer` en `avisos.ts`.
     opciones.usuarioId ? contarMencionesSinLeer(createAdminClient(), opciones.usuarioId) : Promise.resolve(0),
+    // Tampoco por módulo: el padrón de usuarios no es uno. Va detrás de
+    // `saludDelSistema` porque es un hecho de `admin_sistema`, como la salud,
+    // y la policy de la tabla es `es_admin()`.
+    //
+    // **Tolera que la tabla no exista** —la migración `20261204090526` la corre
+    // una persona— igual que `mantenimiento_divergencias`: PostgREST devuelve
+    // el error en el resultado en vez de tirar, así que `count` llega en null y
+    // esto da 0. En esa ventana el aviso calla y lo que grita es el recurso
+    // `agenda/revision-de-casillas`, que es de la misma audiencia; dejarlo
+    // reventar se llevaría la campana entera de los catorce.
+    opciones.saludDelSistema
+      ? supabase
+          .from("agenda_casillas_sin_buzon")
+          .select("usuario_id", { count: "exact", head: true })
+          .then(({ count }) => count ?? 0)
+      : Promise.resolve(0),
   ]);
 
   const conteos: Partial<ConteosParaAvisos> = {
@@ -221,6 +237,7 @@ async function avisosDeLosModulos(
     tallerVialSinEquipo, tallerVialSinService, syhVencidas, syhSinCompletar, syhFotosSinRespaldar,
     agendaDivergencias,
     mensajesMencionesSinLeer,
+    casillasSinBuzon,
   };
 
   // La salud va al final: es de `admin_sistema` y no desplaza en la campana a
@@ -345,7 +362,7 @@ export interface QuePuedeAtender {
 }
 
 /** Los avisos que piden algo que no todos pueden hacer, y qué lo habilita. */
-const DE_UNA_LISTA: Record<string, keyof QuePuedeAtender> = {
+export const DE_UNA_LISTA: Record<string, keyof QuePuedeAtender> = {
   "compras-por-aprobar": "apruebaCompras",
   "compras-consultas-repuestos": "contestaConsultas",
   "syh-vencidas": "evaluaSyh",
@@ -364,6 +381,14 @@ const DE_UNA_LISTA: Record<string, keyof QuePuedeAtender> = {
    * recibiéndolo; lo que se saca es a los demás.
    */
   "syh-fotos-sin-respaldar": "administraElSistema",
+  /*
+   * El mismo argumento, y por eso esta entrada **es** lo que justifica su
+   * `modulo: null`: una casilla que no es buzón del Workspace se arregla
+   * desactivando al usuario y volviéndolo a crear con el email bueno, y eso
+   * lo hace `admin_sistema` en `/administracion/usuarios`. A los otros trece
+   * les llegaría un push sobre algo que no pueden tocar.
+   */
+  "agenda-casillas-sin-buzon": "administraElSistema",
   // `agenda-divergencias` **no está acá**: es de cada uno y ya llega sólo a
   // quien le toca, por su propio conteo.
 };

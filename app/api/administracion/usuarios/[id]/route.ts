@@ -3,6 +3,11 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { es_admin_check } from "@/lib/core/route-utils";
 import { cuerpoJson } from "@/lib/core/cuerpo";
+import {
+  comprobarElBuzon,
+  elCartelDeLaCasillaQueNoExiste,
+  AVISO_SIN_COMPROBAR,
+} from "@/lib/core/buzonDelWorkspace";
 
 export async function PUT(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -29,13 +34,41 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
     data.puede_usar_asistente = Boolean(body.puede_usar_asistente);
   }
 
+  /*
+   * LA TERCERA PUERTA, Y LA QUE MÁS FÁCIL SE OLVIDA.
+   *
+   * Lo que dispara la comprobación es **el estado resultante** —que el
+   * usuario quede activo cuando no lo estaba— y **no** la presencia de
+   * `email` en el cuerpo, que acá nunca viene: el email no se edita, ya
+   * estaba en la fila. Una validación colgada del request no vería nada, y
+   * eso no da error ni se nota. Lo fija `lib/core/altaDeUsuario.test.ts`.
+   *
+   * Desactivar no pregunta nada: es el camino de ARREGLO, y pedirle permiso
+   * a Google para apagar la casilla que Google no reconoce sería negarse a
+   * resolver el problema.
+   */
+  let aviso: string | null = null;
+  if (data.activo === true) {
+    const { data: antes } = await admin.from("usuarios").select("email, activo").eq("id", id).maybeSingle();
+    if (antes && antes.activo !== true) {
+      const buzon = await comprobarElBuzon(String(antes.email ?? ""));
+      if (buzon === "no-existe") {
+        return NextResponse.json(
+          { error: elCartelDeLaCasillaQueNoExiste(String(antes.email ?? "")) },
+          { status: 400 }
+        );
+      }
+      if (buzon === "no-se-pudo-comprobar") aviso = AVISO_SIN_COMPROBAR;
+    }
+  }
+
   if (Object.keys(data).length > 0) {
     const { error } = await admin.from("usuarios").update(data).eq("id", id);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
   const { data: usuario } = await admin.from("usuarios").select("id, email, nombre, apellido, rol, activo, puede_usar_asistente").eq("id", id).single();
-  return NextResponse.json(usuario);
+  return NextResponse.json(aviso ? { ...usuario, aviso } : usuario);
 }
 
 // Tablas (y columna) donde una persona dejó rastro: bloquean el borrado si
