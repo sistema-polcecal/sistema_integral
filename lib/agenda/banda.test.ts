@@ -19,6 +19,7 @@ function evento(id: string, resto: Partial<EventoVista> = {}): EventoVista {
     aviso: null,
     otId: null,
     turno: null,
+    repiteHasta: null,
     invitados: [],
     ...resto,
   };

@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypt
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { abrirCanal, cerrarCanal, leerEvento } from "@/lib/core/calendar";
 import { traerTodo } from "@/lib/core/paginado";
+import { hoyEnArgentina } from "@/lib/core/fechas";
 import { queDivergio, type Divergencia } from "./divergencia";
 import { parDivergencia } from "./escribirEnGoogle";
 
@@ -458,7 +459,8 @@ export function fraseDePendienteDivergido(
  *
  * **`revisadas` es un escalón más arriba: los eventos que efectivamente se
  * compararon contra Google.** Si el `select` de `revisarLaCasilla` no devolviera
- * filas (el `.gte("fin", …)` sobre un `timestamptz`, los filtros de null), no
+ * filas (el `or` de «fin futuro o `repite_hasta` de hoy en adelante», que compara
+ * un `timestamptz` de un lado y una fecha del otro; los filtros de null), no
  * habría nada que detectar, `detectadas` sería 0, el resumen daría `null` y el
  * barrido se vería **idéntico a un día sano**. «14 casillas, 0 eventos mirados»
  * en cambio salta a la vista. Un 0 es legítimo mientras no haya eventos futuros
@@ -555,8 +557,9 @@ export function veredictoDeCeroEventos(
     roto: true,
     texto:
       `${casillas} casillas, 0 eventos mirados, pero hay ${candidatas} eventos futuros escritos en Google que ` +
-      `cumplen el criterio: el select de revisarLaCasilla no los está encontrando (mirar el filtro de fin sobre ` +
-      `timestamptz y los de null). Hasta que se arregle ninguna divergencia se detecta`,
+      `cumplen el criterio: el select de revisarLaCasilla no los está encontrando (mirar el or de «fin futuro ` +
+      `o repite_hasta de hoy en adelante» —una compara un instante y la otra una fecha— y los filtros de null). ` +
+      `Hasta que se arregle ninguna divergencia se detecta`,
   };
 }
 
@@ -575,11 +578,11 @@ async function contarEventosPorRevisar(
   try {
     const filas = await traerTodo<{
       casilla: string; google_event_id: string | null; inicio_escrito: string | null;
-      divergencia: string | null; fin: string;
+      divergencia: string | null; fin: string; repite_hasta: string | null;
     }>((desde, hasta) =>
       supabase
         .from("agenda_eventos")
-        .select("casilla, google_event_id, inicio_escrito, divergencia, fin")
+        .select("casilla, google_event_id, inicio_escrito, divergencia, fin, repite_hasta")
         .order("id")
         .range(desde, hasta)
     );
@@ -590,7 +593,9 @@ async function contarEventosPorRevisar(
         Boolean(f.google_event_id) &&
         Boolean(f.inicio_escrito) &&
         !f.divergencia &&
-        new Date(f.fin).getTime() >= ahora.getTime()
+        // Mismo criterio que el `or` de `revisarLaCasilla`.
+        (new Date(f.fin).getTime() >= ahora.getTime() ||
+          (f.repite_hasta !== null && f.repite_hasta >= hoyEnArgentina(ahora)))
     ).length;
   } catch {
     return null;
@@ -693,7 +698,11 @@ export async function revisarLaCasilla(
       .not("google_event_id", "is", null)
       .not("inicio_escrito", "is", null)
       .is("divergencia", null)
-      .gte("fin", ahora.toISOString())
+      // **El `fin` de la fila es el del primer día**: un evento repetido vive en la
+      // RRULE y su última aparición es `repite_hasta`. Sin la segunda rama dejaba
+      // de vigilarse al día siguiente mientras seguía vivo en cinco calendarios.
+      // Una fecha contra un día (el de Argentina), nunca contra un instante.
+      .or(`fin.gte.${ahora.toISOString()},repite_hasta.gte.${hoyEnArgentina(ahora)}`)
       .order("id")
       .range(desde, hasta)
       .returns<FilaARevisar[]>()

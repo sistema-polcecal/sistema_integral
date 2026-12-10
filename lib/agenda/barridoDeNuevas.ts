@@ -98,6 +98,8 @@ export interface OrdenLeida {
   created_by: string | null;
   fecha_ejecucion: string | null;
   fecha_ejecucion_pendiente: string | null;
+  /** Fin de la ventana: lo necesita la corrida en seco para predecir la hora de una OT que dura varios días. */
+  fecha_fin?: string | null;
   fecha_cierre: string | null;
   estado: string | null;
   especialidad: string | null;
@@ -163,7 +165,7 @@ export async function ordenesQueFaltan(
         .from("ordenes_trabajo")
         // La cadena va literal y en una sola pieza: partida con `+` pierde la
         // inferencia de tipos de Supabase.
-        .select("id, ot_number, created_by, fecha_ejecucion, fecha_ejecucion_pendiente, fecha_cierre, estado, especialidad")
+        .select("id, ot_number, created_by, fecha_ejecucion, fecha_ejecucion_pendiente, fecha_fin, fecha_cierre, estado, especialidad")
         .gte(columna, hoy)
         .is("fecha_cierre", null)
         .order("id")

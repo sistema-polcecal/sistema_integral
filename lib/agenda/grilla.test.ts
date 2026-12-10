@@ -18,6 +18,7 @@ const ev = (id: string, inicio: string, fin: string): EventoVista => ({
   aviso: null,
   otId: null,
   turno: null,
+  repiteHasta: null,
   invitados: [],
 });
 
@@ -29,6 +30,7 @@ const pedazo = (id: string, dia: string, desdeMin: number, hastaMin: number): Pe
   hastaMin,
   vieneDeAntes: false,
   sigueDespues: false,
+  repeticion: null,
 });
 
 const h = (hora: number, min = 0) => hora * 60 + min;
@@ -155,6 +157,68 @@ describe("partirPorDia", () => {
     const p = partirPorDia([ev("a", "2026-11-04T23:00:00-03:00", "2026-11-05T00:05:00-03:00")], ["2026-11-05"]);
     expect(p).toHaveLength(1);
     expect(p[0]).toMatchObject({ desdeMin: 0, hastaMin: MINUTOS_MINIMOS, vieneDeAntes: true });
+  });
+});
+
+describe("partirPorDia con un evento que se repite", () => {
+  const repetido = (inicio: string, fin: string, repiteHasta: string | null): EventoVista => ({
+    ...ev("r", inicio, fin),
+    repiteHasta,
+  });
+  const DIAS = ["2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05"];
+  const ES = () => repetido("2026-12-02T12:00:00-03:00", "2026-12-02T13:30:00-03:00", "2026-12-05");
+
+  it("un evento de cuatro apariciones da cuatro pedazos enteros", () => {
+    const p = partirPorDia([ES()], DIAS);
+    expect(p).toHaveLength(4);
+    expect(p.every((x) => x.desdeMin === 720 && x.hastaMin === 810)).toBe(true);
+    // Un pedazo entero por día no es el partido por medianoche: no hay continuación.
+    expect(p.every((x) => !x.vieneDeAntes && !x.sigueDespues)).toBe(true);
+  });
+
+  it("cada pedazo sabe cuál de los N es", () => {
+    expect(partirPorDia([ES()], DIAS)[2].repeticion).toEqual({ numero: 3, de: 4 });
+  });
+
+  it("no dibuja el domingo", () => {
+    const p = partirPorDia(
+      [repetido("2026-12-04T08:00:00-03:00", "2026-12-04T09:00:00-03:00", "2026-12-08")],
+      ["2026-12-04", "2026-12-05", "2026-12-06", "2026-12-07", "2026-12-08"]
+    );
+    expect(p.map((x) => x.dia)).toEqual(["2026-12-04", "2026-12-05", "2026-12-07", "2026-12-08"]);
+    expect(p[3].repeticion).toEqual({ numero: 4, de: 4 });
+  });
+
+  it("un evento sin repiteHasta se parte como siempre", () => {
+    const p = partirPorDia([ev("a", "2026-12-02T08:00:00-03:00", "2026-12-02T09:00:00-03:00")], DIAS);
+    expect(p).toHaveLength(1);
+    expect(p[0].repeticion).toBeNull();
+  });
+
+  // Review Focus 3.
+  it("un repiteHasta anterior al día del evento da un solo pedazo", () => {
+    const p = partirPorDia([repetido("2026-12-02T12:00:00-03:00", "2026-12-02T13:30:00-03:00", "2026-12-01")], DIAS);
+    expect(p).toHaveLength(1);
+    expect(p[0].dia).toBe("2026-12-02");
+    expect(p[0].repeticion).toBeNull();
+  });
+
+  // Hoy es inalcanzable (la OT dura 90 min sobre un tope de 20:00); fija el
+  // recorte como lo buscado para que subir la duración o el tope salte acá.
+  it("un evento repetido que cruza la medianoche se recorta a las 24:00 en cada aparición", () => {
+    const p = partirPorDia(
+      [repetido("2026-12-02T23:00:00-03:00", "2026-12-03T01:00:00-03:00", "2026-12-05")],
+      DIAS
+    );
+    expect(p).toHaveLength(4);
+    expect(p.every((x) => x.desdeMin === 1380 && x.hastaMin === 1440)).toBe(true);
+    expect(p.every((x) => !x.vieneDeAntes && !x.sigueDespues)).toBe(true);
+  });
+
+  it("pedir sólo un día de la repetición lo dibuja entero y dice cuál es", () => {
+    const p = partirPorDia([ES()], ["2026-12-04"]);
+    expect(p).toHaveLength(1);
+    expect(p[0]).toMatchObject({ desdeMin: 720, hastaMin: 810, repeticion: { numero: 3, de: 4 } });
   });
 });
 

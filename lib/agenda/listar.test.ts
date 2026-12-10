@@ -57,6 +57,17 @@ describe("traerEventos", () => {
     expect(espia.or).toContain("google_pendiente.not.is.null");
   });
 
+  // `fin` es el del primer día y la repetición vive en la RRULE, así que la condición
+  // tiene que nombrar `repite_hasta`. Como `desde` es medianoche UTC, su día en
+  // Argentina es el **anterior**: el corte queda un día de más y nunca uno de menos.
+  // Afirmar el literal es lo que impide que alguien lo vuelva a «hoy» o lo angoste.
+  it("la condición nombra repite_hasta con el día de la ventana, no un instante", async () => {
+    const { cliente, espia } = clienteEspia();
+    await traerEventos(cliente, { historial: false, desde: "2026-12-04T00:00:00.000Z", directorio: new Map() });
+    expect(espia.or).toContain("fin.gte.2026-12-04T00:00:00.000Z");
+    expect(espia.or).toContain("repite_hasta.gte.2026-12-03,");
+  });
+
   it("con historial no filtra nada", async () => {
     const { cliente, espia } = clienteEspia();
     await traerEventos(cliente, {
