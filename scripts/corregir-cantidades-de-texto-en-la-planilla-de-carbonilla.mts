@@ -29,6 +29,21 @@ import {
 } from "../lib/despacho/recepcion";
 
 const APLICAR = process.argv.includes("--aplicar");
+/**
+ * Pisar también las celdas que **son** número pero no coinciden con el neto.
+ *
+ * Va aparte de `--aplicar` a propósito: lo otro es un cambio de tipo que no
+ * toca el valor, y esto cambia lo que dice la planilla. Una diferencia así
+ * puede ser un error de tipeo o puede ser que la balanza esté mal cargada, y
+ * la segunda no se arregla pisando la celda. Quien lo use tiene que haber
+ * mirado la línea del informe —que trae el bruto, la tara y la orden— y haber
+ * decidido que el neto es el bueno.
+ *
+ * El 15/12/2026 se usó una vez: la fila 715 tenía 18.24 contra un neto de
+ * 18.42 (36.800 − 18.380 kg), una transposición de alguien que estaba
+ * pasando esas celdas a número a mano.
+ */
+const TAMBIEN_VALORES = process.argv.includes("--tambien-valores");
 const PLANILLA = process.env.GOOGLE_SHEETS_CARBONILLA_ID!;
 /** La columna `C`, `Cantidad`. 0 = A. */
 const COLUMNA_CANTIDAD = 2;
@@ -100,6 +115,24 @@ async function main() {
     if (!ev) continue;
     if ("numberValue" in ev) {
       yaNumero++;
+      /*
+       * Ser número no alcanza: también tiene que ser EL número. Una celda que
+       * alguien corrigió a mano puede haber quedado bien de tipo y mal de
+       * valor, y eso en una planilla que se suma no se nota nunca. Se informa
+       * y no se toca: una diferencia acá no es un problema de formato.
+       */
+      const esta = Number(ev.numberValue);
+      const neto = netoDeLaRecepcion(r).toneladas;
+      if (neto !== null && Math.abs(esta - cantidadComoSeEscribe(neto)) > 0.011) {
+        discrepan.push(
+          `fila ${fila}: la celda tiene ${esta} y el neto de la recepción es ` +
+            `${cantidadComoSeEscribe(neto)} — es número pero no coincide ` +
+            `(bruto ${r.peso_bruto_kg} kg − tara ${r.peso_tara_kg} kg, orden ${r.odoo_purchase_name ?? "—"})`
+        );
+        if (TAMBIEN_VALORES) {
+          aCorregir.push({ fila, dice: String(esta), valor: cantidadComoSeEscribe(neto) });
+        }
+      }
       continue;
     }
     if (!("stringValue" in ev)) continue;
