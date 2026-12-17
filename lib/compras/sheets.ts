@@ -34,6 +34,11 @@ import { hayCredencialesOdoo } from "@/lib/odoo/client";
 import { empujarOrdenesDeRequerimiento } from "@/lib/odoo/pushOrden";
 import { fusionarConLoQueYaHabia } from "@/lib/compras/fusionDeLaPlanilla";
 import { rellenoDeLoEditado, type ParcheDeRelleno } from "@/lib/compras/rellenoDeLoEditado";
+import { entraAComparativaSinLibro, enlazarSugerida } from "@/lib/compras/enlazarSugerida";
+import { leerIndiceDeComparativas } from "@/lib/compras/historiaDeComparativas";
+import {
+  cabenLasSugerencias, TOPE_DE_SUGERENCIAS_POR_CORRIDA,
+} from "@/lib/compras/sugerirComparativa";
 import { borrarLoQueLaPlanillaNoTrajo } from "@/lib/core/borradoDeEspejo";
 import { punterosARefrescar, type DondeEsta } from "@/lib/compras/punteroDeLaPlanilla";
 // Ciclo de imports a propósito: `formulario.ts` toma `empresaParaPlanilla` e
@@ -524,6 +529,15 @@ export interface ResultadoSyncCompleto extends ResultadoSync {
   /** Si no se pudieron leer los links, por qué. La importación siguió igual. */
   comparativas_error?: string;
   /**
+   * Cuántos libros eligió el sistema por parecido en esta corrida.
+   *
+   * Son suposiciones: aciertan cerca de 2 de cada 3, y hasta que alguien las
+   * confirme no pueden escribir en el libro de Google.
+   */
+  comparativas_sugeridas: number;
+  /** Si el freno cortó —o falló el índice—, por qué. No se enlazó ninguno. */
+  comparativas_sugeridas_freno?: string;
+  /**
    * Cuántos de los RI salteados cambiaron de lugar en la planilla.
    *
    * Va **aparte de `filas_omitidas`** y no sumado a `filas_actualizadas`: esas
@@ -797,6 +811,7 @@ export async function importarDesdeSheets(
       compra_asignada_a: string | null;
       solicitante_nombre: string | null;
       comparativa_drive_id: string | null;
+      comparativa_origen: string | null;
       prioridad: Prioridad | null;
       empresa_id: string | null;
       paga_ambas: boolean;
@@ -817,7 +832,7 @@ export async function importarDesdeSheets(
     }>((desde, hasta) =>
       admin
         .from("compras_requerimientos")
-        .select("nro_ri, editado_en_app, estado_aprobacion, estado_compra, compra_asignada_a, solicitante_nombre, comparativa_drive_id, prioridad, empresa_id, paga_ambas, origen, equipo_raw, equipo_id, ot_id, ot_repuesto_id, hoja_origen, sheets_fila, costo_iva, costo_envio, proveedor_id")
+        .select("nro_ri, editado_en_app, estado_aprobacion, estado_compra, compra_asignada_a, solicitante_nombre, comparativa_drive_id, comparativa_origen, prioridad, empresa_id, paga_ambas, origen, equipo_raw, equipo_id, ot_id, ot_repuesto_id, hoja_origen, sheets_fila, costo_iva, costo_envio, proveedor_id")
         .range(desde, hasta)
     );
     const estado = new Map(existentes.map((r) => [r.nro_ri, r.editado_en_app]));
@@ -846,6 +861,8 @@ export async function importarDesdeSheets(
      * de los punteros, unas líneas más abajo.
      */
     const aRellenar: { nro_ri: number; parche: ParcheDeRelleno }[] = [];
+    /** Los que esta corrida mete en comparativa y todavía no tienen libro. */
+    const entranAComparativa: { nro_ri: number; descripcion: string | null }[] = [];
     let omitidas = 0;
     let nuevas = 0;
 
@@ -952,6 +969,15 @@ export async function importarDesdeSheets(
         // el porqué de cada una viven en `fusionarConLoQueYaHabia`.
         ...fusion,
       });
+
+      // ¿Este pedido acaba de entrar a comparativa sin libro? Se anota con la
+      // descripción que va a quedar guardada, que es con la que se predice.
+      if (entraAComparativaSinLibro(yaHabia ?? null, fusion)) {
+        entranAComparativa.push({
+          nro_ri: registro.nro_ri,
+          descripcion: (d.descripcion as string | null) ?? null,
+        });
+      }
     }
 
     for (let i = 0; i < aEscribir.length; i += 500) {
@@ -960,6 +986,55 @@ export async function importarDesdeSheets(
         .from("compras_requerimientos")
         .upsert(lote, { onConflict: "nro_ri" });
       if (error) throw new Error(error.message);
+    }
+
+    // ── El libro de comparativa de los que acaban de entrar ──
+    //
+    // Es la puerta grande: medido sobre 4.644 filas de `compras_historial`,
+    // **el 71% de las entradas a comparativa pasan por acá** y no por la app.
+    // Un enganche que mirara sólo la app alcanzaría a 3 de cada 10 pedidos.
+    //
+    // Va DESPUÉS del upsert porque el libro se decide sobre lo que quedó
+    // guardado, y porque el índice tiene que incluir a los que esta misma
+    // corrida acaba de enlazar desde la celda.
+    //
+    // **El freno es lo que hace que esto se pueda dejar corriendo de
+    // madrugada.** Si una pasada fuera a enlazar más de la cuenta, no enlaza
+    // NINGUNO y lo dice: no los primeros 25, porque entonces cuáles entran
+    // dependería del orden de las filas. Y el cron no lo levanta nunca —no hay
+    // opción para hacerlo—, que es la misma regla del borrado de espejo: el
+    // 13/10/2026 una planilla recalculando devolvió 2 filas de 623, y acá el
+    // equivalente sería convertir una pegada en doscientas suposiciones.
+    let sugeridas = 0;
+    let frenoDeSugerencias: string | null = null;
+    if (entranAComparativa.length > 0) {
+      if (!cabenLasSugerencias(entranAComparativa.length)) {
+        frenoDeSugerencias =
+          `${entranAComparativa.length} pedidos entraron a comparativa de una vez, ` +
+          `más de los ${TOPE_DE_SUGERENCIAS_POR_CORRIDA} que esta corrida puede enlazar sola. ` +
+          `No se enlazó ninguno: hay que elegirles la planilla a mano o revisar la planilla de origen.`;
+      } else {
+        try {
+          const indice = await leerIndiceDeComparativas(admin);
+          const { data: ids } = await admin
+            .from("compras_requerimientos")
+            .select("id, nro_ri")
+            .in("nro_ri", entranAComparativa.map((p) => p.nro_ri));
+
+          const porNro = new Map((ids ?? []).map((r) => [r.nro_ri as number, r.id as string]));
+          for (const pedido of entranAComparativa) {
+            const id = porNro.get(pedido.nro_ri);
+            if (!id) continue;
+            if (await enlazarSugerida(admin, { id, descripcion: pedido.descripcion }, indice)) {
+              sugeridas++;
+            }
+          }
+        } catch (e) {
+          frenoDeSugerencias =
+            "No se pudieron elegir las planillas de comparativa: " +
+            (e instanceof Error ? e.message : String(e));
+        }
+      }
     }
 
     // ── Las órdenes de compra de los que pasaron a PEDIDO ──
@@ -1173,6 +1248,10 @@ export async function importarDesdeSheets(
       comparativas: aEscribir.filter((f) => f.comparativa_drive_id).length,
       comparativas_sin_planilla: sinPlanilla.length,
       ...(errorDeLinks ? { comparativas_error: errorDeLinks } : {}),
+      // Cuántos libros eligió el sistema por parecido en esta corrida. Son
+      // suposiciones: hasta que alguien las confirme no escriben en Google.
+      comparativas_sugeridas: sugeridas,
+      ...(frenoDeSugerencias ? { comparativas_sugeridas_freno: frenoDeSugerencias } : {}),
       punteros_actualizados: punterosMovidos,
       huecos_rellenados: huecosRellenados,
       ...(errorDeRelleno ? { huecos_error: errorDeRelleno } : {}),

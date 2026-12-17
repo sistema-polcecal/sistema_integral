@@ -61,6 +61,8 @@ export interface LoQueYaHabia {
   solicitante_nombre: string | null;
   compra_asignada_a: string | null;
   comparativa_drive_id: string | null;
+  /** Quién puso ese enlace: `planilla`, `persona` o `sugerida`. */
+  comparativa_origen: string | null;
   empresa_id: string | null;
   paga_ambas: boolean;
   origen: string;
@@ -109,6 +111,18 @@ export function fusionarConLoQueYaHabia(
     // viaja en este upsert a propósito —se exporta a la celda de la planilla—,
     // así que ésa no se toca.
     comparativa_drive_id: dePlanilla.comparativa_drive_id ?? previo?.comparativa_drive_id ?? null,
+    // **El origen sigue siempre al `drive_id`.** Si la celda trae un link, ese
+    // enlace lo puso la planilla, aunque antes hubiera una suposición: una
+    // afirmación humana le gana a una conjetura.
+    //
+    // Que lo siga no es cosmético. Si no lo hiciera, un enlace que acaba de
+    // poner la celda se quedaría marcado `sugerida`, y eso rompe tres cosas a
+    // la vez: la ficha diría que lo eligió el sistema, las cuatro rutas que
+    // escriben en el libro de Google se negarían a hacerlo sin motivo, y ese
+    // par descripción→libro quedaría fuera del aprendizaje para siempre.
+    comparativa_origen: dePlanilla.comparativa_drive_id
+      ? "planilla"
+      : previo?.comparativa_origen ?? null,
     // Los dos salen de la misma celda, así que se deciden juntos: o manda la
     // planilla o manda lo que había.
     empresa_id: dePlanilla.paga ? dePlanilla.paga.empresa_id : (previo?.empresa_id ?? null),
