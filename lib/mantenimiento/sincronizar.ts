@@ -35,7 +35,9 @@ import { leerValores, leerFormulas, listarPestanas, escribirCeldas, leerFormulas
 } from "@/lib/core/sheets";
 import { linkDeCelda } from "@/lib/core/links";
 import { cargarEnlaces, resolver, proveedorDe } from "@/lib/mantenimiento/enlaces";
-import { filaDeAviso } from "@/lib/mantenimiento/avisos";
+import {
+  filaDeAviso, porQueNoEsLaPlanillaQueEsperamos, filaConErrorEnLaFechaDelProblema,
+} from "@/lib/mantenimiento/avisos";
 import { resolverElArea, repartirPorArea } from "@/lib/mantenimiento/areaDelAviso";
 import { resolverLosEnlacesDeAvisos } from "@/lib/mantenimiento/resolverElEnlace";
 import {
@@ -353,6 +355,30 @@ export async function sincronizarAvisos(opciones: OpcionesDeCorrida = {}): Promi
 
   if (filas.length < 2) return logra({ leidas: 0, guardados: 0, sin_equipo: 0 });
 
+  // Esta pestaña se lee por posición, no por nombre de encabezado. Si un
+  // encabezado no es el esperado, lo más probable es que alguien corrió las
+  // columnas, y entonces FECHA, DESCRIPCIÓN y OT ASIGNADA también se están
+  // leyendo de donde no son. Como el `upsert` escribe el objeto entero y acá
+  // manda la planilla, seguir es el único camino que detecta el problema y aun
+  // así lo deja hacer daño: se frena y no se importa nada.
+  const noEsLaPlanilla = porQueNoEsLaPlanillaQueEsperamos(filas[0]);
+  if (noEsLaPlanilla) {
+    await registrarSincronizacion({
+      modulo: "mantenimiento", recurso: "avisos", ok: false, error: noEsLaPlanilla,
+    });
+    return falla(502, noEsLaPlanilla);
+  }
+
+  // `texto()` convierte `#REF!` en null sin ruido, así que un `IMPORTRANGE`
+  // caído pondría `fecha_del_problema` en null en todos los avisos y nada lo
+  // distinguiría de «todavía nadie la cargó». El chequeo de encabezados no lo ve:
+  // M1 es un literal que sigue intacto mientras M3 se rompe. Como el lote lleva
+  // las mismas claves para todas las filas, es la corrida entera o ninguna: el
+  // campo se saca de todos los registros (no se pisa lo guardado) y la corrida
+  // se anota, sin frenarla, porque el resto de los datos está bien.
+  const filaConErrorEnM = filaConErrorEnLaFechaDelProblema(filas);
+  const sinLaFechaDelProblema = filaConErrorEnM !== null;
+
   const enlaces = await cargarEnlaces(admin);
   // Uno solo para toda la corrida: es el sello que después distingue lo que la
   // planilla trajo de lo que sobra. Con un `toISOString()` por fila, cada una
@@ -380,7 +406,9 @@ export async function sincronizarAvisos(opciones: OpcionesDeCorrida = {}): Promi
     const { equipment_id, sector_id } = resolver(enlaces, aviso);
     if (!equipment_id) sinEquipo += 1;
 
-    registros.push({ ...aviso, equipment_id, sector_id, synced_at: cuando });
+    const registro: Datos = { ...aviso, equipment_id, sector_id, synced_at: cuando };
+    if (sinLaFechaDelProblema) delete registro.fecha_del_problema;
+    registros.push(registro);
   }
 
   let guardados = 0;
@@ -451,6 +479,9 @@ export async function sincronizarAvisos(opciones: OpcionesDeCorrida = {}): Promi
   const loQueSalioMal = [
     "error" in areas ? `no se pudieron leer las áreas: ${areas.error}` : "",
     enlace.frenado ?? "",
+    sinLaFechaDelProblema
+      ? `la columna FECHA DEL PROBLEMA tiene un error de fórmula en la fila ${filaConErrorEnM}, así que no se tocó ese campo en ningún aviso`
+      : "",
   ].filter((m) => m !== "").join("; y ");
 
   await registrarSincronizacion(
