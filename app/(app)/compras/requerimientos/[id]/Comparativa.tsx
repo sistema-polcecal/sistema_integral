@@ -55,6 +55,7 @@ export default function Comparativa({
   const [eligiendo, setEligiendo] = useState<string | null>(null);
   const [trayendo, setTrayendo] = useState(false);
   const [subiendo, setSubiendo] = useState(false);
+  const [confirmando, setConfirmando] = useState(false);
   /** El presupuesto que se está corrigiendo, si hay alguno. */
   const [corrigiendo, setCorrigiendo] = useState<Cotizacion | null>(null);
 
@@ -110,6 +111,22 @@ export default function Comparativa({
    * la respuesta.
    */
   const puedeCargar = puedeEditar && !congelada && r.estado_aprobacion === "APROBADA";
+
+  /** El libro lo eligió el sistema por parecido y nadie lo miró todavía. */
+  const esSugerida = r.comparativa_origen === "sugerida";
+
+  /**
+   * Cómo nombrar la planilla cuando no se sabe cómo se llama.
+   *
+   * `comparativa_nombre` sale de adentro del archivo, así que está en null
+   * mientras nadie lo haya abierto — y eso pasa con las dos vías que enlazan
+   * sin abrir: la celda de la planilla y la sugerencia del sistema. Decir «la
+   * que enlaza la planilla» en el segundo caso sería mentir sobre el origen,
+   * que es justo lo que no puede pasar.
+   */
+  const nombreDeRespaldo = esSugerida
+    ? "la que eligió el sistema"
+    : "la que enlaza la planilla";
 
   /*
    * Los presupuestos que se cargaron acá y nunca llegaron a la planilla.
@@ -188,6 +205,28 @@ export default function Comparativa({
     refrescar([partes.join(" · "), ...(body.avisos ?? [])].join(" · "));
   }
 
+  /**
+   * «Sí, ésta es la planilla».
+   *
+   * Destraba las cuatro escrituras al libro y, de paso, mete este pedido en lo
+   * que el sistema aprende: una suposición entra a la historia recién cuando
+   * alguien la avala.
+   */
+  async function confirmarPlanilla() {
+    setConfirmando(true);
+    setError("");
+    const res = await fetch(`/api/compras/requerimientos/${r.id}/comparativa/confirmar`, {
+      method: "POST",
+    });
+    const body = await res.json().catch(() => ({}));
+    setConfirmando(false);
+    if (!res.ok) {
+      setError(body.error ?? "No se pudo confirmar la planilla.");
+      return;
+    }
+    refrescar("Planilla confirmada. Ya se puede escribir en ella.");
+  }
+
   async function elegir(cotizacion: Cotizacion) {
     setEligiendo(cotizacion.id);
     setError("");
@@ -237,11 +276,56 @@ export default function Comparativa({
                   rel="noreferrer"
                   className="underline"
                 >
-                  {r.comparativa_nombre ?? "la que enlaza la planilla"}
+                  {r.comparativa_nombre ?? nombreDeRespaldo}
                 </a>
               ) : (
                 r.comparativa_nombre
               )}
+            </p>
+          )}
+
+          {/* Un enlace que eligió el sistema tiene que decirlo.
+            *
+            * Acierta cerca de 2 de cada 3, y ese error sólo es tolerable si
+            * quien mira sabe que hay algo que revisar: un enlace que parece
+            * una decisión humana y no lo es, no lo revisa nadie. Hasta que se
+            * confirme, las cuatro rutas que escriben en el libro se niegan —y
+            * ese rechazo trae a la persona justo acá—. */}
+          {esSugerida && puedeCargar && (
+            <div className="mt-2 rounded-lg border border-amber-300 bg-amber-50 p-3">
+              <p className="text-sm text-slate-700">
+                Esta planilla <strong>la eligió el sistema</strong> por parecido con
+                pedidos anteriores, así que puede no ser la correcta. Hasta que la
+                confirmes no se puede escribir en ella.
+              </p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button
+                  onClick={confirmarPlanilla}
+                  disabled={confirmando}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  {confirmando ? "Confirmando…" : "Es ésta"}
+                </button>
+                <button
+                  onClick={() => setSelector(true)}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  No, es otra
+                </button>
+              </div>
+              <p className="mt-2 text-xs text-slate-600">
+                Si la cambiás, el sistema aprende: el próximo pedido parecido va a
+                ir a la que elijas.
+              </p>
+            </div>
+          )}
+
+          {/* Que no haya ninguna no es lo mismo que que el sistema no haya
+            * corrido, y callarse las vuelve indistinguibles. */}
+          {!r.comparativa_drive_id && r.estado_compra === "EN_COMPARATIVA" && puedeCargar && (
+            <p className="mt-1 text-sm text-slate-500">
+              No se encontró ninguna comparativa parecida a este pedido: hay que
+              elegirla a mano.
             </p>
           )}
         </div>
