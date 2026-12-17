@@ -693,6 +693,42 @@ Qué ofrecería la pantalla para cada producto se ve sin abrirla con
 declarado, los juegos que de verdad midió cuando son más de uno, y qué suma la
 casilla.
 
+## La tabla de todas las determinaciones (17/12/2026)
+
+`/calidad/ensayos/indicadores` tenía el resumen por producto con humedad, peso
+volumétrico y cal útil, y **la granulometría —que es la mitad del trabajo del
+laboratorio— no aparecía en ningún promedio**. De los 93 pares (producto,
+determinación) con algún dato, 76 son de granulometría.
+
+Ahora hay un renglón por determinación medida, con `n`, promedio, desvío
+estándar, mínimo, máximo, el límite y cuántas veces se fue de él.
+
+**«Fuera de límite» y «sin límite» son respuestas distintas y la tabla las
+separa.** De esos 93 pares, **8 tienen un límite cargado**. Por eso en todo el
+archivo hay un solo desvío —el acumulado #200 de la Cal del 09/12/2026— y leerlo
+como «el proceso está bajo control» sería exactamente al revés: el 91 % de lo
+que se mide no se compara contra nada. Una columna que dijera `0` en los 85
+renglones sin límite **afirmaría que estuvieron adentro**, así que ahí va un
+guión gris y el encabezado dice cuántos de cuántos tienen límite.
+
+**El desvío estándar es lo que contesta «¿esto viene parejo?»**, que con un solo
+evento fuera de límite en todo el archivo es la única señal que la tabla puede
+dar hoy. Y da señal: el acumulado `#50` de Despacho a Kartonsec tiene un desvío
+del 97 % de su promedio y el `#6` de Arena Lourdes del 83 %, contra el 29 % de
+la humedad de Filler 1. Es **muestral (n−1)** y es `null` —un guión, no un
+cero— con menos de dos valores: un cero diría que todas las muestras dieron lo
+mismo, y con una sola no se sabe nada de la dispersión.
+
+**Y el promedio se puede partir por materia prima**, que es lo que el campo del
+17/12 vino a habilitar. Medido sobre el acumulado #200 de las 40 muestras de
+Filler 1, los tres grupos marcados dan 29,55 · 28,08 · 33,20 contra 24,45 de las
+31 sin marcar, y **el desvío de los marcados es la mitad** (2,10 y 3,16 contra
+6,04): parte de la dispersión del producto entero era la diferencia entre
+materiales, no la variación del proceso. Con cuatro muestras por grupo eso es
+una señal y no una conclusión, por eso el `n` va pegado al número. **«Sin
+especificar» es un grupo más y va último**: son 31 de las 40, o sea la mayoría,
+y esconderlo dejaría creer que nueve muestras son todo lo que hay.
+
 ## La lista de productos no es el catálogo del núcleo
 
 `productos` tiene las cosas físicas que se despachan. Acá *Filler 1* y *Filler 2*
@@ -764,6 +800,7 @@ retomarlo.
 | Las tres cuentas de una línea | `lib/calidad/ensayos/determinaciones.ts` |
 | Retenidos y acumulados | `lib/calidad/ensayos/granulometria.ts` |
 | La curva de una muestra, con los tamices apagados | `lib/calidad/ensayos/curva.ts` |
+| Todas las determinaciones de un producto | `lib/calidad/ensayos/fichaDeDeterminaciones.ts` — `fichaDelProducto` y `porMateriaPrima` |
 | Las filas del Excel de la curva | `lib/calidad/ensayos/hojaDeLaCurva.ts`, y la ruta `app/api/calidad/ensayos/curva/export/route.ts` |
 | Qué muestras quedan al aplicar el selector | `lib/calidad/ensayos/eleccionDeMuestras.ts` — `laEleccionQueQueda` |
 | Qué productos se pueden comparar entre sí | `lib/calidad/ensayos/juegoDeTamices.ts` — `losQueComparten` |
