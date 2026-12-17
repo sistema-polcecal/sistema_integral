@@ -14,7 +14,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { traerTodo } from "@/lib/core/paginado";
 import { letraDeColumna, indiceDeColumna } from "@/lib/core/columnaDeSheets";
-import { fechaDeTexto } from "@/lib/core/fechas";
+import { fechaDeTexto, hoyEnArgentina } from "@/lib/core/fechas";
 import { numeroArgentino } from "@/lib/core/numeroArgentino";
 import { indicePorClave } from "@/lib/core/proveedores";
 import { norm } from "@/lib/compras/texto";
@@ -24,6 +24,7 @@ import { linkDeCelda, planillasPorRi } from "@/lib/compras/vincular";
 import { esUnaDireccion, peticionDelLink } from "@/lib/compras/celdaDeComparativa";
 import { equiposPorRi, resolverElEquipo } from "@/lib/compras/equipoDelFormulario";
 import {
+  fechaDePedidoDeLaFila,
   lasQuePasaronAPedido,
   lasQueNacenEsperando,
   repartirLasOrdenes,
@@ -792,10 +793,14 @@ export async function importarDesdeSheets(
       // El puntero de posición, para no reescribirlo cuando no se movió.
       hoja_origen: string | null;
       sheets_fila: number | null;
+      fecha_pedido: string | null;
     }>((desde, hasta) =>
       admin
         .from("compras_requerimientos")
-        .select("nro_ri, editado_en_app, estado_aprobacion, estado_compra, compra_asignada_a, solicitante_nombre, comparativa_drive_id, prioridad, empresa_id, paga_ambas, origen, equipo_raw, equipo_id, ot_id, ot_repuesto_id, hoja_origen, sheets_fila")
+        // `fecha_pedido` viaja acá sólo para la guarda de `fechaDePedidoDeLaFila`:
+        // sin ella no se puede saber si este RI ya se había pedido antes, y la
+        // fecha de un pedido de septiembre se reescribiría con la de hoy.
+        .select("nro_ri, editado_en_app, estado_aprobacion, estado_compra, compra_asignada_a, solicitante_nombre, comparativa_drive_id, prioridad, empresa_id, paga_ambas, origen, equipo_raw, equipo_id, ot_id, ot_repuesto_id, hoja_origen, sheets_fila, fecha_pedido")
         .range(desde, hasta)
     );
     const estado = new Map(existentes.map((r) => [r.nro_ri, r.editado_en_app]));
@@ -865,6 +870,21 @@ export async function importarDesdeSheets(
         yaHabia
       );
 
+      /*
+       * La fecha de pedido, cuando esta corrida es la que lo pone en PEDIDO.
+       *
+       * Se calcula con el estado **fusionado** y no con el que dijo la celda:
+       * `fusionarConLoQueYaHabia` es quien decide qué estado queda guardado, y
+       * mirar la celda cruda escribiría la fecha de una transición que la
+       * fusión descartó.
+       */
+      const fechaDePedido = fechaDePedidoDeLaFila(
+        fusion.estado_compra,
+        yaHabia?.estado_compra,
+        yaHabia?.fecha_pedido,
+        hoyEnArgentina()
+      );
+
       aEscribir.push({
         nro_ri: registro.nro_ri,
         fecha: d.fecha ?? new Date().toISOString(),
@@ -896,6 +916,10 @@ export async function importarDesdeSheets(
         // Las columnas que la planilla puede no traer. La lista, la regla y
         // el porqué de cada una viven en `fusionarConLoQueYaHabia`.
         ...fusion,
+        // Spread condicional y no una clave con `null`: `fecha_pedido` no está
+        // en el payload del `upsert`, así que mandarla vacía borraría la que ya
+        // tengan los RI que esta corrida no mueve.
+        ...(fechaDePedido ? { fecha_pedido: fechaDePedido } : {}),
       });
     }
 

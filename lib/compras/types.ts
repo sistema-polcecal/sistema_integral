@@ -148,6 +148,16 @@ export interface Requerimiento {
   cantidad_recibida: number | null;
   /** Cuándo dijo Compras que llegaba. No es `fecha_necesidad`. */
   fecha_estimada_recepcion: string | null;
+  /** Lo que Compras tiene para decir sobre la entrega. Lo ve el solicitante. */
+  observaciones_compra: string | null;
+  /**
+   * Por qué este pedido no tiene fecha estimada.
+   *
+   * Columna propia y no un renglón de `observaciones_compra`: «sin fecha
+   * porque nadie la cargó» y «sin fecha, y acá está el motivo» son dos
+   * estados distintos, y la bandeja del seguimiento necesita separarlos.
+   */
+  fecha_estimada_omitida_motivo: string | null;
   cumplio_compras: Cumplio | null;
   cumplio_proveedor: Cumplio | null;
   seguimiento_fila: number | null;

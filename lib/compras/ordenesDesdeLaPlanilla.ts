@@ -110,6 +110,54 @@ export function lasQuePasaronAPedido(
 }
 
 /**
+ * La fecha de pedido que le toca a esta fila, o `null` si no hay que escribir.
+ *
+ * Vive pegada a `lasQuePasaronAPedido` porque es la misma pregunta —«¿pasó a
+ * PEDIDO en esta corrida?»— con una condición más. La diferencia es que
+ * aquélla contesta por lote, para armar las órdenes de Odoo, y ésta por fila,
+ * porque la fecha viaja adentro del mismo `upsert` que escribe el estado.
+ *
+ * ## Es el día en que el SdG se enteró, no el día del pedido
+ *
+ * No hay forma de saber el segundo. La planilla no tiene columna de fecha de
+ * pedido —su mapa sólo trae `FECHA`, la del requerimiento, y `FECHA DE
+ * REQUERIMIENTO`, la de necesidad— y el `date_order` de la orden de Odoo lo
+ * escribe el propio SdG con la hora de creación. Cualquier cuenta de «cuánto
+ * tardó el proveedor» que arranque de acá está midiendo desde que la planilla
+ * lo dijo, y conviene saberlo antes de publicar el número.
+ *
+ * Esto existe porque la columna estaba vacía en los 2.386 requerimientos del
+ * sistema: la ruta que la escribe existe desde el 19/08/2026 y nunca disparó,
+ * porque los 413 que están en PEDIDO entraron por la planilla —413 de 413— y
+ * ahí el estado lo escribe la sincronización. Es el mismo agujero que el
+ * 02/10/2026 dejó sin crear ninguna orden de Odoo, tapado en el mismo lugar.
+ *
+ * ## No pisa la que ya había
+ *
+ * Misma regla que la ruta, que sólo escribe con `!actual.fecha_pedido`. Un RI
+ * puede entrar a PEDIDO dos veces —se compró, volvió a comparativa y se pidió
+ * de nuevo—, y ahí pisar la fecha diría que se pidió hoy algo que se pidió en
+ * septiembre. Para que esta guarda sirva, `fecha_pedido` tiene que venir en el
+ * `select` con el que la sincronización arma su mapa de lo previo.
+ *
+ * Devolver `null` quiere decir **no escribir nada**, que no es lo mismo que
+ * escribir `null`: quien la llama arma un spread condicional, porque
+ * `fecha_pedido` no está en el payload del `upsert` y mandarla vacía borraría
+ * la fecha de los RI que ya la tengan.
+ */
+export function fechaDePedidoDeLaFila(
+  estadoNuevo: unknown,
+  estadoPrevio: EstadoCompra | null | undefined,
+  fechaPedidoGuardada: string | null | undefined,
+  hoy: string
+): string | null {
+  if (estadoNuevo !== "PEDIDO") return null;
+  if (estadoPrevio === "PEDIDO") return null;
+  if (fechaPedidoGuardada) return null;
+  return hoy;
+}
+
+/**
  * Reparte los candidatos entre las que se mandan, las que no tienen con qué, y
  * las que quedan para la próxima.
  *
