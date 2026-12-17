@@ -33,6 +33,7 @@ import type {
 export interface ValoresDeLaMuestra {
   fecha: string;
   producto_id: string;
+  materia_prima: string;
   observaciones: string;
   humedad_p_recipiente: string;
   humedad_p_inicial: string;
@@ -54,6 +55,7 @@ export function valoresVacios(hoy: string): ValoresDeLaMuestra {
   return {
     fecha: hoy,
     producto_id: "",
+    materia_prima: "",
     observaciones: "",
     humedad_p_recipiente: "",
     humedad_p_inicial: "",
@@ -129,18 +131,31 @@ export default function FormularioDeMuestra({
     setV((previo) => ({ ...previo, [campo]: valor }));
   }
 
-  /** Al elegir el producto, la granulometría arranca con sus mallas habituales. */
+  /**
+   * Al elegir el producto, la granulometría arranca con sus mallas habituales.
+   *
+   * **Y la materia prima se limpia si el producto nuevo no la declara.**
+   * Arrastrarla sería mandar "Dolomita" en una muestra de Cal: el servidor la
+   * rechaza —lo decide el producto— y el cartel de error aparecería lejos de
+   * donde está la causa, que es un desplegable que ya ni se ve.
+   */
   function elegirProducto(id: string) {
     const producto = productos.find((p) => p.id === id);
     setV((previo) => ({
       ...previo,
       producto_id: id,
+      materia_prima: (producto?.materias_primas ?? []).includes(previo.materia_prima)
+        ? previo.materia_prima
+        : "",
       retenidos:
         previo.retenidos.length > 0
           ? previo.retenidos
           : (producto?.mallas ?? []).map((m) => ({ malla: String(m), retenido_g: "" })),
     }));
   }
+
+  /** Lo que declara el producto elegido. Vacío = este producto no distingue. */
+  const materiasPrimas = productos.find((p) => p.id === v.producto_id)?.materias_primas ?? [];
 
   const delProducto = useMemo(
     () => limites.filter((l) => l.producto_id === v.producto_id),
@@ -239,6 +254,31 @@ export default function FormularioDeMuestra({
             ))}
           </Select>
         </label>
+
+        {/*
+          Sólo si el producto la declara: hoy Filler 1, que sale de chocolata,
+          de caliza o de dolomita. Preguntárselo a todos sería pedirle al
+          laboratorio que conteste algo que en la mayoría no significa nada.
+        */}
+        {materiasPrimas.length > 0 && (
+          <label className="block text-sm">
+            <span className="text-slate-600">Materia prima</span>
+            <Select
+              value={v.materia_prima}
+              onChange={(e) => set("materia_prima", e.target.value)}
+              className="mt-0.5 w-full rounded border border-slate-300 px-2 py-1.5 text-sm"
+            >
+              {/* Vacío es "no se dijo", y es válido: obligar a elegir hace que
+                  alguien ponga cualquiera. */}
+              <option value="">Sin especificar</option>
+              {materiasPrimas.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </Select>
+          </label>
+        )}
 
         <label className="block text-sm">
           <span className="text-slate-600">Observaciones</span>

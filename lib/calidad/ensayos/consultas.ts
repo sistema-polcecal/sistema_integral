@@ -19,10 +19,41 @@ export async function traerProductos(supabase: SupabaseClient): Promise<Producto
   return traerTodo<ProductoDeEnsayo>((desde, hasta) =>
     supabase
       .from("calidad_ensayos_productos")
-      .select("id, nombre, grupo, orden, mallas, activo")
+      .select("id, nombre, grupo, orden, mallas, materias_primas, activo")
       .order("orden")
       .range(desde, hasta)
   );
+}
+
+/** La forma de un uuid, para no mandarle a Postgres algo que rechaza con 22P02. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Las materias primas que declara un producto.
+ *
+ * La necesitan las dos rutas que guardan una muestra: lo que se acepta en
+ * `materia_prima` **lo decide el producto**, así que hay que ir a buscarlo
+ * antes de validar. Es una consulta más por guardado, y es lo que evita que la
+ * columna junte las tres variantes de siempre del mismo nombre.
+ *
+ * Un `producto_id` que no tiene forma de uuid devuelve la lista vacía en vez
+ * de llegar a Postgres: ahí el error sería un 22P02 sobre la consulta entera,
+ * y lo que corresponde decir es "falta el producto", que ya lo dice
+ * `validarMuestra`.
+ */
+export async function materiasQueDeclara(
+  supabase: SupabaseClient,
+  productoId: string | undefined
+): Promise<string[]> {
+  if (!productoId || !UUID.test(productoId)) return [];
+
+  const { data } = await supabase
+    .from("calidad_ensayos_productos")
+    .select("materias_primas")
+    .eq("id", productoId)
+    .maybeSingle();
+
+  return (data?.materias_primas as string[] | undefined) ?? [];
 }
 
 export async function traerLimites(supabase: SupabaseClient): Promise<Limite[]> {
@@ -60,7 +91,7 @@ export async function traerMuestras(
     let q = supabase
       .from("calidad_ensayos_muestras")
       .select(
-        "id, fecha, producto_id, observaciones, humedad_p_recipiente, humedad_p_inicial, humedad_p_final, peso_vol_gramos, peso_vol_volumen_cc, cal_util_ml_acido, cal_util_peso_muestra_g, granulometria_peso_muestra_g, cargado_por, cargado_en, actualizado_por, actualizado_en"
+        "id, fecha, producto_id, observaciones, materia_prima, humedad_p_recipiente, humedad_p_inicial, humedad_p_final, peso_vol_gramos, peso_vol_volumen_cc, cal_util_ml_acido, cal_util_peso_muestra_g, granulometria_peso_muestra_g, cargado_por, cargado_en, actualizado_por, actualizado_en"
       );
     if (desdeFecha !== null) q = q.gte("fecha", desdeFecha);
     if (hastaFecha !== null) q = q.lte("fecha", hastaFecha);
@@ -144,7 +175,7 @@ export async function traerMuestrasDelDia(
     supabase
       .from("calidad_ensayos_muestras")
       .select(
-        "id, fecha, producto_id, observaciones, humedad_p_recipiente, humedad_p_inicial, humedad_p_final, peso_vol_gramos, peso_vol_volumen_cc, cal_util_ml_acido, cal_util_peso_muestra_g, granulometria_peso_muestra_g, cargado_por, cargado_en, actualizado_por, actualizado_en"
+        "id, fecha, producto_id, observaciones, materia_prima, humedad_p_recipiente, humedad_p_inicial, humedad_p_final, peso_vol_gramos, peso_vol_volumen_cc, cal_util_ml_acido, cal_util_peso_muestra_g, granulometria_peso_muestra_g, cargado_por, cargado_en, actualizado_por, actualizado_en"
       )
       .eq("fecha", fecha)
       .order("cargado_en")
@@ -206,7 +237,7 @@ export async function traerMuestra(
   const { data: muestra } = await supabase
     .from("calidad_ensayos_muestras")
     .select(
-      "id, fecha, producto_id, observaciones, humedad_p_recipiente, humedad_p_inicial, humedad_p_final, peso_vol_gramos, peso_vol_volumen_cc, cal_util_ml_acido, cal_util_peso_muestra_g, granulometria_peso_muestra_g, cargado_por, cargado_en, actualizado_por, actualizado_en"
+      "id, fecha, producto_id, observaciones, materia_prima, humedad_p_recipiente, humedad_p_inicial, humedad_p_final, peso_vol_gramos, peso_vol_volumen_cc, cal_util_ml_acido, cal_util_peso_muestra_g, granulometria_peso_muestra_g, cargado_por, cargado_en, actualizado_por, actualizado_en"
     )
     .eq("id", id)
     .maybeSingle();
@@ -262,7 +293,7 @@ export async function traerMuestrasConRetenidos(
   const { data: muestras } = await supabase
     .from("calidad_ensayos_muestras")
     .select(
-      "id, fecha, producto_id, observaciones, humedad_p_recipiente, humedad_p_inicial, humedad_p_final, peso_vol_gramos, peso_vol_volumen_cc, cal_util_ml_acido, cal_util_peso_muestra_g, granulometria_peso_muestra_g, cargado_por, cargado_en, actualizado_por, actualizado_en"
+      "id, fecha, producto_id, observaciones, materia_prima, humedad_p_recipiente, humedad_p_inicial, humedad_p_final, peso_vol_gramos, peso_vol_volumen_cc, cal_util_ml_acido, cal_util_peso_muestra_g, granulometria_peso_muestra_g, cargado_por, cargado_en, actualizado_por, actualizado_en"
     )
     .in("id", ids);
 

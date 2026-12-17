@@ -20,6 +20,7 @@ function muestra(parcial: Partial<Muestra> & { fecha: string }): Muestra {
     id: `m-${parcial.fecha}-${Math.random()}`,
     producto_id: FILLER,
     observaciones: null,
+    materia_prima: null,
     humedad_p_recipiente: null,
     humedad_p_inicial: null,
     humedad_p_final: null,

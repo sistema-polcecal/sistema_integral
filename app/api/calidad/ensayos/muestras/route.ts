@@ -4,6 +4,7 @@ import { usuarioActual } from "@/lib/core/sesion";
 import { cuerpoJson } from "@/lib/core/cuerpo";
 import { puedeEditarCalidad } from "@/lib/calidad/auth";
 import { validarMuestra, type MuestraQueLlega } from "@/lib/calidad/ensayos/cuerpoDeLaMuestra";
+import { materiasQueDeclara } from "@/lib/calidad/ensayos/consultas";
 
 /**
  * Cargar una muestra con sus retenidos.
@@ -24,7 +25,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Sin permiso para cargar muestras" }, { status: 403 });
   }
 
-  const validado = validarMuestra(await cuerpoJson<MuestraQueLlega>(request));
+  // Qué materia prima se acepta lo decide el producto, así que hay que leer
+  // su lista antes de validar.
+  const cuerpo = await cuerpoJson<MuestraQueLlega>(request);
+  const validado = validarMuestra(cuerpo, await materiasQueDeclara(supabase, cuerpo.producto_id));
   if ("problema" in validado) {
     return NextResponse.json({ error: validado.problema }, { status: 400 });
   }

@@ -45,6 +45,7 @@ export default function MuestraClient({
   const inicial: ValoresDeLaMuestra = {
     fecha: muestra.fecha,
     producto_id: muestra.producto_id,
+    materia_prima: muestra.materia_prima ?? "",
     observaciones: muestra.observaciones ?? "",
     humedad_p_recipiente: t(muestra.humedad_p_recipiente),
     humedad_p_inicial: t(muestra.humedad_p_inicial),
@@ -77,7 +78,13 @@ export default function MuestraClient({
     <div className="mx-auto max-w-3xl space-y-4 p-4 md:p-6">
       <div>
         <h1 className="text-xl font-bold text-slate-900">
-          {producto?.nombre ?? "Muestra"} · {comoSeLee(muestra.fecha)}
+          {producto?.nombre ?? "Muestra"}
+          {muestra.materia_prima && (
+            <span className="ml-2 rounded bg-slate-100 px-2 py-0.5 align-middle text-sm font-normal text-slate-600">
+              {muestra.materia_prima}
+            </span>
+          )}{" "}
+          · {comoSeLee(muestra.fecha)}
         </h1>
         <p className="text-sm text-slate-500">
           {cargadoPor && <>Cargada por {cargadoPor}. </>}

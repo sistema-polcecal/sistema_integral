@@ -16,6 +16,12 @@ export interface ProductoDeEnsayo {
   orden: number;
   /** El juego habitual de tamices que la pantalla de carga propone. */
   mallas: number[];
+  /**
+   * De qué materias primas puede salir este producto, en el orden en que las
+   * ofrece el desplegable. Vacío quiere decir que no se distingue, y entonces
+   * la pantalla de carga ni pregunta — hoy el único que declara es Filler 1.
+   */
+  materias_primas: string[];
   activo: boolean;
 }
 
@@ -34,6 +40,13 @@ export interface Muestra {
   fecha: string;
   producto_id: string;
   observaciones: string | null;
+  /**
+   * De qué materia prima salió, cuando el producto distingue. `null` es "no se
+   * dijo" y no "ninguna": hasta el 17/12/2026 esto se escribía a mano en
+   * `observaciones`, así que las muestras viejas lo tienen vacío salvo las
+   * nueve que la migración pudo leer de ahí.
+   */
+  materia_prima: string | null;
   humedad_p_recipiente: number | null;
   humedad_p_inicial: number | null;
   humedad_p_final: number | null;

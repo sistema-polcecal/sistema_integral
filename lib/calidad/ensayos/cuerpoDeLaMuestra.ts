@@ -14,10 +14,13 @@
  * un número que el servidor no veía.
  */
 
+import { materiaPrimaValida } from "./materiasPrimas";
+
 export interface MuestraQueLlega {
   fecha?: string;
   producto_id?: string;
   observaciones?: string | null;
+  materia_prima?: unknown;
   humedad_p_recipiente?: unknown;
   humedad_p_inicial?: unknown;
   humedad_p_final?: unknown;
@@ -33,6 +36,7 @@ export interface MuestraValidada {
   fecha: string;
   producto_id: string;
   observaciones: string | null;
+  materia_prima: string | null;
   humedad_p_recipiente: number | null;
   humedad_p_inicial: number | null;
   humedad_p_final: number | null;
@@ -79,8 +83,18 @@ export function numeroTipeado(v: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+/**
+ * `materiasDeclaradas` son las del producto, que la ruta va a buscar con
+ * `materiasQueDeclara()`.
+ *
+ * **Por omisión es la lista vacía, o sea que rechaza cualquier materia prima.**
+ * Es a propósito: quien llame sin pasarla falla cerrado y el error se ve en la
+ * pantalla, en vez de guardar en silencio un valor que el producto no declara
+ * —que es el modo de fallar que esta columna existe para evitar—.
+ */
 export function validarMuestra(
-  cuerpo: MuestraQueLlega
+  cuerpo: MuestraQueLlega,
+  materiasDeclaradas: string[] = []
 ): { muestra: MuestraValidada; retenidos: RetenidoValidado[] } | { problema: string } {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(cuerpo.fecha ?? "")) {
     return { problema: "Falta la fecha de la muestra." };
@@ -89,10 +103,14 @@ export function validarMuestra(
     return { problema: "Falta el producto." };
   }
 
+  const materia = materiaPrimaValida(cuerpo.materia_prima, materiasDeclaradas);
+  if ("problema" in materia) return { problema: materia.problema };
+
   const muestra: MuestraValidada = {
     fecha: cuerpo.fecha as string,
     producto_id: cuerpo.producto_id,
     observaciones: (cuerpo.observaciones ?? "").toString().trim() || null,
+    materia_prima: materia.materia,
     humedad_p_recipiente: numeroTipeado(cuerpo.humedad_p_recipiente),
     humedad_p_inicial: numeroTipeado(cuerpo.humedad_p_inicial),
     humedad_p_final: numeroTipeado(cuerpo.humedad_p_final),
