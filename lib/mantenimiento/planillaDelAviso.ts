@@ -59,10 +59,14 @@ export function porQueNoLlegaElAvisoALaPlanilla(
  * pantalla lo muestre — un fallo de escritura nunca es un `console.warn`.
  *
  * **No se busca la fila por el número de aviso**, a diferencia de las OT. Acá
- * `sheets_row` es confiable: esta planilla es la hoja de respuestas del
- * formulario, no un master armado con `IMPORTRANGE` que se reordena, así que
- * las filas no se corren. Si algún día se ordena, esto hay que cambiarlo igual
- * que se cambió `filaDeLaOTenElMaster` el 16/10/2026.
+ * `sheets_row` es confiable, pero no porque esta planilla sea la hoja de
+ * respuestas del formulario: no lo es. `AVISOS` es un derivado, armado con
+ * `QUERY(IMPORTRANGE(…))` contra la pestaña `Respuestas de formulario` de otro
+ * libro (medido el 17/12/2026). Las filas no se corren por otro motivo: esas
+ * fórmulas derraman en el orden en que llegan las respuestas y nadie ordena la
+ * pestaña. Si algún día alguien la ordena, o el derrame deja de ser en orden de
+ * llegada, esto hay que cambiarlo igual que se cambió `filaDeLaOTenElMaster`
+ * el 16/10/2026.
  */
 export async function escribirEnLaFilaDelAviso(
   aviso: FilaDelAviso,

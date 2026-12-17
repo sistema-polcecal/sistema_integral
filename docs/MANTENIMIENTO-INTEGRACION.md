@@ -5045,3 +5045,111 @@ sólo mueve las que creó el sistema (`app_created`) y las otras entraron por el
 formulario (24 de 34, medido el 19/11/2026). El aviso las nombra igual —saber que
 vencieron sirve— y quien las corra de fecha lo hace en la planilla. No se
 filtran: callar sobre el 70 % para que el botón siempre esté sería peor.
+
+## La fecha del problema (17/12/2026)
+
+[spec](superpowers/specs/2026-12-11-mantenimiento-fecha-del-problema-design.md) ·
+[plan](superpowers/plans/2026-12-17-mantenimiento-fecha-del-problema.md)
+
+Un aviso tiene **tres** fechas y cada una contesta una pregunta distinta:
+`created_at` es cuándo entró el registro a la base, `fecha` es cuándo se avisó
+—es la que alimenta el MTBF, el historial del equipo y el orden de la lista— y
+`fecha_del_problema` es **cuándo empezó a fallar la máquina**, que no siempre es
+el día en que alguien avisó. Las dos primeras hablan de cuándo se enteró el
+sistema; sólo la tercera habla de la máquina. Se llama así y no `fecha_aviso`
+a propósito: un `fecha_aviso` al lado de `fecha` es el mismo par que
+`fecha_tomado` / `fecha_descanso` en los francos, y confundirlos fue el bug que
+pintó 35 huecos un lunes. **Nada de lo que se calcula con `fecha` cambió**: si
+algún día el historial tiene que usar la del problema, es otra decisión. Entra
+por una columna `M` nueva de `AVISOS` y por los dos formularios de alta de la
+app; los 309 avisos anteriores quedan en `null` y no se rellenan.
+
+**`AVISOS` no es la hoja de respuestas: es un derivado, y todo se referencia por
+posición.** El libro `GOOGLE_SHEETS_AVISOS_ID` tiene una sola pestaña y sus
+columnas son `QUERY(IMPORTRANGE(…))` contra la pestaña `Respuestas de formulario`
+de **otro libro** (`1ov0…`), al que la cuenta de servicio no tiene acceso —el
+`IMPORTRANGE` corre con el permiso del dueño, no con el nuestro—. Medido el
+17/12/2026:
+
+| Celda | Qué trae | De dónde |
+|---|---|---|
+| `A2` | A, B (`FECHA`), C | `QUERY(… "A2:V10000", "SELECT Col1,Col2,Col6")` |
+| `D3` | D | `FILTER(FLATTEN(… "G2:U10000"), …)` |
+| `E2` | E, F | `QUERY(… "V2:W10000", "SELECT Col1, Col2")` |
+| `G2` | G | `QUERY(… "A2:V10000", "select * where Col4=…")` |
+| `G3`, `G4`… | G | `TEXTJOIN(" ", TRUE, H3, I3)`, una por fila |
+| `H3`, `I3` | H, I | `IMPORTRANGE(…, "Respuestas de formulario!D3:D")` y `E3:E` |
+| `L2` | L | `QUERY(… "w2:x10000", "SELECT Col2")` |
+| `M3` | M (`FECHA DEL PROBLEMA`) | `IMPORTRANGE(…, "Respuestas de formulario!Y3:Y")` |
+
+Dos consecuencias. La primera: **la columna nueva del formulario tiene que ir
+al final** de `Respuestas de formulario` (resultó la `Y`), porque insertarla en
+el medio corre todos los `Col N` y los rangos de arriba y `FECHA` pasaría a
+traer otra cosa sin que nadie lo note. La segunda: `M3` copia el **mismo
+desfasaje de fila** que `H3` e `I3` (arranca en la 3), y es eso lo que la deja
+alineada con el resto; un renglón de diferencia le pondría a cada aviso la fecha
+del de al lado y no rompería nada. La `M` además **tiene que tener formato de
+fecha** (copiado de la `B`): una fecha llega como serial por los dos caminos y
+sin formato se ve `46035`. Y `AVISOS` tenía **12 columnas exactas**: la `M` tiene
+que existir antes de que la app cargue un aviso, si no la fila de trece celdas
+no entra.
+
+**Por eso la sincronización frena ante un encabezado distinto, y frenar es mejor
+que seguir.** `sincronizarAvisos` compara los trece encabezados
+(`ENCABEZADOS`, con `porQueNoEsLaPlanillaQueEsperamos()`, normalizados: sin
+acentos, mayúsculas ni espacios de más) **antes de leer las filas**, y si uno no
+coincide **no importa nada**: la corrida queda `ok: false` con qué columna
+esperaba qué y qué encontró, y la pantalla de Avisos la muestra en rojo. El
+primer borrador decía «avisar pero seguir» y se cambió. La causa más probable de
+que un encabezado deje de decir lo que decimos es que alguien **corrió las
+columnas**, y entonces `FECHA`, `DESCRIPCIÓN`, `OT ASIGNADA` e `Imagen` también
+se están leyendo de donde no son; como el `upsert` escribe el objeto entero y la
+planilla manda, seguir es el único caso en que la defensa **detecta el problema
+y lo deja hacer daño igual**. Frenar deja la base como estaba. El costo
+aceptado: un renombre de verdad corta la sincronización hasta que alguien lo
+note (el retoque inocente —`IMAGEN`, un espacio— no, porque la comparación lo
+normaliza). La ruta de alta hace la misma comprobación **antes de escribir su
+fila** —ya tiene la fila 1 en la mano porque lee la pestaña para calcular el
+próximo N° OA— y contesta **502** (pasajero: la carga queda en la cola y se
+reintenta), soltando la clave de carga.
+
+**Un `#REF!` en la `M` saca el campo de la corrida entera, y el chequeo de
+encabezados no lo ve.** `texto()` convierte `#REF!` y `#N/A` en `null` sin
+decirlo, a propósito (hay una fórmula de esa planilla que deja el error en la
+celda de quién avisó), así que un `IMPORTRANGE` caído es indistinguible de «nadie
+la cargó» y pondría `fecha_del_problema` en `null` en los 311 avisos. Con la
+planilla mandando, eso **borra lo guardado**. `filaConErrorEnLaFechaDelProblema()`
+detecta la celda y, si hay una, `fecha_del_problema` **sale del `upsert` de toda
+la corrida** —el lote lleva las mismas claves para todas las filas, así que es la
+corrida entera o ninguna— y la corrida queda anotada con el motivo, sin
+frenarse: lo demás de los avisos es válido. El encabezado no cubre este caso
+porque `M1` es un literal que sigue intacto mientras `M3` se rompe.
+
+**El alta no pone tope hacia atrás, y es lo contrario de `fecha`.**
+`fechaDelProblemaDeLaCarga()` rechaza sólo lo ilegible y lo futuro; **ausente es
+`null` y no hoy**, porque la del problema sin valor es un dato que nadie tiene y
+ponerle hoy sería inventarlo —la forma exacta del error que dio vuelta 885 fechas
+en Compras—. `fechaDeLaCarga`, en cambio, tiene un piso de doce meses que se
+escribió contra el reloj de un teléfono que perdió la pila. Acá la fecha la elige
+una persona en un calendario, y este campo existe justamente para decir «viene
+fallando desde hace rato»: rechazarla deja la carga sin señal parada **para
+siempre**, porque un 400 es definitivo para la cola. Los dos selectores llevan
+`max` en hoy para que el 400 por futura sea inalcanzable desde el formulario:
+`mandarOEncolar` marca `fechaDelReloj` cuando nadie tipeó `fecha`, y el cartel
+le diría a alguien «corregí la hora del aparato» por un campo que es otro. Las
+dos pantallas (`/mantenimiento/avisos` y `/mis-avisos`) la muestran **sólo si
+existe y difiere de `fecha`**; con 309 avisos que la tienen vacía, una columna
+de blancos es ruido. De paso, `FECHA` dejó de escribirse como texto `d/m/aaaa` y
+va también como serial con `serialDelDia()`: el libro es `es_MX` hoy y puede no
+serlo mañana.
+
+**Lo que nadie puede comprobar todavía, y es lo primero que hay que mirar.** La
+`M` está vacía en las 313 filas, porque la pregunta es nueva. Que cada aviso
+traiga **su** fecha y no la del de al lado **sólo se puede comprobar con la
+primera respuesta real**: es la única que distingue «alineada» de «desfasada un
+renglón». Cuando aparezca, mirar la fila de ese aviso en `AVISOS` y comparar
+contra lo que esa persona cargó. Y un riesgo que ninguna defensa cubre: si en el
+libro de respuestas alguien mueve la columna, la `M` puede seguir ahí, sin error
+y con su encabezado, **trayendo otra columna**; el SdG no puede leer ese libro,
+así que no hay con qué comparar. Cada aviso tendría una fecha plausible y
+equivocada, y lo único que lo delata es que alguien la mire y no cierre.
