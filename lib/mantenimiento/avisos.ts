@@ -268,6 +268,55 @@ export function fechaDeLaCarga(valor: unknown, hoy: string): FechaDeLaCarga {
   return { estado: "sirve", fecha };
 }
 
+export type FechaDelProblema =
+  | { estado: "ausente" }
+  | { estado: "sirve"; fecha: string }
+  | { estado: "no-sirve"; motivo: string };
+
+/**
+ * La fecha desde la que el problema viene pasando, que es **otra cosa** que la
+ * fecha del aviso (`fechaDeLaCarga`): la primera dice cuándo empezó la falla y
+ * la segunda cuándo se cargó. Es hermana de aquélla y se diferencia en dos
+ * cosas, las dos a propósito:
+ *
+ * - **Ausente es `null` y no hoy.** Quien llama guarda `null` cuando no vino.
+ *   Poner hoy inventaría un dato que nadie dio y lo mezclaría con los que sí
+ *   se eligieron: «no se sabe desde cuándo» y «desde hoy» no son lo mismo.
+ * - **No hay piso hacia atrás.** El tope de doce meses de `fechaDeLaCarga` es
+ *   contra el reloj de un teléfono sin pila; acá la elige una persona y el
+ *   campo existe justamente para decir «esto viene fallando desde hace rato».
+ *
+ * Sólo se rechaza lo ilegible y lo futuro. Que sea posterior a la fecha del
+ * aviso **no** se rechaza: es absurda, pero no inválida, y inventar una regla
+ * que nadie pidió frenaría cargas legítimas —un 400 para la cola sin señal es
+ * definitivo—.
+ *
+ * Algo que no es texto (un número, un objeto) llega como texto por el
+ * `String()` y cae solo en «no es una fecha», en vez de colarse como ausente.
+ * `hoy` se recibe en vez de calcularse para poder probarla.
+ */
+export function fechaDelProblemaDeLaCarga(valor: unknown, hoy: string): FechaDelProblema {
+  const crudo = String(valor ?? "").trim();
+  if (crudo === "") return { estado: "ausente" };
+
+  const fecha = fechaDeTexto(crudo);
+  if (!fecha) {
+    return {
+      estado: "no-sirve",
+      motivo: `La fecha del problema "${crudo}" no es una fecha. Va como 16/10/2026 o 2026-10-16.`,
+    };
+  }
+
+  if (fecha > hoy) {
+    return {
+      estado: "no-sirve",
+      motivo: `La fecha del problema ${comoSeLee(fecha)} todavía no llegó. Fijate que sea el día en que empezó la falla.`,
+    };
+  }
+
+  return { estado: "sirve", fecha };
+}
+
 /**
  * El mismo día del año pasado, en "YYYY-MM-DD", para comparar como texto.
  *

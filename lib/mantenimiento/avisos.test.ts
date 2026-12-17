@@ -3,8 +3,56 @@ import {
   filaDeAviso, prioridadDeUrgencia, URGENCIAS,
   proximoNumeroDeAviso, filaParaLaPlanilla, COLUMNA_OT_ASIGNADA,
   fechaDeLaCarga, ENCABEZADOS, porQueNoEsLaPlanillaQueEsperamos,
-  filaConErrorEnLaFechaDelProblema,
+  filaConErrorEnLaFechaDelProblema, fechaDelProblemaDeLaCarga,
 } from "./avisos";
+
+describe("fechaDelProblemaDeLaCarga", () => {
+  it("sin valor es ausente, que el llamador guarda como null y nunca como hoy", () => {
+    for (const v of [undefined, null, ""]) {
+      expect(fechaDelProblemaDeLaCarga(v, "2026-12-17")).toEqual({ estado: "ausente" });
+    }
+  });
+
+  it("una fecha vieja SIRVE: no hay tope hacia atrás", () => {
+    // El tope de doce meses de `fechaDeLaCarga` es contra el reloj de un
+    // teléfono sin pila. Acá la elige una persona, y este campo existe
+    // justamente para decir "esto viene fallando desde hace rato".
+    expect(fechaDelProblemaDeLaCarga("2023-04-10", "2026-12-17"))
+      .toEqual({ estado: "sirve", fecha: "2023-04-10" });
+  });
+
+  it("una fecha futura no sirve, y el motivo nombra el valor", () => {
+    const r = fechaDelProblemaDeLaCarga("2027-01-05", "2026-12-17");
+    expect(r.estado).toBe("no-sirve");
+    expect((r as { motivo: string }).motivo).toContain("05/01/2027");
+  });
+
+  it("hoy sirve", () => {
+    expect(fechaDelProblemaDeLaCarga("2026-12-17", "2026-12-17"))
+      .toEqual({ estado: "sirve", fecha: "2026-12-17" });
+  });
+
+  it("lee d/m y nunca m/d", () => {
+    expect(fechaDelProblemaDeLaCarga("05/10/2026", "2026-12-17"))
+      .toEqual({ estado: "sirve", fecha: "2026-10-05" });
+  });
+
+  it("lo ilegible y lo imposible no sirven", () => {
+    expect(fechaDelProblemaDeLaCarga("el viernes", "2026-12-17").estado).toBe("no-sirve");
+    expect(fechaDelProblemaDeLaCarga("2026-02-31", "2026-12-17").estado).toBe("no-sirve");
+  });
+
+  it("algo que no es texto no sirve, y no se cuela como ausente", () => {
+    expect(fechaDelProblemaDeLaCarga(46150, "2026-12-17").estado).toBe("no-sirve");
+    expect(fechaDelProblemaDeLaCarga({}, "2026-12-17").estado).toBe("no-sirve");
+  });
+
+  it("posterior a la fecha del aviso SIRVE: es absurda, no inválida", () => {
+    // Decisión, no descuido: inventar una regla que nadie pidió frenaría
+    // cargas legítimas, y un 400 para la cola sin señal es definitivo.
+    expect(fechaDelProblemaDeLaCarga("2026-12-16", "2026-12-17").estado).toBe("sirve");
+  });
+});
 
 describe("filaDeAviso", () => {
   const FILA = [
