@@ -8,8 +8,12 @@ import {
   traerProductos,
 } from "@/lib/calidad/ensayos/consultas";
 import { losQueComparten } from "@/lib/calidad/ensayos/juegoDeTamices";
-import type { MuestraParaComparar } from "@/lib/calidad/ensayos/comparacion";
+import type {
+  GrupoParaPromediar,
+  MuestraParaComparar,
+} from "@/lib/calidad/ensayos/comparacion";
 import { leerMuestrasPedidas } from "@/lib/calidad/ensayos/muestrasPedidas";
+import { idDelPromedio, leerPromediosPedidos } from "@/lib/calidad/ensayos/promediosPedidos";
 import CurvaClient from "./CurvaClient";
 
 /** Un parámetro de la URL puede venir repetido: se toma el primero. */
@@ -57,17 +61,24 @@ export default async function CurvaPage({
 
   const productoPedido = unico(crudos.producto);
   const pedidas = leerMuestrasPedidas(crudos);
+  const grupos = leerPromediosPedidos(crudos.promedios);
+
+  // Una sola lectura para todo lo que la pantalla dibuja: las sueltas y las
+  // de los promedios van juntas al mismo `.in()`. Traerlas por separado serían
+  // dos consultas para los mismos retenidos y, con una muestra que está en un
+  // grupo y además suelta, la misma fila dos veces.
+  const todosLosIds = [...new Set([...pedidas, ...grupos.flat()])];
 
   const [productos, traidas] = await Promise.all([
     traerProductos(supabase),
-    traerMuestrasConRetenidos(supabase, pedidas),
+    traerMuestrasConRetenidos(supabase, todosLosIds),
   ]);
 
   const nombreDelProducto = new Map(productos.map((p) => [p.id, p.nombre]));
 
   // Una muestra que ya no está —el enlace quedó viejo— ya viene salteada de
   // `traerMuestrasConRetenidos`: las otras del enlace siguen siendo válidas.
-  const muestras: MuestraParaComparar[] = traidas
+  const comparables: MuestraParaComparar[] = traidas
     .map(({ muestra, retenidos }) => ({
       id: muestra.id,
       producto: nombreDelProducto.get(muestra.producto_id) ?? "Producto sin nombre",
@@ -77,7 +88,30 @@ export default async function CurvaPage({
       retenidos: retenidos.map((r) => ({ malla: r.malla, retenido_g: r.retenido_g })),
     }));
 
-  const productoDeLaPrimera = traidas[0]?.muestra.producto_id ?? "";
+  const porId = new Map(comparables.map((m) => [m.id, m]));
+
+  // Las sueltas conservan el orden de la URL, que es el de la pantalla.
+  const muestras = pedidas
+    .map((id) => porId.get(id))
+    .filter((m): m is MuestraParaComparar => m !== undefined);
+
+  // Un grupo cuyas muestras ya no están desaparece, por lo mismo que una
+  // muestra borrada no rompe el enlace: lo que queda del enlace sigue valiendo.
+  // Y un grupo al que le falta **alguna** se promedia con las que hay: la
+  // pantalla dice sobre cuántas se calculó, así que el número no miente.
+  const promedios: GrupoParaPromediar[] = grupos
+    .map((ids) => {
+      const de = ids
+        .map((id) => porId.get(id))
+        .filter((m): m is MuestraParaComparar => m !== undefined);
+      return { id: idDelPromedio(ids), de };
+    })
+    .filter((g) => g.de.length > 0);
+
+  const productoDeLaPrimera =
+    traidas.find((t) => t.muestra.id === (pedidas[0] ?? grupos[0]?.[0]))?.muestra.producto_id ??
+    traidas[0]?.muestra.producto_id ??
+    "";
   const productoId = productos.some((p) => p.id === productoPedido)
     ? productoPedido
     : productoDeLaPrimera;
@@ -98,6 +132,7 @@ export default async function CurvaPage({
       juego={productos.find((p) => p.id === productoId)?.mallas ?? []}
       delSelector={delSelector}
       muestras={muestras}
+      promedios={promedios}
     />
   );
 }

@@ -225,3 +225,57 @@ describe("leerApagadas", () => {
     expect(leerApagadas(new File(["[]"], "x.json"))).toHaveProperty("problema");
   });
 });
+
+describe("filasDeLaHoja · promedios", () => {
+  const una = (id: string, fecha: string, g: [number, number][]) => ({
+    id,
+    producto: "Filler 1",
+    fecha,
+    observaciones: null,
+    pesoMuestraG: 100,
+    retenidos: g.map(([malla, retenido_g]) => ({ malla, retenido_g })),
+  });
+
+  const A = una("a", "2026-11-03", [
+    [50, 10],
+    [100, 20],
+  ]);
+  const B = una("b", "2026-11-28", [
+    [50, 20],
+    [100, 20],
+  ]);
+
+  it("sin promedios la hoja no cambia", () => {
+    expect(filasDeLaHoja([A, B], [], [])).toEqual(filasDeLaHoja([A, B], []));
+  });
+
+  it("el promedio entra como una muestra más, con sus puntos", () => {
+    const filas = filasDeLaHoja([], [], [{ id: "p", de: [A, B] }]);
+    const texto = filas.map((f) => f.join("|"));
+    expect(texto.some((f) => f.includes("Promedio de 2"))).toBe(true);
+    // El acumulado promedio: 15 y 35.
+    expect(filas.filter((f) => f[1] === 50)[0]).toEqual([
+      "Promedio de 2 · Filler 1 · 03/11/2026 a 28/11/2026",
+      50,
+      15,
+      15,
+      85,
+      "Dentro",
+    ]);
+  });
+
+  /** Un promedio en una tabla sin su `n` se lee como una medición más. */
+  it("el encabezado dice sobre cuántas muestras se calculó y qué rango cubre", () => {
+    const filas = filasDeLaHoja([], [], [{ id: "p", de: [A, B] }]);
+    const suya = filas.find((f) => String(f[0]).startsWith("Promedio"))!;
+    expect(suya[2]).toBe("03/11/2026 a 28/11/2026");
+    expect(suya[4]).toBe("Promedio de 2 muestras");
+  });
+
+  it("las sueltas van antes que los promedios", () => {
+    const filas = filasDeLaHoja([A], [], [{ id: "p", de: [A, B] }]);
+    const encabezados = filas.slice(1, 3).map((f) => String(f[0]));
+    expect(encabezados[0]).not.toContain("Promedio");
+    expect(encabezados[1]).toContain("Promedio");
+  });
+});
