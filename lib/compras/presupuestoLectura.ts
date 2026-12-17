@@ -53,6 +53,9 @@ const renglonPedido = z.object({
 
 /** Lo que se le pide al modelo: la lista de renglones del presupuesto. */
 export const esquemaDelPresupuesto = z.object({
+  proveedor: z.string().nullish().describe(
+    "El nombre del proveedor que emite el presupuesto, tal como figura (razón social o nombre comercial). null si no se ve."
+  ),
   renglones: z.array(renglonPedido).describe("Un renglón por cada artículo cotizado, en el orden en que están escritos."),
 });
 
@@ -98,8 +101,11 @@ function loQueDijoZod(error: z.ZodError): string {
 
 /**
  * El texto de un campo que pudo venir con otro tipo. El esquema pide texto, pero
- * un modelo que devuelve `100` en vez de `"100"` no dijo nada ilegible: se lo
- * pasa a texto y lo lee `numerosDelRenglon` como a cualquier otro.
+ * un modelo que devuelve `100` en vez de `"100"` no dijo nada ilegible: el número
+ * se pasa a texto y lo lee `numerosDelRenglon` como a cualquier otro. Ojo que el
+ * renglón igual entra **dudoso** (no valida contra el esquema) y lleva en
+ * `loQueDecia` todo el JSON de ese renglón; lo que se salva es el número, no la
+ * marca de dudoso.
  */
 function textoDe(valor: unknown): string {
   if (typeof valor === "string") return valor;
@@ -238,12 +244,14 @@ Lo que tenés que hacer:
 
 2. Copiá los números tal como están escritos. No normalices los separadores ni los conviertas: si el papel dice «16.809,03» devolvés "16.809,03", y si dice «1.200» devolvés "1.200". Los puntos y las comas son decisión de otro paso, que sabe cómo se escribe en Argentina; vos transcribís. Sin signo $ ni letras pegadas al número. Si el descuento o el IVA vienen como porcentaje, devolvé sólo el número, sin el signo %.
 
-3. El precio es el de UNA unidad. Si el papel sólo trae el importe total del renglón, no lo dividas ni lo adivines: copiá lo que dice y no lo pongas como precio unitario salvo que el papel lo diga así.
+3. El precio es el de UNA unidad. Si el papel sólo trae el importe total del renglón, no lo dividas ni lo adivines: no lo pongas como precio unitario: devolvé null en precio_unitario, porque el esquema no tiene un campo para el total del renglón. Si el papel dice expresamente que ese importe es por unidad, ahí sí es el precio unitario.
 
 4. No inventes. Si un precio, una cantidad o un IVA no se ven o no están escritos, devolvé null en ese campo. Un campo vacío es una respuesta correcta; un número inventado no lo es.
 
 5. Indicá la moneda que figura en el papel («ARS» para pesos, «USD» para dólares). Si el papel no la dice, devolvé null.
 
 6. La marca va sólo si el presupuesto la nombra; si no, null.
+
+7. En "proveedor" va el nombre de quien emite el presupuesto, tal como figura. No es la planta a la que se cotiza. Si no se ve, null.
 
 Si algo no se lee bien —una cifra borrosa, una palabra cortada— devolvé el renglón con lo que sí leíste y copiá lo dudoso tal como lo ves: no lo saltees ni lo corrijas. Si lo que te paso no es un presupuesto, devolvé la lista vacía.`;
