@@ -13,6 +13,8 @@ import { empujarOrdenesDeRequerimiento } from "@/lib/odoo/pushOrden";
 import { faltaElMotivo } from "@/lib/compras/devolucion";
 import { faltaLaFechaEstimada, creaLaOrdenEnOdoo } from "@/lib/compras/registrarElPedido";
 import { faltaLaJustificacion, POR_QUE_HACE_FALTA } from "@/lib/compras/denegacion";
+import { entraAComparativaSinLibro, enlazarSugerida } from "@/lib/compras/enlazarSugerida";
+import { leerIndiceDeComparativas } from "@/lib/compras/historiaDeComparativas";
 import { auditar } from "@/lib/core/auditoria";
 import { hoyEnArgentina } from "@/lib/core/fechas";
 
@@ -445,6 +447,40 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   }
 
   /*
+   * Si el pedido acaba de entrar a comparativa, se le busca su libro.
+   *
+   * Va **después** del update y no dentro de `cambios` porque el libro se
+   * decide con lo que quedó guardado, no con lo que se pidió guardar.
+   *
+   * Un fallo acá no voltea el PATCH: el pedido se movió igual, y quedarse sin
+   * sugerencia es exactamente el estado que había antes de que esto existiera.
+   * Por eso se informa en la respuesta en vez de devolver un error — y por eso
+   * `comparativa_url` no se toca, que si se tocara sí habría que deshacerlo.
+   *
+   * Esta puerta ve el 29% de las entradas a comparativa; el 71% restante entra
+   * por la celda de la planilla y lo engancha `importarDesdeSheets`.
+   */
+  let avisoComparativa: string | null = null;
+  if (entraAComparativaSinLibro(actual as never, data as never)) {
+    try {
+      const indice = await leerIndiceDeComparativas(admin);
+      const puesta = await enlazarSugerida(
+        admin,
+        { id, descripcion: data.descripcion as string | null },
+        indice
+      );
+      if (!puesta) {
+        avisoComparativa =
+          "No se encontró ninguna comparativa parecida a este pedido: hay que elegirla a mano.";
+      }
+    } catch (e) {
+      avisoComparativa =
+        "El pedido pasó a comparativa, pero no se pudo elegirle una planilla: " +
+        (e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  /*
    * Y la aprobación o la denegación, además, a la auditoría del núcleo.
    *
    * NO es duplicar `compras_historial`: ése guarda **todos** los cambios de
@@ -570,6 +606,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     ...(avisoOdoo ? { aviso_odoo: avisoOdoo } : {}),
     ...(ordenOdoo ? { orden_odoo: ordenOdoo } : {}),
     ...(avisoAuditoria ? { auditoria_error: avisoAuditoria } : {}),
+    ...(avisoComparativa ? { aviso_comparativa: avisoComparativa } : {}),
   });
 }
 
