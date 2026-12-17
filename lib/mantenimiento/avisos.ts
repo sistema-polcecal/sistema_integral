@@ -20,7 +20,12 @@
 import { texto, fechaDeSheets, codigoDeEquipo, normalizar, esErrorDeFormula } from "@/lib/mantenimiento/planilla";
 import { fechaDeTexto, comoSeLee } from "@/lib/core/fechas";
 import { serialDelDia } from "@/lib/core/fechaDeSheets";
-import { textoParaLaCelda, letraDeColumna } from "@/lib/core/sheets";
+import { textoParaLaCelda } from "@/lib/core/sheets";
+// De `columnaDeSheets` y no de `core/sheets`, que reexporta la misma función:
+// ese otro arrastra `core/google.ts` —variables de entorno y un JWT firmado— y
+// este módulo lo importan dos componentes `"use client"`. La arista ya existe
+// por `textoParaLaCelda`, así que esto no arregla un bug: evita empeorarlo.
+import { letraDeColumna } from "@/lib/core/columnaDeSheets";
 import { linksDeFotos } from "@/lib/mantenimiento/fotoDelAviso";
 
 /** Columna de cada dato, contando desde A = 0. */

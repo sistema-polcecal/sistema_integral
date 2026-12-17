@@ -645,9 +645,9 @@ function textoDelTrabajo(t: ReturnType<typeof estadoDelTrabajo>, sinOt: string) 
 
 /*
  * La fecha del problema se muestra sólo si existe y es distinta de la del
- * aviso. 331 avisos la tienen vacía (la columna de la planilla se llena recién
- * con el formulario nuevo) y una columna de blancos es ruido que se deja de
- * mirar; y si coincide con `fecha`, repetirla no dice nada. A propósito no
- * hay columna nueva en la tabla ni cambia el orden o los filtros: siguen
- * saliendo de `fecha`.
+ * aviso. Casi todos la tienen vacía —331 al 17/12/2026, porque la columna de
+ * la planilla se llena recién con el formulario nuevo— y una columna de
+ * blancos es ruido que se deja de mirar; y si coincide con `fecha`, repetirla
+ * no dice nada. A propósito no hay columna nueva en la tabla ni cambia el
+ * orden o los filtros: siguen saliendo de `fecha`.
  */

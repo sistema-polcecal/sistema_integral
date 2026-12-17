@@ -6,6 +6,11 @@
  * por un código metido en un texto libre.
  */
 
+/** Un error de fórmula de Sheets: "#REF!", "#N/A"... Una sola definición para
+ *  `texto()` y para quien necesite distinguir un error de una celda vacía. */
+export const esErrorDeFormula = (s: string): boolean =>
+  /^#(REF|N\/A|VALUE|NAME|DIV\/0|NULL|NUM)/i.test(s);
+
 /**
  * El texto de una celda, o null.
  *
@@ -13,11 +18,6 @@
  * planilla tiene una que deja el mensaje de error en la celda de quién avisó,
  * y guardarlo sería guardar el error como si fuera un nombre.
  */
-/** Un error de fórmula de Sheets: "#REF!", "#N/A"... Una sola definición para
- *  `texto()` y para quien necesite distinguir un error de una celda vacía. */
-export const esErrorDeFormula = (s: string): boolean =>
-  /^#(REF|N\/A|VALUE|NAME|DIV\/0|NULL|NUM)/i.test(s);
-
 export const texto = (v: unknown): string | null => {
   const s = String(v ?? "").trim();
   if (s === "") return null;

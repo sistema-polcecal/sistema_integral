@@ -240,7 +240,14 @@ export default function FormularioAvisoOffline({
           formulario no tiene ninguno, así que siempre lo marca. Con una fecha
           futura la ruta contesta 400 y el cartel de `envio.tsx` le diría
           «corregí la hora del aparato» a alguien cuyo problema es este campo,
-          que puede arreglar él mismo. Con `max` ese 400 no se alcanza desde acá.
+          que puede arreglar él mismo.
+
+          El `max` tapa el camino habitual —el calendario no deja elegir un día
+          posterior a hoy—, pero **no es una garantía**: esto no es un `<form>`
+          ni llama a `checkValidity()` —el envío sale de un botón suelto—, y
+          `max` no impide tipear una fecha a mano. Una fecha futura escrita a
+          mano llega igual a la ruta y vuelve con ese 400 y ese consejo
+          equivocado. El `max` sólo hace raro el caso.
         */}
         <label className="block space-y-1">
           <span className="block text-xs font-medium text-slate-600">Desde cuándo falla (opcional)</span>
