@@ -327,17 +327,17 @@ describe("porQueNoEsLaPlanillaQueEsperamos", () => {
     const otro = [...ENCABEZADOS];
     otro[12] = "FECHA DE LA FALLA";
     const motivo = porQueNoEsLaPlanillaQueEsperamos(otro)!;
-    expect(motivo).toContain("M");
+    expect(motivo).toContain("La columna M de AVISOS");
     expect(motivo).toContain("FECHA DEL PROBLEMA");
     expect(motivo).toContain("FECHA DE LA FALLA");
   });
 
   it("una fila de encabezados más corta dice que falta la M", () => {
-    expect(porQueNoEsLaPlanillaQueEsperamos(ENCABEZADOS.slice(0, 12))).toContain("M");
+    expect(porQueNoEsLaPlanillaQueEsperamos(ENCABEZADOS.slice(0, 12))).toContain("La columna M de AVISOS");
   });
 
   it("las columnas corridas un lugar se detectan en la primera", () => {
-    expect(porQueNoEsLaPlanillaQueEsperamos(["", ...ENCABEZADOS])).toContain("A");
+    expect(porQueNoEsLaPlanillaQueEsperamos(["", ...ENCABEZADOS])).toContain("La columna A de AVISOS");
   });
 });
 
