@@ -11,6 +11,8 @@ export interface FilaDeEnsayo {
   fecha: string;
   producto_id: string;
   producto: string;
+  /** La materia prima, cuando el producto la distingue. Null es "no se dijo". */
+  materia_prima: string | null;
   observaciones: string | null;
   humedad: ValorEvaluado;
   pesoVolumetrico: ValorEvaluado;
@@ -177,7 +179,14 @@ export default function EnsayosClient({
                         {comoSeLee(f.fecha)}
                       </Link>
                     </td>
-                    <td className="px-3 py-1.5">{f.producto}</td>
+                    <td className="px-3 py-1.5">
+                      {f.producto}
+                      {f.materia_prima && (
+                        <span className="ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600">
+                          {f.materia_prima}
+                        </span>
+                      )}
+                    </td>
                     <td className="px-3 py-1.5 text-right">
                       <Celda v={f.humedad} />
                     </td>
@@ -213,7 +222,14 @@ export default function EnsayosClient({
             {visibles.map((f) => (
               <li key={f.id} className="rounded border border-slate-200 bg-white p-3">
                 <Link href={`/calidad/ensayos/${f.id}`} className="flex justify-between">
-                  <span className="font-semibold text-slate-900">{f.producto}</span>
+                  <span className="font-semibold text-slate-900">
+                    {f.producto}
+                    {f.materia_prima && (
+                      <span className="ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-xs font-normal text-slate-600">
+                        {f.materia_prima}
+                      </span>
+                    )}
+                  </span>
                   <span className="text-sm text-slate-500">{comoSeLee(f.fecha)}</span>
                 </Link>
                 <dl className="mt-1 grid grid-cols-2 gap-x-3 text-sm">

@@ -4,6 +4,7 @@ import { usuarioActual } from "@/lib/core/sesion";
 import { cuerpoJson } from "@/lib/core/cuerpo";
 import { esAdminCalidad } from "@/lib/calidad/auth";
 import { normalizarMallas } from "@/lib/calidad/ensayos/mallas";
+import { normalizarMateriasPrimas } from "@/lib/calidad/ensayos/materiasPrimas";
 import type { GrupoDeProducto } from "@/lib/calidad/ensayos/types";
 
 /**
@@ -24,6 +25,7 @@ interface CuerpoDelAlta {
   nombre?: string;
   grupo?: GrupoDeProducto;
   mallas?: unknown;
+  materias_primas?: unknown;
 }
 
 interface CuerpoDeLaEdicion extends CuerpoDelAlta {
@@ -58,6 +60,11 @@ export async function POST(request: Request) {
   const { mallas, problema } = normalizarMallas(cuerpo.mallas ?? []);
   if (problema) return NextResponse.json({ error: problema }, { status: 400 });
 
+  const materias = normalizarMateriasPrimas(cuerpo.materias_primas ?? []);
+  if (materias.problema) {
+    return NextResponse.json({ error: materias.problema }, { status: 400 });
+  }
+
   // El orden sale del final de la lista: el alta es lo último que se agregó, y
   // reordenar es otra acción.
   const { data: ultimo } = await supabase
@@ -69,7 +76,13 @@ export async function POST(request: Request) {
 
   const { data, error } = await supabase
     .from("calidad_ensayos_productos")
-    .insert({ nombre, grupo: cuerpo.grupo, mallas, orden: (ultimo?.orden ?? 0) + 1 })
+    .insert({
+      nombre,
+      grupo: cuerpo.grupo,
+      mallas,
+      materias_primas: materias.materias,
+      orden: (ultimo?.orden ?? 0) + 1,
+    })
     .select("id")
     .single();
 
@@ -111,6 +124,12 @@ export async function PATCH(request: Request) {
     const { mallas, problema } = normalizarMallas(cuerpo.mallas);
     if (problema) return NextResponse.json({ error: problema }, { status: 400 });
     cambios.mallas = mallas;
+  }
+
+  if (cuerpo.materias_primas !== undefined) {
+    const { materias, problema } = normalizarMateriasPrimas(cuerpo.materias_primas);
+    if (problema) return NextResponse.json({ error: problema }, { status: 400 });
+    cambios.materias_primas = materias;
   }
 
   if (cuerpo.activo !== undefined) cambios.activo = cuerpo.activo;

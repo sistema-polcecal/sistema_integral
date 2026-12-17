@@ -108,7 +108,7 @@ async function deEnsayosEnElRango(
   const muestras = await traerTodo<Muestra>((d, h) =>
     supabase
       .from("calidad_ensayos_muestras")
-      .select("id, fecha, producto_id, observaciones, humedad_p_recipiente, humedad_p_inicial, humedad_p_final, peso_vol_gramos, peso_vol_volumen_cc, cal_util_ml_acido, cal_util_peso_muestra_g, granulometria_peso_muestra_g, cargado_por, cargado_en, actualizado_por, actualizado_en")
+      .select("id, fecha, producto_id, observaciones, materia_prima, humedad_p_recipiente, humedad_p_inicial, humedad_p_final, peso_vol_gramos, peso_vol_volumen_cc, cal_util_ml_acido, cal_util_peso_muestra_g, granulometria_peso_muestra_g, cargado_por, cargado_en, actualizado_por, actualizado_en")
       .gte("fecha", desde)
       .lte("fecha", hasta)
       .range(d, h)
