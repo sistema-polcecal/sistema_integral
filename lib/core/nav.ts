@@ -31,6 +31,12 @@ export interface NavItem {
   // Restringe a admin_sistema/admin global, sin importar el módulo (ej.
   // Usuarios: gestiona permisos de todos los módulos, no es RRHH-específico).
   soloAdminGlobal?: boolean;
+  /**
+   * La sección a la que pertenece la hoja. Si el permiso de lectura del usuario
+   * se limitó a algunas secciones del módulo, sólo ve las hojas cuya sección
+   * figure en la lista; una hoja sin `seccion` queda afuera.
+   */
+  seccion?: string;
   children?: NavItem[];
 }
 
@@ -284,7 +290,7 @@ export const NAV: NavItem[] = [
     // la barra lateral entra directo, en vez de sólo desplegar.
     children: [
       { label: "Tablero", href: "/inventario", modulo: "inventario" },
-      { label: "Stock", href: "/inventario/stock", modulo: "inventario" },
+      { label: "Stock", href: "/inventario/stock", modulo: "inventario", seccion: "stock" },
       // Después del stock y no al final: es la lista corta que sale del stock
       // —los que faltan **y** se usan— y quien entra a mirar si hay algo es el
       // mismo que después pide. No lleva `soloAdmin`: pedir un material lo puede
@@ -569,6 +575,11 @@ export interface ContextoNav {
   esAprobadorCompras: boolean;
   /** Está en `os_aprobadores`: puede aprobar o denegar una orden de servicio. */
   esAprobadorOS: boolean;
+  /**
+   * Módulos donde la lectura está limitada a algunas secciones (ver
+   * `seccionesLimitadas()`). Sin entrada, el módulo se ve entero.
+   */
+  secciones?: Partial<Record<Modulo, string[]>>;
 }
 
 /**
@@ -583,6 +594,14 @@ export interface ContextoNav {
  */
 export function puedeVerItem(item: NavItem, ctx: ContextoNav): boolean {
   if (item.modulo && !ctx.modulos.has(item.modulo)) return false;
+  // Un permiso de lectura limitado a secciones: la hoja pasa sólo si su sección
+  // está en la lista. Un grupo pasa si le queda algún hijo visible, para que no
+  // aparezca vacío.
+  const limitadas = item.modulo ? ctx.secciones?.[item.modulo] : undefined;
+  if (limitadas) {
+    if (item.children) return item.children.some((c) => puedeVerItem(c, ctx));
+    if (!item.seccion || !limitadas.includes(item.seccion)) return false;
+  }
   if (item.soloAdminGlobal) return ctx.esAdminGlobal;
   if (item.soloAprobadorDeAlgo) return ctx.esAprobadorCompras || ctx.esAprobadorOS;
   if (item.soloAprobadorCompras) return ctx.esAprobadorCompras;

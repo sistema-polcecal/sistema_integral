@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { NAV, estaDentroDe } from "./nav";
+import { NAV, estaDentroDe, puedeVerItem, type ContextoNav } from "./nav";
 
 describe("estaDentroDe", () => {
   it("la raíz del módulo está dentro de sí misma", () => {
@@ -94,5 +94,32 @@ describe("las raíces del menú", () => {
       return igual ? [] : [i.label];
     });
     expect(desparejas).toEqual([]);
+  });
+});
+
+describe("permiso de lectura limitado a secciones", () => {
+  const base = {
+    modulos: new Set(["inventario"]) as ContextoNav["modulos"],
+    adminModulos: new Set() as ContextoNav["adminModulos"],
+    esAdminGlobal: false,
+    esAprobadorCompras: false,
+    esAprobadorOS: false,
+  };
+  const grupo = NAV.find((i) => i.label === "Inventario")!;
+  const hijos = (c: ContextoNav) => (grupo.children ?? []).filter((h) => puedeVerItem(h, c)).map((h) => h.href);
+
+  it("con ['stock'] de los hijos sólo pasa Stock, y el grupo se sigue viendo", () => {
+    const c = { ...base, secciones: { inventario: ["stock"] } };
+    expect(hijos(c)).toEqual(["/inventario/stock"]);
+    expect(puedeVerItem(grupo, c)).toBe(true);
+  });
+
+  it("sin secciones para el módulo pasan los mismos que hoy", () => {
+    expect(hijos({ ...base, secciones: {} })).toEqual(hijos(base));
+    expect(hijos(base)).toContain("/inventario");
+  });
+
+  it("un grupo sin ningún hijo visible no se muestra", () => {
+    expect(puedeVerItem(grupo, { ...base, secciones: { inventario: ["otra"] } })).toBe(false);
   });
 });
