@@ -2,7 +2,8 @@ import { describe, it, expect } from "vitest";
 import {
   filaDeAviso, prioridadDeUrgencia, URGENCIAS,
   proximoNumeroDeAviso, filaParaLaPlanilla, COLUMNA_OT_ASIGNADA,
-  fechaDeLaCarga,
+  fechaDeLaCarga, ENCABEZADOS, porQueNoEsLaPlanillaQueEsperamos,
+  filaConErrorEnLaFechaDelProblema,
 } from "./avisos";
 
 describe("filaDeAviso", () => {
@@ -308,5 +309,54 @@ describe("fechaDeLaCarga", () => {
     // sigue siendo el correcto.
     expect(fechaDeLaCarga("2027-03-01", "2028-02-29").estado).toBe("sirve");
     expect(fechaDeLaCarga("2027-02-28", "2028-02-29").estado).toBe("no-sirve");
+  });
+});
+
+describe("porQueNoEsLaPlanillaQueEsperamos", () => {
+  it("los trece en orden pasan", () => {
+    expect(porQueNoEsLaPlanillaQueEsperamos([...ENCABEZADOS])).toBeNull();
+  });
+
+  it("acepta mayúsculas, acentos y espacios distintos", () => {
+    const tipeado = [...ENCABEZADOS];
+    tipeado[12] = "  fecha del  problema ";
+    expect(porQueNoEsLaPlanillaQueEsperamos(tipeado)).toBeNull();
+  });
+
+  it("dice CUÁL columna no coincide, no sólo que algo falla", () => {
+    const otro = [...ENCABEZADOS];
+    otro[12] = "FECHA DE LA FALLA";
+    const motivo = porQueNoEsLaPlanillaQueEsperamos(otro)!;
+    expect(motivo).toContain("M");
+    expect(motivo).toContain("FECHA DEL PROBLEMA");
+    expect(motivo).toContain("FECHA DE LA FALLA");
+  });
+
+  it("una fila de encabezados más corta dice que falta la M", () => {
+    expect(porQueNoEsLaPlanillaQueEsperamos(ENCABEZADOS.slice(0, 12))).toContain("M");
+  });
+
+  it("las columnas corridas un lugar se detectan en la primera", () => {
+    expect(porQueNoEsLaPlanillaQueEsperamos(["", ...ENCABEZADOS])).toContain("A");
+  });
+});
+
+describe("filaConErrorEnLaFechaDelProblema", () => {
+  it("sin errores da null", () => {
+    expect(filaConErrorEnLaFechaDelProblema([[...ENCABEZADOS], ["A1", 1, "", "", "", "", "", "", "", "", "", "", 46210]])).toBeNull();
+  });
+
+  it("una celda vacía NO es un error", () => {
+    expect(filaConErrorEnLaFechaDelProblema([[...ENCABEZADOS], ["A1"]])).toBeNull();
+  });
+
+  it("un #REF! da el número de fila que se ve en la planilla", () => {
+    const filas = [[...ENCABEZADOS], ["A1"], ["A2", "", "", "", "", "", "", "", "", "", "", "", "#REF!"]];
+    expect(filaConErrorEnLaFechaDelProblema(filas)).toBe(3);
+  });
+
+  it("un #N/A también cuenta", () => {
+    const filas = [[...ENCABEZADOS], ["A1", "", "", "", "", "", "", "", "", "", "", "", "#N/A"]];
+    expect(filaConErrorEnLaFechaDelProblema(filas)).toBe(2);
   });
 });

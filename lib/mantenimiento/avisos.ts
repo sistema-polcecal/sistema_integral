@@ -17,10 +17,10 @@
  * medio, esto se rompe en silencio.
  */
 
-import { texto, fechaDeSheets, codigoDeEquipo } from "@/lib/mantenimiento/planilla";
+import { texto, fechaDeSheets, codigoDeEquipo, normalizar, esErrorDeFormula } from "@/lib/mantenimiento/planilla";
 import { fechaDeTexto, comoSeLee } from "@/lib/core/fechas";
 import { serialDelDia } from "@/lib/core/fechaDeSheets";
-import { textoParaLaCelda } from "@/lib/core/sheets";
+import { textoParaLaCelda, letraDeColumna } from "@/lib/core/sheets";
 import { linksDeFotos } from "@/lib/mantenimiento/fotoDelAviso";
 
 /** Columna de cada dato, contando desde A = 0. */
@@ -97,6 +97,59 @@ export function prioridadDeUrgencia(urgencia: string | null | undefined): string
   if (/alta/i.test(s)) return "ALTA";
   if (/baja/i.test(s)) return "BAJA";
   return "MEDIA";
+}
+
+/**
+ * Los encabezados de la pestaña `AVISOS`, en orden, tal cual están en la
+ * planilla real. La pestaña se lee por posición (`COL`), así que el
+ * encabezado es la única señal de que una columna se corrió.
+ */
+export const ENCABEZADOS: readonly string[] = [
+  "N° OA", "FECHA", "SECTOR", "EQUIPO", "DESCRIPCIÓN", "URGENCIA",
+  "QUIÉN AVISÓ", "Column 10", "Column 11", "OT ASIGNADA", "Imagen",
+  "Observaciones", "FECHA DEL PROBLEMA",
+];
+
+/**
+ * Por qué la planilla leída no es la que esperamos, o `null` si lo es.
+ *
+ * Como la lectura es por posición, una columna insertada o borrada hace que
+ * cada campo se guarde en el lugar del vecino sin ningún error. Nombra la
+ * PRIMERA que no coincide —con su letra, lo esperado y lo encontrado— porque
+ * «algo no coincide» no dice dónde mirar. Google recorta las celdas vacías de
+ * la derecha: una fila corta es una columna que falta, no un fallo.
+ */
+export function porQueNoEsLaPlanillaQueEsperamos(
+  encabezados: readonly unknown[],
+): string | null {
+  for (let i = 0; i < ENCABEZADOS.length; i++) {
+    const encontrado = encabezados[i];
+    if (normalizar(String(encontrado ?? "")) === normalizar(ENCABEZADOS[i])) continue;
+    const letra = letraDeColumna(i);
+    const visto = String(encontrado ?? "").trim();
+    return `La columna ${letra} de AVISOS debería ser «${ENCABEZADOS[i]}» y es ${
+      visto === "" ? "una columna vacía o inexistente" : `«${visto}»`
+    }.`;
+  }
+  return null;
+}
+
+/**
+ * El número de fila (1-based, como lo ve quien abre la planilla) de la primera
+ * celda de `FECHA DEL PROBLEMA` con error de fórmula, o `null`.
+ *
+ * Un `#REF!` en esa columna deja el encabezado de `M1` intacto y rompe sólo
+ * `M3` en adelante, así que `porQueNoEsLaPlanillaQueEsperamos` no lo ve. Usa
+ * el mismo patrón que `texto()`; una celda vacía no es un error.
+ */
+export function filaConErrorEnLaFechaDelProblema(
+  filas: readonly unknown[][],
+): number | null {
+  for (let i = 1; i < filas.length; i++) {
+    const celda = String(filas[i]?.[COL.fechaDelProblema] ?? "").trim();
+    if (celda !== "" && esErrorDeFormula(celda)) return i + 1;
+  }
+  return null;
 }
 
 /**
