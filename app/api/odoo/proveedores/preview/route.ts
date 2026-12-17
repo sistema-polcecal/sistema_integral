@@ -3,8 +3,12 @@ import { createClient } from "@/lib/supabase/server";
 import { es_admin_check } from "@/lib/core/route-utils";
 import { traerTodo } from "@/lib/core/paginado";
 import { buscarLeer, avisoDeCredencialesFaltantes, hayCredencialesOdoo } from "@/lib/odoo/client";
-import { cruzarProveedores } from "@/lib/odoo/proveedores";
-import type { PartnerDeOdoo, ProveedorSdG } from "@/lib/odoo/proveedores";
+import { createAdminClient } from "@/lib/supabase/admin";
+import {
+  cruzarProveedores, contarLoEscrito, contarMotivos, filasParaGuardar,
+  losQueSiguenSinEnlace, repartirElCruce,
+} from "@/lib/odoo/proveedores";
+import type { EnlaceExistente, PartnerDeOdoo, ProveedorSdG } from "@/lib/odoo/proveedores";
 
 /**
  * Qué pasaría si enlazáramos el padrón de proveedores con Odoo.
@@ -56,30 +60,86 @@ export async function GET() {
 
     const cruce = cruzarProveedores(delSdG, deOdoo);
 
-    const porMotivo = { "sin cuit": 0, "cuit invalido": 0, "no esta en odoo": 0 };
-    for (const s of cruce.sinEnlazar) porMotivo[s.motivo]++;
+    /*
+     * Lo que el guardado va a saltear por estar hecho a mano, y lo que ya tiene
+     * enlace pese a no emparejar por CUIT. Se calcula con las mismas funciones
+     * que usa el POST: una vista previa que promete enlazar algo que el guardado
+     * va a respetar miente por el otro lado.
+     *
+     * Lee con el cliente admin para mirar exactamente lo mismo que el POST, que
+     * ya lo usa para escribir. No es que haga falta: `proveedores_odoo` y
+     * `empresas` son de lectura abierta a cualquier autenticado
+     * (`proveedores_odoo_select … using (true)` de la migración
+     * `20260903091434`, y `empresas_select` de la 002), y de hecho la lista de
+     * `/compras/proveedores` las lee con la sesión. Acá el admin no ensancha
+     * nada; la ruta ya exigió admin de todos modos.
+     */
+    const admin = createAdminClient();
+    const [{ data: empresas }, aMano] = await Promise.all([
+      admin.from("empresas").select("id, odoo_company_id"),
+      traerTodo<EnlaceExistente>((desde, hasta) =>
+        admin
+          .from("proveedores_odoo")
+          .select("proveedor_id, empresa_id, odoo_partner_id, enlazado_a_mano")
+          .order("proveedor_id")
+          .order("empresa_id")
+          .range(desde, hasta)
+      ),
+    ]);
+    const empresaPorOdoo = new Map<number, string>();
+    for (const e of empresas ?? []) {
+      if (e.odoo_company_id !== null) empresaPorOdoo.set(e.odoo_company_id, e.id);
+    }
+    const nombreDe = new Map(delSdG.map((p) => [p.id, p.nombre]));
+    const propuestas = filasParaGuardar(cruce, empresaPorOdoo).filas;
+    const { aEscribir, respetadasAMano, chocaronConOtro } = repartirElCruce(
+      propuestas,
+      aMano,
+      (id) => nombreDe.get(id)
+    );
 
-    const enDosEmpresas = cruce.enlaces.filter((e) => e.partners.length > 1).length;
+    const escribirian = contarLoEscrito(aEscribir);
+
+    /*
+     * «Quedarían sin enlace» es una afirmación sobre el estado y no sobre este
+     * cruce: el que ya tiene fila —porque lo enlazó una persona— no queda
+     * afuera, aunque su CUIT siga sin emparejar. Ver `losQueSiguenSinEnlace`.
+     */
+    const siguenSinEnlace = losQueSiguenSinEnlace(cruce.sinEnlazar, aMano);
+    const porMotivo = contarMotivos(siguenSinEnlace);
 
     return NextResponse.json({
       padrones: { sdg: delSdG.length, odoo: deOdoo.length },
       resultado: {
-        enlazarian: cruce.enlaces.length,
-        deEsos_enLasDosEmpresas: enDosEmpresas,
-        quedarianAfuera: cruce.sinEnlazar.length,
+        // Unidad: proveedores que quedarían con algún enlace escrito. Los
+        // respetados y los que chocan ya no cuentan acá.
+        enlazarian: escribirian.proveedores,
+        deEsos_enLasDosEmpresas: escribirian.enLasDosEmpresas,
+        // Unidad: enlaces (proveedor x empresa). propuestos = escribirian +
+        // respetadasAMano + chocaronConOtro.length, y el guardado dice lo mismo.
+        propuestos: propuestas.length,
+        enlacesQueSeEscribirian: escribirian.enlaces,
+        quedarianAfuera: siguenSinEnlace.length,
         porMotivo,
         cuitRepetidoEnSdG: cruce.cuitRepetidoEnSdG.length,
+        // `enlazarian` cuenta lo propuesto; de esto, el guardado no escribe lo
+        // respetado ni lo que choca.
+        respetadasAMano,
+        chocaronConOtro,
         // Proveedores que existen en Odoo y no en el padrón del SdG. No es un
         // error: puede ser el camino inverso (traerlos), pero conviene saberlo.
         partnersHuerfanos: cruce.partnersHuerfanos,
       },
-      // Muestras cortas para poder mirar los casos con los ojos, no sólo contarlos.
+      // Muestras cortas para poder mirar los casos con los ojos, no sólo
+      // contarlos. Salen de `siguenSinEnlace` y no de `cruce.sinEnlazar`: una
+      // muestra que nombre a alguien ya enlazado manda a revisar lo que no está
+      // roto, y además no sumaría con los conteos de arriba.
       muestras: {
         enlaces: cruce.enlaces.slice(0, 5),
         enDosEmpresas: cruce.enlaces.filter((e) => e.partners.length > 1).slice(0, 3),
-        cuitInvalido: cruce.sinEnlazar.filter((s) => s.motivo === "cuit invalido").slice(0, 10),
-        noEstaEnOdoo: cruce.sinEnlazar.filter((s) => s.motivo === "no esta en odoo").slice(0, 10),
-        sinCuit: cruce.sinEnlazar.filter((s) => s.motivo === "sin cuit").slice(0, 10),
+        cuitInvalido: siguenSinEnlace.filter((s) => s.motivo === "cuit invalido").slice(0, 10),
+        noEstaEnOdoo: siguenSinEnlace.filter((s) => s.motivo === "no esta en odoo").slice(0, 10),
+        sinCuit: siguenSinEnlace.filter((s) => s.motivo === "sin cuit").slice(0, 10),
         cuitRepetidoEnSdG: cruce.cuitRepetidoEnSdG.slice(0, 5),
       },
     });

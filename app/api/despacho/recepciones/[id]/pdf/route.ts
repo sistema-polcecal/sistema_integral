@@ -15,7 +15,7 @@ import { cabeceraDeDescarga } from "@/lib/core/descarga";
  *
  * Spec: docs/superpowers/specs/2026-12-01-despacho-ver-y-bajar-la-orden-design.md
  * Cómo se consigue el PDF —y por qué el camino obvio no sirve— está en
- * `lib/odoo/pdfDeOrden.ts`.
+ * `lib/odoo/pdfDeOdoo.ts`.
  *
  * **EL ID DE LA ORDEN SALE DE LA FILA Y NUNCA DE LA URL, Y ÉSA ES LA
  * AUTORIZACIÓN.** La ruta gemela de Compras recibe `?orden=…` y tiene que

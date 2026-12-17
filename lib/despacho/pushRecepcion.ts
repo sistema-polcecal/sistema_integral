@@ -3,7 +3,7 @@ import { buscarLeer, camposDe, crearEn, llamar, mensajeDeOdoo } from "@/lib/odoo
 import { resolverContextoDeOdoo } from "@/lib/odoo/contexto";
 import { netoDeLaRecepcion } from "./recepcion";
 import { origenDeLaRecepcion, valoresDeLaOrdenDeRecepcion } from "./ordenDeCarbonilla";
-import { anotarLaRecepcionEnElStock } from "@/lib/calidad/desdeLaRecepcion";
+import { anotarYRecordar } from "./recepcionAlStock";
 import type { Recepcion } from "./types";
 
 /**
@@ -47,7 +47,7 @@ export async function empujarRecepcion(
   const { data: recepcion } = await admin
     .from("despacho_recepciones")
     .select(
-      "id, fecha, empresa_id, proveedor_id, odoo_product_id, odoo_product_nombre, peso_bruto_kg, peso_tara_kg, lugar_descarga, notas, odoo_purchase_order_id, odoo_purchase_name, odoo_picking_id, odoo_error, odoo_error_en, sheets_fila, sheets_pendiente, sheets_pendiente_en, cargado_por, cargado_en, actualizado_por, actualizado_en, proveedor:proveedores(nombre)"
+      "id, fecha, empresa_id, proveedor_id, odoo_product_id, odoo_product_nombre, peso_bruto_kg, peso_tara_kg, lugar_descarga, notas, odoo_purchase_order_id, odoo_purchase_name, odoo_picking_id, odoo_error, odoo_error_en, sheets_fila, sheets_pendiente, sheets_pendiente_en, stock_error, stock_error_en, cargado_por, cargado_en, actualizado_por, actualizado_en, proveedor:proveedores(nombre)"
     )
     .eq("id", recepcionId)
     .maybeSingle();
@@ -217,15 +217,20 @@ export async function empujarRecepcion(
   //
   // No bloquea nada: si el proveedor no está declarado como carbonillero o si
   // Odoo no contesta, la recepción se cierra igual y el aviso se muestra. Hay un
-  // camión afuera esperando el papel; el stock puede esperar al cron.
-  const stock = await anotarLaRecepcionEnElStock(admin, {
-    recepcionId: recepcionId,
-    proveedorId: r.proveedor_id,
-    odooPurchaseOrderId: ordenId!,
-    odooPurchaseName: nombre,
-    fecha: r.fecha,
-    toneladas: neto.toneladas!,
-    cargadoPor: r.actualizado_por ?? r.cargado_por,
+  // camión afuera esperando el papel.
+  //
+  // Los datos los arma `datosParaElStock()` y no este archivo, para que el
+  // reintento de `[id]/stock` no pueda armarlos distinto. La orden y su nombre
+  // van aparte porque acá todavía son locales: se acaban de crear y la fila que
+  // se leyó al entrar no los tiene.
+  //
+  // `anotarYRecordar` deja el motivo en `stock_error`, que es lo que hace que
+  // un camión que no entró se pueda encontrar después: el aviso de abajo se
+  // muestra una vez y se va con el refresh.
+  const stock = await anotarYRecordar(admin, {
+    ...r,
+    odoo_purchase_order_id: ordenId!,
+    odoo_purchase_name: nombre,
   });
 
   // ── 3. Validar la recepción ────────────────────────────────

@@ -220,6 +220,69 @@ describe("queSigueEnElCiclo", () => {
     ];
     expect(queSigueEnElCiclo({ ...CICLO, desde: "2026-11-17" }, filas).que).not.toBe("crear");
   });
+
+  /**
+   * ── LA HIJA QUE NACIÓ EL MISMO DÍA QUE EL CORTE ───────────────────────────
+   *
+   * Producción, 02 y 03/12/2026, otra vez PO-C1-04 (Hidratación), y otra vez
+   * madres de más — tres: la 3255, la 3296 y la 3298—. No es el defecto del
+   * 24/11: el orden está bien y el guardrail hizo su trabajo, porque nació
+   * **una sola por vez**. Lo que no cortó nadie es el lazo: cada vez que
+   * alguien cerraba la madre de más, nacía la siguiente.
+   *
+   * La hija 3 —la OT 3231— se creó el 02/12 a las 13:32 y de su cierre salió
+   * la madre 3255, creada ese mismo 02/12 a las 16:43 y cerrada ese día. El
+   * corte se movió a 2026-12-02, que es correcto. Y ahí: la madre queda
+   * excluida —su cierre empata con el corte, que es la regla que impide que
+   * congele el ciclo— pero **la hija 3 no**, porque el recorte es por día y
+   * ella nació ese mismo 02/12. Así que «la última en rango» volvía a ser la
+   * hija 3, y después de la hija 3 viene la madre.
+   *
+   * El corte es un día y las OT nacen a una hora: lo que separa una vuelta de
+   * la siguiente no es la fecha sino **la madre que la cerró**.
+   */
+  it("una hija de la vuelta anterior nacida el dia del corte no vuelve a disparar la madre", () => {
+    const filas = [
+      ot({ ot_number: 3231, ciclo_vuelta: 3, estado: "REALIZADO", fecha_cierre: "2026-12-01", created_at_app: "2026-12-02T13:32:00Z" }),
+      ot({ ot_number: 3255, ciclo_vuelta: 0, estado: "REALIZADO", fecha_cierre: "2026-12-02", created_at_app: "2026-12-02T16:43:33Z" }),
+    ];
+    expect(queSigueEnElCiclo({ ...CICLO, desde: "2026-12-02", vuelta_desde: 0 }, filas))
+      .toEqual({ que: "crear", vuelta: 1, fecha_ejecucion: "2026-12-05" });
+  });
+
+  /**
+   * Y el lazo ya corrido: con una madre de más **ya cerrada** tampoco nace la
+   * tercera. Esto es lo que fija que la frontera sea la madre **más nueva** de
+   * las que empatan con el corte y no la más vieja: con la más vieja, la
+   * duplicada se queda en rango, vuelve a ser la última y —por ser una madre
+   * cerrada— el ciclo contesta `esperar` sobre una orden que ya está hecha,
+   * que es el modo de falla que congela el ciclo para siempre.
+   */
+  it("con una madre de mas ya cerrada no nace la tercera", () => {
+    const filas = [
+      ot({ ot_number: 3231, ciclo_vuelta: 3, estado: "REALIZADO", fecha_cierre: "2026-12-01", created_at_app: "2026-12-02T13:32:00Z" }),
+      ot({ ot_number: 3255, ciclo_vuelta: 0, estado: "REALIZADO", fecha_cierre: "2026-12-02", created_at_app: "2026-12-02T16:43:33Z" }),
+      ot({ ot_number: 3296, ciclo_vuelta: 0, estado: "REALIZADO", fecha_cierre: "2026-12-02", created_at_app: "2026-12-03T14:01:59Z" }),
+    ];
+    expect(queSigueEnElCiclo({ ...CICLO, desde: "2026-12-02", vuelta_desde: 0 }, filas))
+      .toEqual({ que: "crear", vuelta: 1, fecha_ejecucion: "2026-12-05" });
+  });
+
+  /**
+   * El otro lado, que es lo que la frontera no puede romper: la hija 1 de la
+   * vuelta **nueva** nace después de la madre, así que sigue contando aunque
+   * se cierre el mismo día en que se movió el corte. Recortar por la fecha de
+   * cierre en vez de por el instante de nacimiento la dejaba afuera y el ciclo
+   * creaba la rotación 1 dos veces.
+   */
+  it("la hija nueva cuenta aunque se cierre el mismo dia del corte", () => {
+    const filas = [
+      ot({ ot_number: 3255, ciclo_vuelta: 0, estado: "REALIZADO", fecha_cierre: "2026-12-02", created_at_app: "2026-12-02T16:43:33Z" }),
+      ot({ ot_number: 3260, ciclo_vuelta: 1, estado: "REALIZADO", fecha_cierre: "2026-12-02", created_at_app: "2026-12-02T17:00:00Z" }),
+    ];
+    expect(queSigueEnElCiclo({ ...CICLO, desde: "2026-12-02", vuelta_desde: 0 }, filas))
+      .toEqual({ que: "crear", vuelta: 2, fecha_ejecucion: "2026-12-05" });
+  });
 });
 
 /**
@@ -373,19 +436,28 @@ describe("despues de registrar un cambio fuera de turno", () => {
   });
 
   /*
-   * El otro final malo, y por eso este test afirma lo que NO queremos: si una
-   * hija vieja se quedara en el ciclo con `created_at_app` posterior al cambio,
-   * pasa a ser «la ultima» —la madre esta excluida porque su cierre empata con
-   * el corte— y el ciclo crea la vuelta siguiente, ya atrasada. Es exactamente
-   * lo que `lasQueSalenDelCiclo` existe para impedir.
+   * Este test **afirmaba lo que NO queremos** —`crear vuelta 3`, la vuelta
+   * siguiente ya atrasada— porque era lo que pasaba: una hija vieja que se
+   * quedara en el ciclo con `created_at_app` posterior al cambio pasaba a ser
+   * «la ultima», ya que la madre esta excluida por empatar con el corte.
+   *
+   * Dejo de pasar el 03/12/2026, cuando el recorte de `laUltimaEnRango` paso a
+   * ser el **instante** de la madre del corte y no su dia: la madre nueva nace
+   * al apretar el boton, asi que toda hija anterior queda detras de la
+   * frontera sin que nadie tenga que sacarla.
+   *
+   * `lasQueSalenDelCiclo` **no queda de mas**: esto arregla la decision, no la
+   * pertenencia. Esa hija sigue colgando de un ciclo que ya no es el suyo, y
+   * cualquier cuenta por `ciclo_id` —cuantas rotaciones produjo cada vuelta—
+   * la sigue contando del lado equivocado.
    */
-  it("con una hija vieja todavia en el ciclo, volveria a crear la vuelta siguiente", () => {
+  it("una hija vieja que se quedo en el ciclo ya no mueve la decision", () => {
     const laQueDeberiaHaberSalido = ot({
       ot_number: 3100, ciclo_vuelta: 2, estado: "REALIZADO",
       fecha_cierre: "2026-11-04", created_at_app: "2026-11-04T09:00:00Z",
     });
 
     expect(queSigueEnElCiclo(TRAS_EL_CAMBIO, [LA_MADRE_NUEVA, laQueDeberiaHaberSalido]))
-      .toEqual({ que: "crear", vuelta: 3, fecha_ejecucion: "2026-11-07" });
+      .toEqual({ que: "crear", vuelta: 1, fecha_ejecucion: "2026-11-06" });
   });
 });

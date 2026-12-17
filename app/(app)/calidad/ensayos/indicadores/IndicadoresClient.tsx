@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 import Select from "@/components/Select";
 import { limiteDe } from "@/lib/calidad/ensayos/limites";
@@ -12,6 +13,12 @@ import {
   type Estadistica,
   type MuestraResuelta,
 } from "@/lib/calidad/ensayos/indicadores";
+import {
+  comoSeLeeElPeriodo,
+  DIAS_POR_OMISION,
+  type Periodo,
+} from "@/lib/calidad/ensayos/periodo";
+import { mesComoSeLee } from "@/lib/core/fechas";
 import type { Determinacion, Limite } from "@/lib/calidad/ensayos/types";
 
 const esqueleto = () => <div className="h-full w-full animate-pulse rounded-lg bg-slate-100" />;
@@ -42,6 +49,8 @@ const UNIDAD: Record<Determinacion, string> = {
 
 const LLEVA_MALLA: Determinacion[] = ["retenido", "acumulado"];
 
+const RUTA = "/calidad/ensayos/indicadores";
+
 const num = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 2 });
 
 /** Un promedio y su `n`. Sin el `n`, tres ensayos y doscientos se leen igual. */
@@ -57,16 +66,112 @@ function Estad({ e, unidad }: { e: Estadistica; unidad: string }) {
   );
 }
 
+/**
+ * Qué ventana de tiempo se mira.
+ *
+ * **Navega en vez de filtrar acá.** Lo que se promedia se trae del servidor
+ * acotado, así que cambiar el período es cambiar la consulta. De paso el
+ * enlace queda con el período adentro y se puede mandar por chat.
+ *
+ * Los anchos van en un `div` que envuelve al campo y nunca en el propio
+ * `input`: `.input` declara `width: 100%` fuera de toda capa y le gana a
+ * cualquier `w-*` que se le ponga al lado.
+ */
+function SelectorDePeriodo({ periodo, meses }: { periodo: Periodo; meses: string[] }) {
+  const router = useRouter();
+  const [entreDosFechas, setEntreDosFechas] = useState(periodo.clave === "entre");
+  const [desde, setDesde] = useState(periodo.desde ?? "");
+  const [hasta, setHasta] = useState(periodo.hasta ?? "");
+
+  function elegir(clave: string) {
+    if (clave === "entre") {
+      setEntreDosFechas(true);
+      return;
+    }
+    setEntreDosFechas(false);
+    if (clave === "todo") router.push(`${RUTA}?periodo=todo`);
+    else if (clave === "doce-meses") router.push(RUTA);
+    else router.push(`${RUTA}?mes=${clave}`);
+  }
+
+  function aplicarLasFechas() {
+    // Sin ninguna de las dos no hay rango que pedir: vuelve al período de
+    // siempre en vez de navegar a una URL que no dice nada.
+    if (!desde && !hasta) {
+      router.push(RUTA);
+      return;
+    }
+    const params = new URLSearchParams();
+    if (desde) params.set("desde", desde);
+    if (hasta) params.set("hasta", hasta);
+    router.push(`${RUTA}?${params}`);
+  }
+
+  return (
+    <div className="flex flex-wrap items-end gap-2">
+      <div>
+        <label className="block text-xs text-slate-500">Período</label>
+        <Select
+          value={entreDosFechas ? "entre" : periodo.clave}
+          onChange={(e) => elegir(e.target.value)}
+          className="rounded border border-slate-300 px-2 py-1.5 text-sm"
+        >
+          <option value="doce-meses">Últimos {DIAS_POR_OMISION} días</option>
+          <option value="todo">Todo el historial</option>
+          {meses.map((m) => (
+            <option key={m} value={m}>
+              {mesComoSeLee(m)}
+            </option>
+          ))}
+          <option value="entre">Entre dos fechas…</option>
+        </Select>
+      </div>
+
+      {entreDosFechas && (
+        <>
+          <div>
+            <label className="block text-xs text-slate-500">Desde</label>
+            <div className="w-40">
+              <input
+                type="date"
+                className="input"
+                value={desde}
+                onChange={(e) => setDesde(e.target.value)}
+              />
+            </div>
+          </div>
+          <div>
+            <label className="block text-xs text-slate-500">Hasta</label>
+            <div className="w-40">
+              <input
+                type="date"
+                className="input"
+                value={hasta}
+                onChange={(e) => setHasta(e.target.value)}
+              />
+            </div>
+          </div>
+          <button type="button" className="btn-secondary" onClick={aplicarLasFechas}>
+            Aplicar
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
 export default function IndicadoresClient({
   muestras,
   productos,
   limites,
-  dias,
+  periodo,
+  meses,
 }: {
   muestras: MuestraResuelta[];
   productos: { id: string; nombre: string }[];
   limites: Limite[];
-  dias: number;
+  periodo: Periodo;
+  meses: string[];
 }) {
   const [productoId, setProductoId] = useState(productos[0]?.id ?? "");
   const [determinacion, setDeterminacion] = useState<Determinacion>("humedad");
@@ -97,23 +202,35 @@ export default function IndicadoresClient({
   const producto = productos.find((p) => p.id === productoId);
   const delProductoResumen = resumen.find((r) => r.producto_id === productoId);
 
+  // Sin un solo mes para ofrecer es que no hay ninguna muestra cargada en todo
+  // el sistema. Es otra cosa que un mes vacío, y decirlas igual manda a buscar
+  // un problema donde no lo hay.
+  const nuncaSeCargoNada = meses.length === 0;
+
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-4 md:p-6">
-      <div>
-        <h1 className="text-xl font-bold text-slate-900">Indicadores de ensayo</h1>
-        <p className="text-sm text-slate-500">
-          {muestras.length} muestras de los últimos {dias} días.{" "}
-          {limites.length === 0 && (
-            <span className="text-amber-700">
-              Sin límites cargados: los gráficos no dibujan ninguna línea de corte.
-            </span>
-          )}
-        </p>
+      <div className="space-y-3">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900">Indicadores de ensayo</h1>
+          <p className="text-sm text-slate-500">
+            {muestras.length} {muestras.length === 1 ? "muestra" : "muestras"} de{" "}
+            {comoSeLeeElPeriodo(periodo)}.{" "}
+            {limites.length === 0 && (
+              <span className="text-amber-700">
+                Sin límites cargados: los gráficos no dibujan ninguna línea de corte.
+              </span>
+            )}
+          </p>
+        </div>
+
+        <SelectorDePeriodo periodo={periodo} meses={meses} />
       </div>
 
       {muestras.length === 0 ? (
         <p className="rounded border border-slate-200 bg-white px-3 py-8 text-center text-sm text-slate-500">
-          Todavía no hay muestras cargadas. Los indicadores aparecen cuando haya.
+          {nuncaSeCargoNada
+            ? "Todavía no hay muestras cargadas. Los indicadores aparecen cuando haya."
+            : `No hay ninguna muestra en ${comoSeLeeElPeriodo(periodo)}. Probá con otro período.`}
         </p>
       ) : (
         <>

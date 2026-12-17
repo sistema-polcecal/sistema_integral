@@ -2,7 +2,15 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { loQueFalta, sectorDelMovimiento, stockQueQueda, avisoDeStockNegativo } from "@/lib/inventario/movimiento";
+import {
+  loQueFalta, sectorDelMovimiento, stockQueQueda, avisoDeStockNegativo,
+  type AvisoDeStockBajo,
+} from "@/lib/inventario/movimiento";
+import { altaDeReposicion } from "@/lib/inventario/reponer";
+import { useConfirm } from "@/components/ConfirmProvider";
+import NuevoRequerimientoModal, {
+  type ValoresIniciales,
+} from "@/app/(app)/compras/requerimientos/NuevoRequerimientoModal";
 import TraerDeLaPlanilla from "../../TraerDeLaPlanilla";
 import type { UltimaSync } from "@/lib/core/sincronizaciones";
 import Select from "@/components/Select";
@@ -42,6 +50,7 @@ type Tipo = "entrada" | "salida" | "ajuste";
  */
 export default function NuevoMovimientoClient({
   articuloInicial, cantidadInicial, destinos, solicitantes, equipos, proveedores, sync,
+  areas, empresas, ubicaciones, areaAlmacenId, ubicacionPanolId,
 }: {
   articuloInicial: Articulo | null;
   /** Precargada desde la URL. Se puede editar antes de guardar. */
@@ -51,7 +60,15 @@ export default function NuevoMovimientoClient({
   equipos: Equipo[];
   proveedores: Opcion[];
   sync: UltimaSync | null;
+  /** Los tres catálogos del alta de Compras, para el pedido que salga de acá. */
+  areas: Opcion[];
+  empresas: Opcion[];
+  ubicaciones: Opcion[];
+  /** Con qué nace el pedido. Vacío si el catálogo no los tiene: ver `page.tsx`. */
+  areaAlmacenId: string;
+  ubicacionPanolId: string;
 }) {
+  const confirmar = useConfirm();
   const [articulo, setArticulo] = useState<Articulo | null>(articuloInicial);
   const [busqueda, setBusqueda] = useState("");
   const [opciones, setOpciones] = useState<Articulo[]>([]);
@@ -73,7 +90,18 @@ export default function NuevoMovimientoClient({
 
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState("");
-  const [hecho, setHecho] = useState<{ stock: number; aviso: string | null; negativo: string | null } | null>(null);
+  const [hecho, setHecho] = useState<{
+    stock: number;
+    aviso: string | null;
+    negativo: string | null;
+    /** Si quedó bajo el mínimo, y qué decir. Lo decide la ruta. */
+    bajo: AvisoDeStockBajo | null;
+  } | null>(null);
+
+  // El pedido que se está cargando, si alguien aceptó pedirlo, y el aviso de
+  // que quedó cargado.
+  const [pidiendo, setPidiendo] = useState<ValoresIniciales | null>(null);
+  const [pedido, setPedido] = useState("");
 
   /*
    * El buscador, sólo mientras no haya artículo elegido.
@@ -159,6 +187,8 @@ export default function NuevoMovimientoClient({
     setGuardando(true);
     setError("");
     setHecho(null);
+    // El aviso del pedido anterior no sobrevive al movimiento siguiente.
+    setPedido("");
 
     const res = await fetch("/api/inventario/movimientos", {
       method: "POST",
@@ -193,12 +223,54 @@ export default function NuevoMovimientoClient({
       // El aviso de antes de apretar se calculaba contra el número que este
       // navegador tenía cargado, que puede ser de hace horas.
       negativo: body.stock_negativo ?? null,
+      bajo: body.stock_bajo ?? null,
     });
-    setArticulo({ ...articulo, stock_actual: body.stock_resultante });
+    /*
+     * El artículo con los dos números que decidió el servidor, que son los que
+     * tienen que ir al pedido: su detalle dice "Había N de un mínimo de M".
+     *
+     * **El mínimo también viene de la ruta, no del que esta pestaña tenía
+     * cargado.** Es el mismo razonamiento que el stock: si alguien le subió el
+     * stock de seguridad al artículo después de que se eligió acá, el cartel
+     * diría "con un mínimo de 10" y el formulario abriría un cuadro después
+     * pidiendo 0 "de un mínimo de 0" — y un pedido de cero unidades se puede
+     * enviar. Dos números que se contradicen con un segundo de diferencia es
+     * lo que hace que la gente deje de creerle al cartel.
+     */
+    const conElStockNuevo = {
+      ...articulo,
+      stock_actual: body.stock_resultante,
+      stock_seguridad: body.stock_seguridad ?? articulo.stock_seguridad,
+    };
+    setArticulo(conElStockNuevo);
     setCantidad("");
     // El equipo no se arrastra al movimiento siguiente: el artículo y la persona
     // suelen repetirse en una tanda, la máquina no.
     setEquipoElegido("");
+
+    /*
+     * Y recién acá, con el movimiento ya registrado y la tarjeta ya puesta, se
+     * pregunta si se repone.
+     *
+     * El orden importa: si alguien contesta «Ahora no» —o cierra el cartel de
+     * cualquier forma—, lo que se registró sigue registrado y la tarjeta ya lo
+     * dice. Esto no frena nada; para cuando corre, el material ya salió del
+     * pañol.
+     *
+     * El cartel sale sólo cuando hay algo que decidir. Si ya está pedido, o si
+     * no se pudo comprobar, la ruta manda `cartel: null` y esto no interrumpe:
+     * lo cuenta el texto de la tarjeta.
+     */
+    const bajo: AvisoDeStockBajo | null = body.stock_bajo ?? null;
+    if (bajo?.cartel && (await confirmar(bajo.cartel))) {
+      setPidiendo({
+        ...altaDeReposicion(conElStockNuevo),
+        // Un movimiento del pañol es una reposición del Almacén por
+        // construcción. Vacío si el catálogo no los tiene: se eligen a mano.
+        ...(areaAlmacenId ? { areaId: areaAlmacenId } : {}),
+        ...(ubicacionPanolId ? { ubicacionId: ubicacionPanolId } : {}),
+      });
+    }
   }
 
   return (
@@ -434,9 +506,16 @@ export default function NuevoMovimientoClient({
 
           {hecho && (
             <div className={`rounded-lg px-3 py-2 text-sm ${
-              hecho.aviso || hecho.negativo ? "bg-amber-50 text-amber-800" : "bg-green-50 text-green-800"
+              hecho.aviso || hecho.negativo || hecho.bajo
+                ? "bg-amber-50 text-amber-800"
+                : "bg-green-50 text-green-800"
             }`}>
               Registrado. El stock quedó en <strong>{hecho.stock}</strong>.
+              {/* Se dice siempre que haya aviso, también cuando la persona
+                  contestó «Ahora no»: lo que se enteró no se borra. Cuando ya
+                  está pedido —más de la mitad de los casos— éste es el único
+                  lugar donde aparece, porque ahí no hubo cartel. */}
+              {hecho.bajo && <> <strong>{hecho.bajo.texto}</strong></>}
               {hecho.negativo && (
                 <>
                   {" "}
@@ -479,6 +558,44 @@ export default function NuevoMovimientoClient({
             </Link>
           </div>
         </form>
+      )}
+
+      {/* Que el pedido se cargó.
+
+          Va acá abajo, pegado al formulario, y no arriba de todo como en
+          `/inventario/stock`: allá la lista se recarga y la fila pasa a decir
+          «Ya pedido», así que hay un segundo rastro; acá no hay ninguno. El
+          modal llama a `onSaved()` apenas el pedido existe, sin mostrar el N°
+          de RI, así que **esto es la única confirmación que queda** — y quien
+          acaba de apretar «Crear requerimiento» está parado al final del
+          formulario, no arriba. En un teléfono, un cartel fuera de pantalla se
+          lee como que no pasó nada, y lo natural ante eso es cargarlo de
+          nuevo: justo el pedido duplicado que este cambio existe para evitar.
+          Por eso además lleva `role="status"` y el enlace para ir a verlo. */}
+      {pedido && (
+        <p role="status" className="rounded-lg bg-green-50 px-3 py-2 text-sm text-green-800">
+          {pedido}{" "}
+          <Link href="/mis-pedidos" className="font-semibold underline">
+            Ver mis pedidos
+          </Link>
+        </p>
+      )}
+
+      {/* El mismo formulario de alta que montan el stock, el catálogo y los
+          repuestos de una OT. Viene precargado con el artículo, la cantidad y
+          —sólo desde acá— el área y el lugar: ver `page.tsx`. */}
+      {pidiendo && (
+        <NuevoRequerimientoModal
+          areas={areas}
+          empresas={empresas}
+          ubicaciones={ubicaciones}
+          inicial={pidiendo}
+          onClose={() => setPidiendo(null)}
+          onSaved={() => {
+            setPidiendo(null);
+            setPedido("El pedido se cargó.");
+          }}
+        />
       )}
     </div>
   );

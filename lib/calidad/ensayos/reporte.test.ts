@@ -3,8 +3,13 @@ import {
   armarReporte,
   comoSeEscribe,
   fechaDelReporte,
+  arrancaElBloqueFinal,
+  detalleDeLaColumna,
+  emisionComoSeLee,
   filasParaMallas,
   FILAS_DEL_REPORTE,
+  marcaDelDesvio,
+  pieDelReporte,
   tituloDelJuego,
   type MuestraDelDia,
 } from "./reporte";
@@ -15,6 +20,11 @@ const FILLER1 = { id: "p1", nombre: "Filler 1", orden: 1 };
 const CALCIO01 = { id: "p4", nombre: "Calcio 0-1", orden: 4 };
 const CALCIO02 = { id: "p5", nombre: "Calcio 0-2", orden: 5 };
 const KARTONSEC = { id: "p8", nombre: "Despacho a Kartonsec", orden: 8 };
+
+/** Un limite cualquiera de Filler 1: alcanza con que exista para que haya comparacion. */
+const CON_LIMITES: Limite[] = [
+  { id: "l1", producto_id: FILLER1.id, determinacion: "humedad", malla: null, minimo: null, maximo: 2 },
+];
 
 function muestra(parcial: Partial<Muestra> & { id: string; producto_id: string }): Muestra {
   return {
@@ -42,7 +52,12 @@ function conDatos(
   retenidos: Retenido[] = [],
   limites: Limite[] = []
 ): MuestraDelDia {
-  return { muestra: m, evaluada: evaluarMuestra(m, retenidos, limites), producto };
+  return {
+    muestra: m,
+    evaluada: evaluarMuestra(m, retenidos, limites),
+    producto,
+    tieneLimites: limites.length > 0,
+  };
 }
 
 /** Una muestra tamizada sobre 100 g, que es lo que vuelve comprobables los %. */
@@ -50,7 +65,8 @@ function tamizada(
   id: string,
   producto: { id: string; nombre: string; orden: number },
   retenidos: Record<number, number>,
-  extra: Partial<Muestra> = {}
+  extra: Partial<Muestra> = {},
+  limites: Limite[] = []
 ): MuestraDelDia {
   const m = muestra({ id, producto_id: producto.id, granulometria_peso_muestra_g: 100, ...extra });
   return conDatos(
@@ -60,7 +76,8 @@ function tamizada(
       muestra_id: id,
       malla: Number(malla),
       retenido_g: g,
-    }))
+    })),
+    limites
   );
 }
 
@@ -430,8 +447,8 @@ describe("comoSeEscribe", () => {
     expect(comoSeEscribe(humedad, { valor: null })).toBe("-");
   });
 
-  it("un cero medido se escribe como cero", () => {
-    expect(comoSeEscribe(retenido, { valor: 0 })).toBe("0");
+  it("un cero medido se escribe como cero, y no se confunde con el guión", () => {
+    expect(comoSeEscribe(retenido, { valor: 0 })).toBe("0,0");
   });
 
   /** Son valores de menos de 1: sin dos decimales se verían todos iguales. */
@@ -444,14 +461,178 @@ describe("comoSeEscribe", () => {
     expect(comoSeEscribe(pesoVol, { valor: 1020.4 })).toBe("1.020");
   });
 
+  /*
+   * Un decimal SIEMPRE, también cuando el valor es redondo. Antes del
+   * 04/12/2026 el 8 salía `8` y la columna quedaba con cuatro anchos distintos
+   * —`0,4 · 1 · 3,8 · 8`—, que es lo que hace que una tabla de números se lea
+   * como una lista.
+   */
   it("los retenidos van con un decimal, como la planilla", () => {
     expect(comoSeEscribe(retenido, { valor: 22.6 })).toBe("22,6");
-    expect(comoSeEscribe(retenido, { valor: 8 })).toBe("8");
+    expect(comoSeEscribe(retenido, { valor: 8 })).toBe("8,0");
   });
 });
 
 describe("fechaDelReporte", () => {
   it("va en d/m/a, como todo el sistema", () => {
     expect(fechaDelReporte("2026-10-06")).toBe("06/10/2026");
+  });
+});
+
+/**
+ * El pie del reporte: contra que se comparo cada columna.
+ *
+ * Medido el 03/12/2026 sobre los 22 productos activos: **solo dos tienen
+ * limites cargados**, Filler 1 con dos y Cal con uno. Los otros veinte,
+ * ninguno. En la tabla del 17/11 eso quiere decir que Filler 2 y los dos
+ * despachos no se compararon contra nada y se ven exactamente igual que una
+ * columna que paso el control.
+ */
+describe("pieDelReporte", () => {
+  it("nombra las columnas que no se compararon contra nada", () => {
+    const r = armarReporte("2026-10-06", [
+      tamizada("m1", FILLER1, { 50: 1, 100: 2, 200: 3 }, {}, CON_LIMITES),
+      tamizada("m2", KARTONSEC, { 50: 1, 100: 2, 200: 3 }),
+    ]);
+    expect(pieDelReporte(r)).toEqual({
+      sinLimites: ["Despacho a Kartonsec"],
+      hayComparacion: true,
+    });
+  });
+
+  it("si ninguna tiene limites no dice que hubo comparacion", () => {
+    // Decir «en rojo lo que se fue» cuando nada se comparo es peor que no
+    // decir nada: afirma un control que no ocurrio.
+    const r = armarReporte("2026-10-06", [tamizada("m1", KARTONSEC, { 50: 1 })]);
+    expect(pieDelReporte(r)).toEqual({
+      sinLimites: ["Despacho a Kartonsec"],
+      hayComparacion: false,
+    });
+  });
+
+  it("si todas tienen limites el pie no nombra a nadie", () => {
+    const r = armarReporte("2026-10-06", [
+      tamizada("m1", FILLER1, { 50: 1 }, {}, CON_LIMITES),
+    ]);
+    expect(pieDelReporte(r)).toEqual({ sinLimites: [], hayComparacion: true });
+  });
+
+  it("un producto con dos muestras en el dia se nombra una sola vez", () => {
+    // El caso real son los despachos: uno al mediodia y otro a la tarde.
+    const r = armarReporte("2026-10-06", [
+      tamizada("m1", KARTONSEC, { 50: 1 }, { observaciones: "mañana" }),
+      tamizada("m2", KARTONSEC, { 50: 2 }, { observaciones: "tarde" }),
+    ]);
+    expect(pieDelReporte(r).sinLimites).toEqual(["Despacho a Kartonsec"]);
+  });
+
+  it("mira todas las tablas y no solo la primera", () => {
+    // Un Calcio tamiza desde #6, asi que cae en su propia tabla. Si el pie
+    // mirara solo la del formato, esa columna quedaria sin declarar.
+    const r = armarReporte("2026-10-06", [
+      tamizada("m1", FILLER1, { 50: 1 }, {}, CON_LIMITES),
+      tamizada("m2", CALCIO02, { 6: 1, 200: 2 }),
+    ]);
+    expect(r.tablas.length).toBe(2);
+    expect(pieDelReporte(r).sinLimites).toEqual(["Calcio 0-2"]);
+  });
+});
+
+describe("marcaDelDesvio", () => {
+  it("una flecha para arriba cuando se paso del maximo", () => {
+    expect(marcaDelDesvio({ valor: 3, fuera: "alto" })).toBe("↑");
+  });
+
+  it("una flecha para abajo cuando no llego al minimo", () => {
+    expect(marcaDelDesvio({ valor: 0.1, fuera: "bajo" })).toBe("↓");
+  });
+
+  it("nada cuando el valor esta en especificacion", () => {
+    expect(marcaDelDesvio({ valor: 1 })).toBe("");
+  });
+
+  it("nada cuando no se midio: un guion no esta fuera de nada", () => {
+    expect(marcaDelDesvio(null)).toBe("");
+    expect(marcaDelDesvio({ valor: null })).toBe("");
+  });
+});
+
+describe("arrancaElBloqueFinal", () => {
+  it("el peso volumetrico arranca el bloque que ya no es granulometria", () => {
+    // Las seis primeras del formato son retenidos y acumulados.
+    expect(arrancaElBloqueFinal(FILAS_DEL_REPORTE)).toBe(6);
+    expect(FILAS_DEL_REPORTE[6].tipo).toBe("peso_volumetrico");
+  });
+
+  it("lo encuentra igual en una tabla con otro juego de tamices", () => {
+    const filas = filasParaMallas([6, 30, 200]);
+    // Tres retenidos y un acumulado.
+    expect(arrancaElBloqueFinal(filas)).toBe(4);
+    expect(filas[4].tipo).toBe("peso_volumetrico");
+  });
+
+  it("devuelve -1 cuando no hay granulometria: una raya arriba de todo no separa nada", () => {
+    expect(arrancaElBloqueFinal(filasParaMallas([]))).toBe(-1);
+  });
+
+  it("devuelve -1 cuando no hay bloque final", () => {
+    expect(arrancaElBloqueFinal(FILAS_DEL_REPORTE.slice(0, 6))).toBe(-1);
+  });
+});
+
+describe("detalleDeLaColumna", () => {
+  function columna(producto: string, detalle: string | null) {
+    return { muestra_id: producto + detalle, producto, detalle, celdas: [], tieneLimites: false };
+  }
+
+  it("la observacion manda: es lo que calidad ya escribe", () => {
+    const columnas = [columna("Despacho a Emapi", "mañana"), columna("Despacho a Emapi", "tarde")];
+    expect(detalleDeLaColumna(columnas, 0)).toBe("mañana");
+    expect(detalleDeLaColumna(columnas, 1)).toBe("tarde");
+  });
+
+  it("sin observacion y sin repetir, no dice nada", () => {
+    expect(detalleDeLaColumna([columna("Filler 1", null)], 0)).toBeNull();
+  });
+
+  it("dos muestras del mismo producto sin observacion se numeran", () => {
+    const columnas = [columna("Filler 2", null), columna("Filler 2", null)];
+    expect(detalleDeLaColumna(columnas, 0)).toBe("Muestra 1 de 2");
+    expect(detalleDeLaColumna(columnas, 1)).toBe("Muestra 2 de 2");
+  });
+
+  it("la numeracion cuenta solo las del mismo producto", () => {
+    const columnas = [
+      columna("Filler 1", null),
+      columna("Filler 2", null),
+      columna("Filler 2", null),
+      columna("Cal", null),
+    ];
+    expect(detalleDeLaColumna(columnas, 0)).toBeNull();
+    expect(detalleDeLaColumna(columnas, 1)).toBe("Muestra 1 de 2");
+    expect(detalleDeLaColumna(columnas, 2)).toBe("Muestra 2 de 2");
+    expect(detalleDeLaColumna(columnas, 3)).toBeNull();
+  });
+
+  it("una que tiene observacion y otra que no: la que no tiene se numera igual", () => {
+    // Si no, quedaria una columna con rotulo y otra pelada, que se lee como que
+    // son la misma muestra partida en dos.
+    const columnas = [columna("Caliza P3", "pila norte"), columna("Caliza P3", null)];
+    expect(detalleDeLaColumna(columnas, 0)).toBe("pila norte");
+    expect(detalleDeLaColumna(columnas, 1)).toBe("Muestra 2 de 2");
+  });
+
+  it("un indice que no existe no rompe", () => {
+    expect(detalleDeLaColumna([], 0)).toBeNull();
+  });
+});
+
+describe("emisionComoSeLee", () => {
+  it("pone la fecha en d/m/a y deja la hora como viene", () => {
+    expect(emisionComoSeLee("2026-12-04T09:16")).toBe("04/12/2026 09:16");
+  });
+
+  it("aguanta una fecha sin hora", () => {
+    expect(emisionComoSeLee("2026-12-04")).toBe("04/12/2026");
   });
 });

@@ -37,27 +37,55 @@ export async function traerLimites(supabase: SupabaseClient): Promise<Limite[]> 
 }
 
 /**
- * Las muestras desde una fecha, de la más nueva a la más vieja.
+ * Las muestras de una ventana de fechas, de la más nueva a la más vieja.
  *
  * El desempate es `cargado_en` y no el id: dos muestras del mismo producto el
  * mismo día son un caso real —28 de las 29 fechas repetidas de la hoja `Cal` lo
  * son— y se leen en el orden en que se cargaron.
+ *
+ * **Las dos puntas son opcionales y `null` quiere decir «sin esa punta»**, no
+ * «desde siempre» disfrazado de una fecha vieja. Lo pidieron los indicadores
+ * el 17/12/2026, que ofrecen mirar el historial entero: poner un piso tipo
+ * `1900-01-01` funcionaría hoy y sería un filtro inútil pedido al servidor,
+ * además de una fecha inventada en el medio de una consulta. Los dos
+ * argumentos **se nombran igual que en la URL** para que no haya que traducir
+ * nada en el medio.
  */
 export async function traerMuestras(
   supabase: SupabaseClient,
-  desdeFecha: string
+  desdeFecha: string | null,
+  hastaFecha: string | null = null
 ): Promise<Muestra[]> {
-  return traerTodo<Muestra>((desde, hasta) =>
-    supabase
+  return traerTodo<Muestra>((desde, hasta) => {
+    let q = supabase
       .from("calidad_ensayos_muestras")
       .select(
         "id, fecha, producto_id, observaciones, humedad_p_recipiente, humedad_p_inicial, humedad_p_final, peso_vol_gramos, peso_vol_volumen_cc, cal_util_ml_acido, cal_util_peso_muestra_g, granulometria_peso_muestra_g, cargado_por, cargado_en, actualizado_por, actualizado_en"
-      )
-      .gte("fecha", desdeFecha)
+      );
+    if (desdeFecha !== null) q = q.gte("fecha", desdeFecha);
+    if (hastaFecha !== null) q = q.lte("fecha", hastaFecha);
+    return q
       .order("fecha", { ascending: false })
       .order("cargado_en", { ascending: false })
-      .range(desde, hasta)
-  );
+      .range(desde, hasta);
+  });
+}
+
+/**
+ * El primer día que tiene alguna muestra cargada.
+ *
+ * Es lo que decide hasta dónde llega atrás el selector de meses de los
+ * indicadores. Una sola fila, así que no necesita `traerTodo()`.
+ */
+export async function primerDiaConMuestras(supabase: SupabaseClient): Promise<string | null> {
+  const { data } = await supabase
+    .from("calidad_ensayos_muestras")
+    .select("fecha")
+    .order("fecha")
+    .limit(1)
+    .maybeSingle();
+
+  return data?.fecha ?? null;
 }
 
 /**
@@ -142,7 +170,8 @@ export async function ultimoDiaConMuestras(supabase: SupabaseClient): Promise<st
 }
 
 /**
- * Los retenidos de las muestras desde una fecha.
+ * Los retenidos de las muestras de una ventana de fechas. Las dos puntas son
+ * opcionales y se leen igual que en `traerMuestras()`.
  *
  * **Filtra por la fecha de la muestra y no con un `.in()` de ids.** Un `.in()`
  * con muchos ids arma una URL que PostgREST rechaza con un 400 sin decir por
@@ -150,15 +179,18 @@ export async function ultimoDiaConMuestras(supabase: SupabaseClient): Promise<st
  */
 export async function traerRetenidos(
   supabase: SupabaseClient,
-  desdeFecha: string
+  desdeFecha: string | null,
+  hastaFecha: string | null = null
 ): Promise<Retenido[]> {
-  const filas = await traerTodo<Retenido & { calidad_ensayos_muestras: unknown }>((desde, hasta) =>
-    supabase
-      .from("calidad_ensayos_retenidos")
-      .select("muestra_id, malla, retenido_g, calidad_ensayos_muestras!inner(fecha)")
-      .gte("calidad_ensayos_muestras.fecha", desdeFecha)
-      .order("malla")
-      .range(desde, hasta)
+  const filas = await traerTodo<Retenido & { calidad_ensayos_muestras: unknown }>(
+    (desde, hasta) => {
+      let q = supabase
+        .from("calidad_ensayos_retenidos")
+        .select("muestra_id, malla, retenido_g, calidad_ensayos_muestras!inner(fecha)");
+      if (desdeFecha !== null) q = q.gte("calidad_ensayos_muestras.fecha", desdeFecha);
+      if (hastaFecha !== null) q = q.lte("calidad_ensayos_muestras.fecha", hastaFecha);
+      return q.order("malla").range(desde, hasta);
+    }
   );
 
   // El embed viajó sólo para poder filtrar por la fecha de la muestra; de acá

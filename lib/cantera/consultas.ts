@@ -5,6 +5,10 @@ import { montoBochon, montoPerforacion } from "./costos";
 import { toneladasEstimadas } from "./toneladas";
 import { metrosYPozos } from "./tramos";
 import type { PesadaAgrupada } from "./pesadas";
+import { recortarAlUltimoDiaDelMes } from "./fechas";
+import { armarTablasDeAcarreo } from "./informeAcarreo";
+import { periodoDelInforme } from "./informePeriodo";
+import type { Tabla } from "./informeTablas";
 import type { BochonParaInforme, VoladuraParaInforme } from "./informe";
 import type { AcarreoDB, Bochon, Consumo, CubicacionDB, CubicacionMaterialDB, DestapeDB, Fletero, Insumo, PesadaDB, TarifaAcarreoDB, Voladura, Yacimiento } from "./types";
 
@@ -354,6 +358,10 @@ export interface FiltrosDePesadas {
   mes?: string;
   /** "YYYY": trae ese año calendario completo. Se ignora si también viene `mes`. */
   anio?: string;
+  /** "YYYY-MM-DD", por `fecha`: para un período que no calza con un mes calendario (el informe). Tiene que ser una fecha de verdad. */
+  desde?: string;
+  /** "YYYY-MM-DD" */
+  hasta?: string;
 }
 
 /** Las pesadas de balanza, ya resueltas — de acá sale el material acarreado por fletero. */
@@ -374,6 +382,8 @@ export async function traerPesadas(
     } else if (filtros.anio) {
       q = q.gte("fecha", `${filtros.anio}-01-01`).lte("fecha", `${filtros.anio}-12-31`);
     }
+    if (filtros.desde) q = q.gte("fecha", filtros.desde);
+    if (filtros.hasta) q = q.lte("fecha", filtros.hasta);
     return q.order("fecha").range(desde, hasta);
   });
 }
@@ -675,4 +685,32 @@ export async function traerOperariosDeCantera(supabase: SupabaseClient): Promise
     apellido: e.apellido as string,
     valorHoraNormal: valorHoraDe(e),
   }));
+}
+
+/**
+ * Las tablas de acarreo del informe (7, 8 y 9) de un período: lo que pesó la
+ * balanza más lo cargado a mano en toneladas (`lib/cantera/informeAcarreo.ts`).
+ *
+ * No degrada en silencio: si una consulta falla, falla. Un informe que sale sin
+ * acarreo porque la base tuvo un hipo parecería un período sin acarreo, que es
+ * peor que no salir.
+ *
+ * El `hasta` se recorta al último día del mes antes de preguntarle a la base: el
+ * informe lo recibe de `rangoDelMes` con día 31 aunque el mes tenga 30, y una
+ * fecha que no existe la rechaza el servidor. El filtro fino lo hace la función
+ * pura, que compara como texto igual que el resto del informe.
+ */
+export async function traerTablasDeAcarreo(supabase: SupabaseClient, desde: string, hasta: string): Promise<Tabla[]> {
+  const hastaDeLaBase = recortarAlUltimoDiaDelMes(hasta);
+  const [pesadas, cargas] = await Promise.all([
+    traerPesadas(supabase, { desde, hasta: hastaDeLaBase }),
+    traerAcarreos(supabase, { desde, hasta: hastaDeLaBase }),
+  ]);
+  return armarTablasDeAcarreo(
+    pesadas.map((p) => ({ fecha: p.fecha, tipo: p.tipo, origen: p.origen, toneladas: p.toneladas })),
+    cargas.map((a) => ({ fecha: a.fecha, tipo: a.tipo, cantidad: a.cantidad })),
+    desde,
+    hasta,
+    periodoDelInforme(desde, hasta).palabra
+  );
 }

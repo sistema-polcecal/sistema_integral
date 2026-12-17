@@ -9,6 +9,7 @@ import {
   leerFiltrosDeLaUrl, escribirFiltrosEnLaUrl, consultaDeLaRuta, hayAlgunFiltro,
   FILTROS_VACIOS, TIPOS_DE_OT, QUIENES_DE_OT, PRIORIDADES_DE_OT, CAMPOS_DE_FECHA,
   ETIQUETA_DE_TIPO, ETIQUETA_DE_QUIEN, ORDENES_DEL_LISTADO,
+  equiposQueSeOfrecen, equiposQueSobreviven,
   type FiltrosOt,
 } from "@/lib/mantenimiento/filtrosOt";
 import { leerPaginaDeLaUrl } from "@/lib/core/filtrosUrl";
@@ -216,6 +217,29 @@ export default function OrdenesClient({
        estado, especialidad, tipo, quien, prioridad, proveedor, sector, equipo, atrasada]);
 
   const hayFiltros = hayAlgunFiltro(filtros);
+
+  /**
+   * Los equipos que ofrece el desplegable, que dependen del sector elegido.
+   * `equipo` entra en la cuenta porque lo tildado no se esconde nunca — el
+   * porqué está en `equiposQueSeOfrecen`.
+   */
+  const equiposQueEntran = useMemo(
+    () => equiposQueSeOfrecen(equipos, sector, equipo),
+    [equipos, sector, equipo]
+  );
+
+  /**
+   * Cambiar de sector poda los equipos tildados que ya no son de ahí.
+   *
+   * Sin esto, elegir «Trituración 1» con un equipo de Filler 2 tildado deja la
+   * tabla vacía y el motivo escondido en el desplegable de al lado, que quien
+   * acaba de tocar el sector no tiene por qué mirar.
+   */
+  function elegirSector(nuevos: string[]) {
+    setSector(nuevos);
+    const quedan = equiposQueSobreviven(equipos, nuevos, equipo);
+    if (quedan.length !== equipo.length) setEquipo(quedan);
+  }
 
   function limpiarFiltros() {
     setSearch("");
@@ -631,12 +655,17 @@ export default function OrdenesClient({
             <MultiSelect valores={proveedor} onCambio={setProveedor}
               vacio="Todo contratista" plural="contratistas"
               opciones={contratistas.map((c) => [c.id, c.nombre])} />
-            <MultiSelect valores={sector} onCambio={setSector}
+            <MultiSelect valores={sector} onCambio={elegirSector}
               vacio="Todo sector" plural="sectores"
               opciones={sectores.map((x: any) => [x.id, x.nombre])} />
+            {/* Los equipos del sector elegido y no los 269: el porqué, y por qué
+                lo tildado nunca se esconde, están en `equiposQueSeOfrecen`. El
+                rótulo de «vacío» lo dice, porque una lista recortada que se lee
+                como completa hace buscar un equipo que está y no aparece. */}
             <MultiSelect valores={equipo} onCambio={setEquipo}
-              vacio="Todo equipo" plural="equipos"
-              opciones={equipos.map((x: any) => [x.id, x.code ? `${x.code} · ${x.name}` : x.name])} />
+              vacio={sector.length > 0 ? "Todo equipo del sector" : "Todo equipo"}
+              plural="equipos"
+              opciones={equiposQueEntran.map((x: any) => [x.id, x.code ? `${x.code} · ${x.name}` : x.name])} />
 
             {hayFiltros && (
               <button

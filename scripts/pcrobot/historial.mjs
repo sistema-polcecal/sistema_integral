@@ -45,6 +45,7 @@ import { createSign } from "node:crypto";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 
+import { comoDecirlo, relojRotoVigente, separarPorFecha } from "./fechas.mjs";
 import { fusionarLineas } from "./fusionar.mjs";
 
 const args = process.argv.slice(2);
@@ -206,10 +207,49 @@ for (const origen of config.origenes) {
   // es que ese archivo no se sube. Dos filtros distintos sobre los mismos
   // archivos son dos respuestas distintas a la misma pregunta.
   const descartar = origen.ignorar ? new RegExp(origen.ignorar, "i") : null;
+
+  // Un archivo con fecha imposible queda afuera del cuadro de días, y el
+  // origen cuenta como ROMPE. Acá es donde más caro salía: el 02/12/2026
+  // este informe dijo «Porteria OK — el más nuevo (2026-11-17) está en
+  // Drive» sobre un origen que llevaba dos días sin subir, y una racha «del
+  // 1971-10-24 al 1971-10-25», porque el reloj de esa PC está en 2107 y Node
+  // lo lee como 1971. Un vigía que dice OK sobre algo roto es peor que no
+  // tener vigía. Ver fechas.mjs.
+  const { confiables, sospechosos } = separarPorFecha(
+    archivos.filter((x) => x.nombre.toLowerCase().endsWith(".zip") && !descartar?.test(x.nombre)),
+  );
+  //
+  // Con el permiso `relojRoto` vigente el cuadro de días sigue sin poder
+  // armarse —no hay día que poner—, pero el vigía no se queda mudo: pasa a
+  // preguntar lo único que todavía se puede comprobar, que es si llegó a
+  // Drive algo con el día de hoy o el de ayer, que es como los nombra el
+  // subidor. Dos días sin nada es el robot parado, y eso sí hay que mirarlo.
+  const permiso = relojRotoVigente(origen.relojRoto);
+  if (sospechosos.length) {
+    const marca = permiso?.vigente ? "AVISO " : "ROMPE ";
+    console.log(`## ${etiqueta}\n   ${marca} ${comoDecirlo(sospechosos)}`);
+    if (detalle) for (const s of sospechosos) console.log(`          ${s.nombre} — ${s.motivo}`);
+    if (!permiso?.vigente) {
+      problemas++;
+      if (permiso) console.log(`          el permiso "relojRoto" venció el ${permiso.hasta}`);
+      console.log("");
+      continue;
+    }
+    const hoy = dia(new Date());
+    const ayer = dia(new Date(Date.now() - 86_400_000));
+    const llego = [hoy, ayer].filter((d) => enDrive.has(`${etiqueta} ${d}.zip`));
+    console.log(`          permiso "relojRoto" hasta el ${permiso.hasta}`);
+    if (llego.length) console.log(`   OK     ${etiqueta} ${llego[0]}.zip está en Drive`);
+    else {
+      console.log(`   ROMPE  no llegó nada ni de hoy (${hoy}) ni de ayer (${ayer}): el robot está parado`);
+      problemas++;
+    }
+    console.log("");
+    continue;
+  }
+
   const porDia = new Map();
-  for (const a of archivos.filter(
-    (x) => x.nombre.toLowerCase().endsWith(".zip") && !descartar?.test(x.nombre),
-  )) {
+  for (const a of confiables) {
     const d = dia(a.mtime);
     const actual = porDia.get(d);
     if (!actual || a.mtime > actual.mtime) porDia.set(d, a);

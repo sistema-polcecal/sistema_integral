@@ -6,6 +6,7 @@ import { diaDeLaBalanza } from "@/lib/despacho/diaDeLaBalanza";
 import {
   traerProveedoresDeRecepcion,
   traerRecepcionesAbiertasAnteriores,
+  traerRecepcionesSinStockAnteriores,
   traerRecepcionesDelDia,
 } from "@/lib/despacho/consultas";
 import RecepcionesClient from "./RecepcionesClient";
@@ -58,10 +59,19 @@ export default async function RecepcionesPage({
   const pedida = Array.isArray(crudos.fecha) ? crudos.fecha[0] : crudos.fecha;
   const dia = diaDeLaBalanza(pedida, hoy);
 
-  const [delDia, abiertas, config, proveedores, empresas] = await Promise.all([
+  const [delDia, abiertas, sinStock, config, proveedores, empresas] = await Promise.all([
     traerRecepcionesDelDia(supabase, dia.fecha),
     dia.muestraAtrasadas
       ? traerRecepcionesAbiertasAnteriores(supabase, dia.fecha)
+      : Promise.resolve([]),
+    /*
+     * Las cerradas que no entraron al stock de carbonilla. Van con las
+     * atrasadas porque son lo mismo: un pendiente, no historia. Y van acá y no
+     * dentro de la consulta de arriba porque aquélla pide
+     * `odoo_purchase_order_id is null` y éstas, por definición, lo tienen.
+     */
+    dia.muestraAtrasadas
+      ? traerRecepcionesSinStockAnteriores(supabase, dia.fecha)
       : Promise.resolve([]),
     traerProveedoresDeRecepcion(supabase),
     // Los que traen material: los del rubro, más cualquiera que alguien haya
@@ -102,7 +112,17 @@ export default async function RecepcionesPage({
       puedeEditar={nivel === "edicion" || nivel === "admin"}
       puedeDarDeAlta={dia.puedeDarDeAlta && (nivel === "edicion" || nivel === "admin")}
       esAdmin={nivel === "admin"}
-      filas={[...abiertas.map((r) => fila(r, true)), ...delDia.map((r) => fila(r, false))]}
+      filas={[
+        // Las de arriba son los pendientes de días anteriores: las que nunca se
+        // cerraron y las que se cerraron sin entrar al stock. `delDia` puede
+        // traer alguna de `sinStock` si el camión es de hoy, así que se saca
+        // por id en vez de confiar en que las consultas no se pisen.
+        ...[...abiertas, ...sinStock]
+          .filter((r, i, todas) => todas.findIndex((o) => o.id === r.id) === i)
+          .filter((r) => !delDia.some((d) => d.id === r.id))
+          .map((r) => fila(r, true)),
+        ...delDia.map((r) => fila(r, false)),
+      ]}
       proveedores={paraElAlta}
       empresas={(empresas.data ?? []) as { id: string; nombre: string }[]}
     />

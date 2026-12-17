@@ -5,8 +5,10 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { moneda } from "@/lib/compras/constants";
 import type { Proveedor } from "@/lib/compras/types";
+import { sinEnlace, type EnlaceDeEmpresa } from "@/lib/compras/enlacesDeOdoo";
 import Select from "@/components/Select";
 import { Modal, PieDeModal } from "@/components/Modal";
+import { EnlazarConOdoo, BotonDesenlazar } from "./EnlazarConOdoo";
 
 type Estadistica = { pedidos: number; monto: number };
 
@@ -14,15 +16,19 @@ type Estadistica = { pedidos: number; monto: number };
 const AMBAS = "ambas";
 
 export default function ProveedoresClient({
-  proveedores, estadisticas, empresas, canEdit, puedeFusionar,
+  proveedores, estadisticas, empresas, canEdit, puedeFusionar, enlacesOdoo, puedeEnlazar,
 }: {
   proveedores: Proveedor[];
   estadisticas: Record<string, Estadistica>;
   /** Las dos empresas del grupo, que en Odoo son dos perfiles separados. */
-  empresas: { id: string; nombre: string }[];
+  empresas: { id: string; nombre: string; odoo_company_id: number | null }[];
   canEdit: boolean;
   /** Admin del núcleo: es el único que entra a fusionar duplicados. */
   puedeFusionar: boolean;
+  /** proveedor_id → sus enlaces a Odoo, uno por empresa. Sin clave: sin enlace. */
+  enlacesOdoo: Record<string, EnlaceDeEmpresa[]>;
+  /** Quién puede enlazar: el mismo criterio que `puedeFusionar`. */
+  puedeEnlazar: boolean;
 }) {
   const router = useRouter();
   const [busqueda, setBusqueda] = useState("");
@@ -33,11 +39,16 @@ export default function ProveedoresClient({
    * que hay que mirar para completarlas.
    */
   const [empresa, setEmpresa] = useState("");
+  // todos / enlazados / sin enlace a Odoo. «Sin enlace» es la lista de trabajo:
+  // son los que no pueden recibir una orden de compra.
+  const [enlace, setEnlace] = useState<"" | "enlazados" | "sinEnlace">("");
   // Qué proveedor tiene desplegados sus datos. Uno por vez: son ocho campos y
   // varios abiertos a la vez convierten la lista en una pared de texto.
   const [abierto, setAbierto] = useState<string | null>(null);
   const [editando, setEditando] = useState<Proveedor | null>(null);
   const [creando, setCreando] = useState(false);
+  const [cruzando, setCruzando] = useState(false);
+  const [enlazando, setEnlazando] = useState<Proveedor | null>(null);
 
   const filas = useMemo(() => {
     const q = busqueda.trim().toLowerCase();
@@ -62,12 +73,17 @@ export default function ProveedoresClient({
           ? porTexto.filter((p) => !p.trabaja_con_ambas && !p.empresa_id)
           : porTexto.filter((p) => p.trabaja_con_ambas || p.empresa_id === empresa);
 
-    return [...base].sort((a, b) =>
+    const porEnlace =
+      enlace === ""
+        ? base
+        : base.filter((p) => sinEnlace(enlacesOdoo[p.id]) === (enlace === "sinEnlace"));
+
+    return [...porEnlace].sort((a, b) =>
       orden === "nombre"
         ? a.nombre.localeCompare(b.nombre, "es")
         : (estadisticas[b.id]?.monto ?? 0) - (estadisticas[a.id]?.monto ?? 0)
     );
-  }, [proveedores, busqueda, empresa, orden, estadisticas]);
+  }, [proveedores, busqueda, empresa, enlace, enlacesOdoo, orden, estadisticas]);
 
   return (
     <div className="space-y-4">
@@ -86,6 +102,14 @@ export default function ProveedoresClient({
             >
               Cargados dos veces
             </Link>
+          )}
+          {puedeEnlazar && (
+            <button
+              onClick={() => setCruzando(true)}
+              className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              Buscar enlaces en Odoo
+            </button>
           )}
           {canEdit && (
             <button
@@ -114,6 +138,16 @@ export default function ProveedoresClient({
           <option value="">Las dos empresas</option>
           {empresas.map((e) => <option key={e.id} value={e.id}>{e.nombre}</option>)}
           <option value="sinDeclarar">Sin declarar</option>
+        </Select>
+        <Select
+          className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
+          value={enlace}
+          onChange={(e) => setEnlace(e.target.value as typeof enlace)}
+          aria-label="Enlace a Odoo"
+        >
+          <option value="">Con y sin enlace a Odoo</option>
+          <option value="enlazados">Enlazados con Odoo</option>
+          <option value="sinEnlace">Sin enlace a Odoo</option>
         </Select>
         <Select
           className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
@@ -175,6 +209,18 @@ export default function ProveedoresClient({
                             {empresas.find((e) => e.id === p.empresa_id)?.nombre ?? "otra empresa"}
                           </span>
                         )}
+                        {/*
+                          Enlazado dice con qué empresas. «Sin Odoo» va apagado y
+                          sin alarma: son 203 de 333, y un rojo acá convertiría la
+                          pantalla en una pared que deja de significar algo.
+                        */}
+                        {sinEnlace(enlacesOdoo[p.id]) ? (
+                          <span className="ml-1.5 text-[11px] text-slate-400">sin Odoo</span>
+                        ) : (
+                          <span className="ml-1.5 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+                            Odoo · {enlacesOdoo[p.id].map((en) => en.nombre).join(" y ")}
+                          </span>
+                        )}
                         {!p.activo && <span className="ml-1.5 text-xs text-slate-400">(inactivo)</span>}
                       </td>
                       <td className="px-3 py-2 text-slate-600">{p.rubro ?? "—"}</td>
@@ -200,7 +246,24 @@ export default function ProveedoresClient({
                     {desplegado && (
                       <tr className="bg-slate-50">
                         <td colSpan={canEdit ? 7 : 6} className="px-3 pb-3">
-                          <DatosDelProveedor p={p} />
+                          <DatosDelProveedor p={p} enlaces={enlacesOdoo[p.id] ?? []} />
+                          {puedeEnlazar && (
+                            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+                              <button
+                                type="button"
+                                onClick={() => setEnlazando(p)}
+                                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                              >
+                                Enlazar con Odoo
+                              </button>
+                              {(enlacesOdoo[p.id] ?? []).map((en) => (
+                                <span key={en.empresaId} className="text-xs text-slate-600">
+                                  {en.nombre}
+                                  <BotonDesenlazar proveedorId={p.id} enlace={en} onListo={() => router.refresh()} />
+                                </span>
+                              ))}
+                            </div>
+                          )}
                         </td>
                       </tr>
                     )}
@@ -212,6 +275,21 @@ export default function ProveedoresClient({
           </table>
         </div>
       </div>
+
+      {cruzando && (
+        <ModalCruceConOdoo
+          onClose={(guardo) => { setCruzando(false); if (guardo) router.refresh(); }}
+        />
+      )}
+
+      {enlazando && (
+        <EnlazarConOdoo
+          proveedor={enlazando}
+          empresas={empresas}
+          enlaces={enlacesOdoo[enlazando.id] ?? []}
+          onCerrar={(cambio) => { setEnlazando(null); if (cambio) router.refresh(); }}
+        />
+      )}
 
       {(editando || creando) && (
         <ModalProveedor
@@ -235,7 +313,7 @@ export default function ProveedoresClient({
  * Los campos vacíos no se dibujan. Una grilla llena de guiones se lee como
  * "esto está roto"; que falte lo que falta se ve mejor por ausencia.
  */
-function DatosDelProveedor({ p }: { p: Proveedor }) {
+function DatosDelProveedor({ p, enlaces }: { p: Proveedor; enlaces: EnlaceDeEmpresa[] }) {
   const campos: [string, string | null][] = [
     ["CUIT", p.cuit],
     ["Plazo de pago", p.plazo_pago_dias === null ? null : `${p.plazo_pago_dias} días`],
@@ -250,7 +328,7 @@ function DatosDelProveedor({ p }: { p: Proveedor }) {
   ];
   const cargados = campos.filter(([, v]) => v !== null && v !== "");
 
-  if (cargados.length === 0 && !p.notas && !p.comentario) {
+  if (cargados.length === 0 && !p.notas && !p.comentario && enlaces.length === 0) {
     return (
       <p className="card bg-white px-3 py-2.5 text-xs text-slate-400">
         De este proveedor no hay más datos cargados. Los trae la base de datos de
@@ -276,6 +354,29 @@ function DatosDelProveedor({ p }: { p: Proveedor }) {
           </div>
         ))}
       </dl>
+
+      {enlaces.length > 0 && (
+        <ul className="space-y-0.5 border-t border-slate-100 pt-2 text-xs text-slate-700">
+          {enlaces.map((en) => (
+            <li key={en.empresaId}>
+              <span className="font-semibold">{en.nombre}</span>: partner de Odoo{" "}
+              <span className="font-mono">{en.odooPartnerId}</span>
+              {/*
+                * No dice «enlazado con el CUIT X»: `proveedores_odoo.cuit` es el
+                * `vat` que tenía el partner al enlazar, y un enlace hecho a mano
+                * pudo hacerse con un CUIT que no coincidía —ése es justamente su
+                * caso central—. Afirmar una coincidencia que no hubo es peor que
+                * no decir nada.
+                */}
+              {en.cuit ? (
+                <> · CUIT en Odoo al enlazar: <span className="font-mono">{en.cuit}</span></>
+              ) : (
+                <> · sin CUIT en Odoo al enlazar</>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
 
       {(p.notas || p.comentario) && (
         <p className="border-t border-slate-100 pt-2 text-xs text-slate-500">
@@ -443,6 +544,219 @@ function ModalProveedor({
             </button>
           </PieDeModal>
         </form>
+    </Modal>
+  );
+}
+
+type MotivosDeAfuera = Record<"sin cuit" | "cuit invalido" | "no esta en odoo", number>;
+
+type Ensayo = {
+  padrones: { sdg: number; odoo: number };
+  resultado: {
+    enlazarian: number;
+    deEsos_enLasDosEmpresas: number;
+    propuestos: number;
+    enlacesQueSeEscribirian: number;
+    quedarianAfuera: number;
+    porMotivo: MotivosDeAfuera;
+    cuitRepetidoEnSdG: number;
+    respetadasAMano: number;
+    chocaronConOtro: ChoqueConOtro[];
+  };
+};
+
+type ChoqueConOtro = { proveedor: string; partnerId: number };
+
+type Guardado = {
+  guardadas: number;
+  propuestos: number;
+  proveedoresEnlazados: number;
+  enLasDosEmpresas: number;
+  sinEnlazar: number;
+  compartidoPisado: number;
+  respetadasAMano: number;
+  chocaronConOtro: ChoqueConOtro[];
+};
+
+/** Los choques, con nombre: es justo lo que alguien querría revisar a mano. */
+function ListaDeChoques({ choques }: { choques: ChoqueConOtro[] }) {
+  if (!choques.length) return null;
+  return (
+    <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+      <p className="font-semibold">
+        {choques.length} {choques.length === 1 ? "no se enlazó" : "no se enlazaron"} porque el partner de Odoo ya
+        es de otro proveedor:
+      </p>
+      <ul className="mt-1 list-disc space-y-0.5 pl-5">
+        {choques.map((c, i) => (
+          <li key={`${c.proveedor}-${c.partnerId}-${i}`}>{c.proveedor} (partner {c.partnerId})</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** Cada motivo en las palabras de quien mira la lista, no las de la ruta. */
+const MOTIVO_DE_AFUERA: [keyof MotivosDeAfuera, string][] = [
+  ["sin cuit", "no tienen CUIT cargado"],
+  ["cuit invalido", "tienen un CUIT que no es válido"],
+  ["no esta en odoo", "tienen CUIT pero ese CUIT no está en Odoo"],
+];
+
+/**
+ * El cruce masivo, en dos pasos: primero se mira y recién después se escribe.
+ * Por eso son dos rutas y no una con un parámetro: un enlace equivocado le manda
+ * una orden de compra a otro proveedor. Acá no hay lógica de emparejamiento —eso
+ * vive en las rutas—, sólo se llama, se muestra y se refresca.
+ *
+ * Lo que conteste Odoo al fallar se muestra tal cual, sin traducir: un
+ * diagnóstico que no se distingue de otro no es un diagnóstico.
+ */
+function ModalCruceConOdoo({ onClose }: { onClose: (guardo: boolean) => void }) {
+  const [ensayo, setEnsayo] = useState<Ensayo | null>(null);
+  const [guardado, setGuardado] = useState<Guardado | null>(null);
+  const [trabajando, setTrabajando] = useState(false);
+  const [error, setError] = useState("");
+  /*
+   * Si se llegó a mandar el POST. El refresco al cerrar depende de esto y no de
+   * que haya terminado bien: desde que sale, la lista puede estar vieja aunque
+   * falle a mitad (hay lotes ya escritos) o se cierre antes de ver el resultado.
+   * El ensayo no escribe, así que después de buscar solo no hay nada que refrescar.
+   */
+  const [intentoGuardar, setIntentoGuardar] = useState(false);
+
+  async function llamar<T>(url: string, metodo: "GET" | "POST"): Promise<T | null> {
+    setTrabajando(true);
+    setError("");
+    try {
+      const res = await fetch(url, { method: metodo });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const parcial =
+          typeof body.guardadasAntesDeFallar === "number" && body.guardadasAntesDeFallar > 0
+            ? ` (antes de fallar ya se habían guardado ${body.guardadasAntesDeFallar} enlaces)`
+            : "";
+        setError((body.error ?? `Odoo no contestó (${res.status}).`) + parcial);
+        return null;
+      }
+      return body as T;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "No se pudo llamar al servidor.");
+      return null;
+    } finally {
+      setTrabajando(false);
+    }
+  }
+
+  async function buscar() {
+    const r = await llamar<Ensayo>("/api/odoo/proveedores/preview", "GET");
+    if (r) setEnsayo(r);
+  }
+
+  async function guardar() {
+    setIntentoGuardar(true);
+    const r = await llamar<Guardado>("/api/odoo/proveedores/enlazar", "POST");
+    if (r) setGuardado(r);
+  }
+
+  const r = ensayo?.resultado;
+
+  return (
+    <Modal titulo="Enlazar proveedores con Odoo" alSalir={() => { if (!trabajando) onClose(intentoGuardar); }} ancho="ancho">
+      <div className="space-y-4 text-sm text-slate-700">
+        {guardado ? (
+          <div className="space-y-2">
+            <p className="font-semibold text-emerald-800">Enlaces guardados.</p>
+            <ul className="space-y-1">
+              <li>
+                Se guardaron {guardado.guardadas} enlaces (un enlace es un proveedor con una empresa):
+                {" "}{guardado.proveedoresEnlazados} proveedores, {guardado.enLasDosEmpresas} de ellos con las dos empresas.
+              </li>
+              {guardado.compartidoPisado > 0 && (
+                <li>
+                  En {guardado.compartidoPisado} casos Odoo tenía un partner compartido y
+                  otro propio de la empresa: se guardó el propio.
+                </li>
+              )}
+              {guardado.respetadasAMano > 0 && (
+                <li>
+                  {guardado.respetadasAMano} {guardado.respetadasAMano === 1 ? "enlace se respetó" : "enlaces se respetaron"}{" "}
+                  porque los hizo una persona a mano: el cruce no los toca.
+                </li>
+              )}
+            </ul>
+            <p className="text-xs text-slate-500">
+              Cuentan así: {guardado.propuestos} enlaces propuestos = {guardado.guardadas} guardados
+              + {guardado.respetadasAMano} respetados + {guardado.chocaronConOtro.length} que chocaron.
+            </p>
+            <ListaDeChoques choques={guardado.chocaronConOtro} />
+            <p className="text-xs text-slate-500">
+              {guardado.sinEnlazar} proveedores siguen sin enlace: es lo esperado, muchos
+              no tienen CUIT cargado y no hay con qué buscarlos.
+            </p>
+          </div>
+        ) : r ? (
+          <div className="space-y-3">
+            <p>
+              Esto es sólo un ensayo: todavía no se guardó nada. Se compararon{" "}
+              {ensayo!.padrones.sdg} proveedores del SdG con {ensayo!.padrones.odoo} de Odoo, por CUIT.
+            </p>
+            <p>
+              Se escribirían <strong>{r.enlacesQueSeEscribirian}</strong> enlaces (un enlace es un
+              proveedor con una empresa): {r.enlazarian} proveedores, {r.deEsos_enLasDosEmpresas}{" "}
+              de ellos con las dos empresas.
+            </p>
+            <p className="text-xs text-slate-500">
+              {r.propuestos} enlaces propuestos = {r.enlacesQueSeEscribirian} a escribir
+              + {r.respetadasAMano} respetados (los hizo una persona a mano) + {r.chocaronConOtro.length} que chocan.
+            </p>
+            <ListaDeChoques choques={r.chocaronConOtro} />
+            <div>
+              <p><strong>{r.quedarianAfuera}</strong> quedarían sin enlace:</p>
+              <ul className="mt-1 list-disc space-y-0.5 pl-5 text-slate-600">
+                {MOTIVO_DE_AFUERA.map(([clave, texto]) => (
+                  <li key={clave}>{r.porMotivo[clave]} {texto}</li>
+                ))}
+              </ul>
+            </div>
+            {r.cuitRepetidoEnSdG > 0 && (
+              <p className="text-xs text-slate-500">
+                {r.cuitRepetidoEnSdG} CUIT figuran en más de un proveedor del SdG: esos proveedores no se enlazan.
+              </p>
+            )}
+          </div>
+        ) : (
+          <p>
+            Compara el CUIT de cada proveedor con los de Odoo y propone los enlaces. No
+            guarda nada: primero se ve lo que haría.
+          </p>
+        )}
+
+        {error && (
+          <div className="break-words rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+            {error}
+          </div>
+        )}
+
+        <PieDeModal>
+          <button type="button" onClick={() => onClose(intentoGuardar)} disabled={trabajando}
+            className="rounded-lg border border-slate-300 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50">
+            {guardado ? "Cerrar" : "Cancelar"}
+          </button>
+          {!guardado && !r && (
+            <button type="button" onClick={buscar} disabled={trabajando}
+              className="rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-semibold text-white hover:bg-[var(--primary-dark)] disabled:opacity-50">
+              {trabajando ? "Buscando…" : error ? "Reintentar" : "Buscar enlaces"}
+            </button>
+          )}
+          {!guardado && r && (
+            <button type="button" onClick={guardar} disabled={trabajando || r.enlacesQueSeEscribirian === 0}
+              className="rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-semibold text-white hover:bg-[var(--primary-dark)] disabled:opacity-50">
+              {trabajando ? "Guardando…" : "Guardar los enlaces"}
+            </button>
+          )}
+        </PieDeModal>
+      </div>
     </Modal>
   );
 }

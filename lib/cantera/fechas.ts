@@ -34,3 +34,20 @@ export function leerFecha(v: unknown, nombre: string): LecturaDeFecha {
   }
   return { valor: v };
 }
+
+/**
+ * "2026-11-31" → "2026-11-30": un `hasta` con día 31 en un mes de 30 pasa a ser
+ * el último día de verdad.
+ *
+ * `rangoDelMes` arma el último día de cualquier mes como 31, y el informe lo
+ * toma así porque compara fechas como texto, donde "2026-11-31" anda. Una
+ * consulta a la base, en cambio, lo rechaza —`date/time field value out of
+ * range`— y no hay forma de que funcione: acá se recorta antes de preguntar.
+ * Una fecha que no tiene la forma AAAA-MM-DD, o que ya es válida, no se toca.
+ */
+export function recortarAlUltimoDiaDelMes(fecha: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(fecha);
+  if (!m) return fecha;
+  const ultimo = new Date(Date.UTC(Number(m[1]), Number(m[2]), 0)).getUTCDate();
+  return Number(m[3]) > ultimo ? `${m[1]}-${m[2]}-${String(ultimo).padStart(2, "0")}` : fecha;
+}

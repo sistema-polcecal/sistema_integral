@@ -976,6 +976,118 @@ que hay que saber antes de tocarla —cuál queda la decide la planilla y no la
 actividad, el orden de las cuatro escrituras, y las dos clases de choque— está
 en la sección «La pantalla para fusionarlos» de ese mismo documento.
 
+## El enlace de un proveedor con Odoo (04/12/2026)
+
+`/compras/proveedores` dice, en cada fila, si el proveedor está enlazado con su
+`res.partner` de Odoo, deja filtrar por eso y tiene dos acciones: **«Buscar enlaces en
+Odoo»**, que corre el cruce masivo por CUIT, y **«Enlazar con Odoo»**, que
+enlaza uno a mano. Las dos son sólo para admin del núcleo. El diseño está en
+[el spec](superpowers/specs/2026-12-03-compras-enlazar-un-proveedor-con-odoo-design.md)
+y el plan en
+[el plan](superpowers/plans/2026-12-03-compras-enlazar-un-proveedor-con-odoo.md).
+
+Medido el 03/12/2026, de 333 proveedores hay 130 enlazados (221 filas en
+`proveedores_odoo`, porque un proveedor puede tener un partner por empresa) y
+**203 sueltos**: 63 con un CUIT que sí está en Odoo, 20 con un CUIT que no está y
+120 sin CUIT. Ninguno de los 221 enlaces guardados estaba roto: lo dio
+`comprobar-enlaces-de-odoo.mts` corrido desde un checkout local, contra el Odoo
+de staging, y para esta tabla sí se puede afirmar porque `res.partner` es dato
+maestro y es el mismo en las dos instancias —con órdenes de compra y facturas
+no valdría, ver más abajo—.
+
+Tres cosas que no se deducen del código:
+
+- **El cruce masivo ya existía y no tenía pantalla, y por eso había 63
+  proveedores sueltos.** `/api/odoo/proveedores/enlazar` estaba escrita, probada y
+  cerrada con `es_admin_check`, pero ninguna pantalla la llamaba: sólo se podía
+  disparar con un `curl` contra producción. No era un defecto del cruce sino una
+  máquina sin botón, y Garelli —el ejemplo con que se arrancó— se enlazaba solo
+  apenas alguien lo apretara. Esto además **no se puede correr desde un checkout
+  local**: leería el Odoo de staging y escribiría sus ids en la base de
+  producción.
+- **202 de los 203 sueltos no declaran de qué empresa son, y por eso el modal la
+  pregunta.** El único que la declara es Garelli, el ejemplo elegido, que es
+  justo la excepción. Un `res.partner` es de una empresa y la clave de
+  `proveedores_odoo` es `(proveedor_id, empresa_id)`, así que sin saberla no hay
+  dónde guardar el enlace. Lo que la persona contesta se guarda también en
+  `proveedores` —con `empresaParaGuardar()`, y **nunca pisando una declaración
+  que ya esté**—, para no tener que contestarla otra vez.
+- **El CUIT del partner no se copia al proveedor si ya es de otro.** Copiarlo
+  crearía el primer CUIT repetido del padrón —hoy hay cero—, y con eso se apaga
+  el cruce de los dos proveedores, porque `cuitRepetidoEnSdG` frena justo ese
+  caso. Es una propiedad frágil y no una garantía, y éste es el camino por el
+  que dejaría de cumplirse. Si el proveedor no tiene CUIT y nadie más lo tiene,
+  sí se copia: es lo que destraba a los sueltos sin CUIT.
+
+Y cuatro que salieron de implementarlo y no se pueden reconstruir después:
+
+- **`enlazado_a_mano` es lo que separa una decisión de una regla.** Migración
+  `20261204085232`. El enlace a mano puede hacerse, con confirmación, con un CUIT
+  que no coincide con el del partner; sin una marca, el cruce masivo lo
+  reescribiría y `comprobar-enlaces-de-odoo.mts` lo contaría como «es otro» —el
+  estado peligroso, el que lo hace salir con 1— para siempre, y un control que
+  está siempre rojo no lo mira nadie. Con la marca, el cruce no pisa la fila (el
+  resultado cuenta cuántas respetó en `respetadasAMano`) y el script la lista
+  aparte como «hecha a mano» sin salir con 1. **No se usó `proveedores_odoo.cuit`
+  en null como marca**: hoy habría funcionado, pero esa columna ya cargaba un
+  sentido —con qué CUIT se hizo el enlace— y un lector futuro no podría
+  distinguir los dos.
+- **Y `proveedores_odoo.cuit` pasó a significar otra cosa: «el `vat` que tenía
+  el partner al enlazar», y ya no «con qué CUIT se hizo el enlace».** Lo que lo
+  cambió es el enlace a mano, donde el caso central es justamente enlazar con un
+  CUIT que no coincide o que falta: ahí la fila se escribe igual, con el `vat`
+  del partner, y el enlace no se hizo por ningún CUIT. El comentario de la
+  columna sigue diciendo lo viejo y **no se corrigió a propósito**: las dos
+  migraciones que la tocan ya están aplicadas y acá una migración aplicada no se
+  edita, así que escribir una nueva sólo para un comentario cuesta más de lo que
+  arregla. Lo que sí se corrigió es la **pantalla**, que decía «enlazado con el
+  CUIT X» y afirmaba una coincidencia que podía no haber existido; hoy dice
+  «CUIT en Odoo al enlazar». Es la misma sobrecarga de sentido que el párrafo de
+  arriba argumenta para no usar `cuit IS NULL` como marca, por el otro lado: una
+  columna que quiere decir dos cosas no se puede leer.
+- **El `DELETE` de la ruta borra el enlace sea quien sea que lo haya hecho**,
+  también uno que vino del cruce masivo y no de una persona. Desenlazar no
+  pregunta por el origen: la marca protege de que el cruce pise, no de que un
+  admin borre.
+- **Correr `npx tsx scripts/comprobar-enlaces-de-odoo.mts` desde un checkout
+  local da artefactos de staging, y hay que saberlo antes de leer su salida como
+  un hallazgo.** Lee los enlaces de la base de **producción** contra el Odoo de
+  **staging** del `.env.local`. Medido el 04/12/2026: los proveedores dan **221
+  de 221 coincidiendo** —`res.partner` es dato maestro y es el mismo en las dos
+  instancias— mientras las órdenes de compra y las facturas dan **58 «es otro» y
+  5 que no existen**, porque el dato transaccional sí diverge. **Ninguno de esos
+  dos números es un hallazgo.** El control sólo dice la verdad corrido contra el
+  Odoo que esa base usa de verdad.
+
+### Lo que sólo se puede comprobar después de desplegar
+
+Nada de esto se vio funcionando, porque está detrás del login y los ids de Odoo
+son los de la instancia conectada. La migración `20261204085232` **ya está
+aplicada**: se comprobó contra producción por PostgREST el 04/12/2026, con un
+`select` que nombra `enlazado_a_mano` y contesta bien. Lo que contesta si está
+aplicada no es la memoria de nadie sino el catálogo —el archivo es
+idempotente—. Iba antes del código, y conviene decir bien **cuál** `select` la
+nombra, porque de eso depende qué se ve roto: son los de las **dos rutas del
+cruce**, el del `DELETE` del enlace y el del script de control. El de la lista
+(`page.tsx`) **no** la nombra, así que sin la columna la pantalla de proveedores
+se vería perfecta mientras «Buscar enlaces en Odoo» muere con un `42703` de
+PostgREST. Vale para quien la vea en otra base. Ese día había
+**221 filas y las 221 con `false`**: el botón no se apretó nunca, así que el
+mecanismo entero sigue sin ejercitarse con datos reales.
+
+Después, **una persona** enlaza a mano uno de los 120 sin CUIT —eligiendo la
+empresa y confirmando que el CUIT no coincidía— y mira las cuatro
+consecuencias, que es donde están todas las decisiones de este trabajo:
+
+1. hay una fila en `proveedores_odoo` con `enlazado_a_mano = true`;
+2. el proveedor quedó con su CUIT y su empresa en el padrón;
+3. hay una fila en `auditoria` con `corregir`, el par de valores y quién fue;
+4. `npx tsx scripts/comprobar-enlaces-de-odoo.mts` lo lista como «hecha a mano»
+   y **sale con 0** —corrido contra el Odoo de producción, no el de staging—.
+
+Y la que cierra el círculo: apretar de nuevo **«Buscar enlaces en Odoo»** y verificar
+que **ese enlace no se movió** y que el resultado lo cuenta en `respetadasAMano`.
+
 ## Integración con el resto del SdG
 
 - **Proveedores viven en el núcleo**, no dentro de Compras. Mantenimiento ya

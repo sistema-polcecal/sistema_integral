@@ -137,6 +137,41 @@ export const ETIQUETA_DEL_BOTON: Record<Exclude<EstadoDeRecepcion, "cerrada">, s
   lista: "Cerrar y crear la orden",
 };
 
+/**
+ * Si una recepción se puede cancelar, y por qué no.
+ *
+ * **La línea es la orden de Odoo, y no el pesaje.** Mientras la recepción esté
+ * abierta no existe en ningún otro lado: no hay orden, ni remito, ni fila en la
+ * planilla, ni movimiento en el stock de carbonilla. Borrarla no deja nada
+ * huérfano, así que el camión que se fue sin descargar —o el que se cargó por
+ * error— se saca y listo.
+ *
+ * Una **cerrada** es lo contrario y por eso se niega: detrás hay una orden de
+ * compra confirmada, un remito validado que movió stock de verdad, un renglón
+ * en la planilla que mira Calidad y una entrada en el libro de carbonilla.
+ * Borrar la fila del SdG no deshace ninguna de las cuatro — las deja sin el
+ * único registro que las ataba. Eso ya pasó, el 01/12/2026, y costó una tarde
+ * de rastrear ids huérfanos en una planilla de producción.
+ *
+ * El `odoo_purchase_order_id` es lo que se mira, **no el nombre**: el nombre
+ * llega recién al confirmar, así que una orden creada cuya confirmación falló
+ * tiene id y no tiene nombre — y existe igual.
+ */
+export function sePuedeCancelarLaRecepcion(recepcion: {
+  odoo_purchase_order_id: number | null;
+  odoo_purchase_name: string | null;
+}): { puede: boolean; motivo: string | null } {
+  if (recepcion.odoo_purchase_order_id === null) return { puede: true, motivo: null };
+
+  const orden = recepcion.odoo_purchase_name ?? `#${recepcion.odoo_purchase_order_id}`;
+  return {
+    puede: false,
+    motivo:
+      `Esa recepción ya está cerrada: tiene la orden ${orden} en Odoo, con su remito y su ` +
+      `movimiento de stock. Cancelarla acá no desharía nada de eso.`,
+  };
+}
+
 // ── La planilla ──────────────────────────────────────────────
 
 /** Los encabezados del libro, tal cual están escritos —con el espacio de más. */
@@ -172,7 +207,18 @@ export const COLUMNA_QUE_MANDA = "B";
  */
 export const COLUMNA_QUE_NO_SE_TOCA = 4;
 
-/** "11/9/2026": d/m, como la planilla. Nunca m/d — eso dio vuelta 885 fechas en Compras. */
+/**
+ * "11/9/2026": d/m, como la planilla. Nunca m/d — eso dio vuelta 885 fechas en
+ * Compras.
+ *
+ * **Esto sigue siendo un texto que interpreta el `locale`**, que es la misma
+ * apuesta que rompió la cantidad. Se deja porque hoy acierta y comprobarlo
+ * cuesta nada: el `locale` del libro es `es_MX`, que también lee d/m, y
+ * medido el 15/12/2026 las 727 celdas de la columna `A` están como número de
+ * fecha, las del sistema incluidas. Si alguna vez el libro aparece con una
+ * columna `A` de texto, la respuesta es la misma que acá abajo: mandar el
+ * serial con `serialDelDia()` y dejar que el formato de la celda lo muestre.
+ */
 export function fechaComoSeEscribe(fecha: string): string {
   const m = fecha.match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (!m) return "";
@@ -180,14 +226,35 @@ export function fechaComoSeEscribe(fecha: string): string {
 }
 
 /**
- * Las toneladas como las escribe el libro: con coma decimal.
+ * Las toneladas como las escribe el libro: **un número, nunca un texto**.
  *
- * El libro tiene las dos formas —557 como número y 10 como texto con coma—, y se
- * escribe con coma porque `valueInputOption: USER_ENTERED` hace que Google la
- * interprete con la configuración regional de la planilla, que es la de acá.
+ * Hasta el 15/12/2026 esto devolvía `"19,79"`, un string con coma, y el
+ * comentario que lo justificaba decía que `valueInputOption: USER_ENTERED` lo
+ * interpreta «con la configuración regional de la planilla, que es la de acá».
+ * **La premisa era falsa y por eso el libro no sumaba.** El `locale` del libro
+ * es **`es_MX`**, donde el separador decimal es el punto: ahí `"19,80"` no es
+ * un número, es texto, y una celda de texto no entra en la suma de
+ * `RESUMEN POR DIA `.
+ *
+ * Medido ese día sobre el libro real: de las 16 filas que había escrito el
+ * sistema —las que llevan `orden NNNN` en la `F`—, **14 quedaron como texto y
+ * 2 como número**, y esas dos las había corregido alguien a mano. Las 703
+ * cantidades que tipearon personas son número porque las escribieron con
+ * punto, que es lo que `es_MX` espera; el conteo viejo de «557 como número y
+ * 10 como texto con coma» midió eso mismo y lo leyó al revés, como si la coma
+ * fuera el estilo de la casa.
+ *
+ * Un número no se interpreta: va igual con cualquier `locale`, y cómo se ve lo
+ * decide el formato de la celda, que es de la planilla y no nuestro. Es la
+ * regla que el resto del sistema ya seguía — «al escribir, nada va como
+ * texto».
+ *
+ * Se siguen redondeando dos decimales, que es lo que el libro venía mostrando;
+ * `Number(...)` sobre el `toFixed` es lo que evita mandar `14.139999999999999`
+ * a la celda.
  */
-export function cantidadComoSeEscribe(toneladas: number): string {
-  return toneladas.toFixed(2).replace(".", ",");
+export function cantidadComoSeEscribe(toneladas: number): number {
+  return Number(toneladas.toFixed(2));
 }
 
 /**
@@ -207,9 +274,17 @@ export function ordenComoSeEscribe(odooNombre: string | null): string {
 }
 
 export interface FilaDeRecepcion {
-  /** Índice de columna (0 = A) y qué va adentro. La `E` nunca aparece acá. */
+  /**
+   * Índice de columna (0 = A) y qué va adentro. La `E` nunca aparece acá.
+   *
+   * `valor` es `string | number` y la diferencia **no es cosmética**: lo que
+   * va como número lo suma la planilla y lo que va como texto no. Hoy la única
+   * numérica es la cantidad; la fecha viaja como `d/m/aaaa` y la interpreta el
+   * `locale`, que es la misma apuesta que rompió la cantidad —hoy funciona
+   * porque `es_MX` también lee d/m, y está anotado en `fechaComoSeEscribe`—.
+   */
   columna: number;
-  valor: string;
+  valor: string | number;
 }
 
 /**
@@ -248,6 +323,6 @@ export function celdasDeLaRecepcion(datos: {
  * mandarle cuatro deja intactas la `E` —la fórmula— y las dos que siguen, que se
  * escriben después por celda.
  */
-export function primerasCeldas(celdas: FilaDeRecepcion[]): string[] {
+export function primerasCeldas(celdas: FilaDeRecepcion[]): (string | number)[] {
   return [0, 1, 2, 3].map((c) => celdas.find((x) => x.columna === c)?.valor ?? "");
 }

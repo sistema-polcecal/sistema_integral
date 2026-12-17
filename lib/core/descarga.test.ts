@@ -65,6 +65,22 @@ describe("el nombre leído de la cabecera", () => {
     );
   });
 
+  it("devuelve entero el nombre de un recibo de entrega, con las barras del remito", () => {
+    /*
+     * El nombre real que devolvió Odoo el 04/12/2026 para el remito
+     * `WH/IN/02341`. Es el primer archivo del sistema cuyo nombre trae barras
+     * —los PDF de órdenes son `Orden de compra - P02619.pdf`— y las barras son
+     * justamente lo que el `filename=` de respaldo tiene que neutralizar y el
+     * `filename*` tiene que conservar. Con el respaldo, el archivo quedaría
+     * guardado como `02341.pdf`.
+     */
+    const nombre = "Recibo de entrega - BRUZZONE JUAN ALBERTO - WH/IN/02341.pdf";
+    const cabecera = cabeceraDeDescarga(nombre);
+
+    expect(nombreDeLaCabecera(cabecera)).toBe(nombre);
+    expect(cabecera).toContain('filename="Recibo de entrega - BRUZZONE JUAN ALBERTO - WH_IN_02341.pdf"');
+  });
+
   it("cae al filename= común cuando no hay filename*", () => {
     expect(nombreDeLaCabecera(`attachment; filename="orden.pdf"`)).toBe("orden.pdf");
   });

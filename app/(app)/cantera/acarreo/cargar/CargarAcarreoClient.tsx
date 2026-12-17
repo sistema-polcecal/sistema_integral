@@ -12,11 +12,11 @@ const num = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 2 });
 
 // El material (toneladas) se cuenta solo desde las pesadas de balanza — sólo
 // lo que no pasa por la balanza (horas, viajes) se carga a mano acá. La
-// excepción es "Materiales Pezzuchi": es tonelada pero no es piedra propia
-// pesada en la cantera, sino que llega de un tercero (Pezzuchi) y no pasa por
-// la balanza de "Datos" — en la planilla real también se carga a mano en
-// "Ingreso de Datos", nunca sale de una pesada.
-const TIPOS_MANUALES = TIPOS_DE_ACARREO.filter((t) => t.unidad !== "tonelada" || t.codigo === "materiales_pezzuchi");
+// excepción es "Caliza (Pezucchi)": además de lo que sale de las pesadas con
+// origen PEZUCCHI, puede llegar toneladas de un tercero que no pasaron por la
+// balanza de "Datos" (lo que antes se llamaba "Materiales Pezzuchi"), y esas se
+// cargan a mano.
+const TIPOS_MANUALES = TIPOS_DE_ACARREO.filter((t) => t.unidad !== "tonelada" || t.codigo === "pezucchi");
 
 export default function CargarAcarreoClient({
   fleteros, fleteroId, fecha, acarreosDelMes,

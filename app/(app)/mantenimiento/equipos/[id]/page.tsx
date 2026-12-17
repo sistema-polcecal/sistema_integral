@@ -11,10 +11,15 @@ import { rankingDeFallas, type OtConFalla } from "@/lib/mantenimiento/fallas";
 import { ESTADO_CANCELADA } from "@/lib/mantenimiento/cancelacion";
 import {
   costoDelEquipo,
+  MATERIALES_DESDE,
+  type MaterialesDeOdoo,
   type OrdenDeServicio,
   type OrdenDeTrabajo,
   type TarifaHora,
 } from "@/lib/mantenimiento/costoEquipo";
+import { leerGastoDeMantenimiento } from "@/lib/mantenimiento/gastoDeMantenimiento";
+import { materialesPorAnioDe, materialesPorCuentaDe } from "@/lib/mantenimiento/costoPorMaquina";
+import { hayCredencialesOdoo } from "@/lib/odoo/client";
 import type { RequerimientoDelEquipo } from "./CostoDelEquipo";
 import type { CicloDeLaFicha } from "./CicloDeOT";
 
@@ -77,7 +82,7 @@ export default async function EquipoPage({ params }: { params: Promise<{ id: str
   const nivel = await nivelMantenimientoDe(supabase, user.id);
   const canEdit = nivel === "edicion" || nivel === "admin";
 
-  const costo = await costoDeLaMaquina(supabase, id, equipo.sector_id);
+  const costo = await costoDeLaMaquina(supabase, id, equipo.sector_id, equipo.code, equipo.name);
   const ciclo = await elCicloDelEquipo(supabase, id);
 
   return (
@@ -159,7 +164,9 @@ async function elCicloDelEquipo(
 async function costoDeLaMaquina(
   supabase: Awaited<ReturnType<typeof createClient>>,
   equipoId: string,
-  sectorId: string | null
+  sectorId: string | null,
+  codigoDelEquipo: string | null,
+  nombreDelEquipo: string | null
 ) {
   const [{ data: ubicaciones }, { data: tarifas }, sectorConCompras] = await Promise.all([
     supabase.from("compras_ubicaciones").select("id").eq("equipo_id", equipoId),
@@ -198,9 +205,28 @@ async function costoDeLaMaquina(
 
   const tarifasCargadas = (tarifas ?? []) as TarifaHora[];
 
+  /*
+   * `materiales` sale de Odoo y ya no de los requerimientos de Compras.
+   *
+   * El enlace RI → equipo pasa por `compras_ubicaciones`, y sólo 15 de 45
+   * ubicaciones están atadas a un equipo: llegaban 197 de 2.078 requerimientos,
+   * el 9,5 %. Odoo imputa a una máquina el 85 % de los repuestos. Las otras dos
+   * patas no se tocan: la mano de obra propia no está en la contabilidad, y lo
+   * que se le paga a un tercero cae en `Servicios Contratados`, que no es una
+   * de las seis cuentas.
+   *
+   * Y se **reemplaza**, no se suma: un RI que termina en orden de compra
+   * termina siendo esa misma factura de Odoo, así que sumar las dos contaría el
+   * mismo repuesto dos veces. Por eso tampoco hay fallback al número viejo si
+   * Odoo no contesta: `null` dice «no sé», que es la verdad.
+   *
+   * `requerimientos` sigue leyéndose, para la lista de «sus compras».
+   */
+  const materiales = await materialesDeOdoo(codigoDelEquipo, nombreDelEquipo);
+
   return {
     costo: costoDelEquipo(
-      requerimientos,
+      materiales,
       (ordenesServicio ?? []) as OrdenDeServicio[],
       (ordenesTrabajo ?? []) as OrdenDeTrabajo[],
       tarifasCargadas
@@ -225,4 +251,57 @@ async function sectorTieneCompras(
 
   const fila = data?.[0] as { sectores?: { id: string; nombre: string; codigo: string | null } } | undefined;
   return fila?.sectores ?? null;
+}
+
+/**
+ * Lo que Odoo le facturó a esta máquina, por año y por cuenta, desde
+ * `MATERIALES_DESDE`.
+ *
+ * Los tres estados de `MaterialesDeOdoo` son la razón de ser de esta función, y
+ * distinguirlos es todo el trabajo: los tres terminan mostrando $0 en pantalla
+ * y dicen cosas distintas. **Que la máquina no se pueda señalar en la
+ * contabilidad no es que Odoo no conteste** — medido el 01/12/2026, de los 28
+ * equipos que no se pueden medir, ninguno era un problema de conexión: veinte
+ * no tienen analítica y ocho tienen más de una candidata.
+ *
+ * `soloLasDeEstasMaquinas` no es una optimización cosmética: sin él esto traía
+ * las **6.404** líneas de las seis cuentas desde 2025 para quedarse con unas
+ * treinta, en cada apertura de cada ficha, y esa ventana crece para siempre.
+ */
+async function materialesDeOdoo(
+  codigo: string | null,
+  nombre: string | null
+): Promise<MaterialesDeOdoo> {
+  const suCodigo = String(codigo ?? "").trim();
+  if (!suCodigo) {
+    return { estado: "sin-identificar", motivo: "Este equipo no tiene código cargado." };
+  }
+  if (!hayCredencialesOdoo()) return { estado: "no-se-pudo-leer" };
+
+  try {
+    const lectura = await leerGastoDeMantenimiento(
+      [{ codigo: suCodigo, nombre: String(nombre ?? codigo).trim() }],
+      `${MATERIALES_DESDE}-01-01`,
+      hoyEnArgentina(),
+      { soloLasDeEstasMaquinas: true }
+    );
+    const noMedible = lectura.noMedibles[0];
+    if (noMedible) return { estado: "sin-identificar", motivo: noMedible.motivo };
+
+    return {
+      estado: "leido",
+      porAnio: materialesPorAnioDe(lectura.lineas, lectura.codigoPorAnalyticId, suCodigo),
+      porCuenta: materialesPorCuentaDe(lectura.lineas, lectura.codigoPorAnalyticId, suCodigo),
+    };
+  } catch (error: unknown) {
+    /*
+     * Se traga el error a propósito —la ficha entera no se cae porque Odoo no
+     * conteste— pero **no en silencio**: lo que dijo Odoo va al log sin
+     * traducir, que es la regla del repo para los fallos de un servicio de
+     * afuera. El `catch` pelado que había antes decía en un comentario que el
+     * error "ya quedó en el log", y no era cierto: nadie lo escribía.
+     */
+    console.error(`No se pudo leer el gasto de Odoo del equipo ${suCodigo}`, error);
+    return { estado: "no-se-pudo-leer" };
+  }
 }

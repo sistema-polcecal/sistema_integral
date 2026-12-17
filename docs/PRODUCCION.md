@@ -122,8 +122,86 @@ hay lectura de vuelta.
 
 Un fallo de escritura no es un `console.warn`: queda en
 `produccion_partes.sheets_pendiente` con lo que dijo Google sin traducir, y
-`app/api/produccion/planilla/reintentar/route.ts` lo reintenta. Las
-credenciales de Google no están en local — esto sólo se prueba en el deploy.
+`app/api/produccion/planilla/reintentar/route.ts` lo reintenta.
+
+**Escribir sólo se prueba en el deploy; leer, no.** Este renglón decía que las
+credenciales de Google no estaban en local, y es falso —`.env.local` tiene
+`GOOGLE_SERVICE_ACCOUNT_JSON`, como dice el CLAUDE.md—. Importa porque es
+justo la frase que haría no correr el ensayo de abajo, que es lo único que
+mira la planilla antes de tocarla.
+
+## El libro es de un mes, y eso le pone fecha de vencimiento a cada día (30/11/2026)
+
+Relevado contra la planilla real el 30/11/2026, y **decidido por el usuario el
+mismo día**: el libro es mensual y **se reúsa siempre el mismo archivo**. Al
+cerrar el mes se descarga una copia, se renuevan las fechas de la columna A y
+la macro reimprime el `Histórico`.
+
+Lo primero que se sigue de ahí es cómodo: **`GOOGLE_SHEETS_PRODUCCION_ID` se
+carga una vez y no cambia nunca.** La alternativa —un archivo por mes— obligaba
+a cambiar la variable en Vercel todos los meses, y el mes que alguien se
+olvidara todos los partes quedaban pendientes.
+
+Lo segundo no es cómodo y es lo que hay que saber: **un día deja de tener fila
+en cuanto se renuevan las fechas.** `filaDeLaFecha` busca la fecha y no la
+cuenta, así que un día de noviembre en el libro de diciembre devuelve `null` y
+el parte queda pendiente para siempre, sin manera de recuperarlo desde el
+sistema. O sea que exportar un día **tiene plazo: el cierre de su mes.** Un
+parte que se carga tarde —un mes viejo que se está pasando a mano al SdG— puede
+no llegar a tener dónde escribirse, y eso no es un fallo: es la forma del
+libro. El pendiente lo dice y no inventa una fila.
+
+La estructura, medida y no supuesta:
+
+- La columna A son **30 seriales literales**, no fórmulas: `A5` vale `46327`,
+  que es el 01/11/2026. Se tipean al renovar el mes.
+- `TOTAL MES`, en la **fila 36**, es `=SUM(B5:B34)` — treinta filas fijas. Un
+  mes de 31 días necesita la fila de más **y** corregir ese `SUM`: agregar sólo
+  la fila deja el total mintiendo por un día, en silencio.
+- La fila 35 está vacía, entre el último día y el total.
+
+Y el caso que ya apareció: **el parte de arranque no entra, y no tiene por
+qué.** El `12_20` del 31/10/2026 existe para que el `4_12` del 01/11 tenga
+contra qué restar; no es un día productivo y no tiene nada que exportar. En el
+libro de noviembre no hay fila para él, así que su `sheets_pendiente` no se va a
+limpiar solo. Es ruido conocido, no un dato perdido.
+
+## El ensayo que hay que correr antes de encender el espejo (30/11/2026)
+
+`scripts/revisar-planilla-de-produccion.mts`. **Sólo lee**, y contesta las dos
+preguntas que de otro modo se contestan escribiendo:
+
+1. **¿La planilla tiene la forma que el espejo espera?** Las tres pestañas, los
+   encabezados de la fila 4, el marcador `% ROTURA / PRODUCCIÓN` de la fila 3,
+   y cuáles de los renglones exportables no encuentran su columna. No duplica
+   esas decisiones: importa `filaDeLaFecha`, `comienzoDelBloqueDePorcentaje` y
+   `celdasDeResumen` de `lib/produccion/planilla.ts`, que es lo que hace que el
+   ensayo valga.
+2. **¿Qué celda cambiaría de valor?** Arma el día con `armarElDia` y compara
+   contra lo que la planilla tiene puesto, celda por celda. Ésta es la que
+   importa cuando el libro **ya tiene datos**: el espejo escribe con
+   `USER_ENTERED` y no lee de vuelta, así que encenderlo pisa lo que esté, venga
+   de donde venga.
+
+El 30/11/2026 eso evitó una pérdida de datos de verdad. La planilla estaba
+viva, llena a mano con el `▶ GUARDAR DÍA` hasta el 26/11, mientras calidad
+empezaba a pasar noviembre al SdG desde el 31/10. El ensayo dijo **57 celdas
+pisadas** en cuatro de los cinco días, con producciones negativas: los once
+partes se habían guardado con el depósito completo —187 filas, 17 renglones por
+parte— y **cero renglones de despacho**. Como la producción se despeja
+(`depósito − depósito anterior + despachado + rotura`), con los dos últimos
+sumandos vacíos la cuenta queda en la diferencia de stock pelada, y da negativa
+los días que el depósito bajó. Encender la variable ese día habría reemplazado
+números buenos por ceros, sin aviso y sin vuelta atrás.
+
+Una trampa del propio ensayo, que ya mordió y está arreglada: **contar celdas
+con texto en la columna A no es contar fechas.** El rótulo `TOTAL MES` de la
+fila 36 entraba en la cuenta, el informe decía «31 fechas, de la fila 5 a la
+36» sobre un libro de 30 días, y con eso la advertencia del rango **no se
+imprimía** — la única que hacía falta. Hoy cuenta sólo lo que `fechaDeSheets`
+resuelve e informa aparte las filas con texto que no son fecha. Es la misma
+familia que el `LETRA = "F"` del CLAUDE.md: un renglón que cuenta una cosa y se
+rotula como otra confirma lo que no pasó.
 
 ## El renglón del papel y el producto son dos cosas (10/09/2026)
 
@@ -228,11 +306,18 @@ De **calidad**, antes de poder cargar un parte de verdad:
 
 Del **usuario**:
 
-5. **El id de la planilla de Google**, compartida como **editor** con la
-   cuenta de servicio del SdG (`GOOGLE_SHEETS_PRODUCCION_ID`, y los tres
-   nombres de pestaña si difieren de los que trae el código por defecto:
-   `Resumen Producción`, `Resumen Despacho`, `Resumen Rotura`), y la decisión
-   de ampliarla a 31 filas si se quiere dejar de perder los meses largos.
+5. ~~**El id de la planilla de Google**, compartida como **editor** con la
+   cuenta de servicio.~~ **Resuelto a medias el 30/11/2026**: la planilla es
+   `1PHVZ4HvupZn1OszR-geWqLqamBqdfOl_dIKIhVFj7fg`, ya está compartida con
+   `sheets-reader@mantenimientopp.iam.gserviceaccount.com`, y el ensayo
+   confirmó que tiene la forma que el espejo espera — las tres pestañas con sus
+   nombres por defecto (`Resumen Producción`, `Resumen Despacho`,
+   `Resumen Rotura`), el marcador en la columna S y **17 de 17** renglones con
+   su columna. **Falta cargar `GOOGLE_SHEETS_PRODUCCION_ID` en Vercel**, y eso
+   está frenado a propósito hasta que los partes cargados tengan sus renglones
+   de despacho: ver «El ensayo que hay que correr antes de encender el espejo».
+   Lo de ampliarla a 31 filas ya no se decide una vez sino **cada mes largo**,
+   porque el libro se renueva: la fila de más y el `=SUM(B5:B34)` del total.
 6. **Darle nivel `edicion` a quien transcribe.** Al 15/09/2026 hay ocho
    usuarios con acceso al módulo: siete con `lectura` y uno con `admin`.
    **Ninguno con `edicion`**, así que hoy nadie de calidad puede guardar un

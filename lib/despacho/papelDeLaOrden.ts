@@ -13,15 +13,31 @@
 /** Qué se le pidió al botón. */
 export type QueSePidio = "ver" | "bajar";
 
+/**
+ * Cuál de los dos papeles de una recepción.
+ *
+ * La `orden` es el PDF de la orden de compra y el `recibo` es el recibo de
+ * entrega del remito de entrada. Son dos documentos distintos de Odoo que se
+ * bajan desde la misma fila.
+ */
+export type QuePapel = "orden" | "recibo";
+
 /** Lo único que nos importa de una ventana abierta: si sigue ahí. */
 export interface Ventana {
   closed: boolean;
 }
 
-/** Cuál de los dos botones de cuál fila está trabajando. */
+/**
+ * Cuál botón de cuál fila está trabajando.
+ *
+ * **El documento es parte de la clave y no un dato de adorno.** La orden y el
+ * recibo de entrega se bajan los dos con `que: "bajar"` desde la misma
+ * recepción, así que sin él los dos botones son el mismo para `sigueSiendoMio`.
+ */
 export interface PdfEnCurso {
   id: string;
   que: QueSePidio;
+  doc: QuePapel;
 }
 
 export interface DestinoDelPdf {
@@ -72,7 +88,13 @@ export function destinoDelPdf(que: QueSePidio, pestana: Ventana | null): Destino
  * «Descargar» con su pedido en vuelo. Quien mira lee «no pasó nada» y aprieta
  * de nuevo — otro render de ocho segundos en el Odoo del grupo, disparado por
  * un botón que alcanza con permiso de lectura.
+ *
+ * Lo mismo pasa entre los dos botones de descarga de **una sola** fila, que es
+ * por lo que la comparación mira también el documento: la orden y el recibo
+ * comparten fila y comparten `que`.
  */
 export function sigueSiendoMio(actual: PdfEnCurso | null, mio: PdfEnCurso): boolean {
-  return actual !== null && actual.id === mio.id && actual.que === mio.que;
+  return (
+    actual !== null && actual.id === mio.id && actual.que === mio.que && actual.doc === mio.doc
+  );
 }

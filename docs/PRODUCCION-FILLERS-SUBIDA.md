@@ -589,6 +589,136 @@ mismo susto. Y es la red de seguridad **genérica**: `ignorar` resuelve el caso
 conocido de Planta 02, pero esto cubre el que nadie previó —un zip truncado de
 Filler 1, por ejemplo, que sí tendría consecuencias porque el SdG lo importa—.
 
+# Y un archivo con fecha imposible no elige nada
+
+La gemela de la regla de arriba, y descubierta el 02/12/2026. El subidor elige
+«el zip más nuevo» por su fecha, y el vigía decide con esa misma fecha si el
+dato de hoy llegó. Las dos cosas dan por sentado que la fecha del archivo dice
+cuándo se escribió.
+
+**La PC de Portería quedó con el reloj en el año 2107.** Sus zips se llaman
+`PORTERIA 2107-12-01 07;04;03.zip` y el archivo tiene esa fecha de verdad —
+pero **Node en Windows la lee como 1971**, porque los segundos desde 1970 dan
+la vuelta en 32 bits: 4.352.375.749 − 2³² = 57.408.453, que es exactamente
+`1971-10-25T20:35:49Z`, el valor que devolvió `statSync` ese día.
+
+Y no se parece a un error, se parece a un dato. Lo que hizo cada punta:
+
+- **El subidor** puso los veinte zips al fondo del orden, eligió como «el más
+  nuevo» uno del 17/11 y lo quiso subir encima del que ya estaba. Lo frenó el
+  guardia de encogimiento, **de casualidad**: si ese zip viejo hubiera pesado
+  un byte más, habría entrado como si fuera el de hoy.
+- **El vigía** fue peor: imprimió `Porteria OK — el más nuevo (2026-11-17)
+  está en Drive` sobre un origen que llevaba dos días sin subir, con una racha
+  de días faltantes «del 1971-10-24 al 1971-10-25». **Un control que dice OK
+  sobre algo roto es peor que no tener control.**
+
+La decisión vive en [scripts/pcrobot/fechas.mjs](../scripts/pcrobot/fechas.mjs):
+una fecha anterior a 2020 o posterior a hoy + 24 h no se puede usar. Las dos
+mitades son el mismo problema —el reloj del origen no es de fiar— porque un
+reloj adelantado se ve de una forma o de la otra según dónde caiga la vuelta.
+
+Tres cosas que no se deducen del código:
+
+- **No se desenrosca la fecha.** Sumarle 2³² a un 1971 da 2107 y parece que se
+  arregló, pero 2107 tampoco es cuándo se escribió el archivo: es lo que dice
+  un reloj mal puesto. Es la misma regla que deja en null el sector que no se
+  reconoce — inventar el dato es peor que decir que no se sabe.
+- **El sospechoso se saca en `zipMasNuevo` y NO en `todosLosArchivos`**, y la
+  diferencia es qué se pierde. En el primero la fecha **elige**, así que una
+  fecha mala elige mal; en el segundo se suben todos igual y la fecha sólo
+  alimenta el aviso de «hace N días que no exporta», así que sacar un archivo
+  no arregla ninguna elección: tira sus filas.
+- **Se sigue subiendo lo que sí tiene fecha creíble**, aunque el origen cuente
+  como fallo. Es seguro porque cada archivo de Drive lleva su fecha en el
+  nombre: lo peor que puede pasar es que se reescriba el día que ya estaba,
+  nunca que se pise uno más nuevo.
+
+Lo que **no** atrapa, dicho para que nadie lo dé por cubierto: una fecha futura
+cuya vuelta caiga *dentro* de la ventana. No se conoce ningún caso, y cerrarlo
+pediría comparar contra la fecha que el propio nombre trae, que es distinta en
+cada origen.
+
+**Cómo se arregla el origen**: poniéndole la hora correcta a esa PC. El
+subidor se acomoda solo —los archivos raros quedan al fondo y el próximo
+export normal gana—, pero los zips ya escritos conservan su nombre y su fecha
+para siempre.
+
+## Y cuando no se puede llegar a esa PC: `relojRoto`
+
+Lo de arriba frena bien, y frenar es lo correcto mientras alguien pueda ir a
+arreglar el reloj. El 04/12/2026 apareció el caso que no estaba previsto: **la
+PC de Portería quedó sin acceso**, su reloj sigue en 2107 y sus zips eran los
+únicos que tenían el dato de las dos últimas semanas —10.994.454 bytes contra
+los 10.984.313 del 17/11 que había en Drive—. Frenar ahí deja de proteger y
+pasa a ser el problema.
+
+El permiso se escribe en la configuración de **ese origen**, y lleva una fecha:
+
+```json
+{ "nombre": "Porteria", "carpeta": "\\\\server\\EXTERIOR\\Porteria", "relojRoto": "2026-12-18" }
+```
+
+Cuatro cosas que no se deducen del código:
+
+- **Lleva fecha y no `true`, y eso es lo único que lo hace sostenible.** Un
+  permiso escrito una vez y para siempre es la forma exacta de volver mudo al
+  control: el día que el reloj se arregle y nadie saque la línea, el subidor
+  seguiría eligiendo un archivo viejo y Drive seguiría recibiendo algo todos
+  los días, que es justamente la señal de que anda. Con la fecha, lo peor que
+  puede pasar dura hasta esa fecha y después vuelve a gritar — comprobado
+  poniéndole una vencida: la salida vuelve palabra por palabra al `ERROR` de
+  antes.
+- **No adivina cuándo se escribió el archivo**, y por eso el archivo de Drive
+  lleva **el día de hoy**. Desenroscar la vuelta de los 32 bits daría 2107 y
+  restarle 81 años daría 2026-12-02, que *parece* la fecha buena y es una
+  conjetura sobre el reloj de otro. «Cuándo se recibió» es lo único cierto que
+  hay para poner ahí — la misma regla que deja en null el sector que no se
+  reconoce.
+- **Sale como `AVISO` y no cuenta como fallo.** Dejar la tarea programada en
+  `0x1` todos los días mientras la decisión ya está tomada es cómo el `0x1`
+  deja de significar algo, y ese número es la única señal que mira alguien.
+  Lo que mantiene vivo el control es el vencimiento, no el rojo.
+- **Un archivo con fecha creíble de las últimas 48 h le gana igual.** Es lo
+  que dice que el reloj volvió a andar. Sin esa cláusula, los viejos están
+  «después» por esta misma regla y el día que alguien arregle la PC nadie se
+  enteraría.
+
+Y una consecuencia de nombrar con el día de hoy: el de mañana es un nombre
+nuevo, así que ni el atajo por tamaño ni el guardia de encogimiento miran
+nada, y un robot parado subiría los mismos 10 MB todos los días —con Drive
+recibiendo un archivo por día, que es la señal de «sigue andando»—. Por eso en
+este camino se mira **también el de ayer**: si pesa lo mismo, no se sube. Si un
+día la tarea no corrió, el de ayer no está y se sube un duplicado, que es
+barato al lado de perder la señal.
+
+El vigía dice lo mismo: con el permiso vigente deja de armar el cuadro de días
+—no hay día que poner— y pasa a preguntar lo único comprobable, que es si
+llegó a Drive algo de hoy o de ayer. **Dos días sin nada es el robot parado, y
+eso vuelve a ser `ROMPE`.**
+
+**Esto vive en la configuración local de la máquina que sube, no en el
+instalador ni en los ejemplos**, a propósito: una fecha ya vencida dentro de
+una plantilla es un ejemplo que enseña mal. La contra, dicha: si se reinstala
+el subidor en esa máquina, la línea se pierde y Portería vuelve a frenar.
+
+### Qué pasó con el único permiso que se usó
+
+Estuvo puesto del **04/12 al 17/12/2026** y se sacó **antes de vencer**, junto
+con el origen entero, porque la medición contestó otra cosa: el archivo de
+Portería pesa **10.994.454 bytes exactos** el 04, el 09 y el 15 de diciembre.
+Mismo byte, tres veces, once días. **Esa PC no tiene el reloj roto: está
+parada**, y el permiso le estaba permitiendo subir siempre la misma foto
+congelada. Vale como ejemplo de para qué sirve el vencimiento, aunque no haya
+llegado a vencer: obligó a volver a mirar.
+
+Y una cosa que conviene saber **antes de buscar el bicho en este código**: la
+PC de planta sigue subiendo Portería por su cuenta, desde su propia
+configuración y con el código anterior al guardia de fechas. De ahí salió
+`Porteria 1971-10-26.zip`, que está en Drive desde el 16/12/2026 y no es de
+ninguna fecha real: es el zip del reloj en 2107 nombrado con su `mtime` dado
+vuelta. Mientras esa máquina no se actualice, va a volver a aparecer.
+
 # Qué pasa si un día falla
 
 Nada que haya que arreglar a mano. **El zip del robot es acumulativo**: cada

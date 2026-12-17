@@ -306,6 +306,53 @@ entre sí.
 Eso reemplaza al cruce por fecha, proveedor y cantidad — que es justo el cruce
 que en la planilla vieja se corrió un camión tres días seguidos.
 
+## El camión de la recepción entra al stock (03/12/2026)
+
+Cerrar una recepción de Despacho anota el camión en este libro. Eso lo hace
+`anotarLaRecepcionEnElStock()` y **está escrito desde el 16/09/2026**: no es
+nuevo. Lo que se agregó el 03/12 es qué pasa cuando **no** entra.
+
+Cuatro cosas que no se deducen del código:
+
+**Nunca había corrido.** Medido el 02/12/2026 contra producción:
+`despacho_recepciones` tenía **0 filas** y, de los 1.248 movimientos de
+carbonilla, 1.246 venían de la planilla y 2 eran manuales. Ninguno tenía
+`despacho_recepcion_id`. O sea que hasta esa fecha el circuito existía en el
+código y no en los datos — y todo lo que sigue se verificó por primera vez ahí.
+
+**Ya no hay quien levante un camión que no entró.** La función se escribió con
+un paracaídas: si el stock no se movía, «lo iba a levantar la sincronización».
+Era cierto hasta el 13/10/2026, cuando `sincronizarCarbonillaConOdoo` pasó a ser
+`controlarContraOdoo`, que **no inserta ni borra nada**. Desde entonces el
+motivo tiene que quedar escrito o no queda en ningún lado: va a
+`despacho_recepciones.stock_error` —null quiere decir que entró— y se reintenta
+desde la pantalla de recepciones, no desde acá.
+
+**La planilla dejó de ser el colchón.** El 02/12/2026 se decidió que para los
+diez proveedores de `despacho_recepcion_proveedores` la recepción sea la
+**única entrada**: el sector deja de tipear esas entradas allá. Mientras las
+cargaba, un camión que no entraba por la recepción entraba por la otra puerta y
+nadie lo notaba. Ahora deja el saldo corto, y eso no se nota hasta que falta
+material.
+
+**Lo que esto NO cubre es que alguien escriba la fila a mano igual.** El
+anti-duplicado llega hasta donde llegan sus dos anclas —el
+`odoo_purchase_line_id` y el id del movimiento en la columna `K`—, y las dos
+reconocen filas que escribió el sistema. Una fila nueva tipeada por una persona
+no tiene ninguna de las dos y entra como un camión más. Que esos diez dejen de
+cargarse a mano es un acuerdo con el sector, no una línea de código.
+
+Quién llega y quién no lo contesta
+`npx tsx --env-file=.env.local scripts/declarar-carbonilleros-de-recepcion.mts`,
+que sin `--aplicar` no escribe nada. El 02/12 llegaban **8 de 10**; faltaban
+SOSA —carbonillero sin `proveedor_id` y sin vínculo en `proveedores_odoo`, así
+que fallaban las dos puertas— y CARBONELLA SRL (POLETTI), que no tenía
+carbonillero. Los dos quedaron declarados el 03/12 y hoy son **10 de 10**. El
+código de Carbonella (`00002`) y su tipo (`vegetal`) **salieron de
+`Listado articulos GRAL`, no se inventaron**: un código inventado haría que la
+lectura no reconozca la fila que el sistema escriba y el camión termine en la
+bandeja de «sin reconocer».
+
 ## El espejo pisa las fórmulas de la planilla, a propósito
 
 Es una excepción deliberada a *"pisar una fórmula la convierte en dato muerto"*,

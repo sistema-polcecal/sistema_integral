@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { loQueFalta, cantidadDelMovimiento, sectorDelMovimiento, stockQueQueda, avisoDeStockNegativo } from "./movimiento";
+import { loQueFalta, cantidadDelMovimiento, sectorDelMovimiento, stockQueQueda, avisoDeStockNegativo, avisoDeStockBajo, necesitaSaberSiEstaPedido } from "./movimiento";
 
 const completo = {
   articuloId: "a-1",
@@ -200,5 +200,170 @@ describe("la cantidad se tipea con coma", () => {
       .toContain("La cantidad tiene que ser mayor a cero.");
     expect(loQueFalta({ ...completo, tipo: "ajuste", cantidad: "-0,5", solicitanteId: "", motivo: "conteo" }))
       .toContain("El ajuste no puede ser negativo.");
+  });
+});
+
+/**
+ * El aviso de que el stock quedo bajo el minimo, al terminar de cargar un
+ * movimiento.
+ *
+ * Lo que se mide acá no es el calculo —es una resta— sino los cortes, que son
+ * donde se decide si esto lo van a leer o a cerrar de memoria. Medido el
+ * 26/11/2026 sobre las 296 salidas+ajustes de los ultimos 30 dias: con el
+ * corte de abajo salta 43 veces (~2 por dia), y con `<=` y sin mirar los
+ * pedidos abiertos saltaria 112 (~5 por dia, una de cada tres cargas).
+ */
+const bajo = {
+  tipo: "salida" as const,
+  descripcion: 'BULON 1/2 - 2"',
+  stockResultante: 2,
+  stockSeguridad: 10,
+  riAbierto: null,
+};
+
+describe("el aviso de que el stock quedo bajo el minimo", () => {
+  it("sin pedido en curso ofrece pedirlo", () => {
+    const a = avisoDeStockBajo(bajo)!;
+    expect(a.cartel).not.toBeNull();
+    expect(a.cartel!.confirmText).toBe("Pedirlo");
+    expect(a.cartel!.cancelText).toBe("Ahora no");
+    expect(a.cartel!.message).toContain('BULON 1/2 - 2"');
+    expect(a.cartel!.message).toContain("2");
+    expect(a.cartel!.message).toContain("10");
+    expect(a.texto).toContain("10");
+  });
+
+  /**
+   * El corte es `faltante > 0`, que es la columna generada de
+   * `inventario_articulos` y es estricta. Con `<=` el formulario llamaria
+   * "bajo" a algo que /inventario/stock muestra como normal, y dos
+   * definiciones de lo mismo en un modulo se separan sin que nadie lo note.
+   */
+  it("justo en el minimo no avisa", () => {
+    expect(avisoDeStockBajo({ ...bajo, stockResultante: 10 })).toBeNull();
+  });
+
+  it("arriba del minimo no avisa", () => {
+    expect(avisoDeStockBajo({ ...bajo, stockResultante: 11 })).toBeNull();
+  });
+
+  /**
+   * 395 de 1.213 articulos tienen el minimo en 0. Sin minimo no hay contra que
+   * comparar, e inventar un corte ahi seria adivinar un dato que nadie cargo.
+   */
+  it("sin minimo cargado no avisa", () => {
+    expect(avisoDeStockBajo({ ...bajo, stockSeguridad: 0 })).toBeNull();
+  });
+
+  it("una entrada no avisa nunca", () => {
+    expect(avisoDeStockBajo({ ...bajo, tipo: "entrada" })).toBeNull();
+  });
+
+  /** Mira donde quedo, no hacia donde se movio. */
+  it("un ajuste que sube el stock pero lo deja bajo el minimo avisa igual", () => {
+    expect(avisoDeStockBajo({ ...bajo, tipo: "ajuste" })).not.toBeNull();
+  });
+
+  /**
+   * Son dos cosas distintas: una dice "falta reponerlo" y la otra "hay un
+   * error de carga, falta registrar una entrada". Las dos tienen que verse.
+   */
+  it("con el stock negativo avisa igual", () => {
+    expect(avisoDeStockBajo({ ...bajo, stockResultante: -3 })).not.toBeNull();
+  });
+
+  it("sin descripcion no dice null", () => {
+    const a = avisoDeStockBajo({ ...bajo, descripcion: null })!;
+    expect(a.cartel!.message).not.toContain("null");
+    expect(a.cartel!.message).not.toContain("undefined");
+  });
+
+  /**
+   * Mas de la mitad de los casos medidos: 59 de los 112. Ahi no hay nada que
+   * decidir —el pedido ya esta hecho—, asi que no interrumpe.
+   */
+  it("con un pedido en curso no abre cartel y lo dice en el texto", () => {
+    const a = avisoDeStockBajo({
+      ...bajo,
+      riAbierto: { id: "r-1", nro_ri: 1847, diasDelRi: 55, cuantosAbiertos: 1 },
+    })!;
+    expect(a.cartel).toBeNull();
+    expect(a.texto).toContain("1847");
+    expect(a.texto).toContain("hace 55 días");
+  });
+
+  /** Con uno solo la cuenta no agrega nada; con tres cambia la decision. */
+  it("si hay mas de un pedido abierto lo dice", () => {
+    const a = avisoDeStockBajo({
+      ...bajo,
+      riAbierto: { id: "r-1", nro_ri: 1847, diasDelRi: 55, cuantosAbiertos: 3 },
+    })!;
+    expect(a.texto).toContain("3 abiertos");
+  });
+
+  it("un pedido de hoy lo dice sin inventar un dia", () => {
+    const a = avisoDeStockBajo({
+      ...bajo,
+      riAbierto: { id: "r-1", nro_ri: 1847, diasDelRi: 0, cuantosAbiertos: 1 },
+    })!;
+    expect(a.texto).toContain("hoy");
+  });
+
+  /**
+   * No se propone un pedido que no se pudo comprobar que no sea duplicado.
+   * Pedir dos veces sin enterarse es lo que hace hoy el Apps Script de la
+   * planilla, y por lo que seis codigos acumulan mas de un RI.
+   */
+  it("si no se pudo comprobar si ya esta pedido, avisa pero no ofrece pedir", () => {
+    const a = avisoDeStockBajo({ ...bajo, errorPedidos: "timeout" })!;
+    expect(a.cartel).toBeNull();
+    expect(a.texto).toContain("no se pudo comprobar");
+  });
+});
+
+/**
+ * El corte vive en un solo lugar.
+ *
+ * La ruta tiene que decidir si va a buscar el pedido abierto ANTES de llamar a
+ * `avisoDeStockBajo`, y hasta el 26/11/2026 repetia los tres cortes en un `if`
+ * propio. Mientras coincidan no pasa nada; el problema es la direccion en que
+ * se separan. Si alguien afloja la regla en la funcion pura —el `<=` contra el
+ * que el propio docstring argumenta— la ruta deja de consultar, `riAbierto`
+ * queda en null, y el cartel afirma "No tiene ningun pedido en curso" sobre un
+ * codigo que nadie pregunto. Eso es exactamente el fracaso que el spec nombra
+ * —que empiecen a entrar RI duplicados del panol— y no lo atrapa nada: los
+ * tests puros siguen pasando porque la funcion sigue teniendo razon, y las
+ * rutas no tienen tests en este repo.
+ */
+describe("si hace falta preguntar por el pedido antes de avisar", () => {
+  it("no hace falta en una entrada, ni sin minimo, ni si quedo en el minimo o arriba", () => {
+    expect(necesitaSaberSiEstaPedido({ ...bajo, tipo: "entrada" })).toBe(false);
+    expect(necesitaSaberSiEstaPedido({ ...bajo, stockSeguridad: 0 })).toBe(false);
+    expect(necesitaSaberSiEstaPedido({ ...bajo, stockResultante: 10 })).toBe(false);
+    expect(necesitaSaberSiEstaPedido({ ...bajo, stockResultante: 11 })).toBe(false);
+  });
+
+  it("hace falta cuando quedo abajo del minimo", () => {
+    expect(necesitaSaberSiEstaPedido(bajo)).toBe(true);
+    expect(necesitaSaberSiEstaPedido({ ...bajo, tipo: "ajuste" })).toBe(true);
+    expect(necesitaSaberSiEstaPedido({ ...bajo, stockResultante: -3 })).toBe(true);
+  });
+
+  /**
+   * La invariante que importa, y la que ata las dos puntas: el cartel afirma
+   * "No tiene ningun pedido en curso", y esa afirmacion solo es honesta si
+   * alguien fue a mirar.
+   */
+  it("nunca ofrece pedir sin que antes hubiera hecho falta preguntar", () => {
+    for (const tipo of ["entrada", "salida", "ajuste"] as const) {
+      for (const stockSeguridad of [0, 1, 10]) {
+        for (const stockResultante of [-3, 0, 2, 9, 10, 11]) {
+          const datos = { tipo, descripcion: "X", stockResultante, stockSeguridad, riAbierto: null };
+          if (avisoDeStockBajo(datos)?.cartel) {
+            expect(necesitaSaberSiEstaPedido(datos)).toBe(true);
+          }
+        }
+      }
+    }
   });
 });

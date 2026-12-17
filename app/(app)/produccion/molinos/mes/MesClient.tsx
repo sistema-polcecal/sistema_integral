@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { comoSeLee, hoyEnArgentina, mesRelativo } from "@/lib/core/fechas";
 import { comoSeLeeElTurnoDelRobot, leyendaDelEstado } from "@/lib/produccion/molinos/formato";
 import { InsigniaDeEstado, TarjetasDeIndicadores, formatoEntero } from "../Piezas";
@@ -26,6 +27,7 @@ function mesLegible(mes: string): string {
  * con su leyenda, no se diluyen en el promedio.
  */
 export default function MesClient({ mes, molinos }: { mes: string; molinos: MolinoDelMes[] }) {
+  const router = useRouter();
   const mesActual = hoyEnArgentina().slice(0, 7);
 
   return (
@@ -38,7 +40,7 @@ export default function MesClient({ mes, molinos }: { mes: string; molinos: Moli
         </p>
       </div>
 
-      <div className="card flex items-center justify-between gap-3 p-3">
+      <div className="card flex flex-wrap items-center justify-between gap-3 p-3">
         <Link
           href={`/produccion/molinos/mes?mes=${mesRelativo(mes, -1)}`}
           aria-label="Mes anterior"
@@ -48,11 +50,26 @@ export default function MesClient({ mes, molinos }: { mes: string; molinos: Moli
         </Link>
         <div className="text-center">
           <div className="text-base font-semibold capitalize text-slate-900">{mesLegible(mes)}</div>
-          {mes !== mesActual && (
-            <Link href="/produccion/molinos/mes" className="text-xs font-medium text-[var(--primary)] hover:underline">
-              Ir a este mes
-            </Link>
-          )}
+          {/*
+           * Lo mismo que el calendario de `/produccion/molinos`, un escalón
+           * más arriba: un mes lejano quedaba a un clic por mes desde hoy. El
+           * ancho va suelto y **sin la clase `.input`**, que declara
+           * `width: 100%` fuera de capa y se comería el renglón entero.
+           */}
+          <div className="mt-1 flex flex-wrap items-center justify-center gap-3">
+            <input
+              type="month"
+              aria-label="Ir a un mes"
+              className="rounded border border-slate-300 px-2 py-1 text-xs"
+              value={mes}
+              onChange={(e) => e.target.value && router.push(`/produccion/molinos/mes?mes=${e.target.value}`)}
+            />
+            {mes !== mesActual && (
+              <Link href="/produccion/molinos/mes" className="text-xs font-medium text-[var(--primary)] hover:underline">
+                Ir a este mes
+              </Link>
+            )}
+          </div>
         </div>
         <Link
           href={`/produccion/molinos/mes?mes=${mesRelativo(mes, 1)}`}

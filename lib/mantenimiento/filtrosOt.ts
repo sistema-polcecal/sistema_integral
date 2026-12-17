@@ -368,3 +368,73 @@ export function consultaDeLaRuta(f: FiltrosOt, pagina: number): string {
   const query = escribirFiltrosEnLaUrl({ ...f, orden: f.orden || "numero" });
   return query ? `${query}&page=${pagina}` : `page=${pagina}`;
 }
+
+/* ── El desplegable de equipos escucha al de sectores ─────────────────────── */
+
+/** Lo mínimo de un equipo para cruzarlo con el filtro de sector. */
+export interface EquipoDelFiltro {
+  id: string;
+  sector_id: string | null;
+}
+
+/**
+ * Qué equipos ofrece el desplegable con esos sectores elegidos.
+ *
+ * Se pidió el 03/12/2026: la lista traía **los 269 equipos activos** aunque el
+ * filtro de al lado dijera «Planta de trituración 1», que tiene 25. El resto
+ * no es que sobre: es que elegirlo da cero filas, porque entre filtros se
+ * recortan.
+ *
+ * **Se puede hacer porque el dato está completo**, y eso hay que medirlo antes
+ * de copiar esto a otra pantalla: de los 269 activos, **0 tienen `sector_id`
+ * en null** (03/12/2026). Con la columna a medio cargar, esconder lo que no
+ * tiene sector sería esconder equipos que sí existen, y el filtro pasaría de
+ * ayudar a mentir.
+ *
+ * LO QUE TILDARON NO SE ESCONDE NUNCA, aunque no sea de esos sectores. Es la
+ * misma regla que `MultiSelect` ya aplica con su buscador, y acá además evita
+ * un estado que el propio componente llama el peor final para un filtro: su
+ * resumen de un solo valor cae en el texto de «vacío» cuando ese valor no está
+ * entre las opciones, o sea que el desplegable **diría «Todo equipo» mientras
+ * filtra por uno**. Pasa con un enlace escrito a mano, `?sector=A&equipo=B`
+ * con B de otro sector, y eso sigue dando las cero filas de siempre: lo que no
+ * puede pasar es que no se vea por qué.
+ */
+export function equiposQueSeOfrecen<T extends EquipoDelFiltro>(
+  equipos: T[],
+  sectores: string[],
+  elegidos: string[]
+): T[] {
+  if (sectores.length === 0) return equipos;
+  const tildado = new Set(elegidos);
+  return equipos.filter(
+    (e) => (e.sector_id !== null && sectores.includes(e.sector_id)) || tildado.has(e.id)
+  );
+}
+
+/**
+ * Cuáles de los equipos tildados siguen teniendo sentido con esos sectores.
+ *
+ * Lo usa el desplegable de sectores al cambiar: dejar tildado un equipo de otro
+ * sector deja la pantalla en cero filas **sin decir por qué**, y el que acaba
+ * de elegir el sector no tiene motivo para sospechar del otro desplegable.
+ *
+ * Se hace al cambiar el sector y no al dibujar, que son dos cosas distintas:
+ * podar al dibujar le cambiaría el significado a un enlace que ya circula —el
+ * `?sector=A&equipo=B` de arriba pasaría de «ninguna fila» a «todas las de
+ * A»—, y nadie pidió eso. Acá hay una persona tocando el filtro, que es lo que
+ * vuelve suya la decisión.
+ */
+export function equiposQueSobreviven(
+  equipos: EquipoDelFiltro[],
+  sectores: string[],
+  elegidos: string[]
+): string[] {
+  if (sectores.length === 0 || elegidos.length === 0) return elegidos;
+  const delSector = new Set(
+    equipos
+      .filter((e) => e.sector_id !== null && sectores.includes(e.sector_id))
+      .map((e) => e.id)
+  );
+  return elegidos.filter((id) => delSector.has(id));
+}

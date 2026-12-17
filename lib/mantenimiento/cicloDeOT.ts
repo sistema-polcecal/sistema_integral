@@ -112,15 +112,36 @@ function laUltimaEnRango(
   const desde = ciclo.desde;
   if (!desde) return undefined;
 
+  // La madre que fijó este corte: `desde` **es** su fecha de cierre. No se la
+  // excluye sola sino junto con todo lo nacido hasta ella, porque la vuelta
+  // que ella cerró también incluye a sus hijas — y el corte es un día mientras
+  // que las OT nacen a una hora.
+  //
+  // Dejarla adentro la vuelve «la última» para siempre, y una madre cerrada
+  // devuelve `esperar`: el ciclo se congela, en el modo de falla silencioso de
+  // siempre (una OT que no nace tampoco se atrasa, así que nada lo avisa).
+  //
+  // Y dejar adentro a **sus hijas** es el otro lado del mismo error, el que
+  // costó las madres 3255, 3296 y 3298 de Hidratación el 02 y 03/12/2026: la
+  // hija 3 había nacido el mismo día al que el corte se movió, así que
+  // sobrevivía al recorte por día, volvía a ser la última ahora que la madre
+  // no estaba, y después de la hija 3 viene la madre. Una por cada vez que
+  // alguien cerraba la anterior.
+  //
+  // De las que empatan se toma **la más nueva**: si hay varias, las viejas son
+  // justamente las de más, y quedarse con la vieja deja a la duplicada en
+  // rango siendo una madre cerrada, o sea el congelamiento del párrafo de
+  // arriba.
+  const laMadreDelCorte =
+    ots
+      .filter((o) => o.ciclo_vuelta === 0 && (o.fecha_cierre ?? o.fecha_ejecucion) === desde)
+      .map((o) => o.created_at_app ?? "")
+      .sort()
+      .at(-1) ?? null;
+
   const enRango = ots.filter((o) => {
     if ((o.created_at_app ?? "").slice(0, 10) < desde) return false;
-    // La madre que fijó este corte está detrás de él: `desde` **es** su fecha
-    // de cierre. Casi siempre queda afuera sola, porque se creó antes de
-    // cerrarse; empata sólo cuando se cerró el mismo día que nació, y ahí
-    // dejarla adentro la vuelve «la última» para siempre — y una madre cerrada
-    // devuelve `esperar`, así que el ciclo se congela. Es el modo de falla
-    // silencioso: una OT que no nace tampoco se atrasa, así que nada lo avisa.
-    if (o.ciclo_vuelta === 0 && (o.fecha_cierre ?? o.fecha_ejecucion) === desde) return false;
+    if (laMadreDelCorte !== null && (o.created_at_app ?? "") <= laMadreDelCorte) return false;
     return true;
   });
 

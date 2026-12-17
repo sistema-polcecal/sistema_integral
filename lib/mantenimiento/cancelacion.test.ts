@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   ESTADO_CANCELADA,
   SE_CANCELA_DESDE,
+  elCuerpoDeLaCancelacion,
   esCancelacion,
   loQueImpideCancelar,
 } from "./cancelacion";
@@ -118,6 +119,49 @@ describe("loQueImpideCancelar", () => {
       estadoPedido: "EN_PROCESO", estadoActual: "POR_HACER", justificacion: undefined,
     });
     expect(r).toEqual({ ok: true, texto: "" });
+  });
+});
+
+// ── EL CUERPO QUE MANDA LA PANTALLA ───────────────────────────────────────
+//
+// Lo que se prueba acá es **qué claves lleva el pedido**, y no un cálculo: la
+// presencia de `fecha_cierre` es lo que decide si la ruta toca el cierre, y
+// omitirla siempre era el callejón del 04/12/2026 —una orden en «Parcial»
+// (abierta **con** fecha de cierre) no se podía cancelar desde la pantalla,
+// porque la ruta mira el cierre guardado y contesta que una cancelada no lo
+// lleva, sin decir por dónde salir—.
+describe("elCuerpoDeLaCancelacion", () => {
+  it("sin fecha de cierre no manda la clave, para no tocar el cierre ni la celda W", () => {
+    const cuerpo = elCuerpoDeLaCancelacion({ id: "abc", fecha_cierre: null }, "  Se dio de baja  ");
+    expect(cuerpo).toEqual({
+      id: "abc",
+      estado: ESTADO_CANCELADA,
+      justificacion: "Se dio de baja",
+    });
+    expect("fecha_cierre" in cuerpo).toBe(false);
+  });
+
+  it("con fecha de cierre la manda en null, que es lo que destraba la cancelación", () => {
+    const cuerpo = elCuerpoDeLaCancelacion(
+      { id: "abc", fecha_cierre: "2026-12-02" }, "Nació de un defecto del ciclo"
+    );
+    expect(cuerpo).toEqual({
+      id: "abc",
+      estado: ESTADO_CANCELADA,
+      justificacion: "Nació de un defecto del ciclo",
+      fecha_cierre: null,
+    });
+  });
+
+  // La orden llega del listado y sus campos son los que había al dibujarlo. Si
+  // en el medio alguien le puso un cierre, el cuerpo no manda la clave y la
+  // ruta rechaza: eso es lo correcto, porque esta pantalla nunca mostró una
+  // fecha que se fuera a borrar. El error va en la dirección segura.
+  it("un cierre vacío o ausente cuenta como que no hay", () => {
+    for (const sin of [null, undefined, "", "   "]) {
+      const cuerpo = elCuerpoDeLaCancelacion({ id: "abc", fecha_cierre: sin }, "x");
+      expect("fecha_cierre" in cuerpo).toBe(false);
+    }
   });
 });
 

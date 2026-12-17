@@ -2709,12 +2709,60 @@ migración).
 ### El modo lo decide `proveedores.modo_de_carga`
 
 El desplegable de contratista elige la pantalla: **PIPARO está en `cuaderno` y
-CANDIA en `parte_diario`**. Lo decide esa columna y no el nombre ni un id en una
-constante, así que el tercer contratista con cuaderno es un `update` y no un
-deploy. Lo que hay que saber: `ordenes_trabajo.contratista` es **texto** y no
-una FK, y el nombre del proveedor tiene que coincidir con él (medido: `PIPARO`
-exacto en el proveedor y en las 380 OT). El freno de los duplicados compara
-por ese texto, sin distinguir mayúsculas.
+CANDIA en `parte_diario`**. Lo decide esa columna y no el nombre ni un id en
+una constante, así que el tercer contratista con cuaderno es un `update` y no
+un deploy.
+
+**Y hay un tercer valor, `ninguno`, desde el 02/12/2026.** Lo tienen 330 de los
+332 proveedores y quiere decir que no entregan ningún papel: la pantalla filtra
+por esta columna y ya no por `es_contratista`. Son dos preguntas distintas
+—«hace trabajos para nosotros», que lo cumplen **56** y es lo que llena el
+desplegable de contratista de una OT, contra «entrega un papel», que lo cumplen
+**dos**— y hasta ese día la lista mostraba 56 nombres de los cuales 54 no tenían
+pantalla.
+
+**El default de la columna era la trampa.** Era `parte_diario`, así que un
+proveedor nuevo nacía pareciendo que entrega partes diarios —y eso fue
+exactamente lo que pasó al renombrar los contratistas: «OMAR PIPARO» se llevó
+el default y el sistema le abrió **la pantalla de Candia**, partes diarios con
+número y total, a quien entrega un cuaderno. No falla nada y no avisa nada:
+simplemente no se puede cargar, y `api/mantenimiento/cuaderno` se niega con un
+403 porque comprueba `modo_de_carga !== "cuaderno"`. El default pasa a
+`ninguno` en la `20261202092810`.
+
+**Y el nombre del proveedor tiene que ser el corto, aunque parezca descuido.**
+`ordenes_trabajo.contratista` es **texto** y no una FK —377 de las 380 primeras
+las tipeó una persona—, así que lo único que ata una OT con su contratista es
+que ese texto coincida con `proveedores.nombre`. El freno de los duplicados lo
+compara con `mismoContratista`, que es **igualdad** a propósito («PIPARO HNOS»
+no es PIPARO). Por eso los dos se llaman `PIPARO` y `CANDIA` a secas, y el
+nombre legal vive aparte, en `razon_social`: *PIPARO OMAR ANTONIO* y *CANDIA
+RUBEN HORACIO*.
+
+No es una precaución teórica: el 02/12/2026 alguien ordenó los proveedores y
+los dejó como «OMAR PIPARO» y «CANDIA RUBÉN HORACIO». Medido ese día, el freno
+pasó a alcanzar **0 de las 623 OT** —437 dicen `PIPARO` y 186 `CANDIA`—, o sea
+que el mecanismo que evitó duplicar octubre dejó de frenar **sin avisar nada**.
+Y había un segundo efecto más callado: la generación escribe el `contratista`
+de la planilla desde ese mismo nombre, así que las OT nuevas habrían dicho
+«OMAR PIPARO» mientras las 437 viejas dicen «PIPARO», y la columna del master
+habría quedado con dos nombres para el mismo señor.
+
+Se resolvió devolviéndoles el nombre corto, que no cuesta nada porque el legal
+ya estaba guardado en su propia columna. Comprobado después corriendo **el
+freno entero, no sólo la comparación**: para un grupo de octubre dice **91
+posibles duplicados** —las cargadas a mano, con las 48 del cuaderno
+correctamente excluidas— y para uno de noviembre dice **8**, que son OT de
+PIPARO que ya entraron por otro camino.
+
+**Lo que queda frágil, dicho.** La atadura sigue siendo un texto: **ninguna de
+las 623 OT tiene `proveedor_id`**, aunque la columna existe y tiene su FK. El
+arreglo de verdad es llenarla —son dos nombres que mapean uno a uno, así que no
+hay ambigüedad— y que el freno compare por id; mientras tanto, **renombrar un
+contratista vuelve a romperlo en silencio**. Lo que no se va a hacer es aflojar
+`mismoContratista` a «contiene»: es lo que su propio docstring descarta, y es la
+única defensa contra escribir órdenes repetidas en una planilla donde se borran
+a mano, fila por fila.
 
 ### Lo que se midió contra el papel real (02/11/2026)
 
@@ -3356,6 +3404,108 @@ de mentira creado y limpiado para eso: la cabecera se actualiza, los dos
 renglones viejos se borran y entran los dos nuevos, y con un renglón enlazado a
 una OT la guarda cuenta 1 y las dos rutas se niegan.
 
+## El costo de una máquina sale de Odoo (01/12/2026)
+
+`/mantenimiento/costos` dice cuánto costó mantener cada máquina, mes por mes, y
+la ficha de un equipo cambió su pata `materiales` para leer de lo mismo. El
+diseño está en
+[el spec](superpowers/specs/2026-12-01-mantenimiento-costo-por-equipo-design.md)
+y el plan en
+[su plan](superpowers/plans/2026-12-01-mantenimiento-costo-por-equipo.md).
+
+### Por qué la fuente es Odoo y no Compras
+
+El SdG tiene tres caminos propios para llegar de un gasto a una máquina y los
+tres están rotos. Medido el 30/11 y el 01/12/2026 sobre producción, ventana de
+doce meses:
+
+| Camino | Cobertura |
+|---|---|
+| Compras → máquina, por `compras_ubicaciones.equipo_id` | **197 de 2.078 RI = 9,5 %** |
+| Inventario → máquina, `inventario_movimientos.equipment_id` | 633 de 3.232 salidas = 19,6 % |
+| OT → repuestos → salida del pañol | `ordenes_trabajo_repuestos` tiene 42 filas, **0** con `articulo_id` |
+
+El cuello no es el código: de las 45 ubicaciones de Compras, **sólo 15 están
+atadas a un equipo**. En Odoo, en cambio, el **99,4 %** de las líneas de factura
+de proveedor lleva cuenta analítica, los planes analíticos **son** los sectores
+y las analíticas de adentro **son** las máquinas.
+
+### Se reemplaza la pata rota, no se suma
+
+El «Costo del equipo» de la ficha tiene tres patas y sólo una cambió:
+
+| Pata | De dónde sale | Cómo anda |
+|---|---|---|
+| `materiales` | **ahora Odoo**, antes los RI | antes 9,5 %; ahora 85 % de los repuestos |
+| `terceros` | `ordenes_servicio.equipment_id` | **anda bien**: 244 de 283 OS, $165,0 M |
+| `manoDeObra` | `ordenes_trabajo` × tarifa | propia del SdG, Odoo no la tiene |
+
+**Sumar las dos patas contaría el mismo repuesto dos veces**: un RI que termina
+en orden de compra termina siendo esa misma factura de Odoo. Por eso tampoco hay
+fallback al número viejo cuando Odoo no contesta — ahí la ficha dice que no se
+pudo leer, que no es lo mismo que decir cero.
+
+Lo que se le paga a un tercero cae en `5.3.1.01.080 Servicios Contratados`, que
+**no** es una de las seis cuentas elegidas, así que no hay solapamiento con
+`terceros`.
+
+### Siete cosas que no se deducen del código
+
+**1. Sólo el 15 % de lo facturado en esas seis cuentas llega a una máquina**
+($416,4 M de $2.732,3 M). Por eso la pantalla lleva un bloque de conciliación:
+sin él, quien conozca el total de Combustibles concluye que el número miente.
+
+**2. Fletes y Acarreos es una columna de ceros, a propósito.** $1.833,1 M
+facturados y $7,0 M imputados a una máquina: es flete de producto, no de
+máquina. Está entre las seis porque el usuario la eligió.
+
+**3. El combustible se imputa al sector y no al equipo** en el 83 % de los
+casos, así que su $/máquina va a parecer bajo contra lo que la máquina quema.
+Eso se arregla imputando distinto en Odoo, no desde el SdG.
+
+**4. Una nota de crédito viene con `price_subtotal` positivo.** 59 líneas y
+$22,4 M imputados a máquinas en doce meses; como la factura original también
+está, sumarlas en vez de restarlas infla el costo en **$44,8 M sobre $416 M,
+cerca del 10 %**. Eso estaba vivo en el $/h de Destape hasta el 01/12/2026.
+
+**5. Un código corto se traga a los largos.** `PO-A1` matchea las **46**
+analíticas de sus propias `PO-A1-NN`, y **diez códigos de equipo son
+prefijo-con-guión de otro**. `analiticaDelEquipo()` no enlaza mal —ante varias
+candidatas se niega—, así que el riesgo no es un número equivocado sino diez
+máquinas que no se pueden medir, y eso se dice en vez de mostrar $0. Si alguien
+remide esto y le dan **66 máquinas y $465,7 M** en vez de **116 y ~$416,4 M**, el
+emparejamiento volvió a una regla suelta: ahí cada planta se lleva el gasto de
+sus máquinas **y además** cada máquina se cuenta aparte.
+
+**6. «La que se llama exactamente como el código» no sirve de desempate, y se
+probó.** Es la regla que uno escribiría para los otros tres ambiguos —`C1`, `C2`
+y `C3`—, y da el resultado equivocado. Odoo tiene un `C1` a secas en el plan
+CANTERA y un `C1 - COMPRESOR 1` en COMPRESORES; el equipo `C1` del SdG se llama
+**«Compresor 1»**, así que la suya es la segunda. La regla elige la primera y le
+acredita al compresor **$1.470.010** de gasto de la cantera, cuando esa máquina
+tiene **$0** en las seis cuentas. Se escribió el 01/12/2026, se midió y se sacó
+el mismo día: es «enlazar al que se le parece» con otro nombre. Que las dos sean
+candidatas es la verdad —el mismo texto nombra dos cosas distintas— y
+desempatarlo pide un enlace explícito guardado, equipo → `analytic_account_id`,
+que es otra tarea. Si la cuenta de máquinas da **119**, volvió esta regla.
+
+**7. Odoo no cubre todos los años.** Su primera línea con analítica en esas seis
+cuentas es del **02/01/2025**; 2024 tiene cinco líneas por $18.975, que es ruido.
+Los años anteriores no muestran materiales en vez de mostrar cero. Rellenarlos
+con el número viejo habría puesto dos unidades —aquél era con IVA— y dos
+coberturas en la misma columna: dos años seguidos que se leen como comparables y
+difieren por un factor de nueve.
+
+### Cómo se comprueba
+
+```bash
+npx tsx scripts/comprobar-gasto-de-mantenimiento.mts
+```
+
+Imprime la conciliación, la grilla y los no medibles, y lleva **el número
+esperado escrito adentro**. Está así porque el modo de fallar de esto es
+silencioso: un emparejamiento aflojado da menos máquinas y más plata, y el
+resultado sigue pareciendo razonable.
 ## El MTTR: cuánto tarda en volver (11/11/2026)
 
 El indicador que el [spec del MTBF](superpowers/specs/2026-10-16-mantenimiento-mtbf-design.md)
@@ -3976,6 +4126,117 @@ Tres cosas que no se deducen del código:
   `filas=1` en cada corrida, y eso sigue igual: la salud mira que el generador
   corra, no que lo que genera tenga sentido. Lo que cambió es que ahora el
   generador se niega.
+
+### Las madres de más: la hija que nació el día del corte (03/12/2026)
+
+Hidratación otra vez, y otra vez madres de más: la **3255**, la **3296** y la
+**3298**, las tres «Cambio de Martillos — las 3 rotaciones están hechas».
+**No es el defecto del 24/11**: el orden está bien y el guardrail hizo lo suyo,
+porque nació **una sola por vez**. Lo que nadie cortaba era el lazo — cada vez
+que alguien cerraba la madre de más, nacía la siguiente. Dicho por quien lo vio:
+«cuando cierro la de las 3 rotaciones están hechas y requiere cambio de
+martillo, se vuelve a abrir, la misma en una OT nueva».
+
+**La causa: el corte es un día y las OT nacen a una hora.** La hija 3 —la OT
+3231— nació el 02/12 a las 13:32 y de su cierre salió la madre 3255, nacida ese
+mismo 02/12 a las 16:43 y cerrada ese día. El corte se movió a 2026-12-02, que
+es correcto. Y ahí la madre queda excluida —su cierre empata con el corte, que
+es la regla que impide que congele el ciclo— pero **la hija 3 no**, porque el
+recorte era `created_at_app >= desde`, por día, y ella nació ese mismo 02/12.
+Sin la madre, la última en rango volvía a ser la hija 3; y después de la hija 3
+viene la madre.
+
+**El arreglo**: `laUltimaEnRango` ya no excluye a la madre del corte sola sino a
+**todo lo nacido hasta ella**, por instante — la vuelta que esa madre cerró
+incluye a sus hijas. De las madres que empatan con el corte se toma **la más
+nueva**: con la más vieja, la duplicada se queda en rango siendo una madre
+cerrada, que es el congelamiento del defecto vecino por la otra punta.
+
+Cuatro cosas que no se deducen del código:
+
+- **Lo que lo volvió visible fue cerrar la orden, no esperar.** Con el guardrail
+  puesto el ciclo crea una y espera, así que el lazo sólo avanza cuando una
+  persona cierra la de más. Por eso fueron tres en dos días y no 426 en cuatro
+  — y por eso el síntoma se describe como «se vuelve a abrir» y no como una
+  avalancha.
+- **El predictor sirvió de prueba, pero no preguntándole por hoy.**
+  `npx tsx scripts/que-haria-el-ciclo.mts` decía «espera a que se cierre la
+  3298» —correcto y mudo—; lo que delató el lazo fue preguntarle qué haría **si
+  esa orden se cerrara**, que devolvía `crear vuelta 0` con fecha 2026-12-04:
+  exactamente la 3298 que ya existía. Un ciclo con este defecto se ve sano
+  mientras nadie cierre nada.
+- **Esto arregla la decisión, no la pertenencia.** Una hija vieja que quedó
+  colgando de un ciclo que ya no es el suyo deja de mover la decisión, pero
+  sigue contando en cualquier cuenta por `ciclo_id`. Por eso
+  `lasQueSalenDelCiclo` —la del botón «Fue un cambio»— no queda de más.
+- **Las madres de más se limpian cancelándolas y sacándolas del ciclo.** Medido
+  con el simulador sobre los datos reales: cancelarlas y dejarlas colgando deja
+  el ciclo **trabado** («se destraba reiniciando el ciclo»), y cerrarlas
+  registraría dos cambios de martillos que no se hicieron. Cancelarlas **y**
+  poner su `ciclo_id` en null deja el ciclo diciendo lo único correcto: crear la
+  rotación 1 para el 05/12, tres días después del cambio de verdad, que es la
+  3255.
+
+#### Y la limpieza se hizo el 04/12/2026, que es donde esa receta se quedó corta
+
+La 3296 y la 3298 quedaron **canceladas, con el motivo escrito y fuera del
+ciclo**, y el ciclo pasó a decir `crear vuelta 1` para el 05/12. La 3255 quedó
+como está: ésa es el cambio de verdad. Cinco cosas que la receta de arriba no
+decía y que valen para la próxima:
+
+- **Una madre de más puede volver a medio registrar, y hasta ese día la
+  pantalla no la podía cancelar.** La 3296 estaba `EN_PROCESO` **con**
+  `fecha_cierre` —el estado «Parcial»—, porque quien la vio reaparecer le cargó
+  el mismo trabajo que a la 3255: 1 h, los mismos tres operarios y la misma
+  justificación. Y `CancelarOTModal` mandaba el estado y el motivo **sin**
+  `fecha_cierre` a propósito («cancelar nunca la pone, y la ruta rechaza si
+  viaja»), mientras la ruta mira el cierre **guardado**: contestaba «Una orden
+  cancelada no lleva fecha de cierre», y no había cartel que dijera por dónde
+  salir. **La segunda mitad de ese comentario era falsa**, y ahí estaba todo:
+  la ruta rechaza la fecha **guardada**, no la clave, porque su `elCierre` es el
+  que la orden *va a* tener —`body.fecha_cierre !== undefined` manda sobre lo
+  guardado—, así que mandar la clave en `null` es justamente lo que la destraba.
+  Fue un callejón de la pantalla y no de la regla, **y se cerró el mismo
+  04/12/2026**: qué claves lleva el pedido lo decide ahora
+  `elCuerpoDeLaCancelacion` (en `lib/mantenimiento/cancelacion.ts`, con tests),
+  que manda `fecha_cierre: null` **sólo si la pantalla vio un cierre**. Ese
+  «sólo si» no es prolijidad: la orden llega del listado, o sea con los campos
+  que tenía al dibujarlo, y así el error de esa foto vieja cae para el lado
+  seguro en las dos direcciones —un cierre que apareció después se rechaza, que
+  es correcto porque esta pantalla nunca lo mostró, y uno que se fue manda un
+  `null` sobre algo que ya es null—. Lo que cuesta, y por eso el modal lo dice
+  **antes** de que alguien apriete: mandar la clave prende `tocaElCierre` en la
+  ruta, que **reescribe la celda W** sin las observaciones. No se rearma, y no
+  es por pereza —`observaciones` no tiene columna en `ordenes_trabajo`, vive en
+  `mantenimientos_ejecuciones.observations`, una OT puede tener varias, y la W
+  lleva lo que mandó el **último PATCH**, que no es lo mismo que la última
+  ejecución—: reconstruirla sería escribir en la celda algo que quizá nunca
+  estuvo ahí. Medido ese día, el riesgo real hoy es nulo: **una sola** OT en
+  «Parcial» de 2.677 —la 3176, sin observaciones— y de las 26 órdenes con
+  observaciones cargadas, **cero** en ese estado.
+- **Vaciar el cierre se lleva su justificación y la celda W**, porque
+  `cierre_justificacion` existe sólo para explicar un cierre anterior al inicio:
+  sin cierre queda afirmando «Cerrada antes del inicio» sobre una orden que no
+  está cerrada. Lo deriva la ruta sola con `laJustificacionQueSeGuarda`.
+- **Las horas y los operarios quedan, y está bien.** Nada los suma en una
+  `PROGRAMADO`: `reparacionesDeLaVentana` descarta de entrada todo lo que no es
+  `CORRECTIVO`, así que el MTTR no los ve. Borrarlos habría sido pisar el dato
+  de otro sin que ninguna cuenta lo pidiera.
+- **El orden entre las dos importa: primero la que tiene el cierre.** Con sólo
+  la 3296 limpia, el ciclo sigue diciendo «esperar la 3298» y el cron de los
+  diez minutos no crea nada en el medio. Al revés —sacando primero la 3298— el
+  ciclo se pone a crear la rotación con la 3296 todavía adentro, y la limpieza
+  queda a mitad de camino con una OT nueva encima.
+- **El evento de la agenda queda vivo**, que es la punta ya anotada en «La
+  rotación que resultó ser un cambio»: `CANCELADA` no borra ninguno. Los dos de
+  la 3296 y la 3298 —el de la 3298, el mismo 04/12 a las 11:00— se sacaron a
+  mano ese día, y la receta es la del paso 7 de `fue-un-cambio` y no sólo
+  `borrarLosEventosDeLasOT`: esa función borra en Google y **no toca la fila**,
+  así que después hay que borrar la de `agenda_eventos`. Dejarla es peor que no
+  haber borrado nada — el barrido la lee, ve el evento cancelado y manda un push
+  de divergencia a las mismas cinco personas. **Que el borrado siga siendo a
+  mano es lo que queda abierto**, y no es cosa de este ciclo: cancelar una OT
+  por cualquier camino deja su evento vivo.
 
 ## La rotación que resultó ser un cambio (26/11/2026)
 

@@ -35,16 +35,57 @@
  * no enlaza por nombre parecido, nunca), así que un partner cuyo `vat` no
  * coincide con el de la ficha es un enlace que no se sostiene.
  *
- * ── LOS TRES ESTADOS, QUE NO SON DOS ────────────────────────────
+ * ── LOS CUATRO ESTADOS, QUE NO SON DOS ──────────────────────────
  *
  * - **coincide**: el id existe y se llama como decíamos. Sirve.
  * - **no existe**: el id no está en esta base. Rompe a la vista: el enlace da
  *   404. Molesto y honesto.
  * - **ES OTRO**: el id existe y es un registro distinto. Éste es el peligroso
  *   y el que justifica el script.
+ * - **hecha a mano** (sólo `proveedores_odoo`): una persona enlazó este
+ *   proveedor a este partner a propósito, con confirmación, aunque el CUIT no
+ *   coincida o falte. Se lista aparte y **no hace salir con 1**.
+ *
+ * El cuarto existe para que el tercero siga queriendo decir una sola cosa:
+ * «esto se escribió contra otra base». Si un enlace decidido a propósito se
+ * contara como ES OTRO, el control quedaría rojo para siempre y nadie lo
+ * miraría —y el día que apareciera un ES OTRO de verdad, tampoco—. No es un ES
+ * OTRO perdonado: la marca (`enlazado_a_mano`) la escribe sólo la pantalla de
+ * enlazar, nunca el cruce, y sin ella nada cambia. La decisión vive en
+ * `lib/compras/veredictoDelEnlace.ts`, que es lo que tiene tests.
  */
 
 import { readFileSync } from "node:fs";
+
+/*
+ * Todo lo que impide mirar sale con **2** y no con el 1 de Node: el 1 quiere
+ * decir ES OTRO —«hay un enlace apuntando a otra base»— y «no pude mirar» es
+ * otra cosa. Vale para la configuración (archivo de entorno, credenciales,
+ * cliente) y para toda lectura que falle. Lo que nadie previó sale también con
+ * 2, pero por `caidaDelScript` y con otra etiqueta —un rechazo sin dueño no
+ * puede terminar leyéndose como un hallazgo, ni como una lectura fallida—.
+ */
+function terminarSinComprobar(motivo: string): never {
+  console.error(`NO SE PUDO COMPROBAR: ${motivo}`);
+  process.exit(2);
+}
+const motivoDe = (e: unknown) => String((e as Error)?.message ?? e);
+
+/*
+ * Un error que nadie previó **no es una lectura fallida**, y se imprime con otra
+ * etiqueta y con el stack entero: la lógica de veredicto vive afuera de los
+ * `try`, así que lo probable es un defecto del script, y quien lea «NO SE PUDO
+ * COMPROBAR» iría a mirar la red y las credenciales. Sale igual con 2.
+ */
+function caidaDelScript(e: unknown): never {
+  console.error(
+    "ERROR INTERNO DEL SCRIPT (no es una lectura fallida: es un defecto de este código):\n" +
+      String((e as Error)?.stack ?? e)
+  );
+  process.exit(2);
+}
+process.on("uncaughtException", caidaDelScript);
+process.on("unhandledRejection", caidaDelScript);
 
 /*
  * Lo que ya esté en el entorno gana sobre el archivo. Así se apunta a otra
@@ -54,19 +95,24 @@ import { readFileSync } from "node:fs";
  *     npx tsx scripts/comprobar-enlaces-de-odoo.mts
  */
 const RUTA_ENV = process.env.ENV_PATH ?? ".env.local";
-for (const linea of readFileSync(RUTA_ENV, "utf8").split(/\r?\n/)) {
-  const m = linea.match(/^([A-Z0-9_]+)=(.*)$/);
-  if (m && !process.env[m[1]]) process.env[m[1]] = m[2].trim();
+try {
+  for (const linea of readFileSync(RUTA_ENV, "utf8").split(/\r?\n/)) {
+    const m = linea.match(/^([A-Z0-9_]+)=(.*)$/);
+    if (m && !process.env[m[1]]) process.env[m[1]] = m[2].trim();
+  }
+} catch (e) {
+  terminarSinComprobar(`no se pudo leer el archivo de entorno ${RUTA_ENV} — ${motivoDe(e)}`);
 }
 
 const { createClient } = await import("@supabase/supabase-js");
 const { buscarLeer, dondeApuntaOdoo, hayCredencialesOdoo, avisoDeCredencialesFaltantes } =
   await import("../lib/odoo/client.ts");
 const { normalizarCuit } = await import("../lib/core/cuit.ts");
+const { veredictoDelEnlace } = await import("../lib/compras/veredictoDelEnlace.ts");
+const { traerTodo } = await import("../lib/core/paginado.ts");
 
 if (!hayCredencialesOdoo()) {
-  console.error(avisoDeCredencialesFaltantes());
-  process.exit(1);
+  terminarSinComprobar(avisoDeCredencialesFaltantes());
 }
 
 const apunta = dondeApuntaOdoo();
@@ -81,6 +127,9 @@ if (apunta.esStaging) {
 }
 console.log();
 
+if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
+  terminarSinComprobar("faltan NEXT_PUBLIC_SUPABASE_URL o SUPABASE_SERVICE_ROLE_KEY");
+}
 const db = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
   process.env.SUPABASE_SERVICE_ROLE_KEY!,
@@ -274,9 +323,19 @@ interface Resultado {
   coinciden: number;
   noExisten: { id: number; decia: string }[];
   sonOtro: { id: number; decia: string; esAhora: string }[];
+  /** Enlaces que una persona decidió a propósito y no coinciden por CUIT. */
+  hechasAMano?: { id: number; decia: string; esAhora: string; proveedorId: string; empresaId: string }[];
 }
 
 const resultados: Resultado[] = [];
+
+/*
+ * Lo que no se pudo leer. **No es 0 ni es ES OTRO**: «no encontré nada» y «no
+ * miré» no pueden terminar en el mismo código de salida, porque un control que
+ * no mira y sale bien es peor que uno que falla. Sale con 2, distinto del 1 de
+ * ES OTRO, que quiere decir otra cosa.
+ */
+const noSePudoLeer: string[] = [];
 
 for (const caso of CASOS) {
   const columnas = [
@@ -292,6 +351,7 @@ for (const caso of CASOS) {
 
   if (error) {
     console.log(`${caso.titulo}: no se pudo leer ${caso.tabla} — ${error.message}`);
+    noSePudoLeer.push(`${caso.titulo} (${caso.tabla}): ${error.message}`);
     continue;
   }
 
@@ -303,7 +363,17 @@ for (const caso of CASOS) {
 
   const ids = [...new Set(filas.map((f) => Number(f[caso.columnaId])))];
   const pedidos = caso.columnaFecha ? [caso.campo, "create_date"] : [caso.campo];
-  const enOdoo = await leerPorId(caso.modelo, ids, pedidos);
+  // Un fallo de Odoo (red, credenciales) tira, y sin atraparlo Node sale con 1,
+  // que se leería como ES OTRO: «no pude preguntar» no es «hay un enlace a otra
+  // base».
+  let enOdoo: Map<number, Fila>;
+  try {
+    enOdoo = await leerPorId(caso.modelo, ids, pedidos);
+  } catch (e) {
+    console.log(`${caso.titulo}: no se pudo leer ${caso.modelo} en Odoo — ${motivoDe(e)}`);
+    noSePudoLeer.push(`${caso.titulo} (Odoo ${caso.modelo}): ${motivoDe(e)}`);
+    continue;
+  }
 
   const r: Resultado = { titulo: caso.titulo, total: filas.length, coinciden: 0, noExisten: [], sonOtro: [] };
   for (const f of filas) {
@@ -357,70 +427,107 @@ for (const caso of CASOS) {
 
 // ── proveedores_odoo: la prueba es el CUIT, no el nombre ────────
 {
-  const { data: enlaces, error } = await db
-    .from("proveedores_odoo")
-    .select("proveedor_id, odoo_partner_id")
-    .not("odoo_partner_id", "is", null);
+  // `enlazado_a_mano` es la marca del cuarto estado. El orden es la clave
+  // primaria: sin un orden estable, paginar repite o saltea filas.
+  let enlaces: Fila[] | null = null;
+  let errorDeLectura: string | null = null;
+  try {
+    enlaces = await traerTodo<Fila>((desde, hasta) =>
+      db
+        .from("proveedores_odoo")
+        .select("proveedor_id, empresa_id, odoo_partner_id, enlazado_a_mano")
+        .not("odoo_partner_id", "is", null)
+        .order("proveedor_id")
+        .order("empresa_id")
+        .range(desde, hasta)
+    );
+  } catch (e) {
+    errorDeLectura = motivoDe(e);
+  }
 
-  if (error) {
-    console.log(`proveedores_odoo: no se pudo leer — ${error.message}`);
+  if (errorDeLectura) {
+    console.log(`proveedores_odoo: no se pudo leer — ${errorDeLectura}`);
+    noSePudoLeer.push(`Enlaces proveedor → partner (proveedores_odoo): ${errorDeLectura}`);
   } else {
     const filas = enlaces ?? [];
     const idsProv = [...new Set(filas.map((f) => f.proveedor_id as string))];
     const cuitPorProveedor = new Map<string, string | null>();
     const nombrePorProveedor = new Map<string, string>();
-    for (let i = 0; i < idsProv.length; i += 200) {
-      const { data: provs } = await db
-        .from("proveedores")
-        .select("id, nombre, cuit")
-        .in("id", idsProv.slice(i, i + 200));
-      for (const p of provs ?? []) {
-        cuitPorProveedor.set(p.id as string, (p.cuit as string | null) ?? null);
-        nombrePorProveedor.set(p.id as string, p.nombre as string);
+    // Si esta lectura falla y se la ignora, los mapas quedan vacíos y todo
+    // enlace sale sin CUIT de nuestro lado: un informe de aspecto normal sobre
+    // datos que no se leyeron.
+    let porQueNoSePudo: string | null = null;
+    let partners = new Map<number, Fila>();
+    try {
+      for (let i = 0; i < idsProv.length; i += 200) {
+        const { data: provs, error: errorProvs } = await db
+          .from("proveedores")
+          .select("id, nombre, cuit")
+          .in("id", idsProv.slice(i, i + 200));
+        if (errorProvs) throw new Error(`proveedores: ${errorProvs.message}`);
+        for (const p of provs ?? []) {
+          cuitPorProveedor.set(p.id as string, (p.cuit as string | null) ?? null);
+          nombrePorProveedor.set(p.id as string, p.nombre as string);
+        }
       }
+      const ids = [...new Set(filas.map((f) => Number(f.odoo_partner_id)))];
+      partners = await leerPorId<Fila>("res.partner", ids, ["name", "vat"]);
+    } catch (e) {
+      porQueNoSePudo = motivoDe(e);
     }
+    if (porQueNoSePudo) {
+      console.log(`Enlaces proveedor → partner: no se pudo leer — ${porQueNoSePudo}`);
+      noSePudoLeer.push(`Enlaces proveedor → partner (proveedores / Odoo res.partner): ${porQueNoSePudo}`);
+    } else {
+      const r: Resultado = {
+        titulo: "Enlaces proveedor → partner de Odoo",
+        total: filas.length,
+        coinciden: 0,
+        noExisten: [],
+        sonOtro: [],
+        hechasAMano: [],
+      };
+      let sinCuitDeNuestroLado = 0;
+      for (const f of filas) {
+        const id = Number(f.odoo_partner_id);
+        const nombre = nombrePorProveedor.get(f.proveedor_id as string) ?? "?";
+        const p = partners.get(id);
+        const nuestro = normalizarCuit(cuitPorProveedor.get(f.proveedor_id as string) ?? null);
+        const suyo = p ? normalizarCuit(p.vat === false ? null : (p.vat as string | null)) : null;
+        const decia = nuestro ? `${nombre} (CUIT ${nuestro})` : `${nombre} (sin CUIT en el SdG)`;
+        const esAhora = p ? `${p.name} (${suyo ? `CUIT ${suyo}` : "sin CUIT en Odoo"})` : "";
 
-    const ids = [...new Set(filas.map((f) => Number(f.odoo_partner_id)))];
-    const partners = await leerPorId<Fila>("res.partner", ids, ["name", "vat"]);
-
-    const r: Resultado = {
-      titulo: "Enlaces proveedor → partner de Odoo",
-      total: filas.length,
-      coinciden: 0,
-      noExisten: [],
-      sonOtro: [],
-    };
-    let sinCuitDeNuestroLado = 0;
-    for (const f of filas) {
-      const id = Number(f.odoo_partner_id);
-      const nombre = nombrePorProveedor.get(f.proveedor_id as string) ?? "?";
-      const p = partners.get(id);
-      if (!p) {
-        r.noExisten.push({ id, decia: nombre });
-        continue;
-      }
-      const nuestro = normalizarCuit(cuitPorProveedor.get(f.proveedor_id as string) ?? null);
-      const suyo = normalizarCuit(p.vat === false ? null : (p.vat as string | null));
-      if (!nuestro) {
+        // La decisión vive en `veredictoDelEnlace`, que es lo que tiene tests.
+        const veredicto = veredictoDelEnlace({
+          existeEnOdoo: !!p,
+          enlazadoAMano: f.enlazado_a_mano === true,
+          cuitNuestro: nuestro,
+          cuitDeOdoo: suyo,
+        });
+        if (veredicto === "noExiste") r.noExisten.push({ id, decia: nombre });
+        else if (veredicto === "coincide") r.coinciden++;
+        else if (veredicto === "hechaAMano") {
+          r.hechasAMano!.push({
+            id,
+            decia,
+            esAhora,
+            proveedorId: f.proveedor_id as string,
+            empresaId: f.empresa_id as string,
+          });
+        }
         // El cruce sólo enlaza por CUIT, así que una ficha sin CUIT con enlace
-        // guardado es un resto de antes o de otra base: se informa aparte.
-        sinCuitDeNuestroLado++;
-        continue;
+        // guardado, y sin marca, es un resto de antes o de otra base: se informa
+        // aparte.
+        else if (veredicto === "sinCuitDeNuestroLado") sinCuitDeNuestroLado++;
+        else r.sonOtro.push({ id, decia, esAhora });
       }
-      if (suyo && nuestro !== suyo) {
-        r.sonOtro.push({ id, decia: `${nombre} (CUIT ${nuestro})`, esAhora: `${p.name} (CUIT ${suyo})` });
-      } else if (!suyo) {
-        r.sonOtro.push({ id, decia: `${nombre} (CUIT ${nuestro})`, esAhora: `${p.name} (sin CUIT en Odoo)` });
-      } else {
-        r.coinciden++;
+      resultados.push(r);
+      if (sinCuitDeNuestroLado) {
+        console.log(
+          `Nota: ${sinCuitDeNuestroLado} enlaces cuelgan de una ficha sin CUIT. El cruce\n` +
+            `no los pudo haber hecho por CUIT, así que no se pueden comprobar así.\n`
+        );
       }
-    }
-    resultados.push(r);
-    if (sinCuitDeNuestroLado) {
-      console.log(
-        `Nota: ${sinCuitDeNuestroLado} enlaces cuelgan de una ficha sin CUIT. El cruce\n` +
-          `no los pudo haber hecho por CUIT, así que no se pueden comprobar así.\n`
-      );
     }
   }
 }
@@ -439,6 +546,7 @@ for (const r of resultados) {
     r.sonOtro.length > 0 ? "ES OTRO" : r.noExisten.length > 0 ? "falta" : "ok";
   console.log(
     `${estado === "ok" ? "·" : "!"} ${r.titulo}: ${r.coinciden}/${r.total} coinciden` +
+      (r.hechasAMano?.length ? `, ${r.hechasAMano.length} hechos a mano` : "") +
       (r.noExisten.length ? `, ${r.noExisten.length} no existen` : "") +
       (r.sonOtro.length ? `, ${r.sonOtro.length} SON OTRO REGISTRO` : "")
   );
@@ -454,6 +562,22 @@ for (const r of resultados) {
   hayFaltante += r.noExisten.length;
 }
 
+// Aparte y sin tocar `hayOtro`: son decisiones de una persona, no un enlace
+// escrito contra otra base. Se listan completos porque son pocos y cada uno es
+// algo que alguien quiso; si la lista creciera sin explicación, ahí hay algo
+// que mirar.
+const hechasAMano = resultados.flatMap((r) => r.hechasAMano ?? []);
+if (hechasAMano.length) {
+  console.log(`\nEnlaces hechos a mano (${hechasAMano.length}), que no coinciden por CUIT y no cuentan como error:`);
+  for (const x of hechasAMano) {
+    // proveedor y empresa bastan para ir a la fila: el enlace es por empresa y
+    // un proveedor puede tener dos hechas a mano que sólo se distinguen en eso.
+    console.log(
+      `     proveedor ${x.proveedorId} · empresa ${x.empresaId} · partner ${x.id}: «${x.decia}» → «${x.esAhora}»`
+    );
+  }
+}
+
 console.log(`\nTotal: ${hayOtro} enlaces apuntan a otro registro, ${hayFaltante} a uno que no existe.`);
 if (hayOtro) {
   console.log(
@@ -461,4 +585,10 @@ if (hayOtro) {
       "Hay que borrarlos o rehacerlos antes de que alguien los siga."
   );
 }
-process.exit(hayOtro ? 1 : 0);
+if (noSePudoLeer.length) {
+  console.log(`\nNO SE PUDO COMPROBAR ${noSePudoLeer.length} cosa(s); el resultado de arriba está incompleto:`);
+  for (const m of noSePudoLeer) console.log(`     ${m}`);
+  console.log("Que no salga ES OTRO no quiere decir que esté bien: no se miró.");
+}
+// 1 = hay enlaces a otra base; 2 = no se pudo mirar; 0 = se miró todo y está bien.
+process.exit(hayOtro ? 1 : noSePudoLeer.length ? 2 : 0);
