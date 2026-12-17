@@ -50,7 +50,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const admin = createAdminClient();
   const { data: ri } = await admin
     .from("compras_requerimientos")
-    .select("id, nro_ri, estado_compra, estado_aprobacion, proveedor_id")
+    .select("id, nro_ri, descripcion, estado_compra, estado_aprobacion, proveedor_id, comparativa_drive_id")
     .eq("id", id)
     .single();
 
@@ -269,11 +269,51 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       // quedaba sin poder nombrar la planilla que acababa de leer.
       comparativa_nombre: nombre || planilla.nombre || null,
       comparativa_url: urlDePlanilla(driveId),
+      // La eligió una persona, así que deja de ser una suposición: destraba
+      // las cuatro escrituras al libro y entra a lo que el sistema aprende.
+      comparativa_origen: "persona",
       estado_compra: avanza ? "EN_COMPARATIVA" : ri.estado_compra,
     })
     .eq("id", id);
 
   if (errorRi) return NextResponse.json({ error: errorRi.message }, { status: 400 });
+
+  /*
+   * Si esto REEMPLAZA un libro anterior, es una corrección: queda anotada y el
+   * predictor la respeta por encima de toda la historia.
+   *
+   * Elegir donde no había nada **no** es una corrección: es una decisión
+   * original, y ya entra al aprendizaje por `comparativa_origen = 'persona'`.
+   * Una corrección es alguien diciendo «eso que había, no», y vale más
+   * justamente porque contradice algo.
+   *
+   * `descripcion` se guarda como **copia** y no por join: la sincronización
+   * puede reescribirla desde la planilla, y la lección fue sobre el texto que
+   * había cuando alguien la enseñó. Por join, una corrección cambiaría de
+   * significado sola.
+   *
+   * Va después del update y no antes: si el enlace no se pudo guardar no hubo
+   * corrección que aprender. Y un fallo acá no voltea nada — el enlace quedó
+   * bien, lo único que se pierde es la lección.
+   */
+  const anterior = (ri.comparativa_drive_id ?? null) as string | null;
+  let avisoAprendizaje: string | null = null;
+  if (anterior && anterior !== driveId) {
+    const { error: errorCorreccion } = await admin
+      .from("compras_comparativa_correcciones")
+      .insert({
+        requerimiento_id: id,
+        descripcion: (ri.descripcion as string | null) ?? "",
+        drive_id_anterior: anterior,
+        drive_id_nuevo: driveId,
+        corregido_por: user.id,
+      });
+    if (errorCorreccion) {
+      avisoAprendizaje =
+        "La planilla quedó cambiada, pero no se pudo guardar la corrección para " +
+        "que el sistema aprenda: " + errorCorreccion.message;
+    }
+  }
 
   // La planilla tiene que enterarse de que el RI avanzó.
   //
@@ -310,5 +350,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     proveedores_nuevos: proveedoresNuevos,
     rechazadas,
     ...(avisoSheets ? { aviso_sheets: avisoSheets } : {}),
+    ...(avisoAprendizaje ? { aviso_aprendizaje: avisoAprendizaje } : {}),
   });
 }
