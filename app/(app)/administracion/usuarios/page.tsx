@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { redirect } from "next/navigation";
 import { esAdminDelNucleo } from "@/lib/core/access";
+import { leerLasCasillasSinBuzon } from "@/lib/agenda/casillasSinBuzon";
 import UsuariosClient from "./UsuariosClient";
 
 export default async function UsuariosPage() {
@@ -19,7 +20,7 @@ export default async function UsuariosPage() {
   // El `select` va en una sola cadena literal: partido en dos con un `+`,
   // Supabase pierde la inferencia y todo lo que sale queda como error de
   // string. Es la trampa que el README de migraciones deja anotada.
-  const [{ data: usuarios }, { data: areas }] = await Promise.all([
+  const [{ data: usuarios }, { data: areas }, casillas] = await Promise.all([
     admin
       .from("usuarios")
       .select("id, email, nombre, apellido, rol, activo, puede_usar_asistente, usuario_modulos(id, modulo, nivel), usuario_areas_compras(area_id)")
@@ -29,7 +30,18 @@ export default async function UsuariosPage() {
     // 018— pero se carga acá porque el área de una persona no es una
     // preferencia suya.
     admin.from("compras_areas").select("id, nombre").eq("activo", true).order("orden"),
+    // Quién tiene una casilla que el Workspace no reconoce. Es la pantalla
+    // donde se arregla —desactivar y volver a crear bien—, así que el aviso
+    // `agenda-casillas-sin-buzon` lleva acá.
+    leerLasCasillasSinBuzon(admin),
   ]);
 
-  return <UsuariosClient usuariosIniciales={usuarios ?? []} areas={areas ?? []} />;
+  return (
+    <UsuariosClient
+      usuariosIniciales={usuarios ?? []}
+      areas={areas ?? []}
+      sinBuzonInicial={casillas.porUsuario}
+      sinBuzonComprobadoInicial={casillas.comprobado}
+    />
+  );
 }

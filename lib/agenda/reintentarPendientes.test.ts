@@ -228,3 +228,103 @@ describe("reintentarLosPendientes", () => {
     await expect(reintentarLosPendientes(base.cliente, AHORA)).rejects.toThrow(/sin base/);
   });
 });
+
+/**
+ * La tercera fase. Un pendiente cuya casilla no es buzón del Workspace no es
+ * un fracaso de la escritura: no hay a quién escribirle. Acá la falla de
+ * Google llega como la **cadena** `enGoogle.pendiente` y no como excepción.
+ */
+describe("los pendientes y la casilla sin buzon", () => {
+  const TEXTO_SIN_BUZON =
+    'Google OAuth: {"error":"invalid_grant","error_description":"Invalid email or User ID"}';
+  const MALA = "prueba.compras@polcecal.com";
+
+  it("un pendiente cuya casilla no existe no cuenta como fallo", async () => {
+    const sanos = Array.from({ length: 17 }, (_, i) => ({
+      id: `u${i}`, email: `sano${i}@polcecal.com`, activo: true,
+    }));
+    const base = baseEnMemoria({
+      usuarios: [...sanos, { id: "umalo", email: MALA, activo: true }],
+      agenda_eventos: [pendiente("1", { casilla: MALA })],
+      agenda_invitados: [],
+    });
+    vi.mocked(escribirEnGoogle).mockResolvedValue({ pendiente: TEXTO_SIN_BUZON });
+
+    const r = await reintentarLosPendientes(base.cliente, AHORA);
+
+    expect(r.sinBuzon).toEqual([MALA]);
+    expect(r.fallos).toEqual([]);
+    expect(r.siguen).toBe(0);
+  });
+
+  it("si fallan asi todas las casillas del padron, vuelve a ser un fallo", async () => {
+    const base = baseEnMemoria({
+      usuarios: [{ id: "umalo", email: MALA, activo: true }],
+      agenda_eventos: [pendiente("1", { casilla: MALA })],
+      agenda_invitados: [],
+    });
+    vi.mocked(escribirEnGoogle).mockResolvedValue({ pendiente: TEXTO_SIN_BUZON });
+
+    const r = await reintentarLosPendientes(base.cliente, AHORA);
+
+    expect(r.sinBuzon).toEqual([]);
+    expect(r.siguen).toBe(1);
+    expect(r.fallos).toHaveLength(1);
+  });
+
+  it("dos usuarios con la misma casilla no apagan el porton de los pendientes", async () => {
+    const base = baseEnMemoria({
+      usuarios: [
+        { id: "umalo", email: MALA, activo: true },
+        { id: "umalo2", email: MALA.toUpperCase() + " ", activo: true },
+      ],
+      agenda_eventos: [pendiente("1", { casilla: MALA })],
+      agenda_invitados: [],
+    });
+    vi.mocked(escribirEnGoogle).mockResolvedValue({ pendiente: TEXTO_SIN_BUZON });
+
+    const r = await reintentarLosPendientes(base.cliente, AHORA);
+
+    expect(r.sinBuzon).toEqual([]);
+    expect(r.fallos).toHaveLength(1);
+  });
+
+  it("un pendiente de una casilla que ya no esta en el padron sigue siendo un fallo", async () => {
+    // Esta fase es la unica de las tres que NO itera el padron: lee
+    // `agenda_eventos` por `google_pendiente`, asi que puede encontrar la
+    // casilla de alguien ya desactivado. `laTablaQueQueda` no le va a escribir
+    // fila (la tabla habla de usuarios activos), con lo cual mandarla a
+    // `sinBuzon` la borraria de TODAS las superficies: la escritura quedaria
+    // atascada para siempre sin una sola senal.
+    const sanos = Array.from({ length: 17 }, (_, i) => ({
+      id: `u${i}`, email: `sano${i}@polcecal.com`, activo: true,
+    }));
+    const base = baseEnMemoria({
+      usuarios: sanos,
+      agenda_eventos: [pendiente("1", { casilla: MALA })],
+      agenda_invitados: [],
+    });
+    vi.mocked(escribirEnGoogle).mockResolvedValue({ pendiente: TEXTO_SIN_BUZON });
+
+    const r = await reintentarLosPendientes(base.cliente, AHORA);
+
+    expect(r.sinBuzon).toEqual([]);
+    expect(r.siguen).toBe(1);
+    expect(r.fallos).toHaveLength(1);
+    expect(r.fallos[0]).toContain(MALA);
+  });
+
+  it("un pendiente que entra bien deja su casilla en conBuzon", async () => {
+    const base = baseEnMemoria({
+      usuarios: [{ id: "u1", email: "mantenimiento@polcecal.com", activo: true }],
+      agenda_eventos: [pendiente("1")],
+      agenda_invitados: [],
+    });
+    vi.mocked(escribirEnGoogle).mockResolvedValue({ google_event_id: "g1" });
+
+    const r = await reintentarLosPendientes(base.cliente, AHORA);
+
+    expect(r.conBuzon).toEqual(["mantenimiento@polcecal.com"]);
+    expect(r.limpiados).toBe(1);
+  });
+});

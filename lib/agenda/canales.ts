@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { abrirCanal, cerrarCanal, leerEvento } from "@/lib/core/calendar";
+import { esCasillaQueNoExiste } from "@/lib/core/google";
 import { traerTodo } from "@/lib/core/paginado";
 import { queDivergio, type Divergencia } from "./divergencia";
 import { parDivergencia } from "./escribirEnGoogle";
@@ -67,11 +68,25 @@ import { parDivergencia } from "./escribirEnGoogle";
 // ── El presupuesto de una corrida del cron ───────────────────────────────────
 
 /**
+ * Lo que el **cuarto paso** necesita después de las tres fases.
+ *
+ * `agenda/revision-de-casillas` corre afuera de las tres (ver
+ * `lib/agenda/casillasSinBuzon.ts`) y son cuatro viajes a Supabase: el padrón,
+ * la tabla, los upserts y `registrarSincronizacion`. No habla con Google, así
+ * que no hereda los 30 s de `CORTE_MS`; 10 s es holgado para cuatro consultas.
+ *
+ * **No es un adorno: es el único paso cuya fila es el latido del cron.** Si
+ * Vercel mata la función antes de que escriba, el recurso que existe para
+ * avisar que esto vive queda mudo justo el día malo.
+ */
+export const RESERVA_PARA_LA_REVISION_MS = 10_000;
+
+/**
  * **Un solo presupuesto por corrida**, que se cuenta desde que arranca la función y
  * se reparte entre las tres fases: cada una deja de empezar trabajo al llegar a
  * su límite.
  *
- * POR QUÉ 140 s. El corte sólo se mira entre una iteración y la siguiente, así que
+ * POR QUÉ 130 s. El corte sólo se mira entre una iteración y la siguiente, así que
  * lo que cuesta de más es la iteración que arrancó justo antes del límite, con cada
  * llamada a Google cortada a los 30 s (`CORTE_MS` de `calendar.ts` y
  * `CORTE_DEL_TOKEN_MS` de `google.ts`). Lo que cuesta cada fase, en el peor caso:
@@ -82,16 +97,23 @@ import { parDivergencia } from "./escribirEnGoogle";
  *    `PUT`: cuatro llamadas. **Y llega con el token frío**: una fila encolada por un
  *    alta fallida tiene `inicio_escrito` en null y queda fuera del `select` del
  *    barrido, así que la casilla típica de un pendiente es la que ninguna fase
- *    anterior tocó. Cinco llamadas, 150 s. 140 + 150 = 290 < 300. Con 170 serían
- *    320, y la fila `agenda / pendientes` no llegaría a escribirse: justo lo que el
- *    presupuesto existe para evitar.
+ *    anterior tocó. Cinco llamadas, 150 s. **Y después de las tres fases todavía
+ *    corre el cuarto paso**, que pide `RESERVA_PARA_LA_REVISION_MS`:
+ *    130 + 150 + 10 = 290 < 300. Con 140 daba los 300 justos y ese paso no
+ *    llegaba a escribir su fila; con 170 serían 330, y tampoco llegaría la de
+ *    `agenda / pendientes`: justo lo que el presupuesto existe para evitar.
+ *
+ *    **Era 140 hasta el 04/12/2026**, cuando se agregó el cuarto paso: esa
+ *    cuenta cerraba en 290 < 300 contando sólo tres fases y dejó de cerrar sin
+ *    que nada avisara.
  *  - **Canales**: el canje del token, `abrirCanal` y un solo `cerrarCanal` (el del
  *    viejo, o el del que se acaba de abrir si el upsert falló; nunca los dos): 90 s.
  *  - **Barrido**: el canje del token y una lectura de evento: 60 s.
  *
- * Con los límites de abajo, las tres fases terminan como tarde a los 170, 170 y 290 s.
+ * Con los límites de abajo, las tres fases terminan como tarde a los 160, 160 y
+ * 280 s, y el cuarto paso arranca con 20 s por delante.
  */
-export const PRESUPUESTO_DE_LA_CORRIDA_MS = 140_000;
+export const PRESUPUESTO_DE_LA_CORRIDA_MS = 130_000;
 
 /**
  * **El piso de las fases 2 y 3 es de mejor esfuerzo, no una garantía.** Sin él el
@@ -157,7 +179,7 @@ const HORA_MS = 60 * 60_000;
 export const ANTICIPO_DE_RENOVACION_MS = 48 * HORA_MS;
 
 /** Una casilla se compara en minúscula y sin espacios: así se guarda en las dos tablas. */
-const comoCasilla = (texto: string) => texto.trim().toLowerCase();
+export const comoCasilla = (texto: string) => texto.trim().toLowerCase();
 
 /**
  * Los canales que hay que abrir o renovar hoy, en el orden de `casillas`.
@@ -263,6 +285,52 @@ export interface DeLosCanales {
   renovados: string[];
   /** Una frase por fallo, **con la casilla nombrada**. Vacío si todo quedó en pie. */
   fallos: string[];
+  /**
+   * Las casillas que Google dice que no son buzones del Workspace. **No son
+   * fallos**: es un hecho sobre un dato, y de acá sale la fila que nombra al
+   * usuario en vez de un recurso en rojo que no explica nada.
+   */
+  sinBuzon: string[];
+  /**
+   * Las casillas que en esta corrida **probaron** que su buzón existe. Sólo
+   * ésas: una casilla que la fase ni consultó no prueba nada, y confundir las
+   * dos cosas borraría la fila de alguien que sigue estando mal.
+   */
+  conBuzon: string[];
+}
+
+/**
+ * De qué habla un `sinBuzon`: de los datos, o de la credencial.
+ *
+ * EL DENOMINADOR ES EL PADRÓN ENTERO Y NO LO QUE LA FASE CONSULTÓ
+ *
+ * Parece un detalle y es la diferencia entre arreglar el problema y
+ * reproducirlo. En una corrida normal `ponerAlDiaLosCanales` le pregunta a
+ * Google por **una sola** casilla —las otras diecisiete tienen canal vivo y no
+ * se renuevan—, así que «todas las que consulté fallaron» sería 1 de 1 y el
+ * portón se dispararía justo en el caso de todos los días. Contra el padrón,
+ * 1 de 18 es un dato y 18 de 18 es la delegación rota.
+ *
+ * Y EL PADRÓN SE CUENTA EN CASILLAS, NUNCA EN FILAS DE `usuarios`
+ *
+ * El numerador son casillas distintas —las tres fases deduplican antes de
+ * preguntarle a Google—, así que un denominador en filas desarma el portón con
+ * un dato que nadie vigila: **dos usuarios activos que comparten la casilla**
+ * (o la misma escrita con otro case) hacen 17 casillas contra 18 filas, y el
+ * día que fallaran las diecisiete, `17 >= 18` es falso, `fallos` queda vacío y
+ * la fase sale en **verde con la Agenda ciega**. Es el anti-objetivo exacto,
+ * producido por el mecanismo que existe para evitarlo. El denominador lo
+ * calcula `cuantasCasillasActivas` y no un `.length`.
+ *
+ * Con cero casillas en el balde la respuesta es `"dato"` y no `"sistemico"`:
+ * nada falló, y 0 de 0 no puede leerse como «fallaron todas».
+ */
+export function elBaldeQueCorresponde(
+  sinBuzon: string[],
+  cuantasCasillas: number
+): "dato" | "sistemico" {
+  if (sinBuzon.length === 0) return "dato";
+  return sinBuzon.length >= cuantasCasillas ? "sistemico" : "dato";
 }
 
 const textoDe = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -280,7 +348,7 @@ async function abrirUno(
   casilla: string,
   url: string,
   existente: { canal_id: string; recurso_id: string } | null
-): Promise<{ error: string | null; avisoDelViejo: string | null }> {
+): Promise<{ error: string | null; avisoDelViejo: string | null; sinBuzon: boolean }> {
   const canalId = randomUUID();
   const secreto = randomBytes(32).toString("hex");
 
@@ -288,7 +356,14 @@ async function abrirUno(
   try {
     abierto = await abrirCanal(casilla, canalId, secreto, url);
   } catch (e) {
-    return { error: `No se pudo abrir el canal de ${casilla}: ${textoDe(e)}`, avisoDelViejo: null };
+    const texto = textoDe(e);
+    // Sólo acá se mira la firma. El `catch` de `cerrarCanal`, más abajo, no:
+    // que no se pueda cerrar el canal viejo no dice nada del buzón.
+    return {
+      error: `No se pudo abrir el canal de ${casilla}: ${texto}`,
+      avisoDelViejo: null,
+      sinBuzon: esCasillaQueNoExiste(texto),
+    };
   }
 
   const { error } = await supabase.from("agenda_canales").upsert(
@@ -306,27 +381,50 @@ async function abrirUno(
     return {
       error: `Se abrió el canal de ${casilla} pero no se pudo anotar (${error.message}), así que no sirve.${cierre}`,
       avisoDelViejo: null,
+      sinBuzon: false,
     };
   }
 
-  if (!existente) return { error: null, avisoDelViejo: null };
+  if (!existente) return { error: null, avisoDelViejo: null, sinBuzon: false };
   try {
     await cerrarCanal(casilla, existente.canal_id, existente.recurso_id);
-    return { error: null, avisoDelViejo: null };
+    return { error: null, avisoDelViejo: null, sinBuzon: false };
   } catch (e) {
     return {
       error: null,
       avisoDelViejo: `El canal nuevo de ${casilla} quedó en pie, pero no se pudo cerrar el anterior (${existente.canal_id}): ${textoDe(e)}`,
+      sinBuzon: false,
     };
   }
 }
 
-/** Las casillas de los usuarios activos: los calendarios que la Agenda mira. */
-async function casillasActivas(supabase: SupabaseClient): Promise<string[]> {
-  const usuarios = await traerTodo<{ email: string | null }>((desde, hasta) =>
-    supabase.from("usuarios").select("email").eq("activo", true).order("id").range(desde, hasta)
+/**
+ * Las casillas de los usuarios activos: los calendarios que la Agenda mira.
+ *
+ * Trae el `id` además del email porque la tabla de casillas sin buzón es por
+ * usuario y no por casilla —dos personas activas pueden compartir una, y la
+ * pantalla marca filas del padrón—. **Por eso mismo su largo NO es el
+ * denominador de `elBaldeQueCorresponde`**: eso lo cuenta
+ * `cuantasCasillasActivas`, que es lo único comparable con el numerador.
+ */
+export async function casillasActivas(
+  supabase: SupabaseClient
+): Promise<{ id: string; email: string }[]> {
+  const usuarios = await traerTodo<{ id: string; email: string | null }>((desde, hasta) =>
+    supabase.from("usuarios").select("id, email").eq("activo", true).order("id").range(desde, hasta)
   );
-  return usuarios.map((u) => u.email ?? "").filter((e) => e.trim() !== "");
+  return usuarios
+    .map((u) => ({ id: u.id, email: u.email ?? "" }))
+    .filter((u) => u.email.trim() !== "");
+}
+
+/**
+ * El denominador del portón: **casillas distintas del padrón**, no filas.
+ * Ver el porqué en el docstring de `elBaldeQueCorresponde`; usarlo mal no da
+ * error y apaga la única defensa programática del anti-objetivo.
+ */
+export function cuantasCasillasActivas(activas: { email: string }[]): number {
+  return new Set(activas.map((u) => comoCasilla(u.email))).size;
 }
 
 /**
@@ -348,9 +446,10 @@ export async function ponerAlDiaLosCanales(
   ahora: Date = new Date(),
   limiteEnMsDeEpoca: number = Infinity
 ): Promise<DeLosCanales> {
-  const r: DeLosCanales = { abiertos: [], renovados: [], fallos: [] };
+  const r: DeLosCanales = { abiertos: [], renovados: [], fallos: [], sinBuzon: [], conBuzon: [] };
 
-  const casillas = await casillasActivas(supabase);
+  const activas = await casillasActivas(supabase);
+  const casillas = activas.map((u) => u.email);
 
   const canales = await traerTodo<{ casilla: string; canal_id: string; recurso_id: string; vence: string }>(
     (desde, hasta) =>
@@ -368,6 +467,8 @@ export async function ponerAlDiaLosCanales(
   }
 
   const actuales = new Map(canales.map((c) => [comoCasilla(c.casilla), c]));
+  /** Lo que parece una casilla sin buzón, con la frase que iría a `fallos` si el portón dice que no. */
+  const candidatos: { casilla: string; frase: string }[] = [];
   for (let i = 0; i < hoy.length; i++) {
     const { casilla, motivo } = hoy[i];
     if (Date.now() >= limiteEnMsDeEpoca) {
@@ -381,22 +482,32 @@ export async function ponerAlDiaLosCanales(
       break;
     }
     const existente = actuales.get(casilla) ?? null;
-    const { error, avisoDelViejo } = await abrirUno(
+    const { error, avisoDelViejo, sinBuzon } = await abrirUno(
       supabase,
       casilla,
       destino.url,
       existente ? { canal_id: existente.canal_id, recurso_id: existente.recurso_id } : null
     );
     if (error) {
-      r.fallos.push(
+      const frase =
         motivo === "vence pronto"
           ? `${error} El canal actual vence ${existente?.vence ?? "en fecha desconocida"}: después de eso esa casilla deja de avisar.`
-          : error
-      );
+          : error;
+      if (sinBuzon) candidatos.push({ casilla, frase });
+      else r.fallos.push(frase);
       continue;
     }
     (motivo === "no existe" ? r.abiertos : r.renovados).push(casilla);
+    r.conBuzon.push(casilla);
     if (avisoDelViejo) r.fallos.push(avisoDelViejo);
+  }
+
+  // El portón, al final y no por casilla: con una sola no se puede distinguir
+  // un dato de la credencial rota, y el denominador es el padrón entero.
+  if (elBaldeQueCorresponde(candidatos.map((c) => c.casilla), cuantasCasillasActivas(activas)) === "sistemico") {
+    for (const c of candidatos) r.fallos.push(c.frase);
+  } else {
+    for (const c of candidatos) r.sinBuzon.push(c.casilla);
   }
   return r;
 }
@@ -683,7 +794,15 @@ export async function revisarLaCasilla(
   fallos: string[] = [],
   ahora: Date = new Date(),
   conteo: ConteoDeLaRevision = conteoVacio(),
-  limiteEnMsDeEpoca: number = Infinity
+  limiteEnMsDeEpoca: number = Infinity,
+  /**
+   * Si viene, un error de Google con la firma de «esta casilla no es un
+   * buzón» deja de ser un fallo: se empuja la casilla acá y se corta. Sin
+   * balde —el webhook— no cambia nada: va a `fallos` como hasta ahora, que
+   * es lo correcto cuando quien pregunta es una llamada de Google y no una
+   * barrida del padrón contra la que medir.
+   */
+  sinBuzon?: string[]
 ): Promise<{ evento_id: string; divergencia: Divergencia }[]> {
   const filas = await traerTodo<FilaARevisar>((desde, hasta) =>
     supabase
@@ -715,7 +834,14 @@ export async function revisarLaCasilla(
     try {
       enGoogle = await leerEvento(casilla, f.google_event_id);
     } catch (e) {
-      fallos.push(`${casilla}: no se pudo leer de Google el evento ${f.id}: ${textoDe(e)}`);
+      const texto = textoDe(e);
+      if (sinBuzon && esCasillaQueNoExiste(texto)) {
+        // Los otros eventos de esta casilla van a contestar lo mismo: son
+        // hasta 30 s cada uno y la fase tiene presupuesto.
+        sinBuzon.push(casilla);
+        return nuevas;
+      }
+      fallos.push(`${casilla}: no se pudo leer de Google el evento ${f.id}: ${texto}`);
       continue;
     }
 
@@ -788,6 +914,10 @@ export interface DelBarrido {
    * fallo (`veredictoDeCeroEventos`). `null` cuando se miró alguno.
    */
   ceroEventos: { roto: boolean; texto: string } | null;
+  /** Igual que en `DeLosCanales`: las casillas que Google no reconoce como buzón. */
+  sinBuzon: string[];
+  /** Las que leyeron al menos un evento, o sea que **probaron** tener buzón. */
+  conBuzon: string[];
 }
 
 /**
@@ -810,8 +940,13 @@ export async function barrerLasCasillas(
   ahora: Date = new Date(),
   limiteEnMsDeEpoca: number = Infinity
 ): Promise<DelBarrido> {
-  const casillas = [...new Set((await casillasActivas(supabase)).map(comoCasilla))];
-  const r: DelBarrido = { casillas: 0, divergencias: [], fallos: [], conteo: conteoVacio(), ceroEventos: null };
+  const activas = await casillasActivas(supabase);
+  const casillas = [...new Set(activas.map((u) => comoCasilla(u.email)))];
+  const r: DelBarrido = {
+    casillas: 0, divergencias: [], fallos: [], conteo: conteoVacio(), ceroEventos: null,
+    sinBuzon: [], conBuzon: [],
+  };
+  const candidatos: string[] = [];
 
   for (let i = 0; i < casillas.length; i++) {
     const casilla = casillas[i];
@@ -820,13 +955,31 @@ export async function barrerLasCasillas(
       break;
     }
     r.casillas++;
+    // `revisadas` sube con cada `leerEvento` que contestó: compararlo antes y
+    // después dice si ESTA casilla probó tener buzón, sin un parámetro más.
+    const revisadasAntes = r.conteo.revisadas;
+    const deLaCasilla: string[] = [];
     try {
-      for (const d of await revisarLaCasilla(supabase, casilla, r.fallos, ahora, r.conteo, limiteEnMsDeEpoca)) {
+      for (const d of await revisarLaCasilla(
+        supabase, casilla, r.fallos, ahora, r.conteo, limiteEnMsDeEpoca, deLaCasilla
+      )) {
         r.divergencias.push({ casilla, ...d });
       }
     } catch (e) {
       r.fallos.push(`${casilla}: no se pudo revisar en el barrido: ${textoDe(e)}`);
     }
+    if (deLaCasilla.length > 0) candidatos.push(casilla);
+    else if (r.conteo.revisadas > revisadasAntes) r.conBuzon.push(casilla);
+  }
+
+  // El mismo portón, contra el padrón entero y contado en casillas: ver
+  // `elBaldeQueCorresponde`.
+  if (elBaldeQueCorresponde(candidatos, cuantasCasillasActivas(activas)) === "sistemico") {
+    for (const c of candidatos) {
+      r.fallos.push(`${c}: Google no reconoce esa casilla del dominio al leer sus eventos.`);
+    }
+  } else {
+    r.sinBuzon.push(...candidatos);
   }
 
   // Un cero sin ningún otro fallo es el único que hay que interpretar: con fallos
