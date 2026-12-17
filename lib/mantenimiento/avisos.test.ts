@@ -22,6 +22,20 @@ describe("filaDeAviso", () => {
     expect(a.sheets_row).toBe(139);
   });
 
+  it("lee la fecha del problema de la columna M", () => {
+    expect(filaDeAviso([...FILA, 46210], 139)!.fecha_del_problema).toBe("2026-07-07");
+  });
+
+  it("un serial con hora resuelve al mismo día", () => {
+    // La columna FECHA ya llega así desde el formulario: 46035.3655…
+    expect(filaDeAviso([...FILA, 46210.3655], 139)!.fecha_del_problema).toBe("2026-07-07");
+  });
+
+  it("sin esa celda la fecha del problema es null, no un error", () => {
+    // Google recorta las celdas vacías de la derecha: la fila llega más corta.
+    expect(filaDeAviso(FILA, 139)!.fecha_del_problema).toBeNull();
+  });
+
   it("una celda con varias fotos da varias fotos", () => {
     // El formulario deja TODAS las fotos de una respuesta en la misma celda,
     // separadas por coma. Medido el 23/11/2026: 6 de las 24 celdas con foto
@@ -108,7 +122,7 @@ describe("filaParaLaPlanilla", () => {
   it("pone cada dato en su columna", () => {
     const f = filaParaLaPlanilla(aviso);
     expect(f[0]).toBe("A139");
-    expect(f[1]).toBe("26/08/2026");
+    expect(f[1]).toBe(46260); // 2026-08-26, como serial
     expect(f[2]).toBe("Calcinación");
     expect(f[4]).toBe("No arranca");
     expect(f[5]).toBe("🟠 Alta");
@@ -128,8 +142,23 @@ describe("filaParaLaPlanilla", () => {
     expect(filaParaLaPlanilla(aviso)[COLUMNA_OT_ASIGNADA]).toBe("");
   });
 
-  it("llega hasta las observaciones y no más", () => {
-    expect(filaParaLaPlanilla(aviso)).toHaveLength(12);
+  it("llega hasta la fecha del problema y no más", () => {
+    expect(filaParaLaPlanilla(aviso)).toHaveLength(13);
+  });
+
+  it("las dos fechas van como serial y no como texto", () => {
+    const f = filaParaLaPlanilla({ ...aviso, fecha_del_problema: "2026-07-07" });
+    expect(f[1]).toBe(46260); // 2026-08-26
+    expect(f[12]).toBe(46210); // 2026-07-07
+  });
+
+  it("sin fecha del problema la M queda vacía", () => {
+    expect(filaParaLaPlanilla(aviso)[12]).toBe("");
+  });
+
+  it("la L sigue siendo las observaciones", () => {
+    // La fila crece; no se corre.
+    expect(filaParaLaPlanilla(aviso)[11]).toBe("se escuchó un ruido");
   });
 
   it("la foto va a la columna K y no corre de lugar a las observaciones", () => {

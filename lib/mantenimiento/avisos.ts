@@ -7,7 +7,8 @@
  * La planilla se lee **por posición de columna**, no por encabezado, porque
  * así está armada en el origen: A el número, B la fecha, C el sector, D el
  * equipo, E la descripción, F la urgencia, G quién avisó, J si ya tiene OT,
- * K la imagen y L las observaciones. H e I son restos de una fórmula que parte
+ * K la imagen, L las observaciones y M la fecha del problema —cuándo empezó a
+ * fallar la máquina, que no es la B, que es cuándo se avisó—. H e I son restos de una fórmula que parte
  * el nombre en dos y no se leen.
  *
  * Verificado contra la planilla: el código de origen leía las observaciones de
@@ -18,6 +19,7 @@
 
 import { texto, fechaDeSheets, codigoDeEquipo } from "@/lib/mantenimiento/planilla";
 import { fechaDeTexto, comoSeLee } from "@/lib/core/fechas";
+import { serialDelDia } from "@/lib/core/fechaDeSheets";
 import { textoParaLaCelda } from "@/lib/core/sheets";
 import { linksDeFotos } from "@/lib/mantenimiento/fotoDelAviso";
 
@@ -33,11 +35,14 @@ const COL = {
   otAsignada: 9,
   imagen: 10,
   observaciones: 11,
+  fechaDelProblema: 12,
 } as const;
 
 export interface AvisoLeido {
   oa_number: string;
   fecha: string | null;
+  /** Cuándo empezó a fallar la máquina (columna M); null si no se cargó. */
+  fecha_del_problema: string | null;
   sector_raw: string | null;
   equipo_raw: string | null;
   equipo_code: string | null;
@@ -66,6 +71,7 @@ export function filaDeAviso(fila: unknown[], numeroFila: number): AvisoLeido | n
   return {
     oa_number: oa,
     fecha: fechaDeSheets(fila[COL.fecha]),
+    fecha_del_problema: fechaDeSheets(fila[COL.fechaDelProblema]),
     sector_raw: texto(fila[COL.sector]),
     equipo_raw: equipoRaw,
     equipo_code: codigoDeEquipo(equipoRaw),
@@ -223,12 +229,9 @@ function haceUnAño(hoy: string): string {
   return `${String(Number(año) - 1).padStart(4, "0")}${resto}`;
 }
 
-/** Una fecha ISO como la escribe la planilla. */
-const fechaAR = (iso: string | null | undefined): string => {
-  if (!iso) return "";
-  const [a, m, d] = String(iso).slice(0, 10).split("-");
-  return `${d}/${m}/${a}`;
-};
+// Las fechas se escriben como serial y no como texto d/m/aaaa: la planilla es
+// es_MX hoy y puede no serlo mañana, y un número no se interpreta. El porqué
+// está en el encabezado de `lib/core/fechaDeSheets.ts`.
 
 /**
  * Un aviso nuevo, como las celdas de la planilla.
@@ -244,6 +247,7 @@ const fechaAR = (iso: string | null | undefined): string => {
 export function filaParaLaPlanilla(aviso: {
   oa_number: string;
   fecha?: string | null;
+  fecha_del_problema?: string | null;
   sector_raw?: string | null;
   equipo_raw?: string | null;
   descripcion?: string | null;
@@ -251,12 +255,12 @@ export function filaParaLaPlanilla(aviso: {
   quien_aviso?: string | null;
   observaciones?: string | null;
   reference_photos?: readonly string[] | null;
-}): string[] {
-  // Hasta la L —las observaciones—, que es la última que se lee.
-  const fila = new Array(COL.observaciones + 1).fill("");
+}): (string | number)[] {
+  // Hasta la M —la fecha del problema—, que es la última que se lee.
+  const fila: (string | number)[] = new Array(COL.fechaDelProblema + 1).fill("");
 
   fila[COL.oa] = aviso.oa_number;
-  fila[COL.fecha] = fechaAR(aviso.fecha);
+  fila[COL.fecha] = serialDelDia(aviso.fecha ?? "") ?? "";
   fila[COL.sector] = aviso.sector_raw ?? "";
   fila[COL.equipo] = aviso.equipo_raw ?? "";
   fila[COL.descripcion] = textoParaLaCelda(aviso.descripcion);
@@ -268,6 +272,7 @@ export function filaParaLaPlanilla(aviso: {
   // sincronización lee la K vacía y la foto desaparece de los dos lados.
   fila[COL.imagen] = (aviso.reference_photos ?? []).join(", ");
   fila[COL.observaciones] = textoParaLaCelda(aviso.observaciones);
+  fila[COL.fechaDelProblema] = serialDelDia(aviso.fecha_del_problema ?? "") ?? "";
 
   return fila;
 }
