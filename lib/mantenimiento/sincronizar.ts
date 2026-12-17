@@ -340,12 +340,51 @@ export async function sincronizarAvisos(opciones: OpcionesDeCorrida = {}): Promi
   const inicio = new Date().toISOString();
   const admin = createAdminClient();
 
-  // Primero sale lo que el sistema sabe y la planilla no, igual que en las OT y
-  // las OS: así lo que acabamos de escribir vuelve con el resto en la lectura
-  // de abajo, en vez de ser pisado por una columna vieja.
+  // El orden de acá abajo es: leer → portón → exportar → volver a leer →
+  // importar. Son dos lecturas de la misma pestaña y ninguna de las dos sobra.
+  //
+  // Esta pestaña se lee y se escribe **por posición de columna**, no por nombre
+  // de encabezado. Si un encabezado no es el esperado, lo más probable es que
+  // alguien corrió las columnas, y entonces FECHA, DESCRIPCIÓN y OT ASIGNADA
+  // también se están leyendo de donde no son. Por eso hay un portón que frena
+  // la corrida entera.
+  //
+  // El portón va **antes de exportar** porque `exportarLoPendienteDeAvisos`
+  // escribe celdas por índice (`COLUMNA[campo]` en `pendienteDelAviso.ts`): con
+  // las columnas corridas —el escenario exacto que el portón existe para
+  // atrapar— exportar primero pondría `OT ASIGNADA` y `Observaciones` encima de
+  // la columna del vecino, y en esta pestaña manda la planilla, así que esa
+  // escritura volvería a la base en la corrida siguiente. Frenar después de
+  // haber escrito detecta el problema cuando el daño ya está hecho.
+  let antesDeExportar: string[][];
+  try {
+    antesDeExportar = await leerValores(planilla, pestana, { sinFormato: true });
+  } catch (e) {
+    return falla(502, await porQueNoSeLeyo(planilla, pestana, e, "GOOGLE_SHEETS_AVISOS_TAB"));
+  }
+
+  // Sin fila de encabezados no hay nada contra qué comprobar, y escribir por
+  // índice a ciegas es justamente el daño: una lectura vacía **antes** de
+  // exportar se trata como planilla desconocida y no como «no hay nada que
+  // importar». `porQueNoEsLaPlanillaQueEsperamos` ya nombra la columna A como
+  // «vacía o inexistente», que es lo que corresponde decir.
+  const noEsLaPlanilla = porQueNoEsLaPlanillaQueEsperamos(antesDeExportar[0] ?? []);
+  if (noEsLaPlanilla) {
+    await registrarSincronizacion({
+      modulo: "mantenimiento", recurso: "avisos", ok: false, error: noEsLaPlanilla,
+    });
+    return falla(502, noEsLaPlanilla);
+  }
+
+  // Recién ahora sale lo que el sistema sabe y la planilla no, igual que en las
+  // OT y las OS.
   const { siguenPendientes: sinExportar, problema: colaSinLeer } =
     await exportarLoPendienteDeAvisos(admin);
 
+  // Y se vuelve a leer: la lectura que alimenta la importación tiene que ser la
+  // **posterior** a la exportación, para que lo que acabamos de escribir vuelva
+  // con el resto en vez de ser pisado por una columna vieja. Por eso la de
+  // arriba no se mueve acá: es una lectura de más, y el costo está pagado.
   let filas: string[][];
   try {
     filas = await leerValores(planilla, pestana, { sinFormato: true });
@@ -353,20 +392,21 @@ export async function sincronizarAvisos(opciones: OpcionesDeCorrida = {}): Promi
     return falla(502, await porQueNoSeLeyo(planilla, pestana, e, "GOOGLE_SHEETS_AVISOS_TAB"));
   }
 
+  // Acá sí: una planilla con sólo el encabezado después de exportar es una
+  // planilla sin avisos que importar, no un problema.
   if (filas.length < 2) return logra({ leidas: 0, guardados: 0, sin_equipo: 0 });
 
-  // Esta pestaña se lee por posición, no por nombre de encabezado. Si un
-  // encabezado no es el esperado, lo más probable es que alguien corrió las
-  // columnas, y entonces FECHA, DESCRIPCIÓN y OT ASIGNADA también se están
-  // leyendo de donde no son. Como el `upsert` escribe el objeto entero y acá
-  // manda la planilla, seguir es el único camino que detecta el problema y aun
-  // así lo deja hacer daño: se frena y no se importa nada.
-  const noEsLaPlanilla = porQueNoEsLaPlanillaQueEsperamos(filas[0]);
-  if (noEsLaPlanilla) {
+  // El portón otra vez, ahora sobre las filas que se van a importar: entre las
+  // dos lecturas pasó una escritura, y lo que se guarda tiene que venir de una
+  // planilla comprobada. Es una función pura sobre la fila 1, así que no cuesta
+  // nada. Si falla acá la exportación ya salió, que es inevitable: lo que se
+  // evita es importar de columnas corridas.
+  const noEsLaPlanillaAlImportar = porQueNoEsLaPlanillaQueEsperamos(filas[0]);
+  if (noEsLaPlanillaAlImportar) {
     await registrarSincronizacion({
-      modulo: "mantenimiento", recurso: "avisos", ok: false, error: noEsLaPlanilla,
+      modulo: "mantenimiento", recurso: "avisos", ok: false, error: noEsLaPlanillaAlImportar,
     });
-    return falla(502, noEsLaPlanilla);
+    return falla(502, noEsLaPlanillaAlImportar);
   }
 
   // `texto()` convierte `#REF!` en null sin ruido, así que un `IMPORTRANGE`
@@ -406,8 +446,18 @@ export async function sincronizarAvisos(opciones: OpcionesDeCorrida = {}): Promi
     const { equipment_id, sector_id } = resolver(enlaces, aviso);
     if (!equipment_id) sinEquipo += 1;
 
-    const registro: Datos = { ...aviso, equipment_id, sector_id, synced_at: cuando };
-    if (sinLaFechaDelProblema) delete registro.fecha_del_problema;
+    // El campo se saca armando el registro **sin** él, y no borrándoselo
+    // después: `Datos` es un `Record<string, unknown>`, así que un
+    // `delete registro.fecha_del_problema` es una clave de texto y una errata o
+    // un renombre futuro compilaría, pasaría los tests y dejaría la defensa del
+    // `#REF!` sin efecto y sin ruido. Desestructurado de `aviso` —que es un
+    // `AvisoLeido`— el nombre lo comprueba el compilador.
+    const { fecha_del_problema: fechaDelProblema, ...resto } = aviso;
+    const registro: Datos = {
+      ...resto,
+      ...(sinLaFechaDelProblema ? {} : { fecha_del_problema: fechaDelProblema }),
+      equipment_id, sector_id, synced_at: cuando,
+    };
     registros.push(registro);
   }
 
