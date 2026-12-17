@@ -5062,7 +5062,7 @@ a propósito: un `fecha_aviso` al lado de `fecha` es el mismo par que
 pintó 35 huecos un lunes. **Nada de lo que se calcula con `fecha` cambió**: si
 algún día el historial tiene que usar la del problema, es otra decisión. Entra
 por una columna `M` nueva de `AVISOS` y por los dos formularios de alta de la
-app; los 309 avisos anteriores quedan en `null` y no se rellenan.
+app; todos los avisos anteriores quedan en `null` y no se rellenan.
 
 **`AVISOS` no es la hoja de respuestas: es un derivado, y todo se referencia por
 posición.** El libro `GOOGLE_SHEETS_AVISOS_ID` tiene una sola pestaña y sus
@@ -5117,7 +5117,7 @@ reintenta), soltando la clave de carga.
 encabezados no lo ve.** `texto()` convierte `#REF!` y `#N/A` en `null` sin
 decirlo, a propósito (hay una fórmula de esa planilla que deja el error en la
 celda de quién avisó), así que un `IMPORTRANGE` caído es indistinguible de «nadie
-la cargó» y pondría `fecha_del_problema` en `null` en los 311 avisos. Con la
+la cargó» y pondría `fecha_del_problema` en `null` en todos los avisos. Con la
 planilla mandando, eso **borra lo guardado**. `filaConErrorEnLaFechaDelProblema()`
 detecta la celda y, si hay una, `fecha_del_problema` **sale del `upsert` de toda
 la corrida** —el lote lleva las mismas claves para todas las filas, así que es la
@@ -5138,13 +5138,13 @@ siempre**, porque un 400 es definitivo para la cola. Los dos selectores llevan
 `mandarOEncolar` marca `fechaDelReloj` cuando nadie tipeó `fecha`, y el cartel
 le diría a alguien «corregí la hora del aparato» por un campo que es otro. Las
 dos pantallas (`/mantenimiento/avisos` y `/mis-avisos`) la muestran **sólo si
-existe y difiere de `fecha`**; con 309 avisos que la tienen vacía, una columna
-de blancos es ruido. De paso, `FECHA` dejó de escribirse como texto `d/m/aaaa` y
+existe y difiere de `fecha`**; con todos los avisos anteriores sin ella (al 17/12/2026, 331 avisos en la
+base), una columna de blancos es ruido. De paso, `FECHA` dejó de escribirse como texto `d/m/aaaa` y
 va también como serial con `serialDelDia()`: el libro es `es_MX` hoy y puede no
 serlo mañana.
 
 **Lo que nadie puede comprobar todavía, y es lo primero que hay que mirar.** La
-`M` está vacía en las 313 filas, porque la pregunta es nueva. Que cada aviso
+`M` estaba vacía en todas sus filas al 17/12/2026 (313 filas en la columna, contra los 331 avisos que la base tenía ese día: son dos cuentas distintas), porque la pregunta es nueva. Que cada aviso
 traiga **su** fecha y no la del de al lado **sólo se puede comprobar con la
 primera respuesta real**: es la única que distingue «alineada» de «desfasada un
 renglón». Cuando aparezca, mirar la fila de ese aviso en `AVISOS` y comparar
