@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Select from "@/components/Select";
+import { hoyEnArgentina } from "@/lib/core/fechas";
 import { URGENCIAS } from "@/lib/mantenimiento/avisos";
 import { borradorDesdeElCuerpo } from "@/lib/mantenimiento/borradorDeCarga";
 import type { EquipoDelCatalogo, SectorDelCatalogo } from "./catalogos";
@@ -32,6 +33,7 @@ const VACIO = {
   urgencia: URGENCIAS[1] as string,
   quien_aviso: "",
   observaciones: "",
+  fecha_del_problema: "",
 };
 /**
  * Cómo viaja un equipo en `equipo_raw`. Está en una función porque se usa para
@@ -227,6 +229,32 @@ export default function FormularioAvisoOffline({
             placeholder="Tu nombre"
             className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
           />
+        </label>
+
+        {/*
+          Cuándo empezó a fallar, que no es cuándo se avisa. Mismo campo y mismo
+          rótulo que `NuevoAvisoModal`.
+
+          El `max` en hoy no es cosmético: `mandarOEncolar` marca
+          `fechaDelReloj: true` cada vez que nadie tipeó el campo `fecha`, y este
+          formulario no tiene ninguno, así que siempre lo marca. Con una fecha
+          futura la ruta contesta 400 y el cartel de `envio.tsx` le diría
+          «corregí la hora del aparato» a alguien cuyo problema es este campo,
+          que puede arreglar él mismo. Con `max` ese 400 no se alcanza desde acá.
+        */}
+        <label className="block space-y-1">
+          <span className="block text-xs font-medium text-slate-600">Desde cuándo falla (opcional)</span>
+          <input
+            type="date"
+            value={campos.fecha_del_problema}
+            max={hoyEnArgentina()}
+            onChange={(e) => set("fecha_del_problema", e.target.value)}
+            disabled={deshabilitado}
+            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+          />
+          <span className="block text-xs text-slate-500">
+            El día que empezó el problema, no hoy ni el día del aviso. Si no lo sabés, dejalo vacío.
+          </span>
         </label>
       </div>
 
