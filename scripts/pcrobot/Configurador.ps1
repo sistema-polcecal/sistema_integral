@@ -348,6 +348,12 @@ $salida.ReadOnly = $true
 $salida.Font = New-Object System.Drawing.Font("Consolas", 9.5)
 $salida.BackColor = [System.Drawing.Color]::White
 $salida.WordWrap = $false
+# Sin esto, un RichTextBox subraya en azul todo lo que le parece una URL, y
+# `\\server\EXTERIOR\Filler1` le parece una. Quedaba medio informe pintado de
+# enlace, invitando a hacer clic en algo que no lleva a ningun lado — y
+# compitiendo justo con el rojo, que es lo unico que aca tiene que llamar la
+# atencion.
+$salida.DetectUrls = $false
 $f.Controls.Add($salida)
 $salida.BringToFront()
 
@@ -423,6 +429,13 @@ $accionRevisar = {
   }
   Escribir "" $NEGRO
   if ($mal -eq 0) { Escribir "Sin problemas." $VERDE } else { Escribir "$mal cosa(s) para mirar, en rojo." $ROJO }
+  # El informe se escribe de arriba para abajo y cada renglon arrastra el
+  # scroll, asi que al terminar queda mostrando el final. Eso esta bien
+  # mientras algo CORRE —se quiere ver la ultima linea— y mal cuando termina:
+  # el informe se lee desde arriba, y abrir la ventana para caer en la mitad
+  # del log es empezar por el final.
+  $salida.SelectionStart = 0
+  $salida.ScrollToCaret()
   Trabajando $false ""
 }
 
