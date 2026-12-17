@@ -344,6 +344,9 @@ export default function AvisosClient({
                 )}
                 {a.urgencia && <span>· {a.urgencia}</span>}
                 <span>· {fecha(a.fecha)}</span>
+                {a.fecha_del_problema && a.fecha_del_problema !== a.fecha && (
+                  <span>· falla desde {fecha(a.fecha_del_problema)}</span>
+                )}
                 {a.quien_aviso && <span>· avisó {a.quien_aviso}</span>}
               </div>
 
@@ -405,7 +408,12 @@ export default function AvisosClient({
               {visibles.map((a) => (
                 <tr key={a.id}>
                   <td className="px-3 py-2 font-mono text-xs">{a.oa_number ?? "—"}</td>
-                  <td className="px-3 py-2 text-slate-600">{fecha(a.fecha)}</td>
+                  <td className="px-3 py-2 text-slate-600">
+                    {fecha(a.fecha)}
+                    {a.fecha_del_problema && a.fecha_del_problema !== a.fecha && (
+                      <div className="text-[11px] text-slate-500">falla desde {fecha(a.fecha_del_problema)}</div>
+                    )}
+                  </td>
                   <td className="px-3 py-2">
                     <div>{a.equipos?.name ?? a.equipo_raw ?? "—"}</div>
                     <div className="text-xs text-slate-400">
@@ -634,3 +642,12 @@ function textoDelTrabajo(t: ReturnType<typeof estadoDelTrabajo>, sinOt: string) 
       return sinOt;
   }
 }
+
+/*
+ * La fecha del problema se muestra sólo si existe y es distinta de la del
+ * aviso. 331 avisos la tienen vacía (la columna de la planilla se llena recién
+ * con el formulario nuevo) y una columna de blancos es ruido que se deja de
+ * mirar; y si coincide con `fecha`, repetirla no dice nada. A propósito no
+ * hay columna nueva en la tabla ni cambia el orden o los filtros: siguen
+ * saliendo de `fecha`.
+ */
