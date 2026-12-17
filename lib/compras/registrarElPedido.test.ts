@@ -61,6 +61,55 @@ describe("faltaLaFechaEstimada", () => {
       faltaLaFechaEstimada({ estadoActual: "APROBADO", nuevoEstado: undefined, fechaEstimada: null })
     ).toBe(false);
   });
+
+  it("deja pasar sin fecha si hay un motivo escrito", () => {
+    expect(
+      faltaLaFechaEstimada({
+        estadoActual: "APROBADO",
+        nuevoEstado: "PEDIDO",
+        fechaEstimada: null,
+        motivoOmision: "El proveedor no confirma fecha",
+      })
+    ).toBe(false);
+  });
+
+  it("sigue frenando cuando no hay ni fecha ni motivo", () => {
+    expect(
+      faltaLaFechaEstimada({
+        estadoActual: "APROBADO",
+        nuevoEstado: "PEDIDO",
+        fechaEstimada: null,
+        motivoOmision: null,
+      })
+    ).toBe(true);
+  });
+
+  /*
+   * Un motivo de sólo espacios pasa cualquier `Boolean()` y deja la puerta
+   * abierta con una justificación vacía — que es peor que ninguna, porque la
+   * bandeja del seguimiento lo cuenta como resuelto y nadie vuelve a mirarlo.
+   */
+  it("un motivo de sólo espacios no es un motivo", () => {
+    expect(
+      faltaLaFechaEstimada({
+        estadoActual: "APROBADO",
+        nuevoEstado: "PEDIDO",
+        fechaEstimada: null,
+        motivoOmision: "   ",
+      })
+    ).toBe(true);
+  });
+
+  it("con fecha no pide motivo", () => {
+    expect(
+      faltaLaFechaEstimada({
+        estadoActual: "APROBADO",
+        nuevoEstado: "PEDIDO",
+        fechaEstimada: "2027-01-15",
+        motivoOmision: null,
+      })
+    ).toBe(false);
+  });
 });
 
 describe("creaLaOrdenEnOdoo", () => {

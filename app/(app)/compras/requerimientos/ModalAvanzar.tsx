@@ -74,6 +74,8 @@ export default function ModalAvanzar({
     r.costo_envio !== null ? String(r.costo_envio) : elegida ? String(elegida.costo_envio) : ""
   );
   const [fechaEstimada, setFechaEstimada] = useState(r.fecha_estimada_recepcion ?? "");
+  const [motivoSinFecha, setMotivoSinFecha] = useState(r.fecha_estimada_omitida_motivo ?? "");
+  const [observaciones, setObservaciones] = useState(r.observaciones_compra ?? "");
   // Tildado por defecto porque es lo que el sistema venía haciendo solo al
   // pasar a PEDIDO. Lo nuevo no es crearla: es poder decir que no.
   const [crearOrden, setCrearOrden] = useState(true);
@@ -84,13 +86,22 @@ export default function ModalAvanzar({
   // planilla, que es como quedaron los RI históricos.
   const hayPresupuestos = comparativa.cuantos > 0;
 
-  // La fecha estimada se exige igual que el proveedor y el costo: cada paso
-  // deja cargado lo suyo. La misma regla la vuelve a aplicar la ruta, porque
-  // una validación que vive sólo en el botón deja de existir apenas alguien
-  // llame a la API de otra forma.
+  /*
+   * El proveedor y el costo se exigen; la fecha estimada se puede omitir, pero
+   * con justificación: o la fecha o el motivo, nunca las dos vacías.
+   *
+   * La exigía a secas y nunca corrió una sola vez —el estado llega a PEDIDO
+   * por la sincronización, no por este botón—, así que lo que frenaba no era
+   * un pedido sin fecha sino a quien intentara usar la pantalla. El `.trim()`
+   * es lo que impide que tres espacios cuenten como una justificación.
+   *
+   * La misma regla la vuelve a aplicar la ruta, en `faltaLaFechaEstimada`,
+   * porque una validación que vive sólo en el botón deja de existir apenas
+   * alguien llame a la API de otra forma.
+   */
   const listo = esComparativa
     ? Boolean(asignadoA && (hayPresupuestos || enlace.trim()))
-    : Boolean(proveedorId && costoIva && fechaEstimada);
+    : Boolean(proveedorId && costoIva && (fechaEstimada || motivoSinFecha.trim()));
 
   async function confirmar() {
     setGuardando(true);
@@ -106,7 +117,12 @@ export default function ModalAvanzar({
             proveedor_id: proveedorId,
             costo_iva: Number(costoIva),
             costo_envio: costoEnvio === "" ? null : Number(costoEnvio),
-            fecha_estimada_recepcion: fechaEstimada,
+            fecha_estimada_recepcion: fechaEstimada || null,
+            // El motivo se manda **sólo si no hay fecha**: con fecha cargada no
+            // hay nada que justificar, y dejar el motivo viejo colgado haría
+            // que la ficha diga a la vez cuándo llega y por qué no se sabe.
+            fecha_estimada_omitida_motivo: fechaEstimada ? null : motivoSinFecha.trim() || null,
+            observaciones_compra: observaciones.trim() || null,
             // Sólo un `false` explícito saltea la orden. Cuando Odoo no está
             // configurado no se manda nada: no hay nada que saltear.
             ...(hayOdoo ? { crear_orden_odoo: crearOrden } : {}),
@@ -255,8 +271,54 @@ export default function ModalAvanzar({
                 </p>
               </label>
 
+              {/*
+                Y si no hay fecha, por qué.
+
+                Aparece sólo cuando la fecha está vacía: pedirlo siempre lo
+                convierte en un campo que se ignora. Es texto libre y no una
+                lista de opciones porque no hay con qué armarla — de los 413
+                pedidos abiertos, ninguno tenía un motivo escrito en ningún
+                lado, así que cinco opciones serían una adivinanza y la que
+                falte se contesta con «Otro».
+              */}
+              {!fechaEstimada && (
+                <label className="block">
+                  <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">
+                    Por qué no hay fecha
+                  </span>
+                  <textarea
+                    rows={2}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                    value={motivoSinFecha}
+                    onChange={(e) => setMotivoSinFecha(e.target.value)}
+                    placeholder="El proveedor no confirma fecha…"
+                  />
+                  <p className="mt-1 text-xs text-slate-500">
+                    Sin fecha hace falta esto. Lo ve quien lo pidió, y es mejor respuesta que
+                    el silencio.
+                  </p>
+                </label>
+              )}
+
+              <label className="block">
+                <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">
+                  Observaciones
+                </span>
+                <textarea
+                  rows={2}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  value={observaciones}
+                  onChange={(e) => setObservaciones(e.target.value)}
+                  placeholder="Si tenés algo que aclarar sobre la entrega"
+                />
+                <p className="mt-1 text-xs text-slate-500">
+                  Lo que el proveedor dijo sobre la entrega. Lo ve quien lo pidió.
+                </p>
+              </label>
+
               <p className="text-xs text-slate-500">
-                La fecha de pedido se registra sola con la de hoy.
+                La fecha de pedido se registra sola con la de hoy — y también cuando el estado
+                llega por la planilla.
               </p>
 
               {/*

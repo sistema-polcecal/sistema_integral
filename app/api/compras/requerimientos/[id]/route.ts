@@ -64,6 +64,10 @@ const CAMPOS_COMPRA = [
   // Seguimiento de la compra: los decide quien compra, igual que el resto.
   "cantidad_comprada", "cantidad_recibida", "fecha_estimada_recepcion",
   "cumplio_compras", "cumplio_proveedor",
+  // Lo que Compras tiene para decir sobre la entrega, y por qué no hay fecha
+  // estimada. Van acá y no en `CAMPOS_ALTA` porque los escribe quien compra:
+  // el solicitante no sabe qué contestó el proveedor.
+  "observaciones_compra", "fecha_estimada_omitida_motivo",
   // La aplicación: la carga el área, pero el permiso es el mismo. Gatearla por
   // `usuario_areas_compras` no protegería a nadie: esa tabla tiene una fila.
   "se_aplico", "fecha_aplicacion",
@@ -379,11 +383,23 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
           "fecha_estimada_recepcion" in cambios
             ? (cambios.fecha_estimada_recepcion as string | null)
             : (actual.fecha_estimada_recepcion as string | null),
+        // El mismo criterio que la fecha: el que quedaría guardado. Si ya había
+        // un motivo cargado, volver a guardar no obliga a repetirlo — es la
+        // misma regla que usan los requisitos de más arriba y el motivo de
+        // rechazo de más abajo.
+        motivoOmision:
+          "fecha_estimada_omitida_motivo" in cambios
+            ? (cambios.fecha_estimada_omitida_motivo as string | null)
+            : (actual.fecha_estimada_omitida_motivo as string | null),
         vuelveDeLaEspera,
       })
     ) {
       return NextResponse.json(
-        { error: "Antes de avanzar hay que cargar para cuándo se espera que llegue." },
+        {
+          error:
+            "Antes de avanzar hay que cargar para cuándo se espera que llegue, " +
+            "o escribir por qué no hay fecha.",
+        },
         { status: 409 }
       );
     }

@@ -27,17 +27,44 @@ import type { EstadoCompra } from "./types";
  * que exigirla siempre dejaría sin poder cargarse los RI que ya están en
  * PEDIDO desde antes —349 el día que esto se escribió, todos entrados por la
  * planilla—. Es la misma condición con la que se dispara la orden de Odoo.
+ *
+ * ## Y desde el 17/12/2026 se puede omitir, con justificación
+ *
+ * La exigía a secas y **nunca corrió una sola vez**: de las 1.557 fechas
+ * estimadas que hay en la tabla, 1.546 son de RI ya recibidos y entraron
+ * importadas del libro de seguimiento. Del modal no salió ninguna, porque el
+ * estado lo escribe la sincronización y no una persona apretando el botón.
+ * Exigir un dato que a veces no existe es cómo una pantalla se esquiva, no
+ * cómo se llena.
+ *
+ * Ahora la puerta es **o la fecha o el motivo, nunca las dos vacías**. El
+ * motivo es texto libre y no una lista de opciones: medido el 17/12/2026, de
+ * los 413 requerimientos en PEDIDO seis tienen fecha estimada y ninguno tiene
+ * un motivo escrito en ningún lado, así que armar cinco opciones sería
+ * adivinar cuáles son los casos — y la que falte se contesta con «Otro», que
+ * no dice nada.
+ *
+ * El `.trim()` no es un detalle: un motivo de sólo espacios pasa cualquier
+ * `Boolean()` y deja la puerta abierta con una justificación vacía, que es
+ * peor que ninguna porque la bandeja del seguimiento lo cuenta como resuelto
+ * y nadie vuelve a mirarlo. La misma comprobación la hace el botón del modal.
  */
 export function faltaLaFechaEstimada({
   estadoActual,
   nuevoEstado,
   fechaEstimada,
+  motivoOmision,
   vuelveDeLaEspera = false,
 }: {
   estadoActual: EstadoCompra | string;
   nuevoEstado: string | undefined;
   /** La que quedaría guardada: la que viene en el cuerpo, o la que ya estaba. */
   fechaEstimada: string | null | undefined;
+  /**
+   * Por qué no hay fecha. El que quedaría guardado, con el mismo criterio que
+   * `fechaEstimada`: el del cuerpo si vino, y si no el que ya estaba.
+   */
+  motivoOmision?: string | null | undefined;
   /**
    * Si está saliendo de EN_ESPERA. Entonces no se exige nada, por la misma
    * razón que no se exigen el proveedor ni el costo: volver de la espera es
@@ -49,7 +76,7 @@ export function faltaLaFechaEstimada({
   if (nuevoEstado !== "PEDIDO") return false;
   if (estadoActual === "PEDIDO") return false;
   if (vuelveDeLaEspera) return false;
-  return !fechaEstimada;
+  return !fechaEstimada && !motivoOmision?.trim();
 }
 
 /**
