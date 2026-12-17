@@ -189,6 +189,39 @@ export function comoSeLee(iso: string): string {
   return d && m && a ? `${d}/${m}/${a}` : iso;
 }
 
+const NOMBRE_DEL_MES = [
+  "enero",
+  "febrero",
+  "marzo",
+  "abril",
+  "mayo",
+  "junio",
+  "julio",
+  "agosto",
+  "septiembre",
+  "octubre",
+  "noviembre",
+  "diciembre",
+];
+
+/**
+ * Un mes "YYYY-MM" como lo diría una persona: "noviembre de 2026".
+ *
+ * La lista de nombres está escrita y no sale de `Intl`: con un Node compilado
+ * sin los datos de todos los idiomas, `toLocaleString("es-AR")` devuelve el
+ * nombre en inglés sin avisar, y eso aparecería recién en producción.
+ *
+ * Vive acá y no en el módulo que la necesitó porque ya había **tres** copias
+ * de estos doce nombres en el repo —Agenda, Cantera y Despacho—, cada una
+ * dentro de la función que la usa. No se tocaron: están en otros módulos y
+ * mudarlas es un cambio ajeno a esto. Lo que esto sí hace es dar el lugar
+ * adonde va la próxima, para que no sean cinco.
+ */
+export function mesComoSeLee(mes: string): string {
+  const nombre = NOMBRE_DEL_MES[Number(mes.slice(5, 7)) - 1];
+  return nombre ? `${nombre} de ${mes.slice(0, 4)}` : mes;
+}
+
 function comoUtc(iso: string): Date {
   const [a, m, d] = iso.split("-").map(Number);
   return new Date(Date.UTC(a, (m ?? 1) - 1, d ?? 1));

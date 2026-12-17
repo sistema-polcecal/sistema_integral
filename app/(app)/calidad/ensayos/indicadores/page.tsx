@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { usuarioActual } from "@/lib/core/sesion";
 import { nivelCalidadDe } from "@/lib/calidad/auth";
 import {
+  primerDiaConMuestras,
   traerLimites,
   traerMuestras,
   traerProductos,
@@ -10,11 +11,9 @@ import {
 } from "@/lib/calidad/ensayos/consultas";
 import { evaluarMuestra } from "@/lib/calidad/ensayos/limites";
 import { resolver, type MuestraResuelta } from "@/lib/calidad/ensayos/indicadores";
+import { mesesParaElegir, periodoDeLaUrl } from "@/lib/calidad/ensayos/periodo";
 import IndicadoresClient from "./IndicadoresClient";
-import { diaEnArgentina } from "@/lib/core/fechas";
-
-/** Un año: es el período en el que una serie de ensayos empieza a decir algo. */
-const DIAS = 365;
+import { hoyEnArgentina } from "@/lib/core/fechas";
 
 /**
  * Los indicadores del laboratorio.
@@ -24,8 +23,17 @@ const DIAS = 365;
  * Después las series las arma `serieDe()` —la misma función probada— cuando
  * alguien cambia el desplegable, así que no hay una segunda copia del criterio
  * escrita adentro de la pantalla.
+ *
+ * **La ventana de tiempo llega por la URL y se resuelve acá**, no en el
+ * cliente: los promedios y la tabla por producto se calculan sobre lo que se
+ * trajo, así que acotar el período tiene que acotar la consulta. El porqué
+ * está en `lib/calidad/ensayos/periodo.ts`.
  */
-export default async function IndicadoresPage() {
+export default async function IndicadoresPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ periodo?: string; mes?: string; desde?: string; hasta?: string }>;
+}) {
   const supabase = await createClient();
 
   const user = await usuarioActual();
@@ -34,13 +42,15 @@ export default async function IndicadoresPage() {
   const nivel = await nivelCalidadDe(supabase, user.id);
   if (!nivel) redirect("/");
 
-  const desde = diaEnArgentina(-DIAS);
+  const hoy = hoyEnArgentina();
+  const periodo = periodoDeLaUrl(await searchParams, hoy);
 
-  const [productos, limites, muestras, retenidos] = await Promise.all([
+  const [productos, limites, muestras, retenidos, primera] = await Promise.all([
     traerProductos(supabase),
     traerLimites(supabase),
-    traerMuestras(supabase, desde),
-    traerRetenidos(supabase, desde),
+    traerMuestras(supabase, periodo.desde, periodo.hasta),
+    traerRetenidos(supabase, periodo.desde, periodo.hasta),
+    primerDiaConMuestras(supabase),
   ]);
 
   // Agrupar una vez y buscar en el mapa: un `filter` por muestra sobre la lista
@@ -61,7 +71,8 @@ export default async function IndicadoresPage() {
       muestras={resueltas}
       productos={productos.map((p) => ({ id: p.id, nombre: p.nombre }))}
       limites={limites}
-      dias={DIAS}
+      periodo={periodo}
+      meses={mesesParaElegir(primera, hoy)}
     />
   );
 }
