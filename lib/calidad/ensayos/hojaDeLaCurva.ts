@@ -1,6 +1,13 @@
 import { comoSeLee } from "@/lib/core/fechas";
 import { curvaDeLaMuestra } from "./curva";
-import { etiquetasDeMuestras, hayVariosProductos, type MuestraParaComparar } from "./comparacion";
+import {
+  etiquetaDelPromedio,
+  etiquetasDeMuestras,
+  hayVariosProductos,
+  type GrupoParaPromediar,
+  type MuestraParaComparar,
+} from "./comparacion";
+import { promediarCurvas } from "./promedioDeCurvas";
 
 /**
  * Las filas del Excel de la curva granulométrica, tal cual van al `.xlsx`.
@@ -81,12 +88,36 @@ export function leerApagadas(crudo: FormDataEntryValue | null): number[] | { pro
   return valor as number[];
 }
 
-export function filasDeLaHoja(muestras: MuestraParaComparar[], apagadas: number[]): unknown[][] {
-  const etiquetas = etiquetasDeMuestras(muestras, hayVariosProductos(muestras));
+/**
+ * @param promedios Los grupos que la pantalla dibuja como una sola curva.
+ * Van **después** de las muestras sueltas, con el mismo criterio que las
+ * series del gráfico, y cada uno declara en el encabezado sobre cuántas
+ * muestras se calculó: un promedio en una tabla sin ese número se lee como
+ * una medición más.
+ */
+export function filasDeLaHoja(
+  muestras: MuestraParaComparar[],
+  apagadas: number[],
+  promedios: GrupoParaPromediar[] = []
+): unknown[][] {
+  const conProducto = hayVariosProductos([...muestras, ...promedios.flatMap((g) => g.de)]);
+  const etiquetasSueltas = etiquetasDeMuestras(muestras, conProducto);
+  const etiquetasPromedio = promedios.map((g) => etiquetaDelPromedio(g.de));
+  const etiquetas = [...etiquetasSueltas, ...etiquetasPromedio];
 
   // Sin apagar nada, para tener todas las mallas con sus números; `apagadas`
-  // sólo sirve para marcar.
-  const curvas = muestras.map((m) => curvaDeLaMuestra(m, []));
+  // sólo sirve para marcar. El promedio se calcula igual que en la pantalla:
+  // sobre las curvas enteras de sus muestras.
+  const curvas = [
+    ...muestras.map((m) => curvaDeLaMuestra(m, [])),
+    ...promedios.map((g) => {
+      const { puntos, mallas } = promediarCurvas(
+        g.de.map((m) => curvaDeLaMuestra(m, [])),
+        []
+      );
+      return { mallas, puntos, problema: undefined as string | undefined };
+    }),
+  ];
 
   const filas: unknown[][] = [
     ["Muestra", "Producto", "Fecha", "Peso tamizado (g)", "Observaciones"],
@@ -101,6 +132,22 @@ export function filasDeLaHoja(muestras: MuestraParaComparar[], apagadas: number[
       comoSeLee(m.fecha),
       m.pesoMuestraG ?? SIN_DATO,
       m.observaciones ?? "",
+    ]);
+  });
+
+  // Un promedio no tiene peso tamizado ni observaciones propias: son de sus
+  // muestras y escribir las de alguna sería elegir una por las demás. En su
+  // lugar, la fecha es el rango que cubre y el peso dice cuántas lo componen.
+  promedios.forEach((g, i) => {
+    const fechas = g.de.map((m) => m.fecha).sort();
+    const desde = comoSeLee(fechas[0]);
+    const hasta = comoSeLee(fechas[fechas.length - 1]);
+    filas.push([
+      etiquetasPromedio[i],
+      [...new Set(g.de.map((m) => m.producto))].join(" · "),
+      desde === hasta ? desde : `${desde} a ${hasta}`,
+      SIN_DATO,
+      `Promedio de ${g.de.length} ${g.de.length === 1 ? "muestra" : "muestras"}`,
     ]);
   });
 
@@ -133,7 +180,7 @@ export function filasDeLaHoja(muestras: MuestraParaComparar[], apagadas: number[
       return null;
     })
     .map((aviso, i) =>
-      aviso === null ? null : muestras.length > 1 ? `${etiquetas[i]}: ${aviso}` : aviso
+      aviso === null ? null : curvas.length > 1 ? `${etiquetas[i]}: ${aviso}` : aviso
     )
     .filter((p): p is string => p !== null);
 

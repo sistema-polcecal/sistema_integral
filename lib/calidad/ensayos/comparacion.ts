@@ -1,5 +1,6 @@
 import { comoSeLee } from "@/lib/core/fechas";
 import { curvaDeLaMuestra } from "./curva";
+import { promediarCurvas, type MallaDelPromedio } from "./promedioDeCurvas";
 
 /**
  * Varias muestras sobre el mismo par de ejes, para compararlas.
@@ -167,6 +168,15 @@ export interface Comparacion {
    */
   sinGranulometria: string[];
   /**
+   * Los promedios dibujados, con lo que hay que poder decir de cada uno.
+   *
+   * Van aparte de `series` porque lo que los distingue no es cómo se dibujan
+   * —se dibujan igual que cualquier otra curva, que es el punto— sino que
+   * atrás tienen un grupo: sobre cuántas muestras se calculó cada malla es
+   * una pregunta que una muestra suelta no tiene.
+   */
+  promedios: PromedioDibujado[];
+  /**
    * Si hay más muestras que pares de color y trazo, o sea si dos curvas quedan
    * dibujadas idénticas. Es el único hecho que la pantalla avisa sobre la
    * cantidad: que doce superpuestas se lean con esfuerzo lo ve quien mira, y
@@ -231,16 +241,26 @@ export function hayVariosProductos(muestras: { producto: string }[]): boolean {
   return new Set(muestras.map((m) => m.producto)).size > 1;
 }
 
+/**
+ * @param promedios Grupos que se dibujan como una sola curva promedio. Van
+ * **después** de las muestras sueltas en el orden de las series, así que con
+ * la lista vacía todo queda exactamente como antes de que los promedios
+ * existieran: la primera muestra sigue siendo el verde de línea llena.
+ */
 export function compararMuestras(
   muestras: MuestraParaComparar[],
-  apagadas: number[]
+  apagadas: number[],
+  promedios: GrupoParaPromediar[] = []
 ): Comparacion {
-  const conProducto = hayVariosProductos(muestras);
+  // El producto se nombra en las etiquetas de las sueltas si entre **todo** lo
+  // que se está comparando hay más de uno: si no, una muestra de Filler 1 al
+  // lado de un promedio de Cal se llamaría sólo por su fecha.
+  const conProducto = hayVariosProductos([...muestras, ...promedios.flatMap((p) => p.de)]);
   const etiquetas = etiquetasDeMuestras(muestras, conProducto);
 
   // Una pasada por muestra: las mallas que midió —sin apagar nada, que son las
   // que van a los chips— y los puntos que sí se dibujan.
-  const calculadas = muestras.map((m) => {
+  const sueltas = muestras.map((m) => {
     const todas = curvaDeLaMuestra(m, []);
     const dibujada = curvaDeLaMuestra(m, apagadas);
     return {
@@ -250,15 +270,36 @@ export function compararMuestras(
     };
   });
 
+  // Un promedio se calcula sobre las curvas **enteras** de sus muestras y
+  // recién después se le sacan las apagadas: promediar lo ya filtrado dejaría
+  // que apagar un tamiz corriera los acumulados, que es justo lo que ni la
+  // curva ni el promedio hacen.
+  const promediadas = promedios.map((g) => {
+    const curvas = g.de.map((m) => curvaDeLaMuestra(m, []));
+    const promedio = promediarCurvas(curvas, apagadas);
+    return {
+      medidas: new Set(promedio.mallas),
+      puntos: new Map(promedio.puntos.map((p) => [p.malla, p])),
+      problema: undefined as string | undefined,
+      promedio,
+      etiqueta: etiquetaDelPromedio(g.de),
+      id: g.id,
+    };
+  });
+
+  const calculadas = [...sueltas, ...promediadas];
+  const todasLasEtiquetas = [...etiquetas, ...promediadas.map((p) => p.etiqueta)];
+  const identificadores = [...muestras.map((m) => m.id), ...promediadas.map((p) => p.id)];
+
   const union = new Set<number>();
   for (const c of calculadas) for (const malla of c.medidas) union.add(malla);
   const mallas = [...union].sort((a, b) => a - b);
 
   const delEje = mallas.filter((m) => !apagadas.includes(m));
 
-  const series: SerieDeLaComparacion[] = muestras.map((m, i) => ({
-    id: m.id,
-    etiqueta: etiquetas[i],
+  const series: SerieDeLaComparacion[] = identificadores.map((id, i) => ({
+    id,
+    etiqueta: todasLasEtiquetas[i],
     ...parDeLaSerie(i),
     claves: { retenido: `r${i}`, acumulado: `a${i}`, pasante: `p${i}` },
     ...(calculadas[i].problema === undefined ? {} : { problema: calculadas[i].problema }),
@@ -301,6 +342,65 @@ export function compararMuestras(
     series,
     disparejas,
     sinGranulometria,
-    seRepitenLosPares: muestras.length > COMBINACIONES_DE_LA_COMPARACION,
+    // Lo que la pantalla tiene que poder decir de cada promedio: sobre cuántas
+    // se calculó y en qué mallas ese número baja.
+    promedios: promediadas.map((p) => ({
+      id: p.id,
+      etiqueta: p.etiqueta,
+      muestras: p.promedio.muestras,
+      disparejas: p.promedio.disparejas,
+    })),
+    seRepitenLosPares: series.length > COMBINACIONES_DE_LA_COMPARACION,
   };
+}
+
+/**
+ * Un grupo de muestras que se dibuja como una sola curva promedio.
+ *
+ * **El id lleva adentro los ids de sus muestras**, porque es lo que viaja en
+ * la URL y lo que tiene que sobrevivir a recargar la página: un promedio no es
+ * una fila de ninguna tabla, es una pregunta que alguien armó eligiendo
+ * muestras.
+ */
+export interface GrupoParaPromediar {
+  id: string;
+  de: MuestraParaComparar[];
+}
+
+/** Lo que la pantalla necesita decir sobre un promedio que ya está dibujado. */
+export interface PromedioDibujado {
+  id: string;
+  etiqueta: string;
+  /** Cuántas muestras entraron. */
+  muestras: number;
+  /** Las mallas que no midieron todas, con su `n`. Vacío si el grupo es parejo. */
+  disparejas: MallaDelPromedio[];
+}
+
+/**
+ * Cómo se lee un promedio: cuántas muestras, de qué producto y entre qué fechas.
+ *
+ * Las fechas no son decoración: **dos promedios del mismo producto son el caso
+ * esperado** —el de noviembre contra el de diciembre es justo para lo que
+ * sirve—, y sin ellas las dos curvas se llamarían igual. Con una sola fecha va
+ * una sola.
+ *
+ * El producto se nombra sólo cuando el grupo es de uno solo. Un promedio que
+ * cruza productos es raro pero posible —la pantalla deja mezclarlos— y ahí
+ * ponerle el nombre del primero sería mentir.
+ */
+export function etiquetaDelPromedio(de: MuestraParaComparar[]): string {
+  const partes = [`Promedio de ${de.length}`];
+
+  const productos = new Set(de.map((m) => m.producto));
+  if (productos.size === 1) partes.push([...productos][0]);
+
+  const fechas = de.map((m) => m.fecha).sort();
+  if (fechas.length > 0) {
+    const desde = comoSeLee(fechas[0]);
+    const hasta = comoSeLee(fechas[fechas.length - 1]);
+    partes.push(desde === hasta ? desde : `${desde} a ${hasta}`);
+  }
+
+  return partes.join(" · ");
 }

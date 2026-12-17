@@ -311,3 +311,107 @@ describe("compararMuestras: cuándo se repiten los pares", () => {
     expect(compararMuestras(muchas(37), []).seRepitenLosPares).toBe(true);
   });
 });
+
+describe("compararMuestras · promedios", () => {
+  const una = (id: string, fecha: string, g: [number, number][], producto = "Filler 1") => ({
+    id,
+    producto,
+    fecha,
+    observaciones: null,
+    pesoMuestraG: 100,
+    retenidos: g.map(([malla, retenido_g]) => ({ malla, retenido_g })),
+  });
+
+  const A = una("a", "2026-11-03", [
+    [50, 10],
+    [100, 20],
+  ]);
+  const B = una("b", "2026-11-28", [
+    [50, 20],
+    [100, 20],
+  ]);
+
+  it("un promedio es una serie más, con su propia curva", () => {
+    const c = compararMuestras([], [], [{ id: "prom:a.b", de: [A, B] }]);
+    expect(c.series).toHaveLength(1);
+    expect(c.series[0].id).toBe("prom:a.b");
+    expect(c.filas.map((f) => [f.malla, f[c.series[0].claves.acumulado]])).toEqual([
+      [50, 15],
+      [100, 35],
+    ]);
+  });
+
+  /**
+   * La propiedad que hace que esto no rompa nada: sin promedios, todo queda
+   * donde estaba. Y con promedios, las sueltas conservan su color y su trazo,
+   * así que agregar un promedio no repinta las curvas que ya se estaban
+   * mirando.
+   */
+  it("las muestras sueltas van primero y no cambian de color", () => {
+    const solas = compararMuestras([A, B], []);
+    const conPromedio = compararMuestras([A, B], [], [{ id: "prom:a.b", de: [A, B] }]);
+
+    expect(conPromedio.series.slice(0, 2)).toEqual(solas.series);
+    expect(conPromedio.series[2].color).not.toBe(conPromedio.series[0].color);
+  });
+
+  it("la etiqueta dice cuántas, de qué producto y entre qué fechas", () => {
+    const c = compararMuestras([], [], [{ id: "p", de: [A, B] }]);
+    expect(c.series[0].etiqueta).toBe("Promedio de 2 · Filler 1 · 03/11/2026 a 28/11/2026");
+  });
+
+  it("dos promedios del mismo producto se distinguen por las fechas", () => {
+    const C = una("c", "2026-12-01", [[50, 30]]);
+    const c = compararMuestras([], [], [
+      { id: "p1", de: [A, B] },
+      { id: "p2", de: [C] },
+    ]);
+    expect(new Set(c.series.map((s) => s.etiqueta)).size).toBe(2);
+    expect(c.series[1].etiqueta).toBe("Promedio de 1 · Filler 1 · 01/12/2026");
+  });
+
+  /** Mezclar productos en un promedio es raro pero posible, y ahí no se nombra ninguno. */
+  it("un promedio que cruza productos no se queda con el nombre del primero", () => {
+    const c = compararMuestras([], [], [
+      { id: "p", de: [A, una("z", "2026-11-05", [[50, 5]], "Cal")] },
+    ]);
+    expect(c.series[0].etiqueta).toBe("Promedio de 2 · 03/11/2026 a 05/11/2026");
+  });
+
+  it("dice sobre cuántas se promedió y en qué mallas ese número baja", () => {
+    const conLa325 = una("c", "2026-11-10", [
+      [50, 10],
+      [100, 10],
+      [325, 10],
+    ]);
+    const c = compararMuestras([], [], [{ id: "p", de: [A, B, conLa325] }]);
+    expect(c.promedios).toEqual([
+      {
+        id: "p",
+        etiqueta: "Promedio de 3 · Filler 1 · 03/11/2026 a 28/11/2026",
+        muestras: 3,
+        disparejas: [{ malla: 325, n: 1 }],
+      },
+    ]);
+  });
+
+  /** Una muestra suelta al lado de un promedio de otro producto lleva su nombre. */
+  it("el producto entra en las etiquetas si el promedio trae otro", () => {
+    const c = compararMuestras([A], [], [
+      { id: "p", de: [una("z", "2026-11-05", [[50, 5]], "Cal")] },
+    ]);
+    expect(c.series[0].etiqueta).toBe("Filler 1 · 03/11/2026");
+  });
+
+  it("apagar un tamiz saca el punto del promedio como de cualquier curva", () => {
+    const c = compararMuestras([], [50], [{ id: "p", de: [A, B] }]);
+    expect(c.filas.map((f) => f.malla)).toEqual([100]);
+    expect(c.mallas).toEqual([50, 100]);
+  });
+
+  it("un promedio sin ninguna granulometría se nombra", () => {
+    const vacia = una("v", "2026-11-04", []);
+    const c = compararMuestras([], [], [{ id: "p", de: [vacia] }]);
+    expect(c.sinGranulometria).toEqual(["Promedio de 1 · Filler 1 · 04/11/2026"]);
+  });
+});

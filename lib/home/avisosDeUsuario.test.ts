@@ -293,3 +293,20 @@ describe("sinLoQueNoPuedeAtender — la salud de las sincronizaciones", () => {
     expect(sinLoQueNoPuedeAtender([ATRASADAS, ...deSalud], NADA)).toEqual([ATRASADAS]);
   });
 });
+
+describe("el aviso de las casillas sin buzon", () => {
+  const SIN_BUZON: Notificacion = {
+    id: "agenda-casillas-sin-buzon",
+    titulo: "Usuarios activos sin casilla en el Workspace",
+    cantidad: 1,
+    href: "/administracion/usuarios",
+  };
+
+  it("solo le llega a quien administra el sistema", () => {
+    // Lo arregla quien edita el padron de usuarios, igual que
+    // `syh-fotos-sin-respaldar`: mandarselo a los catorce es pedirle algo que
+    // no pueden hacer.
+    expect(sinLoQueNoPuedeAtender([SIN_BUZON], NADA)).toEqual([]);
+    expect(sinLoQueNoPuedeAtender([SIN_BUZON], { ...NADA, administraElSistema: true })).toEqual([SIN_BUZON]);
+  });
+});

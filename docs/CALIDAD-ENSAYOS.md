@@ -693,6 +693,97 @@ Qué ofrecería la pantalla para cada producto se ve sin abrirla con
 declarado, los juegos que de verdad midió cuando son más de uno, y qué suma la
 casilla.
 
+## La curva promedio de varias muestras (17/12/2026)
+
+En `/calidad/ensayos/curva`, el botón **«Promediar las N elegidas»** junta lo
+que esté elegido en **una sola curva**, que desde ahí se dibuja, se exporta y se
+compara como cualquier otra — contra muestras sueltas y contra otros promedios.
+
+**Se promedia el acumulado, y el retenido sale de restar acumulados.** No al
+revés, y es el único punto del módulo donde elegir mal da un número muy
+distinto sin ninguna marca. El acumulado de una malla es «cuánto quedó arriba de
+este tamiz» y significa lo mismo haya tamizado la muestra cinco mallas o tres;
+el retenido depende de **qué tamiz tenía encima**, así que si una muestra no
+pasó por la #20, lo que esa #20 habría retenido se le suma a su #50. Promediar
+retenidos entre juegos distintos suma dos veces el mismo material.
+
+Medido el 17/12/2026 contra el libro entero:
+
+| | Promediando el acumulado | Acumulando el retenido promedio |
+|---|---|---|
+| Calcio 0-2, `#20` | **30,73 %** | 48,40 % |
+| Calcio 0-2, `#200` | **76,35 %** | 94,01 % |
+
+Lo que corre la curva entera es **una muestra de 34**: la única que agrega la
+`#18`. En Filler 1 son 4 de 40 con la `#325` y la diferencia es de 3,18 puntos;
+en Filler 2, 6 de 41 y 3,83.
+
+Y cuando todas midieron lo mismo **las dos cuentas dan exactamente igual** —el
+promedio de sumas es la suma de promedios—, que es el caso normal y está fijado
+con un test. O sea que esto no cambia nada en el caso común y evita el disparate
+en el raro.
+
+Tres cosas más que no se deducen del código:
+
+- **Cada malla dice sobre cuántas muestras se promedió**, y la pantalla lo
+  nombra cuando el grupo es disparejo. Un promedio disparejo **no se ve
+  disparejo**: su línea llega de punta a punta como cualquier otra, y en un
+  extremo puede estar sostenida por una muestra de cuarenta. Es el caso normal,
+  no el raro.
+- **Promediar consume la selección.** Las muestras dejan de dibujarse sueltas y
+  pasan a ser el promedio. Es lo que permite armar dos promedios y compararlos
+  —se junta el primero, se eligen otras, se junta el segundo— y lo que evita la
+  pantalla de doce curvas donde una es el promedio de las otras once. Para
+  comparar una suelta contra el promedio que la incluye, se la vuelve a elegir:
+  el mismo id puede estar en los dos lados **a propósito**.
+- **Un promedio vive en la URL y no en la base** (`?promedios=a.b.c_d.e`, punto
+  entre ids y guión bajo entre grupos). No es una fila de ninguna tabla: es una
+  pregunta que alguien armó eligiendo muestras, y guardarla sería inventar una
+  entidad que habría que mantener cuando una de sus muestras se borra. El tope
+  de ids se cuenta sobre **todo junto**, sueltas y promediadas, porque lo que
+  limita es el `.in()`.
+
+En el Excel el promedio entra como una muestra más, con su rango de fechas en
+lugar de la fecha y «Promedio de N muestras» donde iría la observación. Los
+números los vuelve a leer la ruta de la base, igual que con las sueltas: del
+navegador llegan sólo los ids.
+
+## La tabla de todas las determinaciones (17/12/2026)
+
+`/calidad/ensayos/indicadores` tenía el resumen por producto con humedad, peso
+volumétrico y cal útil, y **la granulometría —que es la mitad del trabajo del
+laboratorio— no aparecía en ningún promedio**. De los 93 pares (producto,
+determinación) con algún dato, 76 son de granulometría.
+
+Ahora hay un renglón por determinación medida, con `n`, promedio, desvío
+estándar, mínimo, máximo, el límite y cuántas veces se fue de él.
+
+**«Fuera de límite» y «sin límite» son respuestas distintas y la tabla las
+separa.** De esos 93 pares, **8 tienen un límite cargado**. Por eso en todo el
+archivo hay un solo desvío —el acumulado #200 de la Cal del 09/12/2026— y leerlo
+como «el proceso está bajo control» sería exactamente al revés: el 91 % de lo
+que se mide no se compara contra nada. Una columna que dijera `0` en los 85
+renglones sin límite **afirmaría que estuvieron adentro**, así que ahí va un
+guión gris y el encabezado dice cuántos de cuántos tienen límite.
+
+**El desvío estándar es lo que contesta «¿esto viene parejo?»**, que con un solo
+evento fuera de límite en todo el archivo es la única señal que la tabla puede
+dar hoy. Y da señal: el acumulado `#50` de Despacho a Kartonsec tiene un desvío
+del 97 % de su promedio y el `#6` de Arena Lourdes del 83 %, contra el 29 % de
+la humedad de Filler 1. Es **muestral (n−1)** y es `null` —un guión, no un
+cero— con menos de dos valores: un cero diría que todas las muestras dieron lo
+mismo, y con una sola no se sabe nada de la dispersión.
+
+**Y el promedio se puede partir por materia prima**, que es lo que el campo del
+17/12 vino a habilitar. Medido sobre el acumulado #200 de las 40 muestras de
+Filler 1, los tres grupos marcados dan 29,55 · 28,08 · 33,20 contra 24,45 de las
+31 sin marcar, y **el desvío de los marcados es la mitad** (2,10 y 3,16 contra
+6,04): parte de la dispersión del producto entero era la diferencia entre
+materiales, no la variación del proceso. Con cuatro muestras por grupo eso es
+una señal y no una conclusión, por eso el `n` va pegado al número. **«Sin
+especificar» es un grupo más y va último**: son 31 de las 40, o sea la mayoría,
+y esconderlo dejaría creer que nueve muestras son todo lo que hay.
+
 ## La lista de productos no es el catálogo del núcleo
 
 `productos` tiene las cosas físicas que se despachan. Acá *Filler 1* y *Filler 2*
@@ -1386,6 +1477,8 @@ entero — que es lo mismo que le pasó acá a «no hay planilla ninguna».
 | Las tres cuentas de una línea | `lib/calidad/ensayos/determinaciones.ts` |
 | Retenidos y acumulados | `lib/calidad/ensayos/granulometria.ts` |
 | La curva de una muestra, con los tamices apagados | `lib/calidad/ensayos/curva.ts` |
+| La curva promedio de varias | `lib/calidad/ensayos/promedioDeCurvas.ts` — `promediarCurvas`; los grupos de la URL, en `promediosPedidos.ts` |
+| Todas las determinaciones de un producto | `lib/calidad/ensayos/fichaDeDeterminaciones.ts` — `fichaDelProducto` y `porMateriaPrima` |
 | Las filas del Excel de la curva | `lib/calidad/ensayos/hojaDeLaCurva.ts`, y la ruta `app/api/calidad/ensayos/curva/export/route.ts` |
 | Qué muestras quedan al aplicar el selector | `lib/calidad/ensayos/eleccionDeMuestras.ts` — `laEleccionQueQueda` |
 | Qué productos se pueden comparar entre sí | `lib/calidad/ensayos/juegoDeTamices.ts` — `losQueComparten` |

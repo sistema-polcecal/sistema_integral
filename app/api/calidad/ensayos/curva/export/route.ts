@@ -3,7 +3,11 @@ import { createClient } from "@/lib/supabase/server";
 import { usuarioActual } from "@/lib/core/sesion";
 import { nivelCalidadDe } from "@/lib/calidad/auth";
 import { traerMuestrasConRetenidos, traerProductos } from "@/lib/calidad/ensayos/consultas";
-import type { MuestraParaComparar } from "@/lib/calidad/ensayos/comparacion";
+import type {
+  GrupoParaPromediar,
+  MuestraParaComparar,
+} from "@/lib/calidad/ensayos/comparacion";
+import { idDelPromedio } from "@/lib/calidad/ensayos/promediosPedidos";
 import { MUESTRAS_QUE_SE_ACEPTAN } from "@/lib/calidad/ensayos/muestrasPedidas";
 import { nombreDelArchivoDeLaCurva } from "@/lib/calidad/ensayos/nombreDelArchivo";
 import { filasDeLaHoja, leerApagadas } from "@/lib/calidad/ensayos/hojaDeLaCurva";
@@ -34,7 +38,15 @@ import { xlsxConImagenesResponse } from "@/lib/core/xlsxExport";
  * lo que importa, sí salen de la base.
  *
  * Cuerpo `multipart/form-data`:
- *   muestras    JSON con un array de uuid, de 1 a MUESTRAS_QUE_SE_ACEPTAN
+ *   muestras    JSON con un array de uuid; puede venir vacío si hay promedios
+
+ *   promedios   JSON con un array de arrays de uuid (opcional): cada uno se
+
+ *               dibuja como una sola curva promedio. La suma de muestras
+
+ *               sueltas y promediadas es lo que no puede pasar
+
+ *               MUESTRAS_QUE_SE_ACEPTAN, porque el tope es el del `.in()`
  *   muestra_id  uuid de una sola muestra — la forma vieja, que se sigue
  *               aceptando para que una pantalla abierta durante el despliegue
  *               no quede rota
@@ -79,7 +91,11 @@ function problema(mensaje: string, status = 400) {
  * haría una consulta que no encuentra nada y contestaría 404, que dice algo
  * distinto de «lo que mandaste no es un id».
  */
-function leerIds(formulario: FormData): string[] | { problema: string } {
+function leerIds(
+  formulario: FormData,
+  /** Si ya hay promedios, la lista de sueltas puede venir vacía. */
+  hayPromedios = false
+): string[] | { problema: string } {
   const crudo = formulario.get("muestras");
   const unaSola = formulario.get("muestra_id");
 
@@ -92,11 +108,13 @@ function leerIds(formulario: FormData): string[] | { problema: string } {
     }
   } else if (typeof unaSola === "string" && unaSola !== "") {
     ids = [unaSola];
+  } else if (hayPromedios) {
+    ids = [];
   } else {
     return { problema: "Falta la muestra." };
   }
 
-  if (!Array.isArray(ids) || ids.length === 0) {
+  if (!Array.isArray(ids) || (ids.length === 0 && !hayPromedios)) {
     return { problema: "Las muestras tienen que ser una lista con al menos una." };
   }
   if (ids.length > MUESTRAS_QUE_SE_ACEPTAN) {
@@ -108,6 +126,40 @@ function leerIds(formulario: FormData): string[] | { problema: string } {
     return { problema: "Alguna de las muestras no tiene un id válido." };
   }
   return ids as string[];
+}
+
+/**
+ * Los grupos a promediar: una lista de listas de uuid.
+ *
+ * Llegan **sin resolver**, como los ids sueltos, por lo mismo que dice el
+ * encabezado: los números de la tabla salen de la base y no del navegador. Un
+ * grupo con un id roto se rechaza entero en vez de saltearlo, porque un
+ * promedio al que le falta una muestra es otro promedio y el informe diría que
+ * es el que alguien armó.
+ */
+function leerGrupos(formulario: FormData): string[][] | { problema: string } {
+  const crudo = formulario.get("promedios");
+  if (typeof crudo !== "string" || crudo === "") return [];
+
+  let grupos: unknown;
+  try {
+    grupos = JSON.parse(crudo);
+  } catch {
+    return { problema: "Los promedios no son un JSON válido." };
+  }
+
+  if (!Array.isArray(grupos)) {
+    return { problema: "Los promedios tienen que ser una lista de grupos." };
+  }
+  for (const grupo of grupos) {
+    if (!Array.isArray(grupo) || grupo.length === 0) {
+      return { problema: "Cada promedio tiene que ser una lista con al menos una muestra." };
+    }
+    if (!grupo.every((id) => typeof id === "string" && UUID.test(id))) {
+      return { problema: "Alguna de las muestras de un promedio no tiene un id válido." };
+    }
+  }
+  return grupos as string[][];
 }
 
 export async function POST(request: Request) {
@@ -125,8 +177,19 @@ export async function POST(request: Request) {
     return problema("El cuerpo tiene que ser un formulario con las muestras y los gráficos.");
   }
 
-  const ids = leerIds(formulario);
+  const grupos = leerGrupos(formulario);
+  if ("problema" in grupos) return problema(grupos.problema);
+
+  const ids = leerIds(formulario, grupos.length > 0);
   if ("problema" in ids) return problema(ids.problema);
+
+  // El tope del `.in()` se cuenta sobre todo junto, igual que en la pantalla.
+  const todosLosIds = [...new Set([...ids, ...grupos.flat()])];
+  if (todosLosIds.length > MUESTRAS_QUE_SE_ACEPTAN) {
+    return problema(
+      `Son ${MUESTRAS_QUE_SE_ACEPTAN} muestras como máximo por consulta y llegaron ${todosLosIds.length}.`
+    );
+  }
 
   const apagadas = leerApagadas(formulario.get("apagadas"));
   if ("problema" in apagadas) return problema(apagadas.problema);
@@ -160,18 +223,20 @@ export async function POST(request: Request) {
   // entero son 23 filas (medido el 25/11/2026), y antes esto era un
   // `maybeSingle()` adentro del bucle.
   const [traidas, productos] = await Promise.all([
-    traerMuestrasConRetenidos(supabase, ids),
+    traerMuestrasConRetenidos(supabase, todosLosIds),
     traerProductos(supabase),
   ]);
   // Acá una muestra que falta es un error y no se saltea, al revés que en la
   // pantalla: el informe diría que compara N muestras y traería menos, sin
-  // explicar la diferencia.
-  if (traidas.length !== ids.length) {
+  // explicar la diferencia. Vale igual para las de un promedio, y más: ahí la
+  // que falta ni siquiera dejaría un hueco visible, se perdería adentro de un
+  // número.
+  if (traidas.length !== todosLosIds.length) {
     return problema("No se encontró alguna de las muestras.", 404);
   }
 
   const nombres = new Map(productos.map((p) => [p.id, p.nombre]));
-  const muestras: MuestraParaComparar[] = traidas.map(({ muestra, retenidos }) => ({
+  const comparables: MuestraParaComparar[] = traidas.map(({ muestra, retenidos }) => ({
     id: muestra.id,
     producto: nombres.get(muestra.producto_id) ?? "Producto sin nombre",
     fecha: muestra.fecha,
@@ -180,7 +245,15 @@ export async function POST(request: Request) {
     retenidos: retenidos.map((r) => ({ malla: r.malla, retenido_g: r.retenido_g })),
   }));
 
-  const filas = filasDeLaHoja(muestras, apagadas);
+  const porId = new Map(comparables.map((m) => [m.id, m]));
+  // El orden es el que mandó el cliente, que es el de la pantalla.
+  const muestras = ids.map((id) => porId.get(id)!);
+  const promedios: GrupoParaPromediar[] = grupos.map((delGrupo) => ({
+    id: idDelPromedio(delGrupo),
+    de: delGrupo.map((id) => porId.get(id)!),
+  }));
+
+  const filas = filasDeLaHoja(muestras, apagadas, promedios);
 
   // Las imágenes van a la derecha de la tabla y no debajo: debajo, la nota de
   // las mallas apagadas hace que la tabla mida distinto cada vez y la imagen

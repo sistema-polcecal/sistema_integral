@@ -24,7 +24,9 @@
 //
 // Qué órdenes califican lo decide `ordenesQueFaltan`, la misma función que
 // recorre `barrerLasQueFaltan`; y cuántos eventos hay ya ese día en cada grupo
-// lo cuenta `huecosOcupados`, la misma que usa `mandarLaOTAlCalendario`. Lo
+// lo cuenta `huecosOcupadosPorDia`, la misma que usa `mandarLaOTAlCalendario`
+// —y una orden con `fecha_fin` se coloca mirando todos los días de su ventana,
+// igual que allá (`laVentanaQueNace`, `horarioDeLaVentana`)—. Lo
 // único que la corrida en seco hace por su cuenta es **llevar la cuenta de las
 // órdenes que ella misma va colocando** (`proyectarElBarrido`), porque sin
 // escribir nada la base no las tiene todavía. Con una sola definición de
@@ -50,11 +52,11 @@
 import { existsSync, readFileSync } from "node:fs";
 import { createClient } from "@supabase/supabase-js";
 import { barrerLasQueFaltan, ordenesQueFaltan, TOPE_POR_CORRIDA } from "../lib/agenda/barridoDeNuevas.ts";
-import { huecosOcupados, TURNO_AUTOMATICO } from "../lib/agenda/mandarLaOT.ts";
+import { huecosOcupadosPorDia, TURNO_AUTOMATICO } from "../lib/agenda/mandarLaOT.ts";
 import { proyectarElBarrido } from "../lib/agenda/proyeccionDelBarrido.ts";
 import { claveDelHueco } from "../lib/agenda/apilado.ts";
 import { elegirElDuenoDeLaOT } from "../lib/agenda/duenoDeLaOT.ts";
-import { invitacionesDeLaOT } from "../lib/agenda/evento.ts";
+import { invitacionesDeLaOT, laVentanaQueNace } from "../lib/agenda/evento.ts";
 
 const env = new URL("../.env.local", import.meta.url);
 if (existsSync(env)) {
@@ -110,15 +112,18 @@ if (!mandar) {
   // Cuántos eventos tiene ya cada grupo de esos días, preguntado a la misma
   // función que va a preguntar la corrida de verdad.
   const enLaBase = new Map<string, number>();
+  const aProyectar = [];
   for (const { orden, fecha } of faltan) {
-    const k = claveDelHueco(fecha, orden.especialidad, TURNO_AUTOMATICO);
-    if (enLaBase.has(k)) continue;
+    const { dias } = laVentanaQueNace(orden, fecha);
+    aProyectar.push({ orden, fecha, dias });
+    if (dias.every((d) => enLaBase.has(claveDelHueco(d, orden.especialidad, TURNO_AUTOMATICO)))) continue;
     // `exceptoLaOrden` vacío: ninguna de estas tiene evento, no hay propio que descontar.
-    enLaBase.set(k, await huecosOcupados(db, fecha, orden.especialidad, TURNO_AUTOMATICO, ""));
+    const ocupados = await huecosOcupadosPorDia(db, dias, orden.especialidad, TURNO_AUTOMATICO, "");
+    for (const d of dias) enLaBase.set(claveDelHueco(d, orden.especialidad, TURNO_AUTOMATICO), ocupados(d));
   }
 
   const { van, quedan, sinHorario } = proyectarElBarrido(
-    faltan, TURNO_AUTOMATICO, (k) => enLaBase.get(k) ?? 0, TOPE_POR_CORRIDA
+    aProyectar, TURNO_AUTOMATICO, (k) => enLaBase.get(k) ?? 0, TOPE_POR_CORRIDA
   );
 
   // ¿Hay un usuario activo en la casilla del área? Sin él, las órdenes que nadie
@@ -146,7 +151,7 @@ if (!mandar) {
     }
     const sinUsuario = dueno.id === null && !delAreaActivo.get(dueno.casilla);
     const { reciben } = invitacionesDeLaOT(dueno.casilla, []);
-    const nota = [p.topeado ? "TOPEADA" : "", sinUsuario ? "FALLARÍA: no hay usuario activo en esa casilla" : ""]
+    const nota = [p.dias.length > 1 ? `SE REPITE hasta el ${p.dias[p.dias.length - 1]}` : "", p.topeado ? "TOPEADA" : "", sinUsuario ? "FALLARÍA: no hay usuario activo en esa casilla" : ""]
       .filter(Boolean).join(" · ");
     console.log(
       `${numero} ${p.fecha}  ${hora(p.inicio)}  ${esp} ${dueno.casilla.padEnd(38)} ${sinUsuario ? "-" : reciben.length}` +

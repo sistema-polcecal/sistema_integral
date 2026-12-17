@@ -53,6 +53,7 @@ export default async function EnsayosPage() {
       fecha: m.fecha,
       producto_id: m.producto_id,
       producto: producto?.nombre ?? "—",
+      materia_prima: m.materia_prima,
       observaciones: m.observaciones,
       humedad: ev.humedad,
       pesoVolumetrico: ev.pesoVolumetrico,

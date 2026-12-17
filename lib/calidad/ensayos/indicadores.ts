@@ -27,6 +27,13 @@ export interface RetenidoResuelto {
 export interface MuestraResuelta {
   fecha: string;
   producto_id: string;
+  /**
+   * De qué materia prima salió, cuando el producto la distingue.
+   *
+   * Viaja hasta acá para que el corte por material no tenga que volver a
+   * consultar: lo que el cliente recibe es la muestra ya resuelta.
+   */
+  materia_prima: string | null;
   humedad: number | null;
   pesoVolumetrico: number | null;
   calUtilVial: number | null;
@@ -40,6 +47,7 @@ export function resolver(muestra: Muestra, evaluada: MuestraEvaluada): MuestraRe
   return {
     fecha: muestra.fecha,
     producto_id: muestra.producto_id,
+    materia_prima: muestra.materia_prima,
     humedad: evaluada.humedad.valor,
     pesoVolumetrico: evaluada.pesoVolumetrico.valor,
     calUtilVial: evaluada.calUtilVial.valor,
@@ -63,6 +71,19 @@ export function resolver(muestra: Muestra, evaluada: MuestraEvaluada): MuestraRe
 export interface Estadistica {
   n: number;
   promedio: number | null;
+  /**
+   * El desvío estándar muestral (n−1), o `null` si hay menos de dos valores.
+   *
+   * **Null y no cero**: un cero dice «todas las muestras dieron lo mismo», que
+   * es un hecho fuerte sobre el proceso, y con un solo ensayo no se sabe nada
+   * de la dispersión. Hay casos reales de n=1 —`ac #325` de Despacho a
+   * Kartonsec, una muestra entre 16— y ahí el renglón tiene que decir que no
+   * hay desvío, no que el desvío es cero.
+   *
+   * **Muestral y no poblacional**: estas muestras no son todo lo que la planta
+   * produjo, son lo que el laboratorio ensayó de lo que produjo.
+   */
+  desvio: number | null;
   minimo: number | null;
   maximo: number | null;
 }
@@ -96,11 +117,19 @@ export function estadisticaDe(valores: (number | null | undefined)[]): Estadisti
   // Un null es "no se midió", no un cero: promediarlo como cero bajaría el
   // promedio en cada muestra donde esa determinación no se hizo.
   const hay = valores.filter((v): v is number => typeof v === "number" && Number.isFinite(v));
-  if (hay.length === 0) return { n: 0, promedio: null, minimo: null, maximo: null };
+  if (hay.length === 0)
+    return { n: 0, promedio: null, desvio: null, minimo: null, maximo: null };
+
+  const promedio = hay.reduce((a, b) => a + b, 0) / hay.length;
+  const desvio =
+    hay.length < 2
+      ? null
+      : Math.sqrt(hay.reduce((a, b) => a + (b - promedio) ** 2, 0) / (hay.length - 1));
 
   return {
     n: hay.length,
-    promedio: redondear(hay.reduce((a, b) => a + b, 0) / hay.length),
+    promedio: redondear(promedio),
+    desvio: desvio === null ? null : redondear(desvio),
     minimo: redondear(Math.min(...hay)),
     maximo: redondear(Math.max(...hay)),
   };

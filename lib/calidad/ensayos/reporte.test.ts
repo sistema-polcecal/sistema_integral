@@ -30,6 +30,7 @@ function muestra(parcial: Partial<Muestra> & { id: string; producto_id: string }
   return {
     fecha: "2026-10-06",
     observaciones: null,
+    materia_prima: null,
     humedad_p_recipiente: null,
     humedad_p_inicial: null,
     humedad_p_final: null,
