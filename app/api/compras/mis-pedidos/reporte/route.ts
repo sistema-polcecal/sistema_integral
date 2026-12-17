@@ -84,6 +84,12 @@ export async function GET(request: Request) {
     busqueda: (url.searchParams.get("busqueda") ?? "").trim(),
     color,
     estado,
+    // Siempre `null`: este reporte es de lo trabado, y lo que ya se pidió no
+    // está trabado — es la otra población. `conLoTrabado` tampoco lo mira.
+    // El día que haga falta un reporte de entregas atrasadas, será otra ruta
+    // con otras columnas: ahí «cuántos días lleva» se cuenta desde la fecha
+    // prometida y no desde que se pidió.
+    entrega: null,
   };
 
   const hoy = new Date();

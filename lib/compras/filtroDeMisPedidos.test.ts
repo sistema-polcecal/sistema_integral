@@ -4,12 +4,14 @@ import {
   conAlcanceYBusqueda,
   conColor,
   conElRecorte,
+  conLoPedido,
   conLoQueEspera,
   conLoTrabado,
   esEstadoQueEspera,
   type Filtrable,
   type RecorteDeMisPedidos,
 } from "./filtroDeMisPedidos";
+import { ESTADOS_DE_LA_ENTREGA } from "./relojDelPedido";
 
 /**
  * Un doble de `Filtrable` que anota qué filtro se le pidió y se devuelve a sí
@@ -28,6 +30,7 @@ function espia() {
     or: (f: string) => (llamadas.push(["or", f]), q),
     gte: (c: string, v: string) => (llamadas.push(["gte", [c, v]]), q),
     lt: (c: string, v: string) => (llamadas.push(["lt", [c, v]]), q),
+    is: (c: string, v: null) => (llamadas.push(["is", [c, v]]), q),
     order: () => q,
     range: () => Promise.resolve({ data: [], count: 0, error: null }),
     then: undefined as never,
@@ -45,7 +48,11 @@ function arg(q: { llamadas: [string, unknown][] }, metodo: string) {
 }
 
 function recorte(p: Partial<RecorteDeMisPedidos> = {}): RecorteDeMisPedidos {
-  return { alcance: "todos", misAreas: [], busqueda: "", color: null, estado: null, ...p };
+  return {
+    alcance: "todos", misAreas: [], busqueda: "",
+    color: null, estado: null, entrega: null,
+    ...p,
+  };
 }
 
 const HOY = new Date("2026-12-01T12:00:00-03:00");
@@ -197,5 +204,82 @@ describe("conLoTrabado", () => {
     expect(q.llamadas.filter(([m]) => m === "in")[1]).toEqual(["in", ["estado_compra", ["PARA_COMPRAR"]]]);
     expect(arg(q, "eq")).toEqual(["nro_ri", 122]);
     expect(metodos(q)).toContain("lt");
+  });
+});
+
+describe("lo pedido que todavía no llegó", () => {
+  it("sin fecha se filtra por el nulo", () => {
+    const q = espia();
+    conLoPedido(q, "sin_fecha", HOY);
+    expect(q.llamadas).toEqual([
+      ["eq", ["estado_compra", "PEDIDO"]],
+      ["neq", ["estado_aprobacion", "DENEGADA"]],
+      ["is", ["fecha_estimada_recepcion", null]],
+    ]);
+  });
+
+  it("lo que está en fecha compara desde hoy, inclusive", () => {
+    const q = espia();
+    conLoPedido(q, "en_fecha", HOY);
+    expect(q.llamadas).toContainEqual(["gte", ["fecha_estimada_recepcion", "2026-12-01"]]);
+  });
+
+  it("lo atrasado compara antes de hoy", () => {
+    const q = espia();
+    conLoPedido(q, "atrasado", HOY);
+    expect(q.llamadas).toContainEqual(["lt", ["fecha_estimada_recepcion", "2026-12-01"]]);
+  });
+
+  /*
+   * Un pedido que gerencia denegó no está esperando llegar, aunque su
+   * `estado_compra` siga diciendo PEDIDO. Es la misma regla que `conLoQueEspera`
+   * aplica del otro lado, y por el mismo motivo: las dos columnas de estado
+   * pueden sacarlo de la cola.
+   */
+  it("descarta siempre las denegadas", () => {
+    for (const e of ESTADOS_DE_LA_ENTREGA) {
+      const q = espia();
+      conLoPedido(q, e, HOY);
+      expect(q.llamadas).toContainEqual(["neq", ["estado_aprobacion", "DENEGADA"]]);
+    }
+  });
+
+  /*
+   * Las dos poblaciones son excluyentes: lo que espera a Compras y lo que
+   * espera al proveedor. Si el recorte con entrega puesta también aplicara el
+   * `.in()` de los cuatro estados, la lista volvería vacía siempre.
+   */
+  it("el recorte con entrega puesta usa lo pedido y no lo trabado", () => {
+    const q = espia();
+    conElRecorte(q, recorte({ entrega: "atrasado" }), HOY);
+    expect(q.llamadas).toContainEqual(["eq", ["estado_compra", "PEDIDO"]]);
+    expect(q.llamadas.some(([m, a]) => m === "in" && (a as unknown[])[0] === "estado_compra")).toBe(
+      false
+    );
+  });
+
+  it("el recorte con entrega respeta el alcance y la búsqueda", () => {
+    const q = espia();
+    conElRecorte(
+      q,
+      recorte({ alcance: "mios", misAreas: ["a"], busqueda: "bomba", entrega: "sin_fecha" }),
+      HOY
+    );
+    expect(q.llamadas).toContainEqual(["in", ["area_id", ["a"]]]);
+    expect(metodos(q)).toContain("or");
+    expect(q.llamadas).toContainEqual(["is", ["fecha_estimada_recepcion", null]]);
+  });
+
+  /*
+   * La entrega gana sobre el color: la pantalla los suelta al elegir uno, pero
+   * si alguna vez llegaran los dos puestos lo correcto es mostrar los pedidos
+   * y no una lista vacía.
+   */
+  it("la entrega le gana al color si vinieran los dos", () => {
+    const q = espia();
+    conElRecorte(q, recorte({ color: "rojo", entrega: "atrasado" }), HOY);
+    expect(q.llamadas).toContainEqual(["eq", ["estado_compra", "PEDIDO"]]);
+    expect(q.llamadas).toContainEqual(["lt", ["fecha_estimada_recepcion", "2026-12-01"]]);
+    expect(q.llamadas.some(([m, a]) => m === "gte" && (a as unknown[])[0] === "fecha")).toBe(false);
   });
 });
