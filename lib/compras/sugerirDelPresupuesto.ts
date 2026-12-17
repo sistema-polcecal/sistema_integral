@@ -7,12 +7,7 @@
  * le parece, y un enlace equivocado no se nota nunca —el dato aparece donde no
  * es—. No agregarles un desempate, por razonable que parezca.
  */
-import {
-  buscarProveedor,
-  claveDeProveedor,
-  indicePorClave,
-  unoContieneAlOtro,
-} from "@/lib/core/proveedores";
+import { claveDeProveedor, unoContieneAlOtro } from "@/lib/core/proveedores";
 import type { RenglonDePresupuesto } from "./presupuestoLectura";
 
 /**
@@ -20,7 +15,7 @@ import type { RenglonDePresupuesto } from "./presupuestoLectura";
  *
  * Reusa la normalización del padrón (`claveDeProveedor`) y no escribe otra: ya
  * ignora acentos, mayúsculas y puntos, así que «FASE 3 SRL» y «FASE 3 S.R.L.»
- * dan la misma clave. Primero el nombre exacto; si no, los que uno contiene al
+ * dan la misma clave. Primero el nombre exacto, y sólo si es uno solo; si no, los que uno contiene al
  * otro como palabras, y sólo si es **uno solo**.
  */
 export function sugerirProveedor(
@@ -30,8 +25,11 @@ export function sugerirProveedor(
   const clave = claveDeProveedor(nombreLeido);
   if (!clave) return null;
 
-  const exacto = buscarProveedor(indicePorClave(proveedores, claveDeProveedor), nombreLeido);
-  if (exacto) return exacto;
+  // Si dos filas del padrón tienen la misma clave no se elige una: sería un
+  // desempate, y `indicePorClave` desempata por CUIT, fecha e id.
+  const iguales = proveedores.filter((p) => claveDeProveedor(p.nombre) === clave);
+  if (iguales.length === 1) return iguales[0].id;
+  if (iguales.length > 1) return null;
 
   const candidatos = new Set(
     proveedores
@@ -44,15 +42,21 @@ export function sugerirProveedor(
 /** Marca que protege a la ñ de que el NFD la reduzca a «n» («año» ≠ «ano»). */
 const ENIE = "\uE000";
 
+/** Palabras de relleno: compartirlas no dice que sea el mismo artículo. */
+const DE_RELLENO = new Set([
+  "para", "con", "del", "las", "los", "una", "uno", "por", "sin", "que", "mas",
+]);
+
 /** Las palabras de una descripción, sin acentos ni puntuación y sin las de una o dos letras. */
 function palabrasDe(texto: string): Set<string> {
   const limpio = texto
     .toLowerCase()
+    .normalize("NFC") // una ñ ya descompuesta (n + U+0303) también se reconoce
     .replace(/ñ/g, ENIE)
     .normalize("NFD")
     .replace(/[̀-ͯ]/g, "");
   return new Set(
-    limpio.split(new RegExp(`[^a-z0-9${ENIE}]+`)).filter((p) => p.length > 2)
+    limpio.split(new RegExp(`[^a-z0-9${ENIE}]+`)).filter((p) => p.length > 2 && !DE_RELLENO.has(p))
   );
 }
 
@@ -77,7 +81,9 @@ export function sugerirRenglon(
     const suyas = palabrasDe(r.descripcion);
     let puntos = 0;
     for (const p of pedidas) if (suyas.has(p)) puntos++;
-    if (puntos === 0) return;
+    // Un parecido flojo no se sugiere: hacen falta al menos dos palabras del
+    // pedido (o la única que tenga) y la mitad de ellas.
+    if (puntos < Math.min(2, pedidas.size) || puntos * 2 < pedidas.size) return;
     if (puntos > mejor) {
       mejor = puntos;
       indice = i;

@@ -34,6 +34,16 @@ describe("sugerirProveedor", () => {
   });
 });
 
+describe("sugerirProveedor con nombres repetidos", () => {
+  it("si dos filas del padrón se llaman igual no elige ninguna", () => {
+    const dos = [
+      { id: "1", nombre: "Navarro SRL" },
+      { id: "2", nombre: "NAVARRO S.R.L." },
+    ];
+    expect(sugerirProveedor("Navarro S.R.L.", dos)).toBeNull();
+  });
+});
+
 describe("sugerirRenglon", () => {
   // Fixture del archivo de test: un renglón válido del que sólo importa la
   // descripción.
@@ -58,5 +68,18 @@ describe("sugerirRenglon", () => {
 
   it("la ñ no se confunde con la n", () => {
     expect(sugerirRenglon("Cabaña", [renglon("Cabana")])).toBeNull();
+  });
+
+  it("las palabras de relleno no deciden: no gana el renglón largo", () => {
+    const rs = [renglon("Rodamiento 6205"), renglon("Soporte para cinta transportadora")];
+    expect(sugerirRenglon("Rodamiento para cinta", rs)).toBeNull();
+  });
+
+  it("una sola palabra compartida entre varias no alcanza", () => {
+    expect(sugerirRenglon("Cable 3x2,5 mm", [renglon("Cable 4x6")])).toBeNull();
+  });
+
+  it("la ñ ya descompuesta tampoco se confunde con la n", () => {
+    expect(sugerirRenglon("Caban\u0303a", [renglon("Cabana")])).toBeNull();
   });
 });
