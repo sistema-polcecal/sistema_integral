@@ -702,6 +702,23 @@ instalador ni en los ejemplos**, a propósito: una fecha ya vencida dentro de
 una plantilla es un ejemplo que enseña mal. La contra, dicha: si se reinstala
 el subidor en esa máquina, la línea se pierde y Portería vuelve a frenar.
 
+### Qué pasó con el único permiso que se usó
+
+Estuvo puesto del **04/12 al 17/12/2026** y se sacó **antes de vencer**, junto
+con el origen entero, porque la medición contestó otra cosa: el archivo de
+Portería pesa **10.994.454 bytes exactos** el 04, el 09 y el 15 de diciembre.
+Mismo byte, tres veces, once días. **Esa PC no tiene el reloj roto: está
+parada**, y el permiso le estaba permitiendo subir siempre la misma foto
+congelada. Vale como ejemplo de para qué sirve el vencimiento, aunque no haya
+llegado a vencer: obligó a volver a mirar.
+
+Y una cosa que conviene saber **antes de buscar el bicho en este código**: la
+PC de planta sigue subiendo Portería por su cuenta, desde su propia
+configuración y con el código anterior al guardia de fechas. De ahí salió
+`Porteria 1971-10-26.zip`, que está en Drive desde el 16/12/2026 y no es de
+ninguna fecha real: es el zip del reloj en 2107 nombrado con su `mtime` dado
+vuelta. Mientras esa máquina no se actualice, va a volver a aparecer.
+
 # Qué pasa si un día falla
 
 Nada que haya que arreglar a mano. **El zip del robot es acumulativo**: cada
