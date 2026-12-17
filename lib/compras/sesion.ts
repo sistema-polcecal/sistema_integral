@@ -40,7 +40,7 @@ export const permisosComprasActuales = cache(async (): Promise<PermisosCompras> 
   const [{ data: usuario }, { data: grants }, { data: enLaLista }, { data: enLaDeOS }] =
     await Promise.all([
       supabase.from("usuarios").select("rol").eq("id", user.id).single(),
-      supabase.from("usuario_modulos").select("id, usuario_id, modulo, nivel").eq("usuario_id", user.id),
+      supabase.from("usuario_modulos").select("id, usuario_id, modulo, nivel, secciones").eq("usuario_id", user.id),
       // Aprobar es más estricto que el resto: exige estar en la lista, no un
       // nivel. Ser admin del sistema no alcanza.
       supabase.from("compras_aprobadores").select("usuario_id").eq("usuario_id", user.id).maybeSingle(),

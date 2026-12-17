@@ -58,7 +58,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   const { data: grants } = await supabase
     .from("usuario_modulos")
-    .select("id, usuario_id, modulo, nivel")
+    .select("id, usuario_id, modulo, nivel, secciones")
     .eq("usuario_id", user.id);
 
   const rol = usuario.rol as Rol;

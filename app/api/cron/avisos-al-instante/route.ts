@@ -226,7 +226,7 @@ export async function GET(request: Request) {
     if (ids.length > 0) {
       const [leerUsuarios, leerGrants, leerDescartes, leerConsultados] = await Promise.all([
         admin.from("usuarios").select("id, rol, activo").in("id", ids),
-        admin.from("usuario_modulos").select("id, usuario_id, modulo, nivel").in("usuario_id", ids),
+        admin.from("usuario_modulos").select("id, usuario_id, modulo, nivel, secciones").in("usuario_id", ids),
         admin
           .from("notificaciones_descartes")
           .select("usuario_id, notificacion_id, cantidad_vista")

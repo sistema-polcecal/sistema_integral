@@ -17,6 +17,13 @@ export function modulosVisibles(rol: Rol, grants: UsuarioModulo[]): Modulo[] {
  * Nivel de acceso del usuario dentro de un módulo puntual.
  * admin_sistema siempre tiene nivel "admin"; el resto usa su grant en
  * usuario_modulos (o null si no tiene acceso a ese módulo).
+ *
+ * Un grant limitado a secciones devuelve **null**, como si no tuviera el
+ * módulo: el acceso al módulo entero es cerrado por defecto, y quien tiene
+ * permiso sólo a una sección lo pide con `puedeVerSeccion`. Es el espejo de
+ * `tiene_acceso_inventario()` en la base, que tampoco deja pasar a un grant con
+ * `secciones`. Si esto devolviera `"lectura"`, cada pantalla del módulo que
+ * pregunta por nivel abriría de más sin que nada lo avise.
  */
 export function nivelEnModulo(
   rol: Rol,
@@ -25,7 +32,48 @@ export function nivelEnModulo(
 ): UsuarioModulo["nivel"] | null {
   if (rol === "admin_sistema") return "admin";
   const grant = grants.find((g) => g.modulo === modulo);
-  return grant ? grant.nivel : null;
+  if (!grant) return null;
+  if (grant.secciones && grant.secciones.length > 0) return null;
+  return grant.nivel;
+}
+
+/** Secciones de un módulo a las que se puede limitar un permiso de lectura. */
+export const SECCIONES: Partial<Record<Modulo, { clave: string; label: string }[]>> = {
+  inventario: [{ clave: "stock", label: "Stock" }],
+};
+
+/**
+ * ¿Puede ver esta sección? Sí si es admin_sistema, o si tiene el módulo entero,
+ * o si su permiso limitado la incluye.
+ */
+export function puedeVerSeccion(
+  rol: Rol,
+  grants: UsuarioModulo[],
+  modulo: Modulo,
+  seccion: string
+): boolean {
+  if (rol === "admin_sistema") return true;
+  const grant = grants.find((g) => g.modulo === modulo);
+  if (!grant) return false;
+  return !grant.secciones || grant.secciones.includes(seccion);
+}
+
+/** Módulos donde el permiso está limitado a secciones, con cuáles. */
+export function seccionesLimitadas(
+  rol: Rol,
+  grants: UsuarioModulo[]
+): Partial<Record<Modulo, string[]>> {
+  if (rol === "admin_sistema") return {};
+  const salida: Partial<Record<Modulo, string[]>> = {};
+  for (const g of grants) {
+    if (g.secciones && g.secciones.length > 0) salida[g.modulo] = g.secciones;
+  }
+  return salida;
+}
+
+/** Los módulos que tiene enteros: `modulosVisibles` sin los que sólo ve en parte. */
+export function modulosConAccesoCompleto(rol: Rol, grants: UsuarioModulo[]): Modulo[] {
+  return MODULOS_ORDEN.filter((m) => nivelEnModulo(rol, grants, m) !== null);
 }
 
 /**

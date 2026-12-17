@@ -25,7 +25,7 @@ export default async function MantenimientoLayout({
 
   const { data: grants } = await supabase
     .from("usuario_modulos")
-    .select("id, usuario_id, modulo, nivel")
+    .select("id, usuario_id, modulo, nivel, secciones")
     .eq("usuario_id", user.id);
 
   const nivel = nivelEnModulo(

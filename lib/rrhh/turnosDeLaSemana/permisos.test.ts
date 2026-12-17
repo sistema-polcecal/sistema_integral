@@ -4,7 +4,7 @@ import { puedeCargarLosTurnos, puedeVerLosTurnos, veElMotivoDeLaAusencia } from 
 
 let n = 0;
 function grant(modulo: Modulo, nivel: NivelAcceso): UsuarioModulo {
-  return { id: `g${++n}`, usuario_id: "u1", modulo, nivel };
+  return { id: `g${++n}`, usuario_id: "u1", modulo, nivel, secciones: null };
 }
 
 const ENCARGADO: Rol = "encargado";

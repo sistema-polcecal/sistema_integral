@@ -23,7 +23,7 @@ export async function GET() {
   const { data: usuario } = await supabase.from("usuarios").select("rol").eq("id", user.id).single();
   if (!usuario) return NextResponse.json({ error: "Sin acceso" }, { status: 403 });
 
-  const { data: grants } = await supabase.from("usuario_modulos").select("id, usuario_id, modulo, nivel").eq("usuario_id", user.id);
+  const { data: grants } = await supabase.from("usuario_modulos").select("id, usuario_id, modulo, nivel, secciones").eq("usuario_id", user.id);
   const rol = usuario.rol as Rol;
   const modulos = new Set(modulosVisibles(rol, (grants ?? []) as UsuarioModulo[]));
 

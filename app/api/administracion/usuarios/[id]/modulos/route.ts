@@ -37,7 +37,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
   // columna de cuándo ni de quién— así que sin leerlo acá el antes se pierde.
   const { data: antes } = await admin
     .from("usuario_modulos")
-    .select("modulo, nivel")
+    .select("modulo, nivel, secciones")
     .eq("usuario_id", id);
 
   const { error: errorDelete } = await admin.from("usuario_modulos").delete().eq("usuario_id", id);
