@@ -213,6 +213,7 @@ function Bloque({
   const alto = ((p.hastaMin - p.desdeMin) / 60) * ALTO_DE_LA_HORA;
   const ancho = 100 / p.columnas;
   const horario = `${diaYHoraDe(e.inicio).hora} a ${diaYHoraDe(e.fin).hora}`;
+  const cualDia = p.repeticion ? `día ${p.repeticion.numero} de ${p.repeticion.de}` : null;
 
   // Una esquina plana es lo que dice «esto sigue» sin gastar texto.
   const redondeoArriba = p.vieneDeAntes ? 0 : 6;
@@ -235,8 +236,8 @@ function Bloque({
         // Un evento divergido es una alerta: no se baja aunque ya haya pasado.
         opacity: pasado && !e.divergencia ? 0.6 : 1,
       }}
-      title={`${e.titulo} · ${horario}`}
-      aria-label={`${e.titulo}, ${horario}${e.divergencia ? ", divergido en Google" : ""}`}
+      title={`${e.titulo} · ${horario}${cualDia ? ` · ${cualDia}` : ""}`}
+      aria-label={`${e.titulo}, ${horario}${cualDia ? `, ${cualDia}` : ""}${e.divergencia ? ", divergido en Google" : ""}`}
       onClick={(ev) => {
         // El bloque está encima de un hueco que también escucha el clic.
         ev.stopPropagation();
@@ -244,7 +245,7 @@ function Bloque({
       }}
     >
       <span className={`block font-semibold ${alto >= 36 ? "break-words" : "truncate"}`}>{e.titulo}</span>
-      {alto >= 36 && <span className="block truncate opacity-80">{horario}</span>}
+      {alto >= 36 && <span className="block truncate opacity-80">{cualDia ? `${horario} · ${cualDia}` : horario}</span>}
     </button>
   );
 }

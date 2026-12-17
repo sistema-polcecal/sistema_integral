@@ -13,7 +13,7 @@ function evento(parte: Partial<EventoVista> = {}): EventoVista {
     inicio: "2026-11-03T11:00:00+00:00", fin: "2026-11-03T12:30:00+00:00",
     duenoId: "yo", casilla: "yo@polcecal.com", duenoNombre: null,
     divergencia: null, divergenciaVista: false, googlePendiente: null, aviso: null,
-    otId: null, turno: null, invitados: [],
+    otId: null, turno: null, repiteHasta: null, invitados: [],
     ...parte,
   };
 }
@@ -23,6 +23,11 @@ describe("aEventoVista: una sola forma para filas de forma distinta", () => {
     id: "e1", titulo: "T", inicio: "2026-11-03T11:00:00+00:00", fin: "2026-11-03T12:00:00+00:00",
     dueno_id: "d", casilla: "d@polcecal.com",
   };
+
+  it("aEventoVista trae repiteHasta", () => {
+    expect(aEventoVista({ ...base, repite_hasta: "2026-12-05" }, sinDirectorio).repiteHasta).toBe("2026-12-05");
+    expect(aEventoVista(base, sinDirectorio).repiteHasta).toBeNull();
+  });
 
   it("la fila mínima de la relectura fallida del POST no rompe", () => {
     // Es lo que devuelve el POST cuando la relectura falla: sin dueño, sin
