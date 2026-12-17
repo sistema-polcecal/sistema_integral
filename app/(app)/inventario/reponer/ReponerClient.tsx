@@ -15,6 +15,7 @@ import { textoDeLaDesestimacion } from "@/lib/inventario/desestimar";
 import { fecha } from "@/lib/compras/constants";
 import { COMPRA_LABELS } from "@/lib/compras/constants";
 import Select from "@/components/Select";
+import { Modal, PieDeModal } from "@/components/Modal";
 import NuevoRequerimientoModal, {
   type ValoresIniciales,
 } from "@/app/(app)/compras/requerimientos/NuevoRequerimientoModal";
@@ -370,6 +371,29 @@ function Cuenta({ visibles, total }: { visibles: number; total: number }) {
  * la forma más rápida de que alguien saque una fila sin querer. Un paso que se
  * puede contestar con Enter y que de paso dice qué va a pasar después es el
  * punto medio.
+ *
+ * ## Va con el `Modal` compartido, y no dibujado a mano
+ *
+ * Nació a mano y por eso se veía mal: **`.card` no declara `padding`** —sólo
+ * fondo, borde, radio y sombra—, así que las tarjetas del sistema lo traen al
+ * lado (`card p-5` en 49 lugares, `card p-4` en 37) y ésta no lo traía. El
+ * título, el texto y los dos botones quedaban pegados contra el borde, con el
+ * pie tocando el filo de abajo. No es un descuido aislado: es la misma familia
+ * de trampas que `className="input w-20"` —una clase sin capa que no declara
+ * lo que uno supone—, y ahí el que falta es el relleno.
+ *
+ * Ponerle `p-5` tapaba eso solo. Usar el componente arregla además lo que un
+ * modal a mano **no tiene y nadie extraña hasta que lo necesita**: Escape, el
+ * toque en el fondo, la X, el portal a `body` —un `fixed` adentro de un
+ * ancestro con `transform` deja de medirse contra la pantalla—, el foco
+ * anunciado con `role="dialog"` y el pie pegado abajo. De los 57 modales del
+ * sistema, 53 ya salen de ahí.
+ *
+ * **No le pasa `tocado`.** Ese camino pregunta antes de salir con un cartel que
+ * dice «si volvés a abrirlo, lo vas a encontrar como lo dejaste», y acá sería
+ * mentira: el motivo vive en un `useState` y se pierde al cerrar. Lo que se
+ * pierde es una frase opcional; un cartel que promete lo que no cumple enseña
+ * a apretar sin leer el próximo, que es el que va a importar.
  */
 function DesestimarModal({
   candidato, onClose, onHecho, onError,
@@ -382,7 +406,13 @@ function DesestimarModal({
   const [motivo, setMotivo] = useState("");
   const [guardando, setGuardando] = useState(false);
 
-  async function guardar() {
+  async function guardar(e: React.FormEvent) {
+    // Es un `<form>` para que Enter conteste, que es lo que promete el
+    // encabezado de arriba. En el motivo Enter hace un renglón nuevo, como en
+    // cualquier campo de varias líneas; desde el resto del modal manda.
+    e.preventDefault();
+    if (guardando) return;
+
     setGuardando(true);
     const r = await fetch("/api/inventario/faltantes-desestimados", {
       method: "POST",
@@ -398,9 +428,8 @@ function DesestimarModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-4 sm:items-center">
-      <div className="card w-full max-w-md space-y-3">
-        <h2 className="text-base font-semibold text-slate-900">No reponer este artículo</h2>
+    <Modal titulo="No reponer este artículo" alSalir={onClose} ancho="medio">
+      <form onSubmit={guardar} className="space-y-3">
         <p className="text-sm text-slate-600">
           <span className="font-medium">{candidato.articulo.descripcion}</span>{" "}
           <span className="font-mono text-xs text-slate-500">{candidato.articulo.codigo}</span>
@@ -421,16 +450,16 @@ function DesestimarModal({
           />
         </label>
 
-        <div className="flex justify-end gap-2">
+        <PieDeModal>
           <button type="button" onClick={onClose} className="btn-secondary" disabled={guardando}>
             Cancelar
           </button>
-          <button type="button" onClick={guardar} className="btn-primary" disabled={guardando}>
+          <button type="submit" className="btn-primary" disabled={guardando}>
             {guardando ? "Guardando…" : "Desestimar"}
           </button>
-        </div>
-      </div>
-    </div>
+        </PieDeModal>
+      </form>
+    </Modal>
   );
 }
 
