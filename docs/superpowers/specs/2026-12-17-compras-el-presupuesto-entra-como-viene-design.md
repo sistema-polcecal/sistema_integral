@@ -246,12 +246,11 @@ poder usarse fuera de la pantalla de presupuestos.
 Lo que el modelo devuelve es **texto tal como está en el papel**, y lo convierte
 `numerosDelRenglon()`. Lo que no convierte, queda dudoso.
 
-### 4. Guardar es la ruta que ya existe, sin tocarla
+### 4. Guardar es la ruta que ya existe, con un solo agregado
 
 Lo que la persona tildó se guarda por
 `POST /api/compras/requerimientos/[id]/cotizaciones`, **una llamada por renglón
-tildado**, y esa ruta no se modifica. Hace bastante más que un insert, y todo eso
-se quiere:
+tildado**. Hace bastante más que un insert, y todo eso se quiere:
 
 - exige `estado_aprobacion = 'APROBADA'` y se niega sobre una comparativa
   congelada;
@@ -266,6 +265,14 @@ del Drive borre lo que escribió la app— **no existe**: la relectura excluye l
 propio con `.neq("origen", "app")`
 ([comparativa/route.ts](../../../app/api/compras/requerimientos/[id]/comparativa/route.ts)),
 desde que el id en la planilla lo hizo posible.
+
+**El único agregado es una guarda numérica.** Hoy esa ruta comprueba que
+`precio_unitario` **esté**, no que sea un número: un `"3.9OO"` viaja hasta la
+columna `numeric` y vuelve con el mensaje de Postgres, que no le dice nada a
+nadie. Se le suma el rechazo explícito, en castellano, de un precio, una
+cantidad, un descuento o un IVA que no sean un número finito — y es también
+donde el ámbar deja de ser sólo del cliente, porque un POST directo lo saltearía.
+Nada más de esa ruta se toca.
 
 **Y no hay `unique (requerimiento_id, proveedor_id)`**: la migración 026 lo quitó
 porque un proveedor puede cotizar dos marcas del mismo artículo, y la planilla
@@ -294,11 +301,13 @@ Entra por la misma puerta: un `<textarea>` en lugar del archivo, el mismo prompt
 el mismo esquema. Se guarda como un `.txt` en el bucket, para que «qué decía» se
 pueda contestar después sin la tabla.
 
-### 7. Un renglón ilegible se frena en el servidor, no en la pantalla
+### 7. Un renglón ilegible nunca sale del lado del modelo
 
-El ámbar que no deja guardar **se comprueba también en la ruta**. Si vive sólo en
-el cliente, un POST directo lo saltea y entra el cero silencioso que este diseño
-existe para evitar.
+El ámbar se decide en un solo lugar, `normalizarRenglones()`: el modelo devuelve
+**el texto tal como está en el papel** y quien lo convierte a número es
+`numerosDelRenglon()`. Lo que no convierte queda dudoso y sin número, así que la
+pantalla no tiene un número que mandar. La guarda de la ruta de guardar (punto 4)
+cierra el caso del POST directo.
 
 Lo que **no** se copia del cuaderno es su tope de plausibilidad: allá un renglón
 de más de 200 horas se marca dudoso porque una quincena tiene un techo conocido.
