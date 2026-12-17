@@ -229,7 +229,7 @@ export default function MisPedidosClient({
   // El color y el estado sí resetean la página, pero no al revés. Van juntos
   // porque el reseteo es el mismo: el conjunto cambió de tamaño y la página 7
   // del anterior puede no existir en el nuevo.
-  const delSemaforo = `${color ?? ""}|${estado ?? ""}`;
+  const delSemaforo = `${color ?? ""}|${estado ?? ""}|${entrega ?? ""}`;
   const [semaforoPrevio, setSemaforoPrevio] = useState(delSemaforo);
   if (delSemaforo !== semaforoPrevio) {
     setSemaforoPrevio(delSemaforo);
@@ -262,7 +262,7 @@ export default function MisPedidosClient({
   function elegirEntrega(e: EstadoDeLaEntrega | null) {
     setEntrega(e);
     if (e) { setColor(null); setEstado(null); }
-    setPagina(0);
+    // La página vuelve a la 1 sola, por `delSemaforo`, que ya mira los tres.
   }
 
   function elegirColor(c: ColorDelPedido | null) {
@@ -770,26 +770,23 @@ export default function MisPedidosClient({
             depende del proveedor.
           */}
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs text-slate-400">Ya pedido:</span>
-            {ESTADOS_DE_LA_ENTREGA.map((e) => {
-              // `sin_fecha` es gris, que no es un color del semáforo: va sin
-              // punto, como los chips de estado. Los otros dos sí llevan el
-              // suyo — y que el gris no tenga punto es parte de lo que dice,
-              // porque «no sabemos» no es un tramo del reloj.
-              const c = COLOR_DE_LA_ENTREGA[e];
-              const propio = c === "gris" ? undefined : c;
-              return (
-                <ChipDelSemaforo
-                  key={e}
-                  color={propio}
-                  punto={Boolean(propio)}
-                  cantidad={conteos.porEntrega[e]}
-                  activo={entrega === e}
-                  etiqueta={ETIQUETA_DE_LA_ENTREGA[e]}
-                  onClick={() => elegirEntrega(entrega === e ? null : e)}
-                />
-              );
-            })}
+            <span className="text-xs text-slate-400">Pedidos que no llegaron:</span>
+            {/*
+              Los tres con punto, el gris incluido. «Sin fecha» es un tramo del
+              reloj como los otros dos —el más común— y dejarlo sin punto lo
+              haría parecer otra clase de control justo en el chip que más se
+              va a tocar.
+            */}
+            {ESTADOS_DE_LA_ENTREGA.map((e) => (
+              <ChipDelSemaforo
+                key={e}
+                color={COLOR_DE_LA_ENTREGA[e]}
+                cantidad={conteos.porEntrega[e]}
+                activo={entrega === e}
+                etiqueta={ETIQUETA_DE_LA_ENTREGA[e]}
+                onClick={() => elegirEntrega(entrega === e ? null : e)}
+              />
+            ))}
             {entrega && (
               <button
                 onClick={() => elegirEntrega(null)}
@@ -1058,11 +1055,20 @@ export default function MisPedidosClient({
  * La puerta a la conversación de un pedido. Un botón de texto y no un `.btn-*`:
  * va en cada tarjeta y en cada renglón, y tiene que ser lo más chico de ahí.
  */
-/** Los colores del semáforo, en un solo lugar para que el chip y el punto no discrepen. */
-const COLORES: Record<ColorDelPedido, string> = {
+/**
+ * Los colores de los dos relojes, en un solo lugar para que el chip y el punto
+ * no discrepen.
+ *
+ * El `gris` es del reloj de la entrega y no del semáforo: quiere decir «nadie
+ * prometió nada», que es un estado propio y no un tramo del tiempo. Está acá y
+ * no en otro mapa porque `ChipDelSemaforo` los pinta a los dos, y dos mapas
+ * para un solo componente es el camino corto a que uno quede viejo.
+ */
+const COLORES: Record<ColorDelPedido | "gris", string> = {
   verde: "#16a34a",
   amarillo: "#f59e0b",
   rojo: "#dc2626",
+  gris: "#94a3b8",
 };
 
 /**
@@ -1075,7 +1081,11 @@ const COLORES: Record<ColorDelPedido, string> = {
 function ChipDelSemaforo({
   color, cantidad, etiqueta, activo, onClick, punto = true,
 }: {
-  color?: ColorDelPedido;
+  /**
+   * El del semáforo, o el `gris` del reloj de la entrega. Los dos salen de
+   * `COLORES`, que es el único mapa.
+   */
+  color?: ColorDelPedido | "gris";
   cantidad: number;
   etiqueta: string;
   activo: boolean;
@@ -1147,24 +1157,30 @@ function EntregaDelPedido({ pedido }: { pedido: RequerimientoConRelaciones }) {
   if (pedido.estado_compra !== "PEDIDO" || pedido.estado_aprobacion === "DENEGADA") return null;
   const cuando = pedido.fecha_estimada_recepcion;
   const tramo = estadoDeLaEntrega(cuando, new Date());
-  const c = COLOR_DE_LA_ENTREGA[tramo];
   return (
-    <span className="inline-flex items-center gap-1">
-      {c !== "gris" && (
+    <>
+      <span className="inline-flex items-center gap-1">
         <span
           className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
-          style={{ backgroundColor: COLORES[c] }}
+          style={{ backgroundColor: COLORES[COLOR_DE_LA_ENTREGA[tramo]] }}
           aria-hidden="true"
         />
-      )}
-      <span>
-        {cuando
-          ? `Llega ${fechaCorta(cuando)}${tramo === "atrasado" ? " · atrasado" : ""}`
-          : pedido.fecha_estimada_omitida_motivo
-            ? `Sin fecha: ${pedido.fecha_estimada_omitida_motivo}`
-            : "Sin fecha de entrega"}
+        <span>
+          {cuando
+            ? `Llega ${fechaCorta(cuando)}${tramo === "atrasado" ? " · atrasado" : ""}`
+            : pedido.fecha_estimada_omitida_motivo
+              ? `Sin fecha: ${pedido.fecha_estimada_omitida_motivo}`
+              : "Sin fecha de entrega"}
+        </span>
       </span>
-    </span>
+      {/*
+        Y lo que Compras tenga para decir sobre la entrega. Va aparte del
+        tramo y no pegado al motivo: son dos cosas distintas —por qué no hay
+        fecha, y qué dijo el proveedor— y un pedido puede tener la fecha
+        cargada y una observación igual.
+      */}
+      {pedido.observaciones_compra && <span>· {pedido.observaciones_compra}</span>}
+    </>
   );
 }
 
