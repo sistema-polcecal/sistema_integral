@@ -91,7 +91,7 @@ En `lib/compras/types.ts`, junto a `comparativa_nombre`:
 
 - [ ] **Step 4: Verificar que el árbol compila**
 
-Run: `npm run tipos`
+Run: `NODE_OPTIONS=--max-old-space-size=8192 npx tsc --noEmit`
 Expected: PASS
 
 - [ ] **Step 5: Commit**
@@ -438,7 +438,7 @@ En `app/api/compras/requerimientos/[id]/route.ts`, después del update que ya ex
 
 - [ ] **Step 5: Correr los tests y los tipos**
 
-Run: `npx vitest run lib/compras/enlazarSugerida.test.ts && npm run tipos`
+Run: `npx vitest run lib/compras/enlazarSugerida.test.ts && NODE_OPTIONS=--max-old-space-size=8192 npx tsc --noEmit`
 Expected: PASS
 
 - [ ] **Step 6: Commit**
@@ -474,7 +474,7 @@ Junto a `comparativas:` (línea ~1038): cuántas se sugirieron, o que el freno c
 
 - [ ] **Step 4: Verificar**
 
-Run: `npm test && npm run tipos`
+Run: `npm test && NODE_OPTIONS=--max-old-space-size=8192 npx tsc --noEmit`
 Expected: PASS
 
 - [ ] **Step 5: Commit**
@@ -537,7 +537,7 @@ Cada una, antes de su primera escritura a Google: si `hayQueConfirmarLaComparati
 
 - [ ] **Step 6: Verificar**
 
-Run: `npx vitest run lib/compras/escrituraEnElLibro.test.ts && npm run tipos`
+Run: `npx vitest run lib/compras/escrituraEnElLibro.test.ts && NODE_OPTIONS=--max-old-space-size=8192 npx tsc --noEmit`
 Expected: PASS
 
 - [ ] **Step 7: Commit**
@@ -572,7 +572,7 @@ Hay que agregar `descripcion, comparativa_drive_id` al `select()` literal del RI
 
 - [ ] **Step 3: Verificar**
 
-Run: `npm run tipos && node scripts/revisar-exportaciones.mjs`
+Run: `NODE_OPTIONS=--max-old-space-size=8192 npx tsc --noEmit && node scripts/revisar-exportaciones.mjs`
 Expected: tipos PASS; exportaciones **ROMPE 1** (`altaDeOS.ts`, que ya venía así y es ajeno a esto).
 
 - [ ] **Step 4: Commit**
@@ -601,7 +601,7 @@ Grillas con breakpoint (`grid-cols-1 sm:grid-cols-N`) y nada de `className="inpu
 
 - [ ] **Step 2: Verificar**
 
-Run: `npm run tipos && node scripts/revisar-responsive.mjs`
+Run: `NODE_OPTIONS=--max-old-space-size=8192 npx tsc --noEmit && node scripts/revisar-responsive.mjs`
 Expected: tipos PASS; responsive **ROMPE 0 · APRETADO 0 · MIRAR 0**
 
 - [ ] **Step 3: Commit**
@@ -643,7 +643,7 @@ git commit -m "test(compras): el backtest de la sugerencia de comparativa, con s
 ## Cierre
 
 - [ ] `npm test`
-- [ ] `npm run tipos`
+- [ ] `NODE_OPTIONS=--max-old-space-size=8192 npx tsc --noEmit`
 - [ ] `npm run build` (con el dev server parado)
 - [ ] `node scripts/revisar-arbol-commiteado.mjs`
 - [ ] `node scripts/revisar-responsive.mjs`
