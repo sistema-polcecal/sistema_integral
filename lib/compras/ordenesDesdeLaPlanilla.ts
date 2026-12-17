@@ -158,6 +158,45 @@ export function fechaDePedidoDeLaFila(
 }
 
 /**
+ * La fecha de pedido que dicen las órdenes de Odoo de un requerimiento.
+ *
+ * Para los que ya estaban en PEDIDO antes de que `fechaDePedidoDeLaFila`
+ * existiera: los que tienen orden de compra tienen con qué contestar sin
+ * preguntarle a nadie, y los demás quedan sin fecha a propósito.
+ *
+ * ## Por qué `created_at` y no una lectura de Odoo
+ *
+ * El SdG crea la orden con `date_order: fechaParaOdoo(contexto.ahora)` —ver
+ * `lib/odoo/ordenDeCompra.ts`— y escribe la fila de `compras_odoo_ordenes` en
+ * el mismo request. Son el mismo instante, así que ir a buscar el `date_order`
+ * a Odoo sería una llamada de red para traer un número que ya está en la base.
+ *
+ * Medido el 17/12/2026 sobre los 23 requerimientos en PEDIDO con orden: las
+ * órdenes se crearon entre 0 y 43 días después del requerimiento, mediana 7, y
+ * todas después del 06/10 — o sea todas las creó la sincronización en el
+ * momento de la transición, ya con el disparador arreglado. Es un proxy sano
+ * de «el día que la planilla dijo PEDIDO».
+ *
+ * ## La trampa que no se puede distinguir desde acá
+ *
+ * Si alguien apretó la puesta al día masiva de `/compras/odoo/pendientes`, esa
+ * orden lleva la fecha del botón y no la del pedido — la ruta manda pedidos
+ * viejos y Odoo les pone `date_order` de hoy, que es por qué esa pantalla tiene
+ * un corte por fecha. Desde los datos no hay forma de separar una cosa de la
+ * otra. Esta función devuelve el día en que se creó la orden y no pretende
+ * otra cosa.
+ *
+ * **La primera y no la última**: un RI que pagan las dos empresas genera una
+ * orden en cada contabilidad, creadas en el mismo request con segundos de
+ * diferencia. La que marca cuándo se pidió es la primera.
+ */
+export function fechaDePedidoDeLasOrdenes(ordenes: { created_at: string }[]): string | null {
+  if (ordenes.length === 0) return null;
+  const primera = ordenes.reduce((a, b) => (a.created_at <= b.created_at ? a : b));
+  return primera.created_at.slice(0, 10);
+}
+
+/**
  * Reparte los candidatos entre las que se mandan, las que no tienen con qué, y
  * las que quedan para la próxima.
  *
