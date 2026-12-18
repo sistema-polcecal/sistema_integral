@@ -610,7 +610,7 @@ export default function RequerimientosClient({
    * «7 salieron, 3 no» sale de lo que dijo cada una y no de una cuenta propia.
    */
   async function hacerLote(accion: AccionDeLote) {
-    const { entran } = repartos[accion];
+    const { entran, afuera } = repartos[accion];
     if (entran.length === 0) return;
 
     setHaciendoLote(accion);
@@ -643,9 +643,21 @@ export default function RequerimientosClient({
           .map((r) => `RI ${nroPorId.get(r.id) ?? r.id}: ${r.aviso}`),
       });
 
-      // Los que fallaron quedan elegidos: reintentarlos no pide volver a tildarlos.
-      const fallaron = new Set(resultados.filter((r) => !r.ok).map((r) => r.id));
-      setSeleccion(fallaron);
+      // Queda elegido todo lo que NO se movió: los que fallaron y también los
+      // que la tanda dejó afuera.
+      //
+      // Los de afuera son la parte que se perdía. El tope son 25 y la página
+      // muestra 50, así que una página llena lo toca; la barra dice que el
+      // sobrante «va en otra» y después se destildaba solo, tirando clics que
+      // ya se pagaron —no hay «elegir todos»—. Y no es sólo comodidad: a esas
+      // filas no les pasó nada, así que la lista recién cargada les sigue
+      // ofreciendo la misma acción. Los que sí se movieron salen de la
+      // selección porque ya cambiaron de estado.
+      const noSeMovieron = new Set([
+        ...resultados.filter((r) => !r.ok).map((r) => r.id),
+        ...afuera.map((f) => f.id),
+      ]);
+      setSeleccion(noSeMovieron);
       await cargar();
     } catch (e) {
       setErrorAccion(e instanceof Error ? e.message : "No se pudo hacer la acción");
