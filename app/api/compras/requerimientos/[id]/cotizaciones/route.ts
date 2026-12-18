@@ -7,6 +7,7 @@ import { leerComparativa, agregarFila, asegurarLaColumnaDelId } from "@/lib/comp
 import { cotizacionDeHoy } from "@/lib/compras/dolar";
 import { hoyEnArgentina } from "@/lib/core/fechas";
 import { mapearEncabezados, filaParaPlanilla } from "@/lib/compras/comparativa";
+import { problemasDelCuerpo } from "@/lib/compras/cuerpoDeCotizacion";
 
 const CAMPOS = [
   "proveedor_id", "marca", "unidad_medida", "precio_unitario", "cantidad",
@@ -48,6 +49,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   }
   if (body.precio_unitario === null || body.precio_unitario === undefined || body.precio_unitario === "") {
     return NextResponse.json({ error: "Hay que cargar el precio unitario" }, { status: 400 });
+  }
+  // Presente no alcanza: un precio que no se pudo leer llega como texto, y
+  // Postgres lo rechazaría con un mensaje que no dice cuál campo fue.
+  const problemas = problemasDelCuerpo(body);
+  if (problemas.length > 0) {
+    return NextResponse.json({ error: problemas.join(". ") }, { status: 400 });
   }
 
   const admin = createAdminClient();
