@@ -33,10 +33,14 @@ import {
 
 export const maxDuration = 300;
 
-/** Tope por pedido al servidor: cada id exporta a la planilla y eso tarda. */
+/**
+ * Tope por tanda. Es una primera estimación sin medir (cada id exporta a la
+ * planilla y eso tarda): lo que lo cambiaría es medir cuánto tarda un id real.
+ * Falla en voz alta: lo que no entra vuelve como fallido, no desaparece.
+ */
 const MAXIMO = 25;
 
-/** Se corta antes de `maxDuration` para poder contestar lo que sí se hizo. */
+/** Primera estimación también. Se corta antes de `maxDuration` para poder contestar lo que sí se hizo. */
 const PRESUPUESTO_MS = 240_000;
 
 interface Resultado {

@@ -21,7 +21,6 @@
  */
 
 import { SIGUIENTE_ESTADO, REQUISITOS } from "./constants";
-import { puedeAprobarLaCompra } from "./aprobarCompra";
 import type { EstadoCompra } from "./types";
 
 export type AccionDeLote = "avanzar" | "a_espera" | "sacar_de_espera";
@@ -44,10 +43,29 @@ export interface QuedaAfuera {
   motivo: string;
 }
 
+/**
+ * Los destinos que **no se mueven en lote aunque no pidan ningún dato**.
+ *
+ * Aprobar la compra (`APROBADO`) es una de las acciones que este proyecto
+ * trata como irreversibles y por eso escribe en la tabla `auditoria` (la lista
+ * está en CLAUDE.md, junto a postear un asiento en Odoo y cerrar una
+ * liquidación): una decisión que una persona toma de a una, con delante lo que
+ * necesita saber. El diálogo de ese paso existe para mostrar una advertencia
+ * —se aprueba sin comparativa— y no para pedir un campo; un camino en lote que
+ * la saltea es exactamente lo que esa lista evita. Por eso la regla de arriba
+ * es «lo que el diálogo aporta», y una advertencia cuenta igual que un campo.
+ * Si alguien quiere «arreglar» esto y sumarlo al lote, que antes lea eso.
+ *
+ * Denegar no está en el recorrido: `DENEGADO` no es el destino de ninguna
+ * acción de lote (se decide por `estado_aprobacion`, en la ficha).
+ */
+const DESTINOS_DE_A_UNO: EstadoCompra[] = ["APROBADO"];
+
 /** ¿El paso siguiente desde este estado se puede dar sin abrir el diálogo? */
 export function entraAlLote(estadoCompra: string): boolean {
   const destino = SIGUIENTE_ESTADO[estadoCompra as EstadoCompra];
   if (!destino) return false;
+  if (DESTINOS_DE_A_UNO.includes(destino)) return false;
   return !REQUISITOS[destino];
 }
 
@@ -79,7 +97,12 @@ export function motivoQueNoEntra(
   const enEspera = fila.estado_compra === "EN_ESPERA";
 
   if (accion === "sacar_de_espera") {
-    return enEspera ? null : "no está en espera";
+    if (!enEspera) return "no está en espera";
+    // Volver a APROBADO el PATCH lo toma por una aprobación nueva.
+    if (DESTINOS_DE_A_UNO.includes(destinoDeLote(accion, fila)!)) {
+      return "volvería a aprobar la compra y eso se hace de a uno";
+    }
+    return null;
   }
 
   if (enEspera) return "está en espera: primero hay que sacarlo";
@@ -92,18 +115,7 @@ export function motivoQueNoEntra(
   if (accion === "a_espera") return null;
 
   if (!entraAlLote(fila.estado_compra)) {
-    return "ese paso pide cargar datos y se hace de a uno";
-  }
-
-  if (fila.estado_compra === "PARA_COMPRAR") {
-    const veredicto = puedeAprobarLaCompra({
-      asignadaA: fila.compra_asignada_a,
-      usuarioId,
-      // La lista de aprobadores la comprueba el servidor; acá sólo se descarta
-      // lo que ya se sabe que no es de esta persona.
-      estaEnLaLista: true,
-    });
-    if (!veredicto.ok) return "la compra la aprueba la persona a la que se le asignó";
+    return "ese paso pide datos o una decisión con su advertencia y se hace de a uno";
   }
 
   return null;

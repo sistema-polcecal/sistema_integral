@@ -8,6 +8,9 @@ describe("entraAlLote", () => {
   it("APROBADO pasa a PEDIDO, que pide proveedor y costos: no entra", () => {
     expect(entraAlLote("APROBADO")).toBe(false);
   });
+  it("aprobar la compra (PARA_COMPRAR) no entra: es irreversible y se audita", () => {
+    expect(entraAlLote("PARA_COMPRAR")).toBe(false);
+  });
   it("un estado sin paso siguiente no entra", () => {
     expect(entraAlLote("RECIBIDO")).toBe(false);
     expect(entraAlLote("DENEGADO")).toBe(false);
@@ -20,13 +23,19 @@ describe("repartirLote", () => {
     etapa_previa: null, compra_asignada_a: null, ...o,
   });
 
-  it("en PARA_COMPRAR sólo entra lo que tiene asignado quien mira", () => {
+  it("avanzar no aprueba ni siquiera lo que tiene asignado quien mira", () => {
     const { entran, afuera } = repartirLote("avanzar", [
       fila({ id: "a", estado_compra: "PARA_COMPRAR", compra_asignada_a: "yo" }),
-      fila({ id: "b", estado_compra: "PARA_COMPRAR", compra_asignada_a: "otro" }),
     ], "yo");
-    expect(entran.map((f) => f.id)).toEqual(["a"]);
-    expect(afuera.map((f) => f.id)).toEqual(["b"]);
+    expect(entran).toEqual([]);
+    expect(afuera.map((f) => f.id)).toEqual(["a"]);
+  });
+
+  it("sacar de la espera un pedido que venía de APROBADO no lo aprueba de nuevo", () => {
+    const { entran } = repartirLote("sacar_de_espera", [
+      fila({ id: "a", estado_compra: "EN_ESPERA", etapa_previa: "APROBADO" }),
+    ], "yo");
+    expect(entran).toEqual([]);
   });
 
   it("sacar de la espera sólo toma los que están en espera", () => {
