@@ -14,7 +14,7 @@ import { faltaElMotivo } from "@/lib/compras/devolucion";
 import { faltaLaFechaEstimada, creaLaOrdenEnOdoo } from "@/lib/compras/registrarElPedido";
 import { faltaLaJustificacion, POR_QUE_HACE_FALTA } from "@/lib/compras/denegacion";
 import { entraAComparativaSinLibro, enlazarSugerida } from "@/lib/compras/enlazarSugerida";
-import { leerIndiceDeComparativas } from "@/lib/compras/historiaDeComparativas";
+import { leerLoQueSabeElPredictor } from "@/lib/compras/historiaDeComparativas";
 import { auditar } from "@/lib/core/auditoria";
 import { hoyEnArgentina } from "@/lib/core/fechas";
 
@@ -463,15 +463,24 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   let avisoComparativa: string | null = null;
   if (entraAComparativaSinLibro(actual as never, data as never)) {
     try {
-      const indice = await leerIndiceDeComparativas(admin);
-      const puesta = await enlazarSugerida(
-        admin,
-        { id, descripcion: data.descripcion as string | null },
-        indice
-      );
+      const sabe = await leerLoQueSabeElPredictor(admin);
+      const puesta = sabe
+        ? await enlazarSugerida(
+            admin,
+            {
+              id,
+              descripcion: data.descripcion as string | null,
+              // La clave sale de la fila y no del cuerpo: este PATCH mueve el
+              // estado y no la toca, así que en `data` no viene.
+              claveArticulo: (actual.clave_articulo ?? null) as string | null,
+            },
+            sabe
+          )
+        : null;
       if (!puesta) {
-        avisoComparativa =
-          "No se encontró ninguna comparativa parecida a este pedido: hay que elegirla a mano.";
+        avisoComparativa = sabe
+          ? "No se encontró ninguna comparativa parecida a este pedido: hay que elegirla a mano."
+          : "No se pudo leer la carpeta de comparativas de Drive, así que no se le eligió planilla.";
       }
     } catch (e) {
       avisoComparativa =

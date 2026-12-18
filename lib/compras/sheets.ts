@@ -34,11 +34,11 @@ import { hayCredencialesOdoo } from "@/lib/odoo/client";
 import { empujarOrdenesDeRequerimiento } from "@/lib/odoo/pushOrden";
 import { fusionarConLoQueYaHabia } from "@/lib/compras/fusionDeLaPlanilla";
 import { rellenoDeLoEditado, type ParcheDeRelleno } from "@/lib/compras/rellenoDeLoEditado";
-import { entraAComparativaSinLibro, enlazarSugerida } from "@/lib/compras/enlazarSugerida";
-import { leerIndiceDeComparativas } from "@/lib/compras/historiaDeComparativas";
 import {
+  entraAComparativaSinLibro, enlazarSugerida,
   cabenLasSugerencias, TOPE_DE_SUGERENCIAS_POR_CORRIDA,
-} from "@/lib/compras/sugerirComparativa";
+} from "@/lib/compras/enlazarSugerida";
+import { leerLoQueSabeElPredictor } from "@/lib/compras/historiaDeComparativas";
 import { borrarLoQueLaPlanillaNoTrajo } from "@/lib/core/borradoDeEspejo";
 import { punterosARefrescar, type DondeEsta } from "@/lib/compras/punteroDeLaPlanilla";
 // Ciclo de imports a propósito: `formulario.ts` toma `empresaParaPlanilla` e
@@ -1015,19 +1015,32 @@ export async function importarDesdeSheets(
           `No se enlazó ninguno: hay que elegirles la planilla a mano o revisar la planilla de origen.`;
       } else {
         try {
-          const indice = await leerIndiceDeComparativas(admin);
-          const { data: ids } = await admin
+          // Sin carpeta de Drive no hay candidatos. Decirlo es mejor que
+          // informar «0 enlazados», que se lee como «ninguno se parecía».
+          const sabe = await leerLoQueSabeElPredictor(admin);
+          if (!sabe) {
+            frenoDeSugerencias =
+              "No se pudo leer la carpeta de comparativas de Drive, así que no " +
+              "se le eligió planilla a ninguno de los pedidos que entraron.";
+          }
+          const { data: ids } = sabe ? await admin
             .from("compras_requerimientos")
-            .select("id, nro_ri")
-            .in("nro_ri", entranAComparativa.map((p) => p.nro_ri));
+            .select("id, nro_ri, clave_articulo")
+            .in("nro_ri", entranAComparativa.map((p) => p.nro_ri)) : { data: null };
 
-          const porNro = new Map((ids ?? []).map((r) => [r.nro_ri as number, r.id as string]));
+          const porNro = new Map(
+            (ids ?? []).map((r) => [r.nro_ri as number, r as { id: string; clave_articulo: string | null }])
+          );
           for (const pedido of entranAComparativa) {
-            const id = porNro.get(pedido.nro_ri);
-            if (!id) continue;
-            if (await enlazarSugerida(admin, { id, descripcion: pedido.descripcion }, indice)) {
-              sugeridas++;
-            }
+            if (!sabe) break;
+            const fila = porNro.get(pedido.nro_ri);
+            if (!fila) continue;
+            const puesta = await enlazarSugerida(
+              admin,
+              { id: fila.id, descripcion: pedido.descripcion, claveArticulo: fila.clave_articulo },
+              sabe
+            );
+            if (puesta) sugeridas++;
           }
         } catch (e) {
           frenoDeSugerencias =

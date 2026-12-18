@@ -13,9 +13,29 @@
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import {
-  sugerirComparativa, type IndiceDeComparativas,
-} from "@/lib/compras/sugerirComparativa";
+import { sugerirComparativa } from "@/lib/compras/sugerirComparativa";
+import type { LoQueSabeElPredictor } from "@/lib/compras/historiaDeComparativas";
+
+/**
+ * Cuántos libros puede elegir el sistema de una sola corrida.
+ *
+ * Es el mismo freno que el del borrado de espejo y por el mismo motivo: una
+ * pegada en la planilla, o una lectura que devuelve algo raro, no puede
+ * convertirse en doscientas suposiciones de madrugada. La mediana de pedidos
+ * nuevos por corrida es 2 y el máximo medido 16, así que 25 deja pasar todo lo
+ * normal y corta lo que no lo es.
+ */
+export const TOPE_DE_SUGERENCIAS_POR_CORRIDA = 25;
+
+/**
+ * Si no caben, **no se enlaza ninguno**.
+ *
+ * Enlazar los primeros 25 y cortar haría que cuáles entran dependa del orden
+ * de las filas de la planilla, que no significa nada.
+ */
+export function cabenLasSugerencias(cuantas: number): boolean {
+  return cuantas <= TOPE_DE_SUGERENCIAS_POR_CORRIDA;
+}
 
 interface EstadoDelPedido {
   estado_compra: string;
@@ -60,13 +80,27 @@ export function entraAComparativaSinLibro(
  * El `.is("comparativa_drive_id", null)` del update repite la condición de la
  * lectura: entre que se decidió y que se escribe pudo entrar el link de la
  * celda, y la celda gana.
+ *
+ * Toma **la primera** de las sugerencias y no mira si es de las `fuerte`. Esa
+ * distinción existe para una pantalla, donde una persona decide entre varias;
+ * acá no hay a quién mostrarle la diferencia, y el pedido fue que enlace
+ * siempre. Lo que reemplaza a ese filtro es el portón de
+ * `escrituraEnElLibro.ts`: la suposición no escribe en Google hasta que
+ * alguien la avale. Lista vacía es «ninguna señal dijo nada», y entonces no se
+ * enlaza: enlazar al que se le parece es peor que dejar en null, y acá el
+ * predictor directamente no se parece a nada.
  */
 export async function enlazarSugerida(
   admin: SupabaseClient,
-  pedido: { id: string; descripcion: string | null },
-  indice: IndiceDeComparativas
+  pedido: { id: string; descripcion: string | null; claveArticulo: string | null },
+  sabe: LoQueSabeElPredictor
 ): Promise<string | null> {
-  const sugerencia = sugerirComparativa(pedido.descripcion, indice);
+  const [sugerencia] = sugerirComparativa(
+    { descripcion: pedido.descripcion, claveArticulo: pedido.claveArticulo },
+    sabe.carpeta,
+    sabe.pasados,
+    1
+  );
   if (!sugerencia) return null;
 
   const { error } = await admin

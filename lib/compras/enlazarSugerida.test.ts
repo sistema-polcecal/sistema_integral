@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { entraAComparativaSinLibro } from "./enlazarSugerida";
+import {
+  entraAComparativaSinLibro, cabenLasSugerencias, TOPE_DE_SUGERENCIAS_POR_CORRIDA,
+} from "./enlazarSugerida";
 
 describe("cuándo corresponde sugerir un libro", () => {
   it("entra a comparativa desde otro estado y sin libro: sí", () => {
@@ -48,5 +50,18 @@ describe("cuándo corresponde sugerir un libro", () => {
         { estado_compra: destino, comparativa_drive_id: null }
       )).toBe(false);
     }
+  });
+});
+
+describe("el freno de la corrida", () => {
+  it("deja pasar lo normal: la mediana es 2 y el maximo medido 16", () => {
+    expect(cabenLasSugerencias(2)).toBe(true);
+    expect(cabenLasSugerencias(16)).toBe(true);
+    expect(cabenLasSugerencias(TOPE_DE_SUGERENCIAS_POR_CORRIDA)).toBe(true);
+  });
+
+  it("una pegada no entra, y entonces no se enlaza ninguno", () => {
+    expect(cabenLasSugerencias(TOPE_DE_SUGERENCIAS_POR_CORRIDA + 1)).toBe(false);
+    expect(cabenLasSugerencias(200)).toBe(false);
   });
 });
