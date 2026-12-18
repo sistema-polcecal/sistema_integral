@@ -8,9 +8,21 @@ import {
 } from "@/lib/compras/lote";
 
 /**
- * Mover varios pedidos con una sola acción: avanzar, poner en espera o sacar
- * de la espera. La decisión de qué entra está en
+ * Mover varios pedidos con una sola acción: poner en espera o sacar de la
+ * espera. La decisión de qué entra está en
  * [lib/compras/lote.ts](../../../../../lib/compras/lote.ts).
+ *
+ * ── ACÁ NO SE AVANZA DE ETAPA ───────────────────────────────────────────────
+ *
+ * Las dos acciones frenan y destraban, y ninguna mueve el pedido al paso
+ * siguiente. El único paso que podría moverse de a muchos es
+ * `SIN_INICIAR → EN_COMPARATIVA`, y ése lo hace
+ * `compras/requerimientos/pasar-a-comparativa`, que tiene la cadencia medida
+ * para Google —anota el pendiente de todos primero, exporta diez por vez,
+ * espera un segundo entre una y otra y comparte un solo caché—. Esta ruta no
+ * la tiene: hace `exportarRequerimiento` + `exportarSeguimiento` por id, cada
+ * uno con su caché y sin pausa. Por eso `avanzar` no es una acción válida y
+ * llega como 400. El porqué completo está en `entraAlLote`.
  *
  * ── CADA ID SE HACE COMO LA ACCIÓN DE UNO SOLO, PORQUE ES ESA ACCIÓN ────────
  *
@@ -26,9 +38,9 @@ import {
  * séptima fila era de otro es peor que uno que mueve seis y dice cuál no pudo:
  * cada id contesta su propio `ok` y su propio error.
  *
- * Lo que no hace, a propósito: destinos que piden un dato del diálogo
- * (proveedor, costos, a quién le toca aprobar). Esos los filtra `entraAlLote`
- * y se hacen de a uno.
+ * Lo que no hace, a propósito: avanzar de etapa, y con eso los destinos que
+ * piden un dato del diálogo (proveedor, costos, a quién le toca aprobar) o una
+ * advertencia que alguien tiene que leer. Esos se hacen de a uno.
  */
 
 export const maxDuration = 300;

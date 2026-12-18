@@ -6,15 +6,12 @@
  * la decisión pura de esa acción; la ruta y la pantalla la usan las dos, para
  * que la casilla no aparezca sobre algo que el servidor va a rechazar.
  *
- * ── QUÉ PASOS ENTRAN, Y POR QUÉ ESE CORTE ───────────────────────────────────
+ * ── EL LOTE NO AVANZA DE ETAPA, Y ESO ES A PROPÓSITO ────────────────────────
  *
- * Entra el paso que **no necesita ningún dato que hoy se carga en el diálogo**.
- * Eso ya está escrito en `REQUISITOS` (lo que hace falta tener para pasar a
- * cada estado) y acá se lee de ahí en vez de copiarlo: pasar a `PARA_COMPRAR`
- * pide a quién le toca aprobar y pasar a `PEDIDO` pide proveedor y costos, así
- * que esos dos destinos quedan afuera. Una segunda lista de «qué pasos piden
- * datos» sería una máquina de estados duplicada, y la primera vez que alguien
- * agregue un estado a una de las dos, la otra miente.
+ * Las acciones de lote son dos —frenar y destrabar— y ninguna mueve el pedido
+ * al paso siguiente. `entraAlLote` sigue acá porque es la que dice **qué pasos
+ * podrían moverse en lote el día que haya uno**, y el porqué está en su
+ * comentario.
  *
  * Tampoco hay copia de `SIGUIENTE_ESTADO`: se importa el mismo que usa la
  * pantalla.
@@ -23,9 +20,9 @@
 import { SIGUIENTE_ESTADO, REQUISITOS } from "./constants";
 import type { EstadoCompra } from "./types";
 
-export type AccionDeLote = "avanzar" | "a_espera" | "sacar_de_espera";
+export type AccionDeLote = "a_espera" | "sacar_de_espera";
 
-export const ACCIONES_DE_LOTE: AccionDeLote[] = ["avanzar", "a_espera", "sacar_de_espera"];
+export const ACCIONES_DE_LOTE: AccionDeLote[] = ["a_espera", "sacar_de_espera"];
 
 /** Lo que hace falta saber de un pedido para decidir si entra. */
 export interface FilaDeLote {
@@ -60,7 +57,36 @@ export interface QuedaAfuera {
  */
 const DESTINOS_DE_A_UNO: EstadoCompra[] = ["APROBADO"];
 
-/** ¿El paso siguiente desde este estado se puede dar sin abrir el diálogo? */
+/**
+ * ¿El paso siguiente desde este estado se puede dar sin abrir el diálogo?
+ *
+ * Entra el paso que **no necesita ningún dato que hoy se carga en el diálogo**.
+ * Eso ya está escrito en `REQUISITOS` (lo que hace falta tener para pasar a
+ * cada estado) y acá se lee de ahí en vez de copiarlo: pasar a `PARA_COMPRAR`
+ * pide a quién le toca aprobar y pasar a `PEDIDO` pide proveedor y costos, así
+ * que esos dos destinos quedan afuera. Una segunda lista de «qué pasos piden
+ * datos» sería una máquina de estados duplicada, y la primera vez que alguien
+ * agregue un estado a una de las dos, la otra miente.
+ *
+ * ── HOY NO LA LLAMA NINGUNA ACCIÓN DE LOTE, Y NO ES UN OLVIDO ───────────────
+ *
+ * **El lote no ofrece «avanzar».** Pasado por este filtro y por
+ * `DESTINOS_DE_A_UNO`, de los cuatro pasos de `SIGUIENTE_ESTADO` sobrevive uno
+ * solo: `SIN_INICIAR → EN_COMPARATIVA`. Y ése ya lo hace el botón «Pasar a
+ * comparativa», que es el que tiene **la cadencia medida**: su ruta
+ * (`compras/requerimientos/pasar-a-comparativa`) anota el pendiente de todos
+ * antes de tocar Google, exporta sólo diez por vez, espera un segundo entre
+ * una y otra y comparte un solo caché de Sheets para la tanda, porque ubicar
+ * la fila de un pedido lee la columna de números del master —1.885 filas— y
+ * son unas seis escrituras por pedido: ocho seguidas agotan la cuota de golpe.
+ * Un segundo camino a la planilla sin esa cadencia es riesgo nuevo, y el
+ * objetivo era ahorrar clics **sin** riesgo nuevo.
+ *
+ * Esto se queda escrito porque el día que `SIGUIENTE_ESTADO` crezca un paso
+ * que no pida datos, acá está la regla de qué puede moverse de a muchos. Lo
+ * que no se puede hacer es volver a enchufarlo al lote **sin** traerse esa
+ * cadencia.
+ */
 export function entraAlLote(estadoCompra: string): boolean {
   const destino = SIGUIENTE_ESTADO[estadoCompra as EstadoCompra];
   if (!destino) return false;
@@ -70,7 +96,6 @@ export function entraAlLote(estadoCompra: string): boolean {
 
 /** A qué estado iría este pedido con esta acción. */
 export function destinoDeLote(accion: AccionDeLote, fila: FilaDeLote): EstadoCompra | null {
-  if (accion === "avanzar") return SIGUIENTE_ESTADO[fila.estado_compra as EstadoCompra] ?? null;
   if (accion === "a_espera") return "EN_ESPERA";
   // La etapa de la que venía la guarda el servidor al frenarlo; si no hay, el
   // principio, igual que la acción de uno solo.
@@ -83,12 +108,13 @@ export function destinoDeLote(accion: AccionDeLote, fila: FilaDeLote): EstadoCom
  * Replica lo que ofrece la acción de una fila (`Accion` en la pantalla): un
  * pedido sin aprobar no tiene circuito y uno en espera sólo sale de ahí.
  *
- * **No comprueba permisos de persona**, y no hace falta: el único paso que es
- * de quien lo tiene asignado —aprobar desde `PARA_COMPRAR`— no entra al lote
- * (ver `DESTINOS_DE_A_UNO`). Esa regla vive en la pantalla, que ofrece el
- * botón sólo a quien corresponde, y en `puedeAprobarLaCompra` del lado del
- * servidor; además el `PATCH` que llama la ruta vuelve a decidir por fila. Esto
- * existe para decirle a la persona **antes** cuántos van a quedar afuera.
+ * **No comprueba permisos de persona**, y no hace falta: ninguna de las dos
+ * acciones avanza de etapa, así que el único paso que es de quien lo tiene
+ * asignado —aprobar desde `PARA_COMPRAR`— no está en el recorrido. Esa regla
+ * vive en la pantalla, que ofrece el botón sólo a quien corresponde, y en
+ * `puedeAprobarLaCompra` del lado del servidor; además el `PATCH` que llama la
+ * ruta vuelve a decidir por fila. Esto existe para decirle a la persona
+ * **antes** cuántos van a quedar afuera.
  */
 export function motivoQueNoEntra(accion: AccionDeLote, fila: FilaDeLote): string | null {
   if (fila.estado_aprobacion !== "APROBADA") return "todavía no está aprobado";
@@ -106,18 +132,10 @@ export function motivoQueNoEntra(accion: AccionDeLote, fila: FilaDeLote): string
 
   if (enEspera) return "está en espera: primero hay que sacarlo";
 
-  // Sin paso siguiente (pedido, recibido, denegado) no hay etapa abierta: ni
-  // se avanza ni tiene sentido frenarlo.
+  // Sin paso siguiente (pedido, recibido, denegado) no hay etapa abierta y no
+  // tiene sentido frenarlo.
   if (!SIGUIENTE_ESTADO[fila.estado_compra as EstadoCompra]) {
-    return accion === "a_espera"
-      ? "ya no tiene una etapa abierta que frenar"
-      : "ya no tiene un paso que dar desde acá";
-  }
-
-  if (accion === "a_espera") return null;
-
-  if (!entraAlLote(fila.estado_compra)) {
-    return "ese paso pide datos o una decisión con su advertencia y se hace de a uno";
+    return "ya no tiene una etapa abierta que frenar";
   }
 
   return null;

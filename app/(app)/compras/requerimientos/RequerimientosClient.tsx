@@ -511,7 +511,6 @@ export default function RequerimientosClient({
   // La barra lo dice antes de apretar y no después.
   const repartos = useMemo(
     () => ({
-      avanzar: repartirLote("avanzar", elegidos),
       a_espera: repartirLote("a_espera", elegidos),
       sacar_de_espera: repartirLote("sacar_de_espera", elegidos),
     }),
@@ -613,18 +612,6 @@ export default function RequerimientosClient({
   async function hacerLote(accion: AccionDeLote) {
     const { entran } = repartos[accion];
     if (entran.length === 0) return;
-
-    // «Avanzar» hoy es exactamente pasar a comparativa, y lleva el mismo aviso:
-    // un camino en lote no se salta una advertencia escrita a propósito.
-    if (accion === "avanzar") {
-      const cuantos = entran.length;
-      const ok = window.confirm(
-        `Pasar ${cuantos} pedido${cuantos === 1 ? "" : "s"} al paso siguiente.\n\n` +
-          "Desde ahora los gestiona el sistema y la planilla deja de pisarles el " +
-          "estado. La planilla se actualiza sola, de a tandas.\n\n¿Seguimos?"
-      );
-      if (!ok) return;
-    }
 
     setHaciendoLote(accion);
     setErrorAccion("");
@@ -864,9 +851,12 @@ export default function RequerimientosClient({
                   {pasandoTanda ? "Pasando…" : `Pasar a comparativa (${paraComparativa.length})`}
                 </button>
               )}
+              {/* Las dos acciones del lote frenan y destraban. Avanzar de
+                  etapa no está acá: el único paso que podría ir de a muchos es
+                  el que ya hace «Pasar a comparativa», con la cadencia que su
+                  ruta tiene medida para Google. Ver `entraAlLote`. */}
               {(
                 [
-                  ["avanzar", "Avanzar al paso siguiente"],
                   ["a_espera", "Poner en espera"],
                   ["sacar_de_espera", "Sacar de la espera"],
                 ] as [AccionDeLote, string][]
@@ -888,12 +878,10 @@ export default function RequerimientosClient({
           </div>
 
           {/* Cuántos se quedan afuera de cada acción y por qué, antes de
-              apretar. «Avanzar» deja afuera a los que piden datos o son de otra
-              persona; decirlo después sería enterarse tarde. */}
+              apretar: decirlo después sería enterarse tarde. */}
           <ul className="space-y-0.5 text-xs text-slate-500">
             {(
               [
-                ["avanzar", "Avanzar"],
                 ["a_espera", "Poner en espera"],
                 ["sacar_de_espera", "Sacar de la espera"],
               ] as [AccionDeLote, string][]
