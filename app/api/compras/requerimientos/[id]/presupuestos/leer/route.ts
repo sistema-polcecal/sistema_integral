@@ -9,6 +9,7 @@ import {
   esquemaDelPresupuesto, normalizarRenglones, PROMPT_DEL_PRESUPUESTO, rescatarDelTexto,
 } from "@/lib/compras/presupuestoLectura";
 import { sugerirProveedor } from "@/lib/compras/sugerirDelPresupuesto";
+import type { RenglonTomado, UsoDelArchivo } from "@/lib/compras/archivoYaUsado";
 import {
   ESPERA_MAXIMA_MS, TIPOS_ACEPTADOS, esCorteDeTiempo, mensajeDelFallo, tipoParaElModelo,
 } from "@/lib/compras/presupuestoArchivo";
@@ -260,5 +261,44 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     problemas.push(`No se pudo sugerir el proveedor: ${e instanceof Error ? e.message : String(e)}`);
   }
 
-  return NextResponse.json({ archivo_id: archivoId, hash, renglones, problemas, proveedor_sugerido });
+  // ── ¿Este mismo archivo ya se usó en algún pedido? ──────────
+  // Por hash y en todos los pedidos. «Usado» es que haya una cotización guardada
+  // de él, no que se haya subido: se llega por `compras_cotizaciones.archivo_id`.
+  // Tres consultas planas y no un embed: entre estas tablas puede haber más de un
+  // camino y un embed sin nombrar el FK contesta 300. Sin `traerTodo` a
+  // propósito: son las filas de un mismo archivo —una por pedido en el que se
+  // subió—, que no pasan de unas pocas.
+  let ya_usado: UsoDelArchivo[] = [];
+  let ya_tomados: RenglonTomado[] = [];
+  try {
+    const { data: mismos, error: e1 } = await admin
+      .from("compras_presupuestos_archivos").select("id").eq("hash", hash);
+    if (e1) throw new Error(e1.message);
+    const ids = (mismos ?? []).map((m) => m.id as string);
+    if (ids.length > 0) {
+      const { data: cotizadas, error: e2 } = await admin
+        .from("compras_cotizaciones")
+        .select("requerimiento_id, marca, precio_unitario")
+        .in("archivo_id", ids.slice(0, 200));
+      if (e2) throw new Error(e2.message);
+      const pedidos = [...new Set((cotizadas ?? []).map((c) => c.requerimiento_id as string))];
+      if (pedidos.length > 0) {
+        const { data: reqs, error: e3 } = await admin
+          .from("compras_requerimientos").select("id, nro_ri, descripcion").in("id", pedidos.slice(0, 200));
+        if (e3) throw new Error(e3.message);
+        ya_usado = (reqs ?? [])
+          .map((q) => ({ nro_ri: q.nro_ri as number, descripcion: q.descripcion as string }))
+          .sort((a, b) => a.nro_ri - b.nro_ri);
+        // Para poner en gris los renglones que ya se guardaron, en cualquier pedido.
+        ya_tomados = (cotizadas ?? [])
+          .filter((c) => c.precio_unitario !== null)
+          .map((c) => ({ marca: (c.marca as string | null) ?? null, precio_unitario: Number(c.precio_unitario) }));
+      }
+    }
+  } catch (e) {
+    // No es motivo para perder la lectura: se dice y se sigue sin el aviso.
+    problemas.push(`No se pudo comprobar si el archivo ya se había usado: ${e instanceof Error ? e.message : String(e)}`);
+  }
+
+  return NextResponse.json({ archivo_id: archivoId, hash, renglones, problemas, proveedor_sugerido, ya_usado, ya_tomados });
 }

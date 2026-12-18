@@ -1,0 +1,34 @@
+import { describe, expect, it } from "vitest";
+import { textoDeLoYaUsado } from "./archivoYaUsado";
+
+describe("textoDeLoYaUsado", () => {
+  it("dice en qué pedido se usó y qué se tomó", () => {
+    expect(textoDeLoYaUsado([{ nro_ri: 2501, descripcion: "Ficha macho 32A" }], 2488))
+      .toBe("Ya lo subiste en el pedido 2501, donde tomaste «Ficha macho 32A».");
+  });
+
+  it("sin usos anteriores no dice nada", () => {
+    expect(textoDeLoYaUsado([], 2488)).toBeNull();
+  });
+
+  it("avisa distinto cuando ya se usó en ESTE mismo pedido", () => {
+    expect(textoDeLoYaUsado([{ nro_ri: 2488, descripcion: "Cable 3x2,5" }], 2488))
+      .toMatch(/en este mismo pedido/);
+  });
+
+  it("nombra los tres pedidos cuando fueron tres", () => {
+    const t = textoDeLoYaUsado(
+      [{ nro_ri: 2501, descripcion: "A" }, { nro_ri: 2502, descripcion: "B" }, { nro_ri: 2503, descripcion: "C" }], 2488);
+    expect(t).toMatch(/2501/); expect(t).toMatch(/2503/);
+  });
+});
+
+describe("renglonYaTomado", () => {
+  it("reconoce por marca y precio, sin mirar mayúsculas", async () => {
+    const { renglonYaTomado } = await import("./archivoYaUsado");
+    const tomados = [{ marca: "Schneider", precio_unitario: 1500 }];
+    expect(renglonYaTomado({ marca: "schneider ", precio_unitario: 1500 }, tomados)).toBe(true);
+    expect(renglonYaTomado({ marca: "Schneider", precio_unitario: 1600 }, tomados)).toBe(false);
+    expect(renglonYaTomado({ marca: null, precio_unitario: null }, tomados)).toBe(false);
+  });
+});

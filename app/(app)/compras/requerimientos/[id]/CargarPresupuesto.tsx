@@ -7,6 +7,9 @@ import type { ProveedorElegible } from "@/lib/compras/comparativa";
 import type { RenglonDePresupuesto } from "@/lib/compras/presupuestoLectura";
 import { sugerirRenglon } from "@/lib/compras/sugerirDelPresupuesto";
 import { leerCampo } from "@/lib/compras/numeroDeCampo";
+import {
+  renglonYaTomado, textoDeLoYaUsado, type RenglonTomado, type UsoDelArchivo,
+} from "@/lib/compras/archivoYaUsado";
 
 /**
  * Cargar el presupuesto que mandó un proveedor desde el pedido en el que se está.
@@ -32,8 +35,10 @@ type Respuesta = {
   renglones: RenglonDePresupuesto[];
   problemas: string[];
   proveedor_sugerido: string | null;
-  /** Lo agrega otra tarea; que falte es normal. */
-  ya_usado?: unknown;
+  /** En qué pedidos ya se guardó algo de este archivo. */
+  ya_usado?: UsoDelArchivo[];
+  /** Lo que se guardó, para reconocer el renglón al volver. */
+  ya_tomados?: RenglonTomado[];
 };
 
 type Fase = "inicio" | "leyendo" | "lista";
@@ -82,6 +87,7 @@ export default function CargarPresupuesto({
   const [avisos, setAvisos] = useState<string[]>([]);
 
   const renglones = lectura?.renglones ?? [];
+  const textoYaUsado = lectura ? textoDeLoYaUsado(lectura.ya_usado ?? [], requerimiento.nro_ri) : null;
   const sugerido = lectura ? sugerirRenglon(requerimiento.descripcion, renglones) : null;
 
   const positivo = (texto: string): number | null => {
@@ -377,6 +383,10 @@ export default function CargarPresupuesto({
         <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>
       )}
 
+      {textoYaUsado && (
+        <p className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-800">{textoYaUsado}</p>
+      )}
+
       {(lectura?.problemas?.length ?? 0) > 0 && (
         <ul className="space-y-1 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
           {(lectura?.problemas ?? []).map((p, k) => <li key={k}>{p}</li>)}
@@ -423,11 +433,15 @@ export default function CargarPresupuesto({
               const esElSugerido = sugerido === i;
               const sinLeer = r.dudoso && !corregidos.has(i);
               const moneda = monedaDe(r);
+              // En gris, no deshabilitado: el mismo artículo puede cotizarse para
+              // dos pedidos y decidirlo es de la persona.
+              const yaTomado = !guardado && renglonYaTomado(r, lectura?.ya_tomados ?? []);
               return (
                 <li
                   key={i}
                   className="rounded-lg border px-3 py-2.5"
                   style={{
+                    opacity: yaTomado ? 0.6 : 1,
                     borderColor: r.dudoso ? "#fcd34d" : esElSugerido ? "#86efac" : "#e2e8f0",
                     background: guardado ? "#f1f5f9" : r.dudoso ? "#fffbeb" : esElSugerido ? "#f0fdf4" : "#ffffff",
                   }}
@@ -449,6 +463,7 @@ export default function CargarPresupuesto({
                           <p className="text-xs" style={{ color: "#15803d" }}>se parece a lo que pide este pedido</p>
                         )}
                         {guardado && <p className="text-xs text-slate-500">guardado en este pedido</p>}
+                        {yaTomado && <p className="text-xs text-slate-500">ya tomado de este archivo en un pedido</p>}
                         {!guardado && !marcado && !r.dudoso && !esElSugerido && (
                           <p className="text-xs text-slate-400">Si no es de este pedido, dejalo sin tildar: no se guarda.</p>
                         )}
