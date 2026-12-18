@@ -15,7 +15,7 @@ import {
 import { contarAusenciasDesde, lineaDeAusencias } from "@/lib/rrhh/ausenciasRecientes";
 import { resumirElMovimiento } from "@/lib/home/resumenDeAvisos";
 import { filtrarDescartadas, type DescarteNotificacion } from "@/lib/home/notificaciones";
-import { modulosVisibles, nivelEnModulo } from "@/lib/core/access";
+import { modulosConAccesoCompleto, nivelEnModulo } from "@/lib/core/access";
 import type { Rol, UsuarioModulo } from "@/lib/core/types";
 
 /**
@@ -273,7 +273,7 @@ export async function GET(request: Request) {
 
         const suyos = grants.filter((g) => g.usuario_id === usuario.id);
         const sinDescartadas = filtrarDescartadas(
-          soloDeSusModulos(paraElInstante, modulosVisibles(usuario.rol, suyos)),
+          soloDeSusModulos(paraElInstante, modulosConAccesoCompleto(usuario.rol, suyos)),
           descartes.filter((d) => d.usuario_id === usuario.id)
         );
         const puedeAtender = sinLoQueNoPuedeAtender(sinDescartadas, {
