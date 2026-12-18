@@ -77,7 +77,6 @@ export default function CargarPresupuesto({
   const [precios, setPrecios] = useState<Record<number, string>>({});
   const [cantidades, setCantidades] = useState<Record<number, string>>({});
   const [corregidos, setCorregidos] = useState<Set<number>>(new Set());
-  const [cantidadCorregida, setCantidadCorregida] = useState<Set<number>>(new Set());
   const [guardados, setGuardados] = useState<Set<number>>(new Set());
   const [guardando, setGuardando] = useState(false);
   const [avisos, setAvisos] = useState<string[]>([]);
@@ -99,19 +98,19 @@ export default function CargarPresupuesto({
   }
 
   /**
-   * La cantidad que va a viajar. En un renglón dudoso se retipea, igual que el
-   * precio: multiplica al precio, así que una mal leída cambia el total por un
-   * orden de magnitud. En uno que se leyó bien viaja la leída (que puede ser
-   * null: el papel a veces no la dice).
+   * La cantidad que va a viajar. En un renglón dudoso se puede corregir pero
+   * **no se exige**: un presupuesto puede cotizar sólo el precio unitario, y
+   * pedir un número que el papel no dice sería inventarlo. Vacía viaja null.
    */
   function cantidadDe(i: number): number | null {
     const r = renglones[i];
     if (!r.dudoso) return r.cantidad;
-    if (!cantidadCorregida.has(i)) return null;
     return positivo(cantidades[i] ?? "");
   }
 
-  const cantidadOk = (i: number) => !renglones[i].dudoso || cantidadDe(i) !== null;
+  /** Vacía está bien; escrita, tiene que ser un número (si no, no se adivina). */
+  const cantidadOk = (i: number) =>
+    !renglones[i].dudoso || (cantidades[i] ?? "").trim() === "" || cantidadDe(i) !== null;
   const sePuedeTildar = (i: number) => !guardados.has(i) && precioDe(i) !== null && cantidadOk(i);
   const aGuardar = [...tildados].filter((i) => sePuedeTildar(i)).sort((a, b) => a - b);
 
@@ -143,8 +142,9 @@ export default function CargarPresupuesto({
       setProveedorId(leida.proveedor_sugerido ?? "");
       setTildados(new Set());
       setCorregidos(new Set());
-      setCantidades(Object.fromEntries(leida.renglones.map((_, i) => [i, ""])));
-      setCantidadCorregida(new Set());
+      // En un dudoso la cantidad se ve y se puede corregir, pero no se exige:
+      // un renglón puede legítimamente no traerla, y lo que nadie sabe queda null.
+      setCantidades(Object.fromEntries(leida.renglones.map((r, i) => [i, comoSeEscribe(r.cantidad)])));
       setGuardados(new Set());
       setAvisos([]);
       // El precio arranca con lo que se leyó, salvo en lo dudoso: ahí el número
@@ -197,9 +197,7 @@ export default function CargarPresupuesto({
 
   function corregirCantidad(i: number, valor: string) {
     setCantidades((c) => ({ ...c, [i]: valor }));
-    setCantidadCorregida((c) => new Set(c).add(i));
-    const precioBien = precioDe(i) !== null;
-    soltarSiNoSePuede(i, precioBien && positivo(valor) !== null);
+    soltarSiNoSePuede(i, precioDe(i) !== null && (valor.trim() === "" || positivo(valor) !== null));
   }
 
   async function guardar() {
@@ -458,7 +456,7 @@ export default function CargarPresupuesto({
                           <p className="text-xs" style={{ color: "#b45309" }}>
                             No se entendió
                             {r.loQueDecia.length > 0 && <> — el papel dice: «{r.loQueDecia.join(" · ")}»</>}.
-                            {sinLeer && " Escribí el precio y la cantidad para poder tildarlo."}
+                            {sinLeer && " Escribí el precio para poder tildarlo."}
                           </p>
                         )}
                       </div>
