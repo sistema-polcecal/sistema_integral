@@ -128,31 +128,61 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 
   // ── El archivo, al bucket, y su fila ────────────────────────
   const hash = createHash("sha256").update(bytes).digest("hex");
-  // Estable por pedido y contenido: subir el mismo archivo otra vez desde el
-  // mismo pedido reemplaza el objeto en vez de dejar uno huérfano por intento.
+  // Estable por pedido y contenido: el mismo archivo desde el mismo pedido cae
+  // siempre en la misma ruta.
   const ruta = `${id}/${hash}.${extensionDe(nombre, tipo)}`;
-  const { error: errorSubida } = await admin.storage
-    .from(BUCKET)
-    .upload(ruta, bytes, { contentType: tipo, upsert: true });
-  if (errorSubida) {
-    return NextResponse.json(
-      { error: `No se pudo guardar el archivo: ${errorSubida.message}` },
-      { status: 502 }
-    );
-  }
-
-  const { data: fila, error: errorFila } = await admin
+  // Una fila por (pedido, contenido): si ya se subió este mismo archivo desde
+  // este pedido —releerlo, o reintentar tras un fallo del modelo— se reusa su
+  // id. Con una fila por lectura, "el archivo que vuelve" (que lo reconoce por
+  // el hash) contestaría lo mismo dos veces. Va un select y no un índice único
+  // porque la migración ya está aplicada y no se edita.
+  //
+  // Queda una carrera: dos subidas simultáneas del mismo archivo pueden insertar
+  // dos filas. Se acepta: una persona sube un archivo por vez y lo peor que pasa
+  // es un duplicado. No se la defiende.
+  const { data: previas, error: errorPrevias } = await admin
     .from("compras_presupuestos_archivos")
-    .insert({ requerimiento_id: id, hash, ruta, nombre, tipo, subido_por: user.id })
     .select("id")
-    .single();
-  if (errorFila || !fila) {
+    .eq("requerimiento_id", id)
+    .eq("hash", hash)
+    .order("created_at", { ascending: true })
+    .limit(1);
+  if (errorPrevias) {
     return NextResponse.json(
-      { error: `No se pudo registrar el archivo: ${errorFila?.message ?? "sin respuesta"}` },
+      { error: `No se pudo comprobar si el archivo ya estaba cargado: ${errorPrevias.message}` },
       { status: 500 }
     );
   }
-  const archivoId = fila.id as string;
+
+  let archivoId: string;
+  if (previas && previas.length > 0) {
+    // El objeto ya está en el bucket (misma ruta, mismo contenido): no se vuelve a subir.
+    archivoId = previas[0].id as string;
+  } else {
+    const { error: errorSubida } = await admin.storage
+      .from(BUCKET)
+      .upload(ruta, bytes, { contentType: tipo, upsert: true });
+    if (errorSubida) {
+      return NextResponse.json(
+        { error: `No se pudo guardar el archivo: ${errorSubida.message}` },
+        { status: 502 }
+      );
+    }
+    const { data: fila, error: errorFila } = await admin
+      .from("compras_presupuestos_archivos")
+      .insert({ requerimiento_id: id, hash, ruta, nombre, tipo, subido_por: user.id })
+      .select("id")
+      .single();
+    if (errorFila || !fila) {
+      // El objeto quedó sin fila: se saca, para no dejarlo huérfano.
+      await admin.storage.from(BUCKET).remove([ruta]);
+      return NextResponse.json(
+        { error: `No se pudo registrar el archivo: ${errorFila?.message ?? "sin respuesta"}` },
+        { status: 500 }
+      );
+    }
+    archivoId = fila.id as string;
+  }
 
   // ── La lectura ──────────────────────────────────────────────
   const contenido =
