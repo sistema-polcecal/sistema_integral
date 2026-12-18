@@ -42,3 +42,43 @@ describe("problemasDelCuerpo", () => {
     expect(problemasDelCuerpo({ precio_unitario: null })).toEqual([]);
   });
 });
+
+describe("problemasDelCuerpo · la moneda", () => {
+  it("ARS y USD pasan", () => {
+    expect(problemasDelCuerpo({ moneda: "ARS" })).toEqual([]);
+    expect(problemasDelCuerpo({ moneda: "USD" })).toEqual([]);
+  });
+
+  it("sin moneda está bien: la columna tiene default ARS", () => {
+    expect(problemasDelCuerpo({ precio_unitario: 100 })).toEqual([]);
+  });
+
+  it("una moneda que no existe se nombra, en castellano y antes de la base", () => {
+    // Las cuatro transcripciones plausibles de un papel. Sin esto llegaban al
+    // insert y volvían como «violates check constraint», tal cual, a la
+    // pantalla de quien carga.
+    for (const cruda of ["EUR", "U$S", "DOLARES", "PESOS"]) {
+      const problemas = problemasDelCuerpo({ moneda: cruda });
+      expect(problemas).toHaveLength(1);
+      expect(problemas[0]).toContain(cruda);
+      expect(problemas[0]).toMatch(/ARS \(pesos\) o USD \(dólares\)/);
+    }
+  });
+
+  it("no se acomoda a la que se le parece: «U$S» no es USD", () => {
+    // Elegir la moneda de un presupuesto por parecido es un error de un orden
+    // de magnitud. Lo decide una persona.
+    expect(problemasDelCuerpo({ moneda: "U$S" })).toHaveLength(1);
+    expect(problemasDelCuerpo({ moneda: "ars" })).toHaveLength(1);
+  });
+
+  it("vacía o null tampoco pasa: la columna es not null", () => {
+    expect(problemasDelCuerpo({ moneda: "" })).toHaveLength(1);
+    expect(problemasDelCuerpo({ moneda: null })).toHaveLength(1);
+    expect(problemasDelCuerpo({ moneda: "" })[0]).toMatch(/vacía/);
+  });
+
+  it("se junta con los problemas de los números, no los reemplaza", () => {
+    expect(problemasDelCuerpo({ precio_unitario: "abc", moneda: "EUR" })).toHaveLength(2);
+  });
+});

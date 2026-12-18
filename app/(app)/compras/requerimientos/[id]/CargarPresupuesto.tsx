@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import Select from "@/components/Select";
 import SelectorProveedor from "../../SelectorProveedor";
 import NuevoProveedorModal from "./NuevoProveedorModal";
 import type { ProveedorElegible } from "@/lib/compras/comparativa";
@@ -10,6 +11,7 @@ import { leerCampo } from "@/lib/compras/numeroDeCampo";
 import {
   renglonYaTomado, textoDeLoYaUsado, type RenglonTomado, type UsoDelArchivo,
 } from "@/lib/compras/archivoYaUsado";
+import { MONEDAS } from "@/lib/compras/cuerpoDeCotizacion";
 
 /**
  * Cargar el presupuesto que mandó un proveedor desde el pedido en el que se está.
@@ -73,7 +75,23 @@ function porcentajeTipeado(texto: string): number | null {
   return lectura.estado === "numero" ? lectura.valor / 100 : null;
 }
 
-const monedaDe = (r: RenglonDePresupuesto) => (r.moneda || "ARS").trim().toUpperCase();
+/** La moneda tal como la trajo el papel, sólo en mayúsculas y sin espacios. */
+const monedaDelPapel = (r: RenglonDePresupuesto) => (r.moneda || "ARS").trim().toUpperCase();
+
+/**
+ * ¿Es una de las dos que la base acepta?
+ *
+ * «EUR», «U$S», «DOLARES» y «PESOS» son transcripciones plausibles de un papel
+ * y ninguna se puede guardar: la columna tiene un `check` de dos valores.
+ * Hasta que esto existió, ese texto llegaba al insert y volvía como un
+ * `violates check constraint` en inglés, sin decir qué columna, **y cortaba el
+ * guardado de los renglones que venían atrás**.
+ *
+ * Lo que no se hace es acomodarla a la que se le parece: elegir dólares porque
+ * dice «U$S» es enlazar al que se le parece con la moneda de un presupuesto, y
+ * equivocarse ahí es un error de un orden de magnitud. Lo elige una persona.
+ */
+const seReconoce = (m: string) => (MONEDAS as readonly string[]).includes(m);
 
 export default function CargarPresupuesto({
   requerimiento, proveedores, empresas, empresaDelPedido, pedidoPagaAmbas, onListo, onCancelar,
@@ -98,6 +116,9 @@ export default function CargarPresupuesto({
   const [segundos, setSegundos] = useState(0);
 
   const [proveedorId, setProveedorId] = useState("");
+  // La que elige la persona cuando el papel trae una moneda que no se reconoce.
+  // Vacía quiere decir «todavía no la eligió», y esos renglones no se pueden tildar.
+  const [monedaElegida, setMonedaElegida] = useState("");
   const [nuevos, setNuevos] = useState<ProveedorElegible[]>([]);
   const [abrirAlta, setAbrirAlta] = useState(false);
   const lista = [...proveedores, ...nuevos];
@@ -155,11 +176,25 @@ export default function CargarPresupuesto({
   /** Vacíos están bien —valen 0—; escritos, tienen que ser un número. */
   const porcentajesOk = (i: number) => ivaDe(i) !== null && descuentoDe(i) !== null;
 
+  /** La moneda con la que va a viajar el renglón, o `null` si todavía no se sabe cuál es. */
+  function monedaDe(i: number): string | null {
+    const delPapel = monedaDelPapel(renglones[i]);
+    if (seReconoce(delPapel)) return delPapel;
+    return monedaElegida === "" ? null : monedaElegida;
+  }
+
+  /** Las que trajo el papel y el sistema no reconoce, para nombrarlas tal cual. */
+  const monedasSinReconocer = [
+    ...new Set(renglones.map(monedaDelPapel).filter((m) => !seReconoce(m))),
+  ];
+
   const sePuedeTildar = (i: number) =>
-    !guardados.has(i) && precioDe(i) !== null && cantidadOk(i) && porcentajesOk(i);
+    !guardados.has(i) && precioDe(i) !== null && cantidadOk(i) && porcentajesOk(i)
+    && monedaDe(i) !== null;
   const aGuardar = [...tildados].filter((i) => sePuedeTildar(i)).sort((a, b) => a - b);
 
-  const monedasAGuardar = [...new Set(aGuardar.map((i) => monedaDe(renglones[i])))].filter((m) => m !== "ARS");
+  const monedasAGuardar = [...new Set(aGuardar.map((i) => monedaDe(i)))]
+    .filter((m): m is string => m !== null && m !== "ARS");
 
   async function leer(cuerpo: { archivo?: File; texto?: string }) {
     setFase("leyendo");
@@ -185,6 +220,8 @@ export default function CargarPresupuesto({
       setNombreDelArchivo(cuerpo.archivo?.name ?? "Texto pegado");
       setSegundos(Math.max(1, Math.round((Date.now() - inicio) / 1000)));
       setProveedorId(leida.proveedor_sugerido ?? "");
+      // La moneda de un archivo no vale para el siguiente.
+      setMonedaElegida("");
       setTildados(new Set());
       setCorregidos(new Set());
       // En un dudoso la cantidad se ve y se puede corregir, pero no se exige:
@@ -254,6 +291,24 @@ export default function CargarPresupuesto({
   }
 
   /**
+   * La moneda del presupuesto, cuando el papel trajo una que no se reconoce.
+   *
+   * Es una sola para todos esos renglones porque la moneda es del presupuesto
+   * entero, como en la carga a mano. Volver a «sin elegir» les quita la moneda
+   * y por eso suelta sus casillas: la misma regla que un precio borrado.
+   */
+  function elegirMoneda(valor: string) {
+    setMonedaElegida(valor);
+    if (valor !== "") return;
+    setTildados((previos) => {
+      const siguientes = new Set(
+        [...previos].filter((i) => seReconoce(monedaDelPapel(renglones[i])))
+      );
+      return siguientes.size === previos.size ? previos : siguientes;
+    });
+  }
+
+  /**
    * El IVA y el descuento se corrigen igual que la cantidad: se ven, se pueden
    * escribir y **no se exigen** —vacío vale 0—, pero un texto que no es un
    * número suelta la casilla, porque la alternativa es guardar un porcentaje
@@ -274,7 +329,12 @@ export default function CargarPresupuesto({
     setError("");
     const hechos = new Set(guardados);
     const nuevosAvisos = [...avisos];
-    let fallo = "";
+    // Lo que no entró, uno por renglón. **No se corta en el primero**: un
+    // renglón que la ruta rechaza —una moneda que no existe, un número que no
+    // es un número— dejaba sin intentar a todos los que venían atrás, y la
+    // pantalla no decía cuáles eran. Lo que no se puede es reintentar los que
+    // sí entraron, y para eso están `hechos`.
+    const fallos: string[] = [];
     // De a uno y en orden: cada alta escribe una fila en la planilla y calcula
     // «la primera libre», así que en paralelo se pisarían.
     for (const i of aGuardar) {
@@ -289,14 +349,14 @@ export default function CargarPresupuesto({
           precio_unitario: precioDe(i),
           descuento: descuentoDe(i),
           iva: ivaDe(i),
-          moneda: monedaDe(r),
+          moneda: monedaDe(i),
           archivo_id: lectura?.archivo_id,
         }),
       }).catch(() => null);
       const body = res ? await res.json().catch(() => ({})) : {};
       if (!res || !res.ok) {
-        fallo = `No se guardó «${r.descripcion}»: ${body.error ?? "no hubo respuesta del servidor"}.`;
-        break;
+        fallos.push(`«${r.descripcion}»: ${body.error ?? "no hubo respuesta del servidor"}`);
+        continue;
       }
       hechos.add(i);
       if (body.aviso_drive) nuevosAvisos.push(body.aviso_drive);
@@ -306,11 +366,18 @@ export default function CargarPresupuesto({
     setGuardados(hechos);
     setAvisos(nuevosAvisos);
 
-    if (fallo) {
+    if (fallos.length > 0) {
       // Los que ya entraron quedan marcados y bloqueados: la ruta no es
-      // idempotente, y volver a apretar el botón los duplicaría.
+      // idempotente, y volver a apretar el botón los duplicaría. Los que
+      // fallaron siguen tildados y se pueden reintentar.
+      const cuantos = hechos.size - guardados.size;
       setError(
-        `${fallo} ${hechos.size > guardados.size ? "Los anteriores ya quedaron guardados; " : ""}corregí y volvé a guardar los que faltan.`
+        `No se ${fallos.length === 1 ? "guardó 1 renglón" : `guardaron ${fallos.length} renglones`}: ` +
+        fallos.join(" · ") + ". " +
+        (cuantos > 0
+          ? (cuantos === 1 ? "El otro sí quedó guardado; " : `Los otros ${cuantos} sí quedaron guardados; `)
+          : "") +
+        "corregí y volvé a guardar los que faltan."
       );
       return;
     }
@@ -483,6 +550,38 @@ export default function CargarPresupuesto({
             <p className="text-xs text-slate-500">Es el que dice el papel; cambialo si no es.</p>
           )}
 
+          {/* Una moneda que el sistema no reconoce se resuelve ACÁ y no en el
+              servidor: si llega al insert, Postgres la rechaza con un
+              «violates check constraint» en inglés. Es una sola para todos
+              esos renglones porque la moneda es del presupuesto entero, igual
+              que en la carga a mano. */}
+          {monedasSinReconocer.length > 0 && (
+            <div className="space-y-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2">
+              <label
+                htmlFor="moneda-del-presupuesto"
+                className="block text-xs font-semibold uppercase tracking-wide text-amber-900"
+              >
+                ¿En qué moneda está este presupuesto?
+              </label>
+              <p className="text-xs text-amber-800">
+                El papel dice «{monedasSinReconocer.join("», «")}» y el sistema guarda pesos o
+                dólares. Elegilo vos: equivocar la moneda cambia el total por un orden de
+                magnitud, así que no se adivina. Mientras no la elijas, esos renglones no se
+                pueden tildar.
+              </p>
+              <Select
+                id="moneda-del-presupuesto"
+                className="rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm"
+                value={monedaElegida}
+                onChange={(e) => elegirMoneda(e.target.value)}
+              >
+                <option value="">Elegí la moneda</option>
+                <option value="ARS">ARS · pesos</option>
+                <option value="USD">USD · dólares</option>
+              </Select>
+            </div>
+          )}
+
           <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
             ¿Cuál de estos es el de este pedido?
           </p>
@@ -494,7 +593,11 @@ export default function CargarPresupuesto({
               const marcado = tildados.has(i) && puede;
               const esElSugerido = sugerido === i;
               const sinLeer = r.dudoso && !corregidos.has(i);
-              const moneda = monedaDe(r);
+              // `moneda` en null es «el papel trajo una que no se reconoce y
+              // nadie eligió todavía»: se muestra la del papel con un signo de
+              // pregunta, y el renglón no se puede tildar.
+              const moneda = monedaDe(i);
+              const monedaCruda = monedaDelPapel(r);
               // En gris, no deshabilitado: el mismo artículo puede cotizarse para
               // dos pedidos y decidirlo es de la persona.
               const yaTomado = !guardado && renglonYaTomado(r, lectura?.ya_tomados ?? []);
@@ -536,6 +639,12 @@ export default function CargarPresupuesto({
                             {sinLeer && " Escribí el precio para poder tildarlo."}
                           </p>
                         )}
+                        {moneda === null && !guardado && (
+                          <p className="text-xs" style={{ color: "#b91c1c" }}>
+                            El papel dice «{monedaCruda}», que no es una moneda del sistema. Elegí
+                            arriba en cuál está para poder tildarlo.
+                          </p>
+                        )}
                       </div>
 
                       <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
@@ -556,7 +665,9 @@ export default function CargarPresupuesto({
                           )}
                         </div>
                         <div className="col-span-2 sm:col-span-2">
-                          <p className="text-xs text-slate-500">Precio unitario ({moneda})</p>
+                          <p className="text-xs text-slate-500">
+                            Precio unitario ({moneda ?? `${monedaCruda}?`})
+                          </p>
                           <div className="flex items-center gap-2">
                             <div className="w-36">
                               <input
@@ -569,14 +680,21 @@ export default function CargarPresupuesto({
                                 aria-label={`Precio de «${r.descripcion}»`}
                               />
                             </div>
-                            {moneda !== "ARS" && (
+                            {moneda === null ? (
+                              <span
+                                className="rounded px-1.5 py-0.5 text-xs font-semibold"
+                                style={{ background: "#fee2e2", color: "#b91c1c" }}
+                              >
+                                {monedaCruda}?
+                              </span>
+                            ) : moneda !== "ARS" ? (
                               <span
                                 className="rounded px-1.5 py-0.5 text-xs font-semibold"
                                 style={{ background: "#fef3c7", color: "#92400e" }}
                               >
                                 {moneda}
                               </span>
-                            )}
+                            ) : null}
                           </div>
                         </div>
                         {/* El IVA y el descuento se escriben como porcentaje y
