@@ -24,11 +24,25 @@ describe("textoDeLoYaUsado", () => {
 });
 
 describe("renglonYaTomado", () => {
-  it("reconoce por marca y precio, sin mirar mayúsculas", async () => {
+  const tomados = [{ marca: "Schneider", precio_unitario: 1500, cantidad: 4 }];
+  const base = { marca: "schneider ", precio_unitario: 1500, cantidad: 4 };
+
+  it("reconoce por marca, precio y cantidad, sin mirar mayúsculas", async () => {
     const { renglonYaTomado } = await import("./archivoYaUsado");
-    const tomados = [{ marca: "Schneider", precio_unitario: 1500 }];
-    expect(renglonYaTomado({ marca: "schneider ", precio_unitario: 1500 }, tomados)).toBe(true);
-    expect(renglonYaTomado({ marca: "Schneider", precio_unitario: 1600 }, tomados)).toBe(false);
-    expect(renglonYaTomado({ marca: null, precio_unitario: null }, tomados)).toBe(false);
+    expect(renglonYaTomado(base, tomados)).toBe(true);
+  });
+
+  it("si falta cualquiera de los tres, no coincide", async () => {
+    const { renglonYaTomado } = await import("./archivoYaUsado");
+    expect(renglonYaTomado({ ...base, precio_unitario: 1600 }, tomados)).toBe(false);
+    expect(renglonYaTomado({ ...base, cantidad: 5 }, tomados)).toBe(false);
+    expect(renglonYaTomado({ ...base, cantidad: null }, tomados)).toBe(false);
+  });
+
+  it("una marca vacía o null no es comodín", async () => {
+    const { renglonYaTomado } = await import("./archivoYaUsado");
+    const sinMarca = [{ marca: null, precio_unitario: 1500, cantidad: 4 }];
+    expect(renglonYaTomado({ marca: null, precio_unitario: 1500, cantidad: 4 }, sinMarca)).toBe(false);
+    expect(renglonYaTomado({ marca: "  ", precio_unitario: 1500, cantidad: 4 }, sinMarca)).toBe(false);
   });
 });

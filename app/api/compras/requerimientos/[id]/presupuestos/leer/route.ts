@@ -278,7 +278,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (ids.length > 0) {
       const { data: cotizadas, error: e2 } = await admin
         .from("compras_cotizaciones")
-        .select("requerimiento_id, marca, precio_unitario")
+        .select("requerimiento_id, marca, precio_unitario, cantidad")
         .in("archivo_id", ids.slice(0, 200));
       if (e2) throw new Error(e2.message);
       const pedidos = [...new Set((cotizadas ?? []).map((c) => c.requerimiento_id as string))];
@@ -292,7 +292,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         // Para poner en gris los renglones que ya se guardaron, en cualquier pedido.
         ya_tomados = (cotizadas ?? [])
           .filter((c) => c.precio_unitario !== null)
-          .map((c) => ({ marca: (c.marca as string | null) ?? null, precio_unitario: Number(c.precio_unitario) }));
+          .map((c) => ({ marca: (c.marca as string | null) ?? null, precio_unitario: Number(c.precio_unitario),
+            cantidad: c.cantidad === null ? null : Number(c.cantidad),
+          }));
       }
     }
   } catch (e) {
