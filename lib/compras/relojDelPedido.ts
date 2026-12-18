@@ -40,6 +40,7 @@
  * `new Date()` de la pantalla.
  */
 
+import { fechaEnArgentina } from "@/lib/core/fechas";
 import type { ColorDelPedido } from "./semaforo";
 
 /**
@@ -91,10 +92,17 @@ export function estadoDeLaEntrega(
 /**
  * El día de `hoy` en `YYYY-MM-DD`, para comparar contra un `date` de Postgres.
  *
- * En UTC y no en hora local, igual que `aMedianoche` en `semaforo.ts`: los dos
- * relojes tienen que decir «hoy» el mismo día, o un pedido cambiaría de color
- * al pasar de una franja a la otra.
+ * **En hora de Argentina y no en UTC**, que es lo contrario de lo que hace
+ * `aMedianoche` en `semaforo.ts`, y la diferencia está buscada. Pasadas las
+ * 21:00 de Argentina `toISOString()` ya dice el día siguiente: con UTC, un
+ * pedido prometido para hoy se pintaba de rojo **el día mismo**, tres horas
+ * por día, todos los días. Allá un día de corrimiento cae adentro de una
+ * banda de 30 o 90 y no cambia ningún color; acá el límite es duro y el borde
+ * es justo lo que se mira cuando alguien dice que el número está mal.
+ *
+ * Los conteos de la franja y el texto de cada fila salen los dos de acá, así
+ * que no pueden discrepar entre sí.
  */
 export function diaDe(hoy: Date): string {
-  return hoy.toISOString().slice(0, 10);
+  return fechaEnArgentina(hoy);
 }

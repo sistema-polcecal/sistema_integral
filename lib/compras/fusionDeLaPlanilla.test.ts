@@ -38,14 +38,66 @@ const DEL_SISTEMA: LoQueYaHabia = {
   equipo_id: "eq-em6",
   ot_id: null,
   ot_repuesto_id: null,
+  fecha_pedido: null,
 };
+
+const HOY = "2026-12-18";
+
+/*
+ * `fecha_pedido` vive acá y no en el literal del upsert, y la diferencia no es
+ * de orden: **es lo que impide que el upsert borre la columna**.
+ *
+ * supabase-js arma el parámetro `columns` con la UNIÓN de las claves de todas
+ * las filas del lote, y PostgREST rellena con NULL las que falten en cada
+ * fila. Comprobado contra la base el 18/12/2026: con `fecha` en `columns`
+ * porque la traía otra fila, la que la omitía la recibió como null (23502).
+ * O sea que una clave que aparece en una fila y falta en otra **borra** la
+ * columna en todas las demás del lote de 500.
+ *
+ * Que esto sea un campo de `Fusionado` lo vuelve imposible por construcción:
+ * el tipo tiene juego de claves fijo, así que todas las filas la llevan.
+ */
+describe("la fecha de pedido viaja en la fusión", () => {
+  it("la lleva siempre, también cuando no hay nada que escribir", () => {
+    expect("fecha_pedido" in fusionarConLoQueYaHabia(NADA, DEL_SISTEMA, HOY)).toBe(true);
+    expect("fecha_pedido" in fusionarConLoQueYaHabia(NADA, undefined, HOY)).toBe(true);
+  });
+
+  it("la estrena cuando el RI entra a PEDIDO", () => {
+    const entra = { ...DEL_SISTEMA, estado_compra: "APROBADO" as const };
+    expect(
+      fusionarConLoQueYaHabia({ ...NADA, estado_compra: "PEDIDO" }, entra, HOY).fecha_pedido
+    ).toBe(HOY);
+  });
+
+  it("no pisa la que ya tenía", () => {
+    const yaPedido = { ...DEL_SISTEMA, fecha_pedido: "2026-09-04" };
+    expect(
+      fusionarConLoQueYaHabia({ ...NADA, estado_compra: "PEDIDO" }, yaPedido, HOY).fecha_pedido
+    ).toBe("2026-09-04");
+  });
+
+  /*
+   * El caso que el upsert rompía: un RI que esta corrida no mueve. Tiene que
+   * salir con la fecha que ya tenía, no con null.
+   */
+  it("un RI que esta corrida no mueve conserva la suya", () => {
+    const yaPedido = { ...DEL_SISTEMA, fecha_pedido: "2026-09-04" };
+    expect(fusionarConLoQueYaHabia(NADA, yaPedido, HOY).fecha_pedido).toBe("2026-09-04");
+  });
+
+  it("un RI que nunca se pidió sale en null", () => {
+    const sinPedir = { ...DEL_SISTEMA, estado_compra: "SIN_INICIAR" as const };
+    expect(fusionarConLoQueYaHabia(NADA, sinPedir, HOY).fecha_pedido).toBeNull();
+  });
+});
 
 describe("lo que se conserva cuando la planilla vuelve a traer un RI", () => {
   it("un pedido cargado en el sistema sigue diciendo que entro por el sistema", () => {
     // El indicador de /compras/configuracion mide por aca por donde entran los
     // pedidos nuevos, y es el que decide cuando apagar el formulario. Si la
     // sincronizacion lo pisa con "sheets", mide siempre cero.
-    expect(fusionarConLoQueYaHabia(NADA, DEL_SISTEMA).origen).toBe("app");
+    expect(fusionarConLoQueYaHabia(NADA, DEL_SISTEMA, HOY).origen).toBe("app");
   });
 
   it("el origen del pedido sobrevive a la sincronizacion", () => {
@@ -53,26 +105,26 @@ describe("lo que se conserva cuando la planilla vuelve a traer un RI", () => {
     // fusion no las conservara, la primera sincronizacion borraria el vinculo
     // de todo RI nacido de una orden.
     const previo = { ...DEL_SISTEMA, ot_id: "ot-1", ot_repuesto_id: "rep-1" };
-    const r = fusionarConLoQueYaHabia(NADA, previo);
+    const r = fusionarConLoQueYaHabia(NADA, previo, HOY);
     expect(r.ot_id).toBe("ot-1");
     expect(r.ot_repuesto_id).toBe("rep-1");
   });
 
   it("un pedido que la planilla trae y el sistema no conocia no tiene origen", () => {
-    const r = fusionarConLoQueYaHabia(NADA, undefined);
+    const r = fusionarConLoQueYaHabia(NADA, undefined, HOY);
     expect(r.ot_id).toBeNull();
     expect(r.ot_repuesto_id).toBeNull();
   });
 
   it("el que no existia entra como de la planilla", () => {
-    expect(fusionarConLoQueYaHabia(NADA, undefined).origen).toBe("sheets");
+    expect(fusionarConLoQueYaHabia(NADA, undefined, HOY).origen).toBe("sheets");
   });
 
   it("una celda vacia no borra la prioridad ni quien paga", () => {
     // Las dos las elige quien pide, en el alta. En la planilla son columnas a
     // mano que recien se llenan al aprobar: vacias significan "todavia no",
     // no "borralo".
-    const r = fusionarConLoQueYaHabia(NADA, DEL_SISTEMA);
+    const r = fusionarConLoQueYaHabia(NADA, DEL_SISTEMA, HOY);
     expect(r.prioridad).toBe("1 SEMANA");
     expect(r.paga_ambas).toBe(true);
   });
@@ -82,7 +134,7 @@ describe("lo que se conserva cuando la planilla vuelve a traer un RI", () => {
     // mismo que "sin aprobar" o "sin iniciar". DEL_SISTEMA fija APROBADA y
     // PEDIDO -que no son los defaults- para que este test falle si la funcion
     // ignorara `previo` y cayera siempre al valor por defecto.
-    const r = fusionarConLoQueYaHabia(NADA, DEL_SISTEMA);
+    const r = fusionarConLoQueYaHabia(NADA, DEL_SISTEMA, HOY);
     expect(r.estado_aprobacion).toBe("APROBADA");
     expect(r.estado_compra).toBe("PEDIDO");
   });
@@ -91,7 +143,7 @@ describe("lo que se conserva cuando la planilla vuelve a traer un RI", () => {
     // Sin esto, un RI cargado en la app -que si sabe quien lo pidio- perdia
     // el nombre en la primera sincronizacion que releyera su fila, y su autor
     // dejaba de verlo entre los suyos.
-    expect(fusionarConLoQueYaHabia(NADA, DEL_SISTEMA).solicitante_nombre).toBe("Admin SdG");
+    expect(fusionarConLoQueYaHabia(NADA, DEL_SISTEMA, HOY).solicitante_nombre).toBe("Admin SdG");
   });
 
   it("si el alias de esta vez no se pudo resolver, se conserva quien tenia la compra asignada", () => {
@@ -100,7 +152,7 @@ describe("lo que se conserva cuando la planilla vuelve a traer un RI", () => {
     // la planilla haya dicho "sin asignar", es que no se pudo resolver quien
     // es NICO. Sin esto nadie podia aprobar la compra.
     const conAsignado = { ...DEL_SISTEMA, compra_asignada_a: "usr-nico" };
-    expect(fusionarConLoQueYaHabia(NADA, conAsignado).compra_asignada_a).toBe("usr-nico");
+    expect(fusionarConLoQueYaHabia(NADA, conAsignado, HOY).compra_asignada_a).toBe("usr-nico");
   });
 
   it("pero lo que la planilla SI dice, manda", () => {
@@ -111,7 +163,8 @@ describe("lo que se conserva cuando la planilla vuelve a traer un RI", () => {
         compra_asignada_a: "usr-maxi",
         paga: { empresa_id: "e-polcecal", ambas: false },
       },
-      DEL_SISTEMA
+      DEL_SISTEMA,
+      HOY
     );
     expect(r.prioridad).toBe("URGENTE");
     expect(r.compra_asignada_a).toBe("usr-maxi");
@@ -120,7 +173,7 @@ describe("lo que se conserva cuando la planilla vuelve a traer un RI", () => {
   });
 
   it("sin planilla y sin previo, los estados caen al valor de un RI nuevo", () => {
-    const r = fusionarConLoQueYaHabia(NADA, undefined);
+    const r = fusionarConLoQueYaHabia(NADA, undefined, HOY);
     expect(r.estado_aprobacion).toBe("PENDIENTE");
     expect(r.estado_compra).toBe("SIN_INICIAR");
     expect(r.prioridad).toBeNull();
@@ -131,13 +184,13 @@ describe("lo que se conserva cuando la planilla vuelve a traer un RI", () => {
   it("el estado que trae la planilla no se pierde", () => {
     // Es el otro lado de la regla: 15 RI pasaron de PEDIDO a SIN_INICIAR en una
     // sola corrida cuando el default gano sobre lo que habia.
-    const r = fusionarConLoQueYaHabia({ ...NADA, estado_compra: "RECIBIDO" }, DEL_SISTEMA);
+    const r = fusionarConLoQueYaHabia({ ...NADA, estado_compra: "RECIBIDO" }, DEL_SISTEMA, HOY);
     expect(r.estado_compra).toBe("RECIBIDO");
   });
 
   it("la comparativa enlazada no se pierde si esta vez no se pudo leer el link", () => {
     const conComparativa = { ...DEL_SISTEMA, comparativa_drive_id: "drive-1" };
-    expect(fusionarConLoQueYaHabia(NADA, conComparativa).comparativa_drive_id).toBe("drive-1");
+    expect(fusionarConLoQueYaHabia(NADA, conComparativa, HOY).comparativa_drive_id).toBe("drive-1");
   });
 
   it("una celda vacia conserva la empresa que ya estaba, no solo el 'ambas'", () => {
@@ -145,7 +198,7 @@ describe("lo que se conserva cuando la planilla vuelve a traer un RI", () => {
     // que sin este caso la conservacion de empresa_id no la muerde ningun test:
     // cambiarla por `: null` dejaba la suite entera en verde.
     const conEmpresa = { ...DEL_SISTEMA, empresa_id: "e-polysan", paga_ambas: false };
-    const r = fusionarConLoQueYaHabia(NADA, conEmpresa);
+    const r = fusionarConLoQueYaHabia(NADA, conEmpresa, HOY);
     expect(r.empresa_id).toBe("e-polysan");
     expect(r.paga_ambas).toBe(false);
   });
@@ -160,7 +213,8 @@ describe("lo que se conserva cuando la planilla vuelve a traer un RI", () => {
     const conEmpresa = { ...DEL_SISTEMA, empresa_id: "e-polcecal", paga_ambas: false };
     const r = fusionarConLoQueYaHabia(
       { ...NADA, paga: { empresa_id: null, ambas: false } },
-      conEmpresa
+      conEmpresa,
+      HOY
     );
     expect(r.empresa_id).toBeNull();
     expect(r.paga_ambas).toBe(false);
@@ -174,7 +228,7 @@ describe("el equipo declarado", () => {
     // planilla dice null en TODAS las corridas, no en una: sin conservarlo, el
     // equipo que eligio quien lo cargo se borraba en la primera sincronizacion
     // y no volvia nunca.
-    const r = fusionarConLoQueYaHabia(NADA, DEL_SISTEMA);
+    const r = fusionarConLoQueYaHabia(NADA, DEL_SISTEMA, HOY);
     expect(r.equipo_raw).toBe("EM6 - CATERPILLAR 950 G");
     expect(r.equipo_id).toBe("eq-em6");
   });
@@ -182,7 +236,8 @@ describe("el equipo declarado", () => {
   it("cuando la planilla lo trae, manda la planilla", () => {
     const r = fusionarConLoQueYaHabia(
       { ...NADA, equipo: { raw: "PO-A1-01 - ACARREADOR DE PLACAS", id: "eq-po-a1-01" } },
-      DEL_SISTEMA
+      DEL_SISTEMA,
+      HOY
     );
     expect(r.equipo_raw).toBe("PO-A1-01 - ACARREADOR DE PLACAS");
     expect(r.equipo_id).toBe("eq-po-a1-01");
@@ -195,14 +250,15 @@ describe("el equipo declarado", () => {
     // seria decir que este pedido es de una maquina que nadie nombro.
     const r = fusionarConLoQueYaHabia(
       { ...NADA, equipo: { raw: "PANOL", id: null } },
-      DEL_SISTEMA
+      DEL_SISTEMA,
+      HOY
     );
     expect(r.equipo_raw).toBe("PANOL");
     expect(r.equipo_id).toBeNull();
   });
 
   it("un RI que no existia y sin equipo queda en null, no rompe", () => {
-    const r = fusionarConLoQueYaHabia(NADA, undefined);
+    const r = fusionarConLoQueYaHabia(NADA, undefined, HOY);
     expect(r.equipo_raw).toBeNull();
     expect(r.equipo_id).toBeNull();
   });

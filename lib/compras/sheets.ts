@@ -867,21 +867,7 @@ export async function importarDesdeSheets(
             ? { raw: equipoDicho, id: resolverElEquipo(equipoDicho, catalogoEquipos) }
             : null,
         },
-        yaHabia
-      );
-
-      /*
-       * La fecha de pedido, cuando esta corrida es la que lo pone en PEDIDO.
-       *
-       * Se calcula con el estado **fusionado** y no con el que dijo la celda:
-       * `fusionarConLoQueYaHabia` es quien decide qué estado queda guardado, y
-       * mirar la celda cruda escribiría la fecha de una transición que la
-       * fusión descartó.
-       */
-      const fechaDePedido = fechaDePedidoDeLaFila(
-        fusion.estado_compra,
-        yaHabia?.estado_compra,
-        yaHabia?.fecha_pedido,
+        yaHabia,
         hoyEnArgentina()
       );
 
@@ -913,13 +899,16 @@ export async function importarDesdeSheets(
         hoja_origen: registro.hoja,
         sheets_fila: registro.fila,
         sheets_sincronizado_en: sincronizadoEn,
-        // Las columnas que la planilla puede no traer. La lista, la regla y
-        // el porqué de cada una viven en `fusionarConLoQueYaHabia`.
+        // Las columnas que la planilla puede no traer, `fecha_pedido` entre
+        // ellas. La lista, la regla y el porqué de cada una viven en
+        // `fusionarConLoQueYaHabia`.
+        //
+        // **Ninguna clave de acá puede ser condicional.** `Fusionado` tiene
+        // juego de claves fijo y ésa es la garantía: si una fila del lote
+        // llevara una clave que otra no, el upsert escribiría NULL en esa
+        // columna para todas las demás. El porqué medido está en el
+        // encabezado de esa función.
         ...fusion,
-        // Spread condicional y no una clave con `null`: `fecha_pedido` no está
-        // en el payload del `upsert`, así que mandarla vacía borraría la que ya
-        // tengan los RI que esta corrida no mueve.
-        ...(fechaDePedido ? { fecha_pedido: fechaDePedido } : {}),
       });
     }
 

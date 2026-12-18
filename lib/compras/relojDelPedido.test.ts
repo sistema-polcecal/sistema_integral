@@ -42,6 +42,27 @@ describe("estadoDeLaEntrega", () => {
   it("la cadena vacía cuenta como sin fecha", () => {
     expect(estadoDeLaEntrega("", HOY)).toBe("sin_fecha");
   });
+
+  /*
+   * El borde se mide en Argentina y no en UTC.
+   *
+   * A las 21:00 de Argentina `toISOString()` ya dice el día siguiente, así que
+   * calcular «hoy» en UTC pintaba de rojo, el día mismo, un pedido que el
+   * proveedor había prometido para hoy. Son tres horas por día, todos los
+   * días, sobre el único límite duro que tiene este reloj.
+   *
+   * `semaforo.ts` sí usa UTC, y está bien que difieran: allá un día de
+   * corrimiento cae adentro de una banda de 30 o 90 y no cambia ningún color.
+   */
+  it("a las 21:00 de Argentina lo prometido para hoy sigue en fecha", () => {
+    // 2026-12-18T00:30:00Z son las 21:30 del 17 en Argentina.
+    expect(estadoDeLaEntrega("2026-12-17", new Date("2026-12-18T00:30:00Z"))).toBe("en_fecha");
+  });
+
+  it("y a la mañana siguiente ya está atrasado", () => {
+    // 2026-12-18T12:00:00Z son las 9 de la mañana del 18 en Argentina.
+    expect(estadoDeLaEntrega("2026-12-17", new Date("2026-12-18T12:00:00Z"))).toBe("atrasado");
+  });
 });
 
 describe("las tres caras del reloj", () => {
