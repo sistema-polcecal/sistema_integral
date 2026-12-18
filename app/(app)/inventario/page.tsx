@@ -3,7 +3,7 @@ import Link from "next/link";
 import KpiCard from "@/components/KpiCard";
 import { createClient } from "@/lib/supabase/server";
 import { usuarioActual } from "@/lib/core/sesion";
-import { nivelInventarioDe } from "@/lib/inventario/auth";
+import { accesoInventarioDe } from "@/lib/inventario/auth";
 import { ultimaSincronizacionDe } from "@/lib/core/sincronizaciones";
 import { hoyEnArgentina, comoSeLee } from "@/lib/core/fechas";
 import TraerDeLaPlanilla from "./TraerDeLaPlanilla";
@@ -25,8 +25,11 @@ export default async function InventarioDashboardPage() {
   const user = await usuarioActual();
   if (!user) redirect("/login");
 
-  const nivel = await nivelInventarioDe(supabase, user.id);
-  if (!nivel) redirect("/");
+  // El tablero es del módulo entero: lee movimientos y pendientes, que el
+  // permiso limitado a Stock no tiene. A ése se lo manda a la única pantalla
+  // que puede ver —que es adonde lleva su tarjeta del Inicio—.
+  const { nivel, puedeVerStock } = await accesoInventarioDe(supabase, user.id);
+  if (!nivel) redirect(puedeVerStock ? "/inventario/stock" : "/");
 
   const hoy = hoyEnArgentina();
 

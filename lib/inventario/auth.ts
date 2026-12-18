@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { nivelEnModulo } from "@/lib/core/access";
+import { nivelEnModulo, puedeVerSeccion } from "@/lib/core/access";
 import type { Rol, UsuarioModulo } from "@/lib/core/types";
 
 /**
@@ -19,23 +19,56 @@ import type { Rol, UsuarioModulo } from "@/lib/core/types";
  * listas vacías.
  */
 
-export async function nivelInventarioDe(
+/**
+ * El nivel en el módulo entero y si puede ver Stock, con una sola lectura.
+ *
+ * Son dos preguntas distintas desde que un permiso de lectura se puede limitar
+ * a secciones: quien tiene `secciones: ["stock"]` tiene `nivel` null —no tiene
+ * el módulo— y sin embargo ve Stock. Van juntas porque las pantallas y la ruta
+ * del buscador necesitan las dos, y preguntarlas por separado lee usuario y
+ * grants dos veces.
+ */
+export async function accesoInventarioDe(
   supabase: SupabaseClient,
   userId: string
-): Promise<UsuarioModulo["nivel"] | null> {
+): Promise<{ nivel: UsuarioModulo["nivel"] | null; puedeVerStock: boolean }> {
   const { data: usuario } = await supabase
     .from("usuarios")
     .select("rol")
     .eq("id", userId)
     .single();
-  if (!usuario) return null;
+  if (!usuario) return { nivel: null, puedeVerStock: false };
 
   const { data: grants } = await supabase
     .from("usuario_modulos")
     .select("id, usuario_id, modulo, nivel, secciones")
     .eq("usuario_id", userId);
 
-  return nivelEnModulo(usuario.rol as Rol, (grants ?? []) as UsuarioModulo[], "inventario");
+  const rol = usuario.rol as Rol;
+  const lista = (grants ?? []) as UsuarioModulo[];
+  return {
+    nivel: nivelEnModulo(rol, lista, "inventario"),
+    puedeVerStock: puedeVerSeccion(rol, lista, "inventario", "stock"),
+  };
+}
+
+export async function nivelInventarioDe(
+  supabase: SupabaseClient,
+  userId: string
+): Promise<UsuarioModulo["nivel"] | null> {
+  return (await accesoInventarioDe(supabase, userId)).nivel;
+}
+
+/**
+ * Ver la sección Stock: quien tiene el módulo entero, o un permiso de lectura
+ * limitado que la incluye. Es lo único que se le abre al limitado — ni pedir,
+ * ni cargar movimientos, ni ninguna otra pantalla del módulo.
+ */
+export async function puedeVerStockInventario(
+  supabase: SupabaseClient,
+  userId: string
+): Promise<boolean> {
+  return (await accesoInventarioDe(supabase, userId)).puedeVerStock;
 }
 
 /**

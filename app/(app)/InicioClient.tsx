@@ -182,6 +182,10 @@ export default function InicioClient({
             ritmo={resumen?.ritmo.inventario}
             hero={resumen?.inventario ? { label: "Artículos bajo el mínimo", valor: resumen.inventario.faltantes } : null}
             secundarias={resumen?.inventario ? [{ label: "Movimientos hoy", valor: resumen.inventario.movimientosHoy }] : null}
+            // El resumen ya llegó y no trae Inventario: es un permiso limitado
+            // a Stock, al que la ruta no le cuenta movimientos. Sin esto la
+            // tarjeta quedaba con el esqueleto latiendo para siempre.
+            sinNumeros={resumen !== null && resumen.inventario === null}
           />
         )}
 
@@ -349,6 +353,7 @@ function ModuloCard({
   hero,
   secundarias,
   ritmo,
+  sinNumeros = false,
 }: {
   titulo: string;
   href: string;
@@ -363,6 +368,13 @@ function ModuloCard({
    */
   secundarias: { label: string; valor: string | number }[] | null;
   ritmo?: Ritmo;
+  /**
+   * El módulo se ve pero sus números no se calculan para quien mira —un
+   * permiso limitado a una sección—. Es el tercer estado que `null` no puede
+   * decir: no "todavía no llegó" sino "no va a llegar". La tarjeta queda sin
+   * números y sin esqueleto, y el enlace sigue andando.
+   */
+  sinNumeros?: boolean;
 }) {
   return (
     <Link
@@ -379,7 +391,7 @@ function ModuloCard({
       </div>
 
       <div className="px-5 pb-3">
-        {hero === null ? (
+        {sinNumeros ? null : hero === null ? (
           <div className="h-10 w-24 animate-pulse rounded bg-slate-100" />
         ) : (
           <>
@@ -393,7 +405,7 @@ function ModuloCard({
 
       <LineaDeRitmo ritmo={ritmo} />
 
-      {secundarias === null ? (
+      {sinNumeros ? null : secundarias === null ? (
         <div className="mt-auto flex divide-x border-t" style={{ borderColor: "var(--border)" }}>
           {[0, 1].map((i) => (
             <div key={i} className="flex-1 px-5 py-3">
