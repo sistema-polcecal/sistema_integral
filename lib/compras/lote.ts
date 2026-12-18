@@ -46,14 +46,13 @@ export interface QuedaAfuera {
 /**
  * Los destinos que **no se mueven en lote aunque no pidan ningún dato**.
  *
- * Aprobar la compra (`APROBADO`) es una de las acciones que este proyecto
- * trata como irreversibles y por eso escribe en la tabla `auditoria` (la lista
- * está en CLAUDE.md, junto a postear un asiento en Odoo y cerrar una
- * liquidación): una decisión que una persona toma de a una, con delante lo que
- * necesita saber. El diálogo de ese paso existe para mostrar una advertencia
- * —se aprueba sin comparativa— y no para pedir un campo; un camino en lote que
- * la saltea es exactamente lo que esa lista evita. Por eso la regla de arriba
- * es «lo que el diálogo aporta», y una advertencia cuenta igual que un campo.
+ * Aprobar la compra (`APROBADO`) se hace de a una, por dos razones. El
+ * diálogo de ese paso existe para mostrar una advertencia —se aprueba sin
+ * comparativa— y no para pedir un campo, y un camino en lote que la saltea
+ * deja a la persona sin lo que necesitaba tener delante: por eso la regla de
+ * arriba es «lo que el diálogo aporta», y una advertencia cuenta igual que un
+ * campo. Y `compra_aprobada_por` y `compra_aprobada_en` no vuelven una vez
+ * pisados: aprobar dos veces borra quién decidió y cuándo.
  * Si alguien quiere «arreglar» esto y sumarlo al lote, que antes lea eso.
  *
  * Denegar no está en el recorrido: `DENEGADO` no es el destino de ninguna
@@ -82,16 +81,16 @@ export function destinoDeLote(accion: AccionDeLote, fila: FilaDeLote): EstadoCom
  * Por qué este pedido no entra a esta acción, o `null` si entra.
  *
  * Replica lo que ofrece la acción de una fila (`Accion` en la pantalla): un
- * pedido sin aprobar no tiene circuito, uno en espera sólo sale de ahí, y en
- * `PARA_COMPRAR` el paso es de quien lo tiene asignado y de nadie más. El
- * permiso de verdad lo vuelve a comprobar el servidor por cada fila; esto existe
- * para decirle a la persona **antes** cuántos van a quedar afuera.
+ * pedido sin aprobar no tiene circuito y uno en espera sólo sale de ahí.
+ *
+ * **No comprueba permisos de persona**, y no hace falta: el único paso que es
+ * de quien lo tiene asignado —aprobar desde `PARA_COMPRAR`— no entra al lote
+ * (ver `DESTINOS_DE_A_UNO`). Esa regla vive en la pantalla, que ofrece el
+ * botón sólo a quien corresponde, y en `puedeAprobarLaCompra` del lado del
+ * servidor; además el `PATCH` que llama la ruta vuelve a decidir por fila. Esto
+ * existe para decirle a la persona **antes** cuántos van a quedar afuera.
  */
-export function motivoQueNoEntra(
-  accion: AccionDeLote,
-  fila: FilaDeLote,
-  usuarioId: string
-): string | null {
+export function motivoQueNoEntra(accion: AccionDeLote, fila: FilaDeLote): string | null {
   if (fila.estado_aprobacion !== "APROBADA") return "todavía no está aprobado";
 
   const enEspera = fila.estado_compra === "EN_ESPERA";
@@ -107,9 +106,12 @@ export function motivoQueNoEntra(
 
   if (enEspera) return "está en espera: primero hay que sacarlo";
 
-  // Sin paso siguiente (pedido, recibido, denegado) tampoco hay nada que frenar.
+  // Sin paso siguiente (pedido, recibido, denegado) no hay etapa abierta: ni
+  // se avanza ni tiene sentido frenarlo.
   if (!SIGUIENTE_ESTADO[fila.estado_compra as EstadoCompra]) {
-    return "ya no tiene un paso que dar desde acá";
+    return accion === "a_espera"
+      ? "ya no tiene una etapa abierta que frenar"
+      : "ya no tiene un paso que dar desde acá";
   }
 
   if (accion === "a_espera") return null;
@@ -121,25 +123,40 @@ export function motivoQueNoEntra(
   return null;
 }
 
-/** Reparte los elegidos entre los que entran y los que quedan afuera, con motivo. */
+/**
+ * Cuántos pedidos entran en una tanda.
+ *
+ * Primera estimación sin medir: cada id escribe en la planilla y eso tarda.
+ * Lo que lo cambiaría es medir cuánto tarda un id real. Vive acá y no en la
+ * ruta para que la pantalla no prometa un número que la ruta rechaza.
+ */
+export const MAXIMO_POR_TANDA = 25;
+
+/**
+ * Reparte los elegidos entre los que entran y los que quedan afuera, con motivo.
+ *
+ * Lo que pasa del tope de la tanda queda afuera **con su motivo** y no se
+ * pierde: es el mismo tipo de «afuera» que el resto, y la barra lo cuenta igual.
+ */
 export function repartirLote(
   accion: AccionDeLote,
-  filas: FilaDeLote[],
-  usuarioId: string
+  filas: FilaDeLote[]
 ): { entran: FilaDeLote[]; afuera: QuedaAfuera[] } {
   const entran: FilaDeLote[] = [];
   const afuera: QuedaAfuera[] = [];
 
   for (const f of filas) {
-    const motivo = motivoQueNoEntra(accion, f, usuarioId);
-    if (motivo === null) entran.push(f);
-    else afuera.push({ id: f.id, nro_ri: f.nro_ri, motivo });
+    const motivo = motivoQueNoEntra(accion, f);
+    if (motivo !== null) afuera.push({ id: f.id, nro_ri: f.nro_ri, motivo });
+    else if (entran.length >= MAXIMO_POR_TANDA) {
+      afuera.push({ id: f.id, nro_ri: f.nro_ri, motivo: "pasa del tope de la tanda: va en otra" });
+    } else entran.push(f);
   }
 
   return { entran, afuera };
 }
 
 /** ¿Alguna de las tres acciones sirve para esta fila? Es lo que decide su casilla. */
-export function admiteAlgunaAccionDeLote(fila: FilaDeLote, usuarioId: string): boolean {
-  return ACCIONES_DE_LOTE.some((a) => motivoQueNoEntra(a, fila, usuarioId) === null);
+export function admiteAlgunaAccionDeLote(fila: FilaDeLote): boolean {
+  return ACCIONES_DE_LOTE.some((a) => motivoQueNoEntra(a, fila) === null);
 }

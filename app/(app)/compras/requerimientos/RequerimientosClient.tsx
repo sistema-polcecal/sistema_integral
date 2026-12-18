@@ -498,8 +498,8 @@ export default function RequerimientosClient({
    * a ignorar los errores.
    */
   const elegibles = useMemo(
-    () => filas.filter((f) => admiteAlgunaAccionDeLote(f, usuarioId)),
-    [filas, usuarioId]
+    () => filas.filter((f) => admiteAlgunaAccionDeLote(f)),
+    [filas]
   );
 
   const elegidos = useMemo(
@@ -511,11 +511,11 @@ export default function RequerimientosClient({
   // La barra lo dice antes de apretar y no después.
   const repartos = useMemo(
     () => ({
-      avanzar: repartirLote("avanzar", elegidos, usuarioId),
-      a_espera: repartirLote("a_espera", elegidos, usuarioId),
-      sacar_de_espera: repartirLote("sacar_de_espera", elegidos, usuarioId),
+      avanzar: repartirLote("avanzar", elegidos),
+      a_espera: repartirLote("a_espera", elegidos),
+      sacar_de_espera: repartirLote("sacar_de_espera", elegidos),
     }),
-    [elegidos, usuarioId]
+    [elegidos]
   );
 
   // La tanda de «pasar a comparativa» sigue siendo sólo de lo que está sin iniciar.
@@ -614,6 +614,18 @@ export default function RequerimientosClient({
     const { entran } = repartos[accion];
     if (entran.length === 0) return;
 
+    // «Avanzar» hoy es exactamente pasar a comparativa, y lleva el mismo aviso:
+    // un camino en lote no se salta una advertencia escrita a propósito.
+    if (accion === "avanzar") {
+      const cuantos = entran.length;
+      const ok = window.confirm(
+        `Pasar ${cuantos} pedido${cuantos === 1 ? "" : "s"} al paso siguiente.\n\n` +
+          "Desde ahora los gestiona el sistema y la planilla deja de pisarles el " +
+          "estado. La planilla se actualiza sola, de a tandas.\n\n¿Seguimos?"
+      );
+      if (!ok) return;
+    }
+
     setHaciendoLote(accion);
     setErrorAccion("");
     setAvisoAccion(null);
@@ -644,7 +656,9 @@ export default function RequerimientosClient({
           .map((r) => `RI ${nroPorId.get(r.id) ?? r.id}: ${r.aviso}`),
       });
 
-      setSeleccion(new Set());
+      // Los que fallaron quedan elegidos: reintentarlos no pide volver a tildarlos.
+      const fallaron = new Set(resultados.filter((r) => !r.ok).map((r) => r.id));
+      setSeleccion(fallaron);
       await cargar();
     } catch (e) {
       setErrorAccion(e instanceof Error ? e.message : "No se pudo hacer la acción");
@@ -885,13 +899,16 @@ export default function RequerimientosClient({
               ] as [AccionDeLote, string][]
             ).map(([accion, rotulo]) => {
               const { entran, afuera } = repartos[accion];
-              if (entran.length === 0 || afuera.length === 0) return null;
+              if (afuera.length === 0) return null;
               const porMotivo = new Map<string, number>();
               for (const a of afuera) porMotivo.set(a.motivo, (porMotivo.get(a.motivo) ?? 0) + 1);
               return (
                 <li key={accion}>
-                  {rotulo}: entran {entran.length}, quedan afuera {afuera.length} (
-                  {[...porMotivo].map(([m, n]) => `${n} · ${m}`).join("; ")})
+                  {rotulo}:{" "}
+                  {entran.length === 0
+                    ? `ninguno de los ${afuera.length} entra`
+                    : `entran ${entran.length}, quedan afuera ${afuera.length}`}{" "}
+                  ({[...porMotivo].map(([m, n]) => `${n} · ${m}`).join("; ")})
                 </li>
               );
             })}
@@ -1016,7 +1033,7 @@ export default function RequerimientosClient({
                           {/* Sólo sobre lo que de verdad puede pasar: una
                               casilla sobre un pedido que el servidor va a
                               rechazar enseña a ignorar los errores. */}
-                          {admiteAlgunaAccionDeLote(f, usuarioId) && (
+                          {admiteAlgunaAccionDeLote(f) && (
                             <input
                               type="checkbox"
                               aria-label={`Elegir el RI ${f.nro_ri}`}
@@ -1215,7 +1232,7 @@ function TarjetaRequerimiento({
       <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
         {/* La misma regla que la tabla, con el mismo `admiteAlgunaAccionDeLote`:
             la casilla existe sólo donde la acción puede salir bien. */}
-        {canEdit && admiteAlgunaAccionDeLote(f, usuarioId) && (
+        {canEdit && admiteAlgunaAccionDeLote(f) && (
           <input
             type="checkbox"
             aria-label={`Elegir el RI ${f.nro_ri}`}

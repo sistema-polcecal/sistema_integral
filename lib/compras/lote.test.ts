@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { entraAlLote, repartirLote, type FilaDeLote } from "./lote";
+import { entraAlLote, repartirLote, MAXIMO_POR_TANDA, type FilaDeLote } from "./lote";
 
 describe("entraAlLote", () => {
   it("avanzar a EN_COMPARATIVA no pide datos: entra", () => {
@@ -18,15 +18,25 @@ describe("entraAlLote", () => {
 });
 
 describe("repartirLote", () => {
+  it("lo que pasa del tope de la tanda queda afuera con su motivo", () => {
+    const muchas = Array.from({ length: MAXIMO_POR_TANDA + 3 }, (_, i) =>
+      ({ id: String(i), nro_ri: i, estado_compra: "SIN_INICIAR", estado_aprobacion: "APROBADA",
+         etapa_previa: null, compra_asignada_a: null }));
+    const { entran, afuera } = repartirLote("avanzar", muchas);
+    expect(entran).toHaveLength(MAXIMO_POR_TANDA);
+    expect(afuera).toHaveLength(3);
+    expect(afuera[0].motivo).toMatch(/tope/);
+  });
+
   const fila = (o: Partial<FilaDeLote>): FilaDeLote => ({
     id: "x", nro_ri: 1, estado_compra: "SIN_INICIAR", estado_aprobacion: "APROBADA",
     etapa_previa: null, compra_asignada_a: null, ...o,
   });
 
-  it("avanzar no aprueba ni siquiera lo que tiene asignado quien mira", () => {
+  it("avanzar deja afuera una compra para comprar aunque esté asignada: aprobar es de a uno", () => {
     const { entran, afuera } = repartirLote("avanzar", [
       fila({ id: "a", estado_compra: "PARA_COMPRAR", compra_asignada_a: "yo" }),
-    ], "yo");
+    ]);
     expect(entran).toEqual([]);
     expect(afuera.map((f) => f.id)).toEqual(["a"]);
   });
@@ -34,7 +44,7 @@ describe("repartirLote", () => {
   it("sacar de la espera un pedido que venía de APROBADO no lo aprueba de nuevo", () => {
     const { entran } = repartirLote("sacar_de_espera", [
       fila({ id: "a", estado_compra: "EN_ESPERA", etapa_previa: "APROBADO" }),
-    ], "yo");
+    ]);
     expect(entran).toEqual([]);
   });
 
@@ -42,7 +52,7 @@ describe("repartirLote", () => {
     const { entran } = repartirLote("sacar_de_espera", [
       fila({ id: "a", estado_compra: "EN_ESPERA" }),
       fila({ id: "b" }),
-    ], "yo");
+    ]);
     expect(entran.map((f) => f.id)).toEqual(["a"]);
   });
 });

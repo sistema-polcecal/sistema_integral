@@ -3,7 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { PATCH as patchDeUno } from "../[id]/route";
 import {
-  ACCIONES_DE_LOTE, destinoDeLote, motivoQueNoEntra,
+  ACCIONES_DE_LOTE, MAXIMO_POR_TANDA, destinoDeLote, motivoQueNoEntra,
   type AccionDeLote, type FilaDeLote,
 } from "@/lib/compras/lote";
 
@@ -33,12 +33,9 @@ import {
 
 export const maxDuration = 300;
 
-/**
- * Tope por tanda. Es una primera estimación sin medir (cada id exporta a la
- * planilla y eso tarda): lo que lo cambiaría es medir cuánto tarda un id real.
- * Falla en voz alta: lo que no entra vuelve como fallido, no desaparece.
- */
-const MAXIMO = 25;
+// El tope vive en `lote.ts` (primera estimación, sin medir) para que la
+// pantalla lo respete y no prometa un número que acá se rechaza.
+const MAXIMO = MAXIMO_POR_TANDA;
 
 /** Primera estimación también. Se corta antes de `maxDuration` para poder contestar lo que sí se hizo. */
 const PRESUPUESTO_MS = 240_000;
@@ -91,7 +88,7 @@ export async function POST(request: Request) {
       continue;
     }
 
-    const motivo = motivoQueNoEntra(accion, fila, user.id);
+    const motivo = motivoQueNoEntra(accion, fila);
     if (motivo) {
       resultados.push({ id, ok: false, error: motivo });
       continue;
