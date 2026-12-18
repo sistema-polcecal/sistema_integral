@@ -2,19 +2,21 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { es_admin_check } from "@/lib/core/route-utils";
-import { MODULOS_ORDEN } from "@/lib/core/access";
 import { cuerpoJson } from "@/lib/core/cuerpo";
 import { auditar, nombreParaAuditoria } from "@/lib/core/auditoria";
-
-// Misma fuente que la navegación y el panel: una lista propia acá ya dejó
-// afuera a Compras una vez.
-const MODULOS: readonly string[] = MODULOS_ORDEN;
-const NIVELES = ["lectura", "edicion", "admin"] as const;
+import { ganoAlgo, permisosComoTexto, problemaDeLosGrants, type GrantComparable } from "@/lib/core/cambioDePermisos";
 
 /**
  * Reemplaza el set completo de grants (usuario_modulos) de un usuario.
- * Body: { grants: { modulo: "rrhh"|"remises"|"mantenimiento", nivel: "lectura"|"edicion"|"admin" }[] }
- * (un módulo ausente del array = sin acceso a ese módulo)
+ * Body: { grants: { modulo, nivel, secciones? }[] }
+ *  - `modulo`: uno de `MODULOS_ORDEN` (misma fuente que la navegación: una
+ *    lista propia acá ya dejó afuera a Compras una vez).
+ *  - `nivel`: "lectura" | "edicion" | "admin".
+ *  - `secciones`: ausente o null = el módulo entero. Si viene, es una lista no
+ *    vacía de claves de `SECCIONES[modulo]` y sólo con nivel "lectura".
+ *    Omitirla al reenviar un permiso limitado lo AGRANDA al módulo entero, así
+ *    que la pantalla la manda siempre.
+ * Un módulo ausente del array = sin acceso a ese módulo.
  */
 export async function PUT(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -24,11 +26,13 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
 
   const body = await cuerpoJson(request);
   const grants = Array.isArray(body.grants) ? body.grants : [];
-  for (const g of grants) {
-    if (!MODULOS.includes(g.modulo) || !NIVELES.includes(g.nivel)) {
-      return NextResponse.json({ error: "Grant inválido" }, { status: 400 });
-    }
-  }
+  const problema = problemaDeLosGrants(grants);
+  if (problema) return NextResponse.json({ error: problema }, { status: 400 });
+  const despues: GrantComparable[] = (grants as GrantComparable[]).map((g) => ({
+    modulo: g.modulo,
+    nivel: g.nivel,
+    secciones: g.secciones ?? null,
+  }));
 
   const admin = createAdminClient();
 
@@ -43,27 +47,28 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
   const { error: errorDelete } = await admin.from("usuario_modulos").delete().eq("usuario_id", id);
   if (errorDelete) return NextResponse.json({ error: errorDelete.message }, { status: 500 });
 
-  if (grants.length > 0) {
+  if (despues.length > 0) {
     const { error: errorInsert } = await admin
       .from("usuario_modulos")
-      .insert(grants.map((g: { modulo: string; nivel: string }) => ({ usuario_id: id, modulo: g.modulo, nivel: g.nivel })));
+      .insert(despues.map((g) => ({ usuario_id: id, modulo: g.modulo, nivel: g.nivel, secciones: g.secciones })));
     if (errorInsert) return NextResponse.json({ error: errorInsert.message }, { status: 500 });
   }
 
   /*
    * Quién le dio acceso a quién, que hasta el 05/10/2026 no quedaba en ningún
    * lado. Esta ruta reemplaza el set completo, así que la acción se decide por
-   * si el usuario termina con más o con menos de lo que tenía: `conceder_acceso`
-   * cuando gana algo, `quitar_acceso` cuando sólo pierde.
+   * si el usuario gana algo que no tenía —un módulo, un nivel, una sección, o
+   * pasar de limitado a entero—: `conceder_acceso` si gana, `quitar_acceso` si
+   * no. Hasta el 18/12/2026 se decidía contando filas, y achicar un permiso a
+   * una sección dejaba la cuenta igual y el registro decía «conceder».
    *
    * El antes y el después van como texto ordenado para que la diferencia se lea
    * de un vistazo en una consulta SQL, que es como se consulta esto por ahora.
+   * El limitado lleva sus secciones: `inventario:lectura[stock]`.
    */
-  const comoTexto = (gs: { modulo: string; nivel: string }[]) =>
-    gs.map((g) => `${g.modulo}:${g.nivel}`).sort().join(", ") || "(ninguno)";
-
-  const textoAntes = comoTexto((antes ?? []) as { modulo: string; nivel: string }[]);
-  const textoDespues = comoTexto(grants as { modulo: string; nivel: string }[]);
+  const antesComparable = (antes ?? []) as GrantComparable[];
+  const textoAntes = permisosComoTexto(antesComparable);
+  const textoDespues = permisosComoTexto(despues);
 
   const { data: { user } } = await supabase.auth.getUser();
   const { data: quien } = user
@@ -74,7 +79,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
     modulo: "administracion",
     entidad: "usuario_modulos",
     entidadId: id,
-    accion: (grants.length >= (antes ?? []).length) ? "conceder_acceso" : "quitar_acceso",
+    accion: ganoAlgo(antesComparable, despues) ? "conceder_acceso" : "quitar_acceso",
     usuario: user ? { id: user.id, nombre: nombreParaAuditoria(quien) } : null,
     valorAnterior: textoAntes,
     valorNuevo: textoDespues,
