@@ -161,6 +161,25 @@ Antes de escribir una, leer las once trampas del
   igual en un tipo más angosto.
 - **Un `.in()` con muchos ids** arma una URL que PostgREST rechaza con un 400 sin
   decir por qué. Filtrar por una condición, o de a lotes de 200.
+- **Un `upsert()` en lote con claves distintas por fila BORRA con NULL las
+  columnas que a esa fila le falten.** `supabase-js` arma el parámetro
+  `columns` del POST con la **unión** de las claves de todas las filas del
+  lote —un `reduce` sobre `Object.keys` en `PostgrestQueryBuilder.upsert`— y
+  no manda `Prefer: missing=default` salvo que se le pase
+  `defaultToNull: false`. PostgREST entonces rellena con NULL toda clave que
+  esté en `columns` y falte en una fila, y con `resolution=merge-duplicates`
+  ese NULL llega al `DO UPDATE SET`. O sea que **una sola fila con un campo de
+  más le vacía ese campo a las otras 499 del lote**, en silencio y sin error.
+  Medido contra la base el 18/12/2026 con dos filas reales y `fecha` omitida
+  en una: `23502 null value`, y la fila que imprime el error es la que la
+  omitió. No lo ven `tsc`, ni `vitest`, ni el build, ni
+  `revisar-arbol-commiteado` —es de la misma familia que el `PGRST201` de los
+  embeds ambiguos—, y menos todavía si el array está tipado
+  `Record<string, unknown>[]`, que es lo que lo dejó pasar en
+  `lib/compras/sheets.ts`. La defensa es que el objeto del `push` tenga juego
+  de claves **fijo**: lo condicional va adentro de la función que decide
+  campo por campo (acá, `fusionarConLoQueYaHabia`, cuyo tipo lo garantiza),
+  nunca como un spread condicional al lado.
 - **Y cambiar N consultas por un `.in()` convierte un fallo aislado en uno
   total.** Es la otra mitad de la regla de arriba y muerde al revés: con una
   consulta por id, un id inválido —o borrado— falla solo y el resto sigue
