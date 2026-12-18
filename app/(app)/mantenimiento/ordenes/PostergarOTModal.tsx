@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import Select from "@/components/Select";
 import { Modal, PieDeModal } from "@/components/Modal";
+import InfoTip from "@/components/InfoTip";
 import { useBorrador } from "@/lib/core/useBorrador";
 import { claveDelBorrador } from "@/lib/core/borradorDeFormulario";
 import { comoSeLee } from "@/lib/core/fechas";
@@ -167,6 +168,9 @@ export default function PostergarOTModal({
           {orden.fecha_ejecucion
             ? `Hoy está para el ${orden.fecha_ejecucion.split("-").reverse().join("/")}.`
             : "Esta orden no tiene fecha de inicio."}
+          {/* El (i) vive acá y no al lado del título porque `titulo` de `Modal`
+              es un string: no admite JSX. */}
+          <InfoTip className="ml-1" text="Mover una orden corre su fecha de ejecución hacia adelante, de 1 a 90 días: hacia atrás no se puede, y es lo único que la ruta sabe hacer. Desde el sistema no hay forma de volverla a la fecha anterior: sólo se puede postergar otra vez o escribir a mano la celda de la planilla. Se escribe primero en la planilla, que es donde manda, y si Google no la acepta no se mueve nada. Sólo vale para las órdenes que creó el sistema: las que entraron por el formulario se cambian en la planilla. La justificación queda como una nota de la orden, que no se edita. La fecha anterior queda sólo en el registro de auditoría, con quién la corrió y la razón; ese registro se escribe después de mover la fecha y esta pantalla no avisa si falla." />
         </p>
 
         {destino && diasFijos !== null && (

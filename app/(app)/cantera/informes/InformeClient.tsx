@@ -7,8 +7,50 @@ import dynamic from "next/dynamic";
 import type { FilaSerieMensual } from "@/lib/cantera/informe";
 import { COLOR, mostrar, resolverCelda, type InformeCompleto, type Tabla } from "@/lib/cantera/informeTablas";
 import Select from "@/components/Select";
+import InfoTip from "@/components/InfoTip";
 import { graficosAPng } from "@/lib/cantera/graficosPng";
 import { GRAFICOS_DEL_INFORME } from "@/lib/cantera/informePeriodo";
+
+/**
+ * Lo que una columna del informe no dice con su rótulo.
+ *
+ * **La clave es la tabla y la columna, nunca la columna sola**: «Toneladas» y
+ * «Total ARS» salen en varias tablas y no quieren decir lo mismo en todas, así
+ * que un mapa por rótulo pegaría el texto de una en otra sin que nada avise.
+ *
+ * Eran seis y quedan tres. Los otros tres —«Costo total USD», «Servicio USD» y
+ * «USD/Ton»— colgaban del «Resumen por cantera», la tabla a mano que las tablas
+ * del Excel reemplazaron: sus columnas no sobrevivieron con la misma cuenta y
+ * reatarlos pedía rehacer la medición, no mudar el texto. Los tres que quedan
+ * sí se comprobaron contra `lib/cantera/informe.ts`.
+ */
+const INFO_DE_COLUMNA: { tabla: string; columna: string; texto: string }[] = [
+  {
+    tabla: "Tabla 1",
+    columna: "Gr Expl./Ton",
+    texto:
+      "La suma de la cantidad de los insumos de tipo «detonador», que se carga en kilos, pasada a gramos y dividida por las toneladas. Sin toneladas no hay cuenta.",
+  },
+  {
+    tabla: "Tabla 2",
+    columna: "Total ARS",
+    texto:
+      "El monto que se pagó: metros × USD/m × tipo de cambio, más las noches de sereno por su monto, que son pesos y no pasan por el tipo de cambio. Por eso no es el Total USD por el tipo de cambio.",
+  },
+  {
+    tabla: "Tabla 3",
+    columna: "Toneladas",
+    texto:
+      "Son toneladas estimadas por la malla, no pesadas. Para una voladura que viene de la planilla histórica se usa la tonelada que ella cargó, y sólo las que se cargaron después usan la fórmula de cantera (metros × densidad × burden × espaciamiento), así que el tablero de Registros puede mostrar otro número para la misma voladura.",
+  },
+];
+
+/** El (i) de esa columna de esa tabla, si lo tiene. */
+function infoDe(tituloDeLaTabla: string, columna: string): string | undefined {
+  return INFO_DE_COLUMNA.find(
+    (i) => tituloDeLaTabla.startsWith(i.tabla) && i.columna === columna,
+  )?.texto;
+}
 
 const esqueleto = () => <div className="h-full w-full animate-pulse rounded-lg bg-slate-100" />;
 const TendenciaToneladas = dynamic(() => import("./GraficosCantera").then((m) => m.TendenciaToneladas), { ssr: false, loading: esqueleto });
@@ -50,11 +92,15 @@ function TablaDelInforme({ tabla }: { tabla: Tabla }) {
           <table className="w-full text-sm" style={{ color: `#${COLOR.textoDato}` }}>
             <thead>
               <tr style={{ backgroundColor: color }}>
-                {tabla.columnas.map((c, i) => (
-                  <th key={i} className={`whitespace-nowrap px-3 py-2 text-xs font-semibold text-white ${i === 0 ? "text-left" : "text-center"}`}>
-                    {c.titulo}
-                  </th>
-                ))}
+                {tabla.columnas.map((c, i) => {
+                  const info = infoDe(tabla.titulo, c.titulo);
+                  return (
+                    <th key={i} className={`whitespace-nowrap px-3 py-2 text-xs font-semibold text-white ${i === 0 ? "text-left" : "text-center"}`}>
+                      {c.titulo}
+                      {info && <InfoTip className="ml-1" text={info} />}
+                    </th>
+                  );
+                })}
               </tr>
             </thead>
             <tbody>
