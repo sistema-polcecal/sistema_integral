@@ -65,10 +65,21 @@ export type RenglonDePresupuesto = {
   marca: string | null;
   cantidad: number | null;
   precio_unitario: number | null;
-  /** Fracción, no porcentaje: 10 → 0,1. */
-  descuento: number;
-  /** Fracción, no porcentaje: 21 → 0,21. */
-  iva: number;
+  /** Fracción, no porcentaje: 10 → 0,1. `null` si el papel lo decía y no se pudo leer. */
+  descuento: number | null;
+  /**
+   * Fracción, no porcentaje: 21 → 0,21. `null` si el papel lo decía y no se
+   * pudo leer.
+   *
+   * **Un IVA que no se pudo leer no vale cero**, y por eso esto es `number |
+   * null` y no `number`. Vacío sí vale cero —es lo que quiere decir un papel
+   * que no nombra el IVA—, pero «21%» con el signo pegado, o «IVA incluido»,
+   * son lecturas fallidas: guardarlas como 0 baja el total un 21% y en una
+   * comparativa donde gana el más barato eso elige proveedor. El `null` es lo
+   * que deja a la pantalla mostrar el campo vacío para que lo escriba una
+   * persona, en vez de un cero que parece leído.
+   */
+  iva: number | null;
   /** Como la dijo el papel; ausente o vacía se asume ARS. */
   moneda: string;
   /** No se pudo leer algún número (o el renglón no validó). Nada más. */
@@ -170,12 +181,13 @@ export function normalizarRenglones(
       envio: "",
     };
     const { campos, problemas: deLosNumeros } = numerosDelRenglon(tipeados, donde);
+    const ilegible = (campo: keyof CamposTipeados) => leerCampo(tipeados[campo]).estado === "ilegible";
     if (deLosNumeros.length > 0) {
       dudoso = true;
       problemas.push(...deLosNumeros);
       // Lo que no se pudo leer, tal como venía, para mostrarlo en ámbar.
       for (const campo of ["precio", "cantidad", "descuento", "iva"] as const) {
-        if (leerCampo(tipeados[campo]).estado === "ilegible") loQueDecia.push(tipeados[campo].trim());
+        if (ilegible(campo)) loQueDecia.push(tipeados[campo].trim());
       }
     }
 
@@ -187,8 +199,13 @@ export function normalizarRenglones(
       marca: marca === "" ? null : marca,
       cantidad: campos.cantidad,
       precio_unitario: campos.precio_unitario,
-      descuento: campos.descuento,
-      iva: campos.iva,
+      // El porcentaje que no se pudo leer viaja en null y no en el 0 que
+      // `numerosDelRenglon` pone cuando el campo viene vacío: son dos cosas
+      // distintas —«el papel no dice IVA» y «el papel lo dice y no se
+      // entendió»— y taparlas con el mismo cero es lo que guardaba un
+      // presupuesto a IVA 0 sin que nadie pudiera corregirlo.
+      descuento: ilegible("descuento") ? null : campos.descuento,
+      iva: ilegible("iva") ? null : campos.iva,
       moneda: moneda === "" ? "ARS" : moneda,
       dudoso,
       loQueDecia,

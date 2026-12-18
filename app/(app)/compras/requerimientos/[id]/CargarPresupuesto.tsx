@@ -48,6 +48,31 @@ function comoSeEscribe(n: number | null): string {
   return n === null ? "" : n.toLocaleString("es-AR", { maximumFractionDigits: 4 });
 }
 
+/**
+ * Una fracción como se escribe en un campo de porcentaje: 0,21 → «21».
+ *
+ * Se redondea a dos decimales antes de mostrarla porque `0,21 * 100` da
+ * 21,000000000000004 y nadie quiere ver eso en una celda de IVA.
+ */
+function comoPorcentaje(fraccion: number | null): string {
+  return fraccion === null ? "" : comoSeEscribe(Math.round(fraccion * 10000) / 100);
+}
+
+/**
+ * Y al revés: lo que la persona tipeó como porcentaje, vuelto fracción, que es
+ * como lo guarda la base.
+ *
+ * **Vacío vale 0** —es la misma regla que `numerosDelRenglon`: un papel que no
+ * nombra el IVA quiere decir cero—, y por eso no se puede usar `positivo()`,
+ * que descarta el cero. Lo que no es un número devuelve `null` y frena el
+ * guardado del renglón: un «21%» tipeado con el signo no se adivina.
+ */
+function porcentajeTipeado(texto: string): number | null {
+  const lectura = leerCampo(texto);
+  if (lectura.estado === "vacio") return 0;
+  return lectura.estado === "numero" ? lectura.valor / 100 : null;
+}
+
 const monedaDe = (r: RenglonDePresupuesto) => (r.moneda || "ARS").trim().toUpperCase();
 
 export default function CargarPresupuesto({
@@ -81,6 +106,12 @@ export default function CargarPresupuesto({
   const [tildados, setTildados] = useState<Set<number>>(new Set());
   const [precios, setPrecios] = useState<Record<number, string>>({});
   const [cantidades, setCantidades] = useState<Record<number, string>>({});
+  // El IVA y el descuento se ven y se corrigen en **todos** los renglones, no
+  // sólo en los dudosos: un papel que dice «IVA incluido» no deja un número
+  // ilegible sino ninguno, así que ese renglón no es dudoso y su IVA 0 pasaba
+  // sin marca y sin forma de arreglarlo.
+  const [ivas, setIvas] = useState<Record<number, string>>({});
+  const [descuentos, setDescuentos] = useState<Record<number, string>>({});
   const [corregidos, setCorregidos] = useState<Set<number>>(new Set());
   const [guardados, setGuardados] = useState<Set<number>>(new Set());
   const [guardando, setGuardando] = useState(false);
@@ -117,7 +148,15 @@ export default function CargarPresupuesto({
   /** Vacía está bien; escrita, tiene que ser un número (si no, no se adivina). */
   const cantidadOk = (i: number) =>
     !renglones[i].dudoso || (cantidades[i] ?? "").trim() === "" || cantidadDe(i) !== null;
-  const sePuedeTildar = (i: number) => !guardados.has(i) && precioDe(i) !== null && cantidadOk(i);
+
+  /** El IVA y el descuento que van a viajar, como fracción. `null` si lo tipeado no es un número. */
+  const ivaDe = (i: number) => porcentajeTipeado(ivas[i] ?? "");
+  const descuentoDe = (i: number) => porcentajeTipeado(descuentos[i] ?? "");
+  /** Vacíos están bien —valen 0—; escritos, tienen que ser un número. */
+  const porcentajesOk = (i: number) => ivaDe(i) !== null && descuentoDe(i) !== null;
+
+  const sePuedeTildar = (i: number) =>
+    !guardados.has(i) && precioDe(i) !== null && cantidadOk(i) && porcentajesOk(i);
   const aGuardar = [...tildados].filter((i) => sePuedeTildar(i)).sort((a, b) => a - b);
 
   const monedasAGuardar = [...new Set(aGuardar.map((i) => monedaDe(renglones[i])))].filter((m) => m !== "ARS");
@@ -151,6 +190,11 @@ export default function CargarPresupuesto({
       // En un dudoso la cantidad se ve y se puede corregir, pero no se exige:
       // un renglón puede legítimamente no traerla, y lo que nadie sabe queda null.
       setCantidades(Object.fromEntries(leida.renglones.map((r, i) => [i, comoSeEscribe(r.cantidad)])));
+      // Un porcentaje que no se pudo leer llega en null y el campo arranca
+      // vacío, igual que el precio de un dudoso: un «0 %» que nadie leyó se
+      // ve exactamente igual que uno que el papel dice.
+      setIvas(Object.fromEntries(leida.renglones.map((r, i) => [i, comoPorcentaje(r.iva)])));
+      setDescuentos(Object.fromEntries(leida.renglones.map((r, i) => [i, comoPorcentaje(r.descuento)])));
       setGuardados(new Set());
       setAvisos([]);
       // El precio arranca con lo que se leyó, salvo en lo dudoso: ahí el número
@@ -198,12 +242,30 @@ export default function CargarPresupuesto({
   function corregirPrecio(i: number, valor: string) {
     setPrecios((p) => ({ ...p, [i]: valor }));
     setCorregidos((c) => new Set(c).add(i));
-    soltarSiNoSePuede(i, positivo(valor) !== null && cantidadOk(i));
+    soltarSiNoSePuede(i, positivo(valor) !== null && cantidadOk(i) && porcentajesOk(i));
   }
 
   function corregirCantidad(i: number, valor: string) {
     setCantidades((c) => ({ ...c, [i]: valor }));
-    soltarSiNoSePuede(i, precioDe(i) !== null && (valor.trim() === "" || positivo(valor) !== null));
+    soltarSiNoSePuede(
+      i,
+      precioDe(i) !== null && (valor.trim() === "" || positivo(valor) !== null) && porcentajesOk(i)
+    );
+  }
+
+  /**
+   * El IVA y el descuento se corrigen igual que la cantidad: se ven, se pueden
+   * escribir y **no se exigen** —vacío vale 0—, pero un texto que no es un
+   * número suelta la casilla, porque la alternativa es guardar un porcentaje
+   * inventado.
+   */
+  function corregirPorcentaje(cual: "iva" | "descuento", i: number, valor: string) {
+    (cual === "iva" ? setIvas : setDescuentos)((p) => ({ ...p, [i]: valor }));
+    const elOtro = cual === "iva" ? descuentoDe(i) : ivaDe(i);
+    soltarSiNoSePuede(
+      i,
+      precioDe(i) !== null && cantidadOk(i) && porcentajeTipeado(valor) !== null && elOtro !== null
+    );
   }
 
   async function guardar() {
@@ -225,8 +287,8 @@ export default function CargarPresupuesto({
           marca: r.marca,
           cantidad: cantidadDe(i),
           precio_unitario: precioDe(i),
-          descuento: r.descuento,
-          iva: r.iva,
+          descuento: descuentoDe(i),
+          iva: ivaDe(i),
           moneda: monedaDe(r),
           archivo_id: lectura?.archivo_id,
         }),
@@ -517,13 +579,35 @@ export default function CargarPresupuesto({
                             )}
                           </div>
                         </div>
+                        {/* El IVA y el descuento se escriben como porcentaje y
+                            se guardan como fracción. Son campos y no texto
+                            porque un IVA que el modelo no pudo leer entraba
+                            como 0 y no había dónde arreglarlo: en una
+                            comparativa donde gana el más barato, eso le hace
+                            ganar a ese renglón por un 21%. */}
                         <div>
-                          <p className="text-xs text-slate-500">IVA</p>
-                          <p className="text-sm text-slate-800">{Math.round(r.iva * 10000) / 100} %</p>
+                          <p className="text-xs text-slate-500">IVA %</p>
+                          <input
+                            className="input"
+                            inputMode="decimal"
+                            value={ivas[i] ?? ""}
+                            disabled={guardado || guardando}
+                            onChange={(e) => corregirPorcentaje("iva", i, e.target.value)}
+                            placeholder="21"
+                            aria-label={`IVA de «${r.descripcion}», en porcentaje`}
+                          />
                         </div>
                         <div>
-                          <p className="text-xs text-slate-500">Descuento</p>
-                          <p className="text-sm text-slate-800">{Math.round(r.descuento * 10000) / 100} %</p>
+                          <p className="text-xs text-slate-500">Descuento %</p>
+                          <input
+                            className="input"
+                            inputMode="decimal"
+                            value={descuentos[i] ?? ""}
+                            disabled={guardado || guardando}
+                            onChange={(e) => corregirPorcentaje("descuento", i, e.target.value)}
+                            placeholder="0"
+                            aria-label={`Descuento de «${r.descripcion}», en porcentaje`}
+                          />
                         </div>
                       </div>
                     </div>
