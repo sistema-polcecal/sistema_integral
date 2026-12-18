@@ -43,7 +43,8 @@ const BUCKET = "compras-presupuestos";
  * tier gratuito del AI Gateway no incluye Sonnet 5 (403) y para probar la
  * cañería se pasa a otro, pero **la calidad de la lectura no se juzga ahí**.
  */
-const modeloDelPresupuesto = () => process.env.PRESUPUESTO_MODELO ?? "anthropic/claude-sonnet-5";
+const modeloDelPresupuesto = () =>
+  process.env.COMPRAS_PRESUPUESTO_MODELO ?? "anthropic/claude-sonnet-5";
 
 function extensionDe(nombre: string, tipo: string): string {
   const cruda = nombre.includes(".") ? (nombre.split(".").pop()?.toLowerCase() ?? "") : "";
