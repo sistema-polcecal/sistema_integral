@@ -2,12 +2,10 @@
 
 import {
   LineChart, Line, BarChart, Bar, ComposedChart, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Legend,
-  PieChart, Pie, Cell,
+  PieChart, Pie, Cell, LabelList,
 } from "recharts";
-import type { FilaSerieMensual, ResumenPorCantera } from "@/lib/cantera/informe";
-
-// Verde, violeta, teal, terracota — nunca azul junto a amarillo.
-const COLORES_CANTERA = ["#1E7D34", "#7E22CE", "#0891B2", "#C2410C", "#B45309"];
+import type { FilaSerieMensual } from "@/lib/cantera/informe";
+import type { GraficoDelInforme } from "@/lib/cantera/informeTablas";
 
 /**
  * Los gráficos de la variación mes a mes. Aparte del resto de la pantalla para
@@ -107,33 +105,100 @@ export function ResumenMensualMini({ datos }: { datos: FilaSerieMensual[] }) {
 }
 
 /**
- * Los dos gráficos del informe generado — calcados de los que trae la
- * planilla ("Costo Total USD por Cantera" y "Costo USD/Ton por Cantera"), pero
- * por el período que se haya elegido en vez de fijos a un mes.
+ * Los seis gráficos del informe generado — los mismos de la hoja
+ * `INFORME <MES> <AÑO>` de la planilla (y los que lleva el Excel exportado),
+ * dibujados desde la definición que arma `informeTablas.ts`: tipo, título, eje,
+ * etiquetas y colores salen de ahí, así que pantalla y Excel no pueden diferir.
  */
-export function TortaCostoPorCantera({ datos }: { datos: ResumenPorCantera[] }) {
-  return (
-    <ResponsiveContainer width="100%" height="100%">
-      <PieChart>
-        <Pie data={datos} dataKey="costoTotalUsd" nameKey="cantera" innerRadius={45} outerRadius={80} paddingAngle={2}>
-          {datos.map((_, i) => <Cell key={i} fill={COLORES_CANTERA[i % COLORES_CANTERA.length]} />)}
-        </Pie>
-        <Tooltip formatter={(v) => `US$ ${num.format(Number(v))}`} contentStyle={{ fontSize: 12, borderRadius: 8 }} />
-        <Legend wrapperStyle={{ fontSize: 12 }} />
-      </PieChart>
-    </ResponsiveContainer>
-  );
-}
+const numGrafico = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 2, useGrouping: "always" as unknown as boolean });
+const ESTILO_TOOLTIP = { fontSize: 12, borderRadius: 8 };
+const TICK = { fontSize: 11, fill: "#666666" };
 
-export function BarraUsdPorTonPorCantera({ datos }: { datos: ResumenPorCantera[] }) {
+export function GraficoDelInformeVista({ grafico }: { grafico: GraficoDelInforme }) {
+  const { tipo, datos, etiquetas, ejeTitulo } = grafico;
+  const colores = grafico.colores.map((c) => `#${c}`);
+  const series = datos.encabezados.slice(1);
+  const filas = datos.filas.map((f) => {
+    const fila: Record<string, string | number | null> = { cantera: String(f[0] ?? "") };
+    series.forEach((nombre, i) => {
+      fila[nombre] = (f[i + 1] as number | null) ?? null;
+    });
+    return fila;
+  });
+
+  if (tipo === "torta") {
+    const clave = series[0];
+    return (
+      <ResponsiveContainer width="100%" height="100%">
+        <PieChart>
+          <Pie
+            data={filas}
+            dataKey={clave}
+            nameKey="cantera"
+            outerRadius="75%"
+            label={etiquetas ? (e: { percent?: number }) => `${((e.percent ?? 0) * 100).toFixed(1).replace(".", ",")}%` : false}
+            labelLine={false}
+          >
+            {filas.map((_, i) => <Cell key={i} fill={colores[i % colores.length]} stroke="#FFFFFF" strokeWidth={2} />)}
+          </Pie>
+          <Tooltip formatter={(v) => numGrafico.format(Number(v))} contentStyle={ESTILO_TOOLTIP} />
+          <Legend layout="vertical" align="right" verticalAlign="middle" wrapperStyle={{ fontSize: 12 }} />
+        </PieChart>
+      </ResponsiveContainer>
+    );
+  }
+
+  if (tipo === "barras") {
+    // Barras horizontales: la primera cantera arriba, como en la planilla.
+    const clave = series[0];
+    return (
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart data={filas} layout="vertical" margin={{ top: 4, right: 36, left: 8, bottom: 18 }}>
+          <CartesianGrid strokeDasharray="3 3" stroke="#E0E0E0" horizontal={false} />
+          <XAxis
+            type="number"
+            tick={TICK}
+            axisLine={false}
+            tickLine={false}
+            label={ejeTitulo ? { value: ejeTitulo, position: "insideBottom", offset: -10, fontSize: 11, fill: "#666666" } : undefined}
+          />
+          <YAxis type="category" dataKey="cantera" tick={TICK} axisLine={{ stroke: "#BDBDBD" }} tickLine={false} width={40} />
+          <Tooltip formatter={(v) => numGrafico.format(Number(v))} contentStyle={ESTILO_TOOLTIP} />
+          <Bar dataKey={clave} name={clave} fill={colores[0]}>
+            {etiquetas && <LabelList dataKey={clave} position="right" formatter={(v: unknown) => (v == null ? "" : numGrafico.format(Number(v)))} style={{ fontSize: 11, fill: "#444444" }} />}
+          </Bar>
+        </BarChart>
+      </ResponsiveContainer>
+    );
+  }
+
+  // columnasApiladas
   return (
     <ResponsiveContainer width="100%" height="100%">
-      <BarChart data={datos} layout="vertical" margin={{ top: 4, right: 16, left: 8, bottom: 4 }}>
-        <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" horizontal={false} />
-        <XAxis type="number" tick={{ fontSize: 11, fill: "#94A3B8" }} axisLine={false} tickLine={false} />
-        <YAxis type="category" dataKey="cantera" tick={{ fontSize: 11, fill: "#94A3B8" }} axisLine={false} tickLine={false} width={40} />
-        <Tooltip formatter={(v) => (v == null ? "—" : num.format(Number(v)))} contentStyle={{ fontSize: 12, borderRadius: 8 }} />
-        <Bar dataKey="usdPorTon" name="USD/Ton" fill="#1E7D34" radius={[0, 4, 4, 0]} />
+      <BarChart data={filas} margin={{ top: 4, right: 8, left: 8, bottom: 4 }}>
+        <CartesianGrid strokeDasharray="3 3" stroke="#E0E0E0" vertical={false} />
+        <XAxis dataKey="cantera" tick={TICK} axisLine={{ stroke: "#BDBDBD" }} tickLine={false} />
+        <YAxis
+          tick={TICK}
+          axisLine={false}
+          tickLine={false}
+          tickFormatter={ejeNum}
+          label={ejeTitulo ? { value: ejeTitulo, angle: -90, position: "insideLeft", fontSize: 11, fill: "#666666" } : undefined}
+        />
+        <Tooltip formatter={(v) => numGrafico.format(Number(v))} contentStyle={ESTILO_TOOLTIP} />
+        <Legend verticalAlign="bottom" wrapperStyle={{ fontSize: 12 }} />
+        {series.map((nombre, i) => (
+          <Bar key={nombre} dataKey={nombre} name={nombre} stackId="costo" fill={colores[i % colores.length]}>
+            {etiquetas && (
+              <LabelList
+                dataKey={nombre}
+                position="center"
+                formatter={(v: unknown) => (v == null || Number(v) === 0 ? "" : numGrafico.format(Number(v)))}
+                style={{ fontSize: 10, fill: "#FFFFFF" }}
+              />
+            )}
+          </Bar>
+        ))}
       </BarChart>
     </ResponsiveContainer>
   );

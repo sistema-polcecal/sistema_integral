@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { traerTodo } from "@/lib/core/paginado";
+import { fechaEnArgentina } from "@/lib/core/fechas";
 import { divergenciaVista } from "./pedido";
 import { aEventoVista, type EventoVista, type FilaCruda } from "./vista";
 
@@ -34,6 +35,21 @@ export async function traerEventos(
   supabase: SupabaseClient,
   opciones: { historial: boolean; desde: string; directorio: ReadonlyMap<string, string> }
 ): Promise<EventoVista[]> {
+  // **El `fin` de la fila es el del primer día**: un evento que se repite vive en
+  // la RRULE y su última aparición es `repite_hasta`. Sin esta rama, uno de
+  // veintidós días se caía de la pantalla al día siguiente de empezar. Es una
+  // fecha y se compara contra un día, no contra el instante `desde`: mezclarlos
+  // no da error y corre el corte hasta tres horas.
+  //
+  // **Ese día queda siempre antes del rango que se mira, y nunca después**, que
+  // es el lado en que conviene equivocarse: de menos se cae de la pantalla un
+  // evento vivo en cinco calendarios. Cuánto antes depende de qué devolvió
+  // `desdeParaLeer`, que es el **mínimo** entre el comienzo del rango y el corte
+  // del historial: con el corte —lo que pasa en la vista por defecto, porque son
+  // 30 días hacia atrás— sobran semanas, y con el comienzo del rango sobra un
+  // día, porque se toma a medianoche **UTC** y en Argentina eso son las 21:00
+  // del día de antes.
+  const diaDesde = fechaEnArgentina(new Date(opciones.desde));
   const filas = await traerTodo<FilaCruda & { divergencia_el: string | null; agenda_divergencias_vistas?: { divergencia_el: string }[] }>(
     (primera, ultima) => {
       const consulta = supabase
@@ -43,7 +59,7 @@ export async function traerEventos(
         );
       return (opciones.historial
         ? consulta
-        : consulta.or(`fin.gte.${opciones.desde},divergencia.not.is.null,google_pendiente.not.is.null`))
+        : consulta.or(`fin.gte.${opciones.desde},repite_hasta.gte.${diaDesde},divergencia.not.is.null,google_pendiente.not.is.null`))
         // El id desempata: sin un orden total, la paginación puede repetir o saltear filas.
         .order("inicio", { ascending: true })
         .order("id", { ascending: true })

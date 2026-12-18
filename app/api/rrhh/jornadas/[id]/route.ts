@@ -42,6 +42,26 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
   const check = await es_admin_check(supabase);
   if (check) return check;
 
+  // `rrhh_turnos_semana.jornada_id` tiene `on delete restrict`, así que borrar
+  // una jornada que alguna semana usó falla con un `23503` de Postgres que
+  // llegaría a la pantalla como un 500 sin decir qué pasó. Se cuenta antes y
+  // se contesta en castellano, con el número, que es lo que permite decidir.
+  const { count, error: errorAlContar } = await supabase
+    .from("rrhh_turnos_semana")
+    .select("id", { count: "exact", head: true })
+    .eq("jornada_id", id);
+  if (errorAlContar) return NextResponse.json({ error: errorAlContar.message }, { status: 500 });
+  if (count && count > 0) {
+    return NextResponse.json(
+      {
+        error:
+          `No se puede borrar: esta jornada está usada en ${count} ` +
+          `${count === 1 ? "semana cargada" : "semanas cargadas"} de turnos. Desactivala en vez de borrarla.`,
+      },
+      { status: 409 }
+    );
+  }
+
   const { error } = await supabase.from("jornadas").delete().eq("id", id);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 

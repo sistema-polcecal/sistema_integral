@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useConfirm } from "@/components/ConfirmProvider";
 import { MODULOS_ORDEN } from "@/lib/core/access";
 import type { Modulo } from "@/lib/core/types";
 import Select from "@/components/Select";
+import { Modal, PieDeModal } from "@/components/Modal";
 import InfoTip from "@/components/InfoTip";
 
 type Rol = "admin_sistema" | "encargado" | "operario";
@@ -63,20 +64,33 @@ const MODULO_LABEL: Record<Modulo, string> = {
 const NIVEL_LABEL: Record<Nivel, string> = { lectura: "Lectura", edicion: "Edición", admin: "Admin" };
 
 export default function UsuariosClient({
-  usuariosIniciales, areas,
+  usuariosIniciales, areas, sinBuzonInicial, sinBuzonComprobadoInicial,
 }: {
   usuariosIniciales: Usuario[];
   areas: Area[];
+  /** La casilla que Google no reconoce, por id de usuario. */
+  sinBuzonInicial: Record<string, string>;
+  /** `false` = no se pudo leer la tabla. No es lo mismo que «no hay ninguna». */
+  sinBuzonComprobadoInicial: boolean;
 }) {
   const confirmar = useConfirm();
   const [usuarios, setUsuarios] = useState<Usuario[]>(usuariosIniciales);
+  const [sinBuzon, setSinBuzon] = useState(sinBuzonInicial);
+  const [sinBuzonComprobado, setSinBuzonComprobado] = useState(sinBuzonComprobadoInicial);
   const [modalNuevo, setModalNuevo] = useState(false);
   const [editando, setEditando] = useState<Usuario | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // El aviso vive acá y no en el modal porque el modal se cierra al guardar:
+  // dibujarlo adentro es calcularlo para nadie.
+  const [aviso, setAviso] = useState<string | null>(null);
 
   async function recargar() {
     const res = await fetch("/api/administracion/usuarios");
-    if (res.ok) setUsuarios(await res.json());
+    if (!res.ok) return;
+    const data = await res.json();
+    setUsuarios(data.usuarios ?? []);
+    setSinBuzon(data.sinBuzon ?? {});
+    setSinBuzonComprobado(data.sinBuzonComprobado === true);
   }
 
   async function eliminar(u: Usuario) {
@@ -107,6 +121,18 @@ export default function UsuariosClient({
       </div>
 
       {error && <p className="text-sm text-red-600">{error}</p>}
+      {aviso && <p className="text-sm text-amber-700">{aviso}</p>}
+
+      {/*
+        Callar acá sería afirmar que todas las casillas están bien, que es la
+        clase de silencio que este aviso vino a sacar. Pasa entre el deploy y
+        la migración `20261204090526`, que la corre una persona a mano.
+      */}
+      {!sinBuzonComprobado && (
+        <p className="text-sm text-amber-700">
+          No se pudo comprobar qué casillas existen en el Workspace, así que esta lista no las marca.
+        </p>
+      )}
 
       <div className="card overflow-x-auto">
         <table className="table-base">
@@ -139,10 +165,29 @@ export default function UsuariosClient({
                     </span>
                   )}
                 </td>
-                <td>{u.activo ? "Sí" : "No"}</td>
+                <td>
+                  {u.activo ? "Sí" : "No"}
+                  {/*
+                    `badge-rep` y no un borde al lado: `.badge` no declara
+                    `border`, así que un `borderColor` suelto ahí no pintaría
+                    nada y la marca quedaría invisible sin que nada avise.
+                  */}
+                  {sinBuzon[u.id] && (
+                    <span
+                      className="badge badge-rep ml-2"
+                      title={
+                        `Google no reconoce «${sinBuzon[u.id]}» como casilla del Workspace. ` +
+                        "Mientras siga activo, el cron de la Agenda falla en cada corrida. " +
+                        "El email no se edita: desactivalo y creá el usuario de nuevo con la casilla buena."
+                      }
+                    >
+                      Sin casilla
+                    </span>
+                  )}
+                </td>
                 <td className="text-right whitespace-nowrap">
                   <button onClick={() => setEditando(u)} className="btn-ghost">Editar</button>
-                  <button onClick={() => eliminar(u)} className="btn-ghost text-red-600">Eliminar</button>
+                  <button onClick={() => eliminar(u)} className="btn-ghost-danger">Eliminar</button>
                 </td>
               </tr>
             ))}
@@ -165,7 +210,7 @@ export default function UsuariosClient({
           usuario={editando}
           areas={areas}
           onClose={() => setEditando(null)}
-          onSaved={() => { setEditando(null); recargar(); }}
+          onSaved={(avisoDelGuardado) => { setEditando(null); setAviso(avisoDelGuardado); recargar(); }}
         />
       )}
     </div>
@@ -177,18 +222,56 @@ function NuevoUsuarioModal({ onClose, onSaved }: { onClose: () => void; onSaved:
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [resultado, setResultado] = useState<{ link: string; aviso: string | null } | null>(null);
+  const confirmar = useConfirm();
+  const preguntando = useRef(false);
+
+  // Fondo, X y Escape. No usa `tocado` del `Modal`: su cartel promete que lo
+  // cargado se encuentra al volver a abrir, y un link de un solo uso no vuelve.
+  async function salir() {
+    // Mientras se crea no se sale: el usuario se crea igual, y el modal
+    // desmontado nunca mostraría el link, que es la única forma de entrar si
+    // el correo no salió.
+    if (guardando) return;
+    if (!resultado) { onClose(); return; }
+    if (preguntando.current) return;
+    preguntando.current = true;
+    try {
+      const salgo = await confirmar({
+        title: "¿Cerrar sin copiar el link?",
+        message:
+          "El link no se vuelve a mostrar. Si todavía no se lo pasaste a la persona, no vas a poder recuperarlo desde acá.",
+        confirmText: "Cerrar",
+        cancelText: "Volver al link",
+      });
+      if (salgo) onSaved();
+    } finally {
+      preguntando.current = false;
+    }
+  }
 
   async function crear(e: React.FormEvent) {
     e.preventDefault();
     setGuardando(true);
     setError(null);
-    const res = await fetch("/api/administracion/usuarios", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(form),
-    });
+    let res: Response;
+    let data: { error?: string; link_acceso?: string; aviso?: string };
+    try {
+      res = await fetch("/api/administracion/usuarios", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(form),
+      });
+      data = await res.json().catch(() => ({}));
+    } catch (err) {
+      // Sin esto, un fallo de red dejaba `guardando` en true para siempre y,
+      // con las salidas bloqueadas mientras guarda, el modal sin salida.
+      setGuardando(false);
+      setError(`No se pudo crear el usuario: ${err instanceof Error ? err.message : String(err)}`);
+      return;
+    }
+    // Se baja `guardando` recién con la respuesta leída: entre una cosa y la otra
+    // salir tiene que seguir frenado.
     setGuardando(false);
-    const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       setError(data.error ?? "No se pudo crear el usuario");
       return;
@@ -203,10 +286,7 @@ function NuevoUsuarioModal({ onClose, onSaved }: { onClose: () => void; onSaved:
   }
 
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" onClick={onClose}>
-      <div className="bg-white rounded-lg shadow-lg p-6 w-full max-w-md" onClick={(e) => e.stopPropagation()}>
-        <h2 className="font-medium text-slate-900 mb-4">Nuevo usuario</h2>
-
+    <Modal titulo="Nuevo usuario" alSalir={() => void salir()}>
         {resultado ? (
           <div className="space-y-3">
             <p className="text-sm text-slate-700">
@@ -264,16 +344,15 @@ function NuevoUsuarioModal({ onClose, onSaved }: { onClose: () => void; onSaved:
             Se le va a mandar un email a esa dirección para que defina su propia contraseña.
           </p>
           {error && <p className="text-sm text-red-600">{error}</p>}
-          <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={onClose} className="btn-secondary">Cancelar</button>
+          <PieDeModal>
+            <button type="button" onClick={onClose} disabled={guardando} className="btn-secondary">Cancelar</button>
             <button type="submit" disabled={guardando} className="btn-primary disabled:opacity-50">
               {guardando ? "Creando..." : "Crear usuario"}
             </button>
-          </div>
+          </PieDeModal>
         </form>
         )}
-      </div>
-    </div>
+    </Modal>
   );
 }
 
@@ -283,7 +362,8 @@ function EditarUsuarioModal({
   usuario: Usuario;
   areas: Area[];
   onClose: () => void;
-  onSaved: () => void;
+  /** El aviso que devolvió el `PUT`, si lo hubo: lo dibuja la pantalla de atrás. */
+  onSaved: (aviso: string | null) => void;
 }) {
   const [form, setForm] = useState({
     nombre: usuario.nombre,
@@ -307,18 +387,33 @@ function EditarUsuarioModal({
     e.preventDefault();
     setGuardando(true);
     setError(null);
+    try {
+      await guardarTodo();
+    } catch (err) {
+      // Un fallo de red en cualquiera de los tres pedidos no puede dejar
+      // `guardando` pegado: con las salidas bloqueadas, el modal quedaría sin
+      // salida. Puede haber guardado los primeros: se dice.
+      setGuardando(false);
+      setError(`No se pudo terminar de guardar (los primeros cambios pueden haber quedado): ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
 
+  async function guardarTodo() {
     const resUsuario = await fetch(`/api/administracion/usuarios/${usuario.id}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(form),
     });
+    const delUsuario = await resUsuario.json().catch(() => ({}));
     if (!resUsuario.ok) {
       setGuardando(false);
-      const data = await resUsuario.json().catch(() => ({}));
-      setError(data.error ?? "No se pudo actualizar el usuario");
+      setError(delUsuario.error ?? "No se pudo actualizar el usuario");
       return;
     }
+    // El `PUT` devuelve `aviso` cuando reactivó a alguien y no pudo comprobar
+    // su casilla contra Google. Se lo lleva la pantalla de atrás porque este
+    // modal se cierra en `onSaved`.
+    const aviso: string | null = delUsuario.aviso ?? null;
 
     const grantsList = MODULOS.filter((m) => grants[m]).map((m) => ({ modulo: m, nivel: grants[m] }));
     const resModulos = await fetch(`/api/administracion/usuarios/${usuario.id}/modulos`, {
@@ -339,7 +434,7 @@ function EditarUsuarioModal({
       body: JSON.stringify({ areas: areasElegidas }),
     });
     setGuardando(false);
-    if (resAreas.ok) onSaved();
+    if (resAreas.ok) onSaved(aviso);
     else {
       const data = await resAreas.json().catch(() => ({}));
       setError(data.error ?? "No se pudieron actualizar las áreas");
@@ -347,9 +442,9 @@ function EditarUsuarioModal({
   }
 
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4" onClick={onClose}>
-      <div className="bg-white rounded-lg shadow-lg p-6 w-full max-w-md max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
-        <h2 className="font-medium text-slate-900 mb-1">Editar usuario</h2>
+    // Mientras guarda no se sale: son tres pedidos seguidos y cerrar a mitad
+    // dejaría los permisos a medio escribir sin que la pantalla se entere.
+    <Modal titulo="Editar usuario" alSalir={() => { if (!guardando) onClose(); }}>
         <p className="text-xs text-slate-500 mb-4">{usuario.email}</p>
         <form onSubmit={guardar} className="space-y-3">
           <div className="grid grid-cols-2 gap-2">
@@ -450,14 +545,13 @@ function EditarUsuarioModal({
           </div>
 
           {error && <p className="text-sm text-red-600">{error}</p>}
-          <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={onClose} className="btn-secondary">Cancelar</button>
+          <PieDeModal>
+            <button type="button" onClick={onClose} disabled={guardando} className="btn-secondary">Cancelar</button>
             <button type="submit" disabled={guardando} className="btn-primary disabled:opacity-50">
               {guardando ? "Guardando..." : "Guardar"}
             </button>
-          </div>
+          </PieDeModal>
         </form>
-      </div>
-    </div>
+    </Modal>
   );
 }

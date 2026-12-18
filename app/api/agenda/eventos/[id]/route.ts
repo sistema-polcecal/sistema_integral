@@ -179,7 +179,17 @@ export async function PATCH(
     const sinEscribir = !actual.google_event_id;
     const resultado = await escribirEnGoogle(
       sinEscribir ? "crear" : "actualizar",
-      { casilla: actual.casilla, google_event_id: actual.google_event_id, inicio, fin },
+      // Va el `ot_id` de la fila y no un `null` fijo: hoy `rechazoDeEventoDeOT`
+      // ya frenó a los de OT más arriba, así que siempre es null — pero si esa
+      // regla afloja, el aviso a los invitados sigue al dato en vez de quedar
+      // clavado en «avisar».
+      // La ventana sale de la fila por el mismo motivo que el `ot_id`: hoy acá
+      // sólo llegan eventos de persona (siempre `null`), y si esa regla afloja
+      // la repetición sigue al dato en vez de borrarse con un `null` fijo.
+      {
+        casilla: actual.casilla, google_event_id: actual.google_event_id, inicio, fin,
+        ot_id: actual.ot_id, repite_hasta: actual.repite_hasta,
+      },
       sinEscribir ? { ...evento, id: idDeGoogleDe(id) } : evento
     );
     const errorAlAnotar = await anotarEnLaFila(
@@ -237,6 +247,11 @@ export async function DELETE(
     google_event_id: actual.google_event_id ?? idDeGoogleDe(id),
     inicio: actual.inicio,
     fin: actual.fin,
+    ot_id: actual.ot_id,
+    // Un borrado no manda cuerpo, así que la ventana no viaja a Google; va
+    // igual porque la fila la tiene y un `null` inventado sería mentira el día
+    // que este camino deje de ser sólo un `DELETE`.
+    repite_hasta: actual.repite_hasta,
   });
   if (enGoogle.pendiente) {
     // La fila se queda: es lo único que sabe dónde está el evento vivo.

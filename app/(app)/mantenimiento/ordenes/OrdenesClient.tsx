@@ -9,6 +9,8 @@ import {
   leerFiltrosDeLaUrl, escribirFiltrosEnLaUrl, consultaDeLaRuta, hayAlgunFiltro,
   FILTROS_VACIOS, TIPOS_DE_OT, QUIENES_DE_OT, PRIORIDADES_DE_OT, CAMPOS_DE_FECHA,
   ETIQUETA_DE_TIPO, ETIQUETA_DE_QUIEN, ORDENES_DEL_LISTADO,
+  VALORES_DE_REPROGRAMACION, ETIQUETA_DE_REPROGRAMACION,
+  equiposQueSeOfrecen, equiposQueSobreviven,
   type FiltrosOt,
 } from "@/lib/mantenimiento/filtrosOt";
 import { leerPaginaDeLaUrl } from "@/lib/core/filtrosUrl";
@@ -18,12 +20,14 @@ import type { UltimaSync } from "@/lib/core/sincronizaciones";
 import NuevaOTModal from "./NuevaOTModal";
 import IniciarOTModal from "./IniciarOTModal";
 import RegistrarOTModal from "./RegistrarOTModal";
+import CancelarOTModal from "./CancelarOTModal";
 import ProveedoresDesconocidos from "../ProveedoresDesconocidos";
 import RepuestosOTModal from "./RepuestosOTModal";
 import HiloDeMensajes from "@/components/HiloDeMensajes";
 import JustificacionOT from "./JustificacionOT";
 import PostergarOTModal from "./PostergarOTModal";
 import MandarAlCalendarioModal from "./MandarAlCalendarioModal";
+import FueUnCambioModal from "./FueUnCambioModal";
 import { fechaParaElCalendario, laOTEstaCerrada } from "@/lib/agenda/evento";
 import { pideJustificacion } from "@/lib/mantenimiento/notas";
 import { prioridadEfectiva } from "@/lib/mantenimiento/prioridad";
@@ -33,9 +37,12 @@ import PuntuarGutModal from "./PuntuarGutModal";
 import { ESCALAS_GUT, puntajeGut } from "@/lib/mantenimiento/gut";
 import { useConfirm } from "@/components/ConfirmProvider";
 import { avisoDelPendiente } from "@/lib/mantenimiento/reintentoDePendientes";
+import { ESTADO_CANCELADA, SE_CANCELA_DESDE } from "@/lib/mantenimiento/cancelacion";
 import InfoTip from "@/components/InfoTip";
 import { useCargar } from "@/lib/core/useCargar";
 import Select from "@/components/Select";
+import CadenaDeFechas from "@/components/mantenimiento/CadenaDeFechas";
+import { cadenaDeFechas, type Reprogramacion } from "@/lib/mantenimiento/reprogramaciones";
 
 const ESTADOS = [
   { value: "",           label: "Todos",      color: "#64748B", bg: "#F8FAFC", dot: "#94A3B8" },
@@ -43,6 +50,9 @@ const ESTADOS = [
   { value: "EN_PROCESO", label: "En proceso", color: "#1D4ED8", bg: "#EFF6FF", dot: "#3B82F6" },
   { value: "POR_HACER",  label: "Por hacer",  color: "#B45309", bg: "#FFFBEB", dot: "#F59E0B" },
   { value: "REALIZADO",  label: "Realizado",  color: "#16A34A", bg: "#F0FDF4", dot: "#22C55E" },
+  // Gris y no verde: está cerrada pero no se hizo, y a un vistazo no puede
+  // leerse como trabajo terminado.
+  { value: "CANCELADA",  label: "Cancelada",  color: "#475569", bg: "#F1F5F9", dot: "#94A3B8" },
 ];
 
 export function estadoMeta(v: string) {
@@ -84,6 +94,8 @@ export default function OrdenesClient({
   const confirm = useConfirm();
   const [orders, setOrders]     = useState<any[]>([]);
   const [count, setCount]       = useState(0);
+  // Los movimientos de fecha de las reprogramadas de la página, por OT.
+  const [movimientos, setMovimientos] = useState<Record<string, Reprogramacion[]>>({});
   const [loading, setLoading]   = useState(true);
   // Los filtros vienen en la URL: así el tablero manda directo a "las
   // atrasadas" en vez de dejar a alguien filtrando a mano, y así se puede pasar
@@ -128,9 +140,16 @@ export default function OrdenesClient({
   const [proveedor, setProveedor] = useState(arranque.proveedor);
   const [sector, setSector] = useState(arranque.sector);
   const [equipo, setEquipo] = useState(arranque.equipo);
-  // No es un filtro —no saca filas— pero viaja igual que ellos: va a la URL y
-  // a la consulta, porque el orden lo resuelve la base. Por eso queda afuera de
-  // `hayAlgunFiltro` y de «Limpiar»: no es algo que esconda órdenes.
+  const [reprogramacion, setReprogramacion] = useState(arranque.reprogramacion);
+  // Un sí o un no y no un valor de `estado`: ver `FiltrosOt.atrasada`.
+  const [atrasada, setAtrasada] = useState(arranque.atrasada);
+  // No es un filtro —no saca filas— pero viaja igual que ellos, porque el
+  // orden lo resuelve la base. Por eso queda afuera de `hayAlgunFiltro` y de
+  // «Limpiar»: no es algo que esconda órdenes.
+  //
+  // A la consulta va siempre y a la barra de direcciones sólo cuando no es el
+  // de siempre —desde el 18/11/2026, el número—, que son dos reglas distintas
+  // a propósito: el porqué está en `ORDENES_DEL_LISTADO`.
   const [orden, setOrden] = useState(arranque.orden);
   const [filtrosAbiertos, setFiltrosAbiertos] = useState(false);
   const [sincronizando, setSincronizando] = useState(false);
@@ -147,9 +166,17 @@ export default function OrdenesClient({
   const [kanbanLoading, setKanbanLoading] = useState(false);
   const [iniciando, setIniciando] = useState<any | null>(null);
   const [registrando, setRegistrando] = useState<any | null>(null);
+  const [cancelando, setCancelando] = useState<any | null>(null);
   const [puntuando, setPuntuando] = useState<any | null>(null);
   const [sinProveedor, setSinProveedor] = useState<string[]>([]);
   const [verRepuestos, setVerRepuestos] = useState<any | null>(null);
+  /**
+   * Sube cada vez que algo de afuera del historial de una orden escribió en él —el
+   * modal de repuestos, al preguntarle a Compras—. El historial vive en otra parte
+   * de la pantalla, detrás del modal, y no se entera solo: lo lee de nuevo cuando
+   * esto cambia. Sin esto la pregunta quedaba guardada y no se veía.
+   */
+  const [versionDelHistorial, setVersionDelHistorial] = useState(0);
 
   /**
    * Todo lo que está pendiente, con sus notas de GUT, para la línea que
@@ -192,10 +219,35 @@ export default function OrdenesClient({
   const filtros: FiltrosOt = useMemo(() => ({
     busqueda: busquedaAplicada, campoFecha, orden, desde, hasta,
     estado, especialidad, tipo, quien, prioridad, proveedor, sector, equipo,
+    reprogramacion, atrasada,
   }), [busquedaAplicada, campoFecha, orden, desde, hasta,
-       estado, especialidad, tipo, quien, prioridad, proveedor, sector, equipo]);
+       estado, especialidad, tipo, quien, prioridad, proveedor, sector, equipo,
+       reprogramacion, atrasada]);
 
   const hayFiltros = hayAlgunFiltro(filtros);
+
+  /**
+   * Los equipos que ofrece el desplegable, que dependen del sector elegido.
+   * `equipo` entra en la cuenta porque lo tildado no se esconde nunca — el
+   * porqué está en `equiposQueSeOfrecen`.
+   */
+  const equiposQueEntran = useMemo(
+    () => equiposQueSeOfrecen(equipos, sector, equipo),
+    [equipos, sector, equipo]
+  );
+
+  /**
+   * Cambiar de sector poda los equipos tildados que ya no son de ahí.
+   *
+   * Sin esto, elegir «Trituración 1» con un equipo de Filler 2 tildado deja la
+   * tabla vacía y el motivo escondido en el desplegable de al lado, que quien
+   * acaba de tocar el sector no tiene por qué mirar.
+   */
+  function elegirSector(nuevos: string[]) {
+    setSector(nuevos);
+    const quedan = equiposQueSobreviven(equipos, nuevos, equipo);
+    if (quedan.length !== equipo.length) setEquipo(quedan);
+  }
 
   function limpiarFiltros() {
     setSearch("");
@@ -204,6 +256,8 @@ export default function OrdenesClient({
     setCampoFecha(""); setDesde(""); setHasta("");
     setEstado([]); setEspecialidad([]); setTipo([]); setQuien([]);
     setPrioridad([]); setProveedor([]); setSector([]); setEquipo([]);
+    setReprogramacion([]);
+    setAtrasada(false);
   }
 
   // La búsqueda espera un momento para no consultar en cada tecla.
@@ -279,6 +333,7 @@ export default function OrdenesClient({
     const data = json.data ?? [];
     setOrders(data);
     setCount(json.count ?? 0);
+    setMovimientos(json.movimientos ?? {});
     setLoading(false);
     void cargarJustificadas(data);
   }, [page, filtros, cargarJustificadas]);
@@ -299,6 +354,24 @@ export default function OrdenesClient({
           (body.numeros_repetidos?.length
             ? ` Ojo: la planilla tiene dos filas con el N° ${body.numeros_repetidos.join(", ")}` +
               ` — se guardó la de más abajo. Corregilo en la planilla.`
+            : "") +
+          // El freno del historial de reprogramaciones, dicho. La ruta ya lo
+          // devolvía y esta pantalla lo tiraba, que es la peor combinación: el
+          // sistema creyendo que avisó. El mensaje viene del módulo y ya dice
+          // que esos movimientos no vuelven.
+          (body.reprogramaciones_freno ? ` ${body.reprogramaciones_freno}` : "") +
+          // Y si no se pudo registrar nada (la migración todavía no corrió, o
+          // la escritura falló), también se dice: un historial que no se
+          // escribe no se distingue de uno vacío.
+          //
+          // **No se redacta como algo pasajero**, y es a propósito: el upsert
+          // de esta misma corrida ya guardó las fechas de la planilla, así que
+          // volver a sincronizar encuentra los dos lados iguales y no registra
+          // nada. Lo que se perdió, se perdió. Decir "reintentá" acá sería
+          // prometer una salida que no existe.
+          (body.reprogramaciones_sin_registrar
+            ? ` No se registró lo que la planilla movió en esta corrida y no se recupera `
+              + `sincronizando de nuevo: ${body.reprogramaciones_sin_registrar}`
             : "")
         : (body.error ?? "No se pudo sincronizar.")
     );
@@ -395,12 +468,37 @@ export default function OrdenesClient({
       if (orden) { setRegistrando(orden); return; }
     }
 
+    // Cancelar sin decir por qué es perder justo lo que después se busca: el
+    // modal pide el motivo y sin motivo no hay PATCH.
+    if (estado === ESTADO_CANCELADA) {
+      const orden = buscar();
+      if (orden) { setCancelando(orden); return; }
+    }
+
     const meta = estadoMeta(estado);
-    const ok = await confirm({
-      title: "Cambiar estado de la OT",
-      message: `La orden pasará al estado "${meta.label}". ¿Confirmás?`,
-      confirmText: "Cambiar estado",
-    });
+    // Sacar una orden de CANCELADA no es un cambio de estado cualquiera: da
+    // vuelta una decisión que alguien justificó por escrito. Se permite a
+    // propósito —la planilla también lo permite, y «no se hace nunca» es un
+    // juicio que se revisa—, pero el confirm tiene que decir qué se está
+    // haciendo y qué pasa con el motivo.
+    const actual = buscar()?.estado;
+    const reabre = actual === ESTADO_CANCELADA;
+    const ok = await confirm(
+      reabre
+        ? {
+            title: "Reabrir la OT cancelada",
+            message:
+              `Esta orden está cancelada y vas a reabrirla: pasará al estado "${meta.label}". ` +
+              `El motivo de la cancelación queda en el historial de la orden, ` +
+              `pero desde ahí se va a poder borrar como cualquier otra justificación. ¿Confirmás?`,
+            confirmText: "Reabrir",
+          }
+        : {
+            title: "Cambiar estado de la OT",
+            message: `La orden pasará al estado "${meta.label}". ¿Confirmás?`,
+            confirmText: "Cambiar estado",
+          }
+    );
     if (!ok) return;
     const res = await fetch("/api/mantenimiento/ordenes", {
       method: "PATCH",
@@ -423,7 +521,9 @@ export default function OrdenesClient({
   const ultimaPagina = Math.max(1, totalPages);
   if (!loading && page > ultimaPagina) setPage(ultimaPagina);
 
-  const kanbanGroups = ESTADOS.slice(1).map(e => ({
+  // Las canceladas están en ESTADOS para el filtro, pero una columna fija de
+  // órdenes que no se van a hacer sería ruido permanente en el tablero.
+  const kanbanGroups = ESTADOS.filter(e => KANBAN_ESTADOS.includes(e.value)).map(e => ({
     ...e,
     items: kanbanData[e.value]?.items ?? [],
     count: kanbanData[e.value]?.count ?? 0,
@@ -529,12 +629,31 @@ export default function OrdenesClient({
               );
             })}
 
+            {/* «Sólo atrasadas» es otra pregunta que los estados: es que se le
+                pasó la fecha, no lo que dice la columna de la planilla. Por eso
+                es un interruptor aparte y no un quinto botón de arriba, y el
+                enlace de la campana y del push cae acá con `?atrasada=1`. */}
+            <button
+              type="button"
+              aria-pressed={atrasada}
+              onClick={() => setAtrasada(!atrasada)}
+              className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold border transition-all"
+              style={{
+                color:       atrasada ? "#B91C1C" : "#64748B",
+                background:  atrasada ? "#FEE2E2" : "#fff",
+                borderColor: atrasada ? "#B91C1C" : "#E2E8F0",
+              }}>
+              <span className="w-1.5 h-1.5 rounded-full" style={{ background: atrasada ? "#DC2626" : "#CBD5E1" }} />
+              Sólo atrasadas
+            </button>
+
             <input value={search} onChange={(e) => setSearch(e.target.value)}
               placeholder="Buscar equipo, sector, descripción..."
               className="w-full sm:w-60 sm:ml-auto rounded-lg border border-slate-200 px-3 py-1.5 text-sm outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-100" />
 
-            {/* En teléfono el resto arranca cerrado: siete desplegables más
-                empujarían la tabla fuera de la pantalla. */}
+            {/* En teléfono el resto arranca cerrado: ocho desplegables más
+                empujarían la tabla fuera de la pantalla. Eran siete hasta que
+                entró el de reprogramación, el 19/11/2026. */}
             <button
               onClick={() => setFiltrosAbiertos((v) => !v)}
               className="sm:hidden rounded-lg border border-slate-200 px-3 py-1.5 text-sm text-slate-600"
@@ -565,12 +684,21 @@ export default function OrdenesClient({
             <MultiSelect valores={proveedor} onCambio={setProveedor}
               vacio="Todo contratista" plural="contratistas"
               opciones={contratistas.map((c) => [c.id, c.nombre])} />
-            <MultiSelect valores={sector} onCambio={setSector}
+            <MultiSelect valores={sector} onCambio={elegirSector}
               vacio="Todo sector" plural="sectores"
               opciones={sectores.map((x: any) => [x.id, x.nombre])} />
+            {/* Los equipos del sector elegido y no los 269: el porqué, y por qué
+                lo tildado nunca se esconde, están en `equiposQueSeOfrecen`. El
+                rótulo de «vacío» lo dice, porque una lista recortada que se lee
+                como completa hace buscar un equipo que está y no aparece. */}
             <MultiSelect valores={equipo} onCambio={setEquipo}
-              vacio="Todo equipo" plural="equipos"
-              opciones={equipos.map((x: any) => [x.id, x.code ? `${x.code} · ${x.name}` : x.name])} />
+              vacio={sector.length > 0 ? "Todo equipo del sector" : "Todo equipo"}
+              plural="equipos"
+              opciones={equiposQueEntran.map((x: any) => [x.id, x.code ? `${x.code} · ${x.name}` : x.name])} />
+            {/* Un solo filtro con dos valores que suman: ver `VALORES_DE_REPROGRAMACION`. */}
+            <MultiSelect valores={reprogramacion} onCambio={setReprogramacion}
+              vacio="Reprogramación" plural="criterios"
+              opciones={VALORES_DE_REPROGRAMACION.map((v) => [v, ETIQUETA_DE_REPROGRAMACION[v]])} />
 
             {hayFiltros && (
               <button
@@ -583,11 +711,11 @@ export default function OrdenesClient({
           </div>
 
           {/* El rango va en su propia fila: son tres controles que se leen
-              juntos como una frase —"fecha de ejecución, del 1 al 31"— y
+              juntos como una frase —"fecha de inicio, del 1 al 31"— y
               mezclados entre los desplegables se pierden.
 
               Cuál de las tres fechas se pregunta primero, porque cambia la
-              respuesta: "las de agosto" da 180 por emisión y 195 por ejecución.
+              respuesta: "las de agosto" da 180 por creación y 195 por inicio.
               El `max` y el `min` cruzados son lo que evita el rango al revés,
               que devuelve cero y no dice por qué. */}
           <div className={`${filtrosAbiertos ? "flex" : "hidden"} sm:flex flex-wrap items-center gap-2`}>
@@ -708,6 +836,15 @@ export default function OrdenesClient({
                         <div className="flex-1 min-w-0">
                           <p className="text-sm font-medium text-slate-900 truncate">{o.descripcion ?? "—"}</p>
                           <p className="text-xs text-slate-900 truncate">{o.sector_raw}{o.equipo_raw ? ` · ${o.equipo_raw}` : ""}</p>
+                          {/* La cadena va acá y no en la columna de fechas de la
+                              derecha: esa no se encoge y lo que crece ahí se lo
+                              come la descripción. Sin recorte: con seis fechas se
+                              parte en dos renglones y se ven todas. */}
+                          {(o.reprogramada_veces ?? 0) > 0 && (
+                            <CadenaDeFechas
+                              fechas={cadenaDeFechas(movimientos[o.id] ?? [], o.fecha_ejecucion)}
+                            />
+                          )}
                         </div>
                         {/* El recuadro abre el modal de puntuar. Va dentro del
                             botón que despliega la fila, así que no puede ser otro
@@ -752,8 +889,19 @@ export default function OrdenesClient({
                             Sin justificar
                           </span>
                         )}
+                        {/* Cuántas veces se corrió. No cambia de color por
+                            cantidad: «a partir de tres es grave» sería un umbral
+                            inventado, el número ya es la señal. */}
+                        {(o.reprogramada_veces ?? 0) > 0 && (
+                          <span
+                            title={`Se reprogramó ${o.reprogramada_veces} ${o.reprogramada_veces === 1 ? "vez" : "veces"}`}
+                            className="shrink-0 rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-700"
+                          >
+                            Reprog. ×{o.reprogramada_veces}
+                          </span>
+                        )}
                         {/* Las dos fechas que se miran de un vistazo: cuándo se
-                            emitió la orden y cuándo se hace. La de ejecución es
+                            creó la orden y cuándo se hace. La de inicio es
                             la que más se busca —es la que contesta "¿cuándo
                             toca?"— y estaba sólo adentro del detalle, así que
                             averiguarla era abrir las órdenes de a una.
@@ -763,14 +911,14 @@ export default function OrdenesClient({
                             alineadas a la derecha para que los días queden en
                             columna aunque los rótulos midan distinto. */}
                         <span
-                          title="Fecha de la orden y fecha de inicio"
+                          title="Fecha de creación y fecha de inicio"
                           className="shrink-0 hidden md:block text-right leading-tight tabular-nums"
                         >
                           <span className="block text-xs text-slate-400 whitespace-nowrap">
-                            <span className="text-slate-300">Orden</span> {fechaDeLaOT(o.fecha) ?? "—"}
+                            <span className="text-slate-300">Creación</span> {fechaDeLaOT(o.fecha) ?? "—"}
                           </span>
                           <span className="block text-xs text-slate-400 whitespace-nowrap">
-                            <span className="text-slate-300">Ejec.</span> {fechaDeLaOT(o.fecha_ejecucion) ?? "—"}
+                            <span className="text-slate-300">Inicio</span> {fechaDeLaOT(o.fecha_ejecucion) ?? "—"}
                           </span>
                         </span>
                         <svg className={`w-4 h-4 text-slate-300 shrink-0 transition-transform ${isOpen ? "rotate-180" : ""}`}
@@ -787,13 +935,21 @@ export default function OrdenesClient({
                           26/10/2026". Metidas ahí, la fecha que se busca se
                           cortaba justo en las órdenes abiertas, que son las
                           únicas que llevan ese cartel. A lo ancho sobran: las
-                          dos juntas miden 195 de 310.
+                          dos juntas medían 195 de 310.
+                          Los rótulos cambiaron el 18/11/2026 —"Orden" y
+                          "Ejec." pasaron a "Creación" e "Inicio", que es como
+                          se llaman ahora en la planilla y en el filtro— y eso
+                          son cuatro caracteres más. No se volvió a medir en el
+                          teléfono: a 5,6 px por carácter, que es lo que dan
+                          los 195 px de los 35 caracteres de antes, la línea
+                          queda en ~217 de 310. Entra, pero el margen pasó de
+                          115 px a ~93.
                           En `md:` desaparece, porque ahí las muestra la
                           columna de la derecha. */}
                       <p className="md:hidden mt-1.5 text-xs text-slate-400 tabular-nums whitespace-nowrap">
-                        <span className="text-slate-300">Orden</span> {fechaDeLaOT(o.fecha) ?? "—"}
+                        <span className="text-slate-300">Creación</span> {fechaDeLaOT(o.fecha) ?? "—"}
                         {" · "}
-                        <span className="text-slate-300">Ejec.</span> {fechaDeLaOT(o.fecha_ejecucion) ?? "—"}
+                        <span className="text-slate-300">Inicio</span> {fechaDeLaOT(o.fecha_ejecucion) ?? "—"}
                       </p>
                     </button>
                     {isOpen && (
@@ -805,6 +961,7 @@ export default function OrdenesClient({
                         onPuntuar={() => setPuntuando(o)}
                         onCambiarParada={cambiarParada}
                         onJustificacion={() => cargarJustificadas(orders)}
+                        versionDelHistorial={versionDelHistorial}
                         onPostergada={load}
                       />
                     )}
@@ -852,6 +1009,18 @@ export default function OrdenesClient({
         />
       )}
 
+      {cancelando && (
+        <CancelarOTModal
+          orden={cancelando}
+          onCerrar={() => setCancelando(null)}
+          onCancelada={() => {
+            setCancelando(null);
+            if (view === "kanban") loadKanban();
+            else load();
+          }}
+        />
+      )}
+
       {verRepuestos && (
         <RepuestosOTModal
           orden={verRepuestos}
@@ -860,6 +1029,12 @@ export default function OrdenesClient({
           empresas={empresas}
           ubicaciones={ubicaciones}
           onCerrar={() => setVerRepuestos(null)}
+          onCambioEnElHistorial={() => {
+            // Una pregunta cuenta como justificación: saca el cartel «Sin justificar»
+            // del listado, y el historial de la orden la tiene que mostrar.
+            setVersionDelHistorial((v) => v + 1);
+            void cargarJustificadas(orders);
+          }}
         />
       )}
 
@@ -971,6 +1146,7 @@ const NO_SE_CORRIGE_EN_EL_MASTER =
 
 function OTDetail({
   order: o, canEdit, onChangeEstado, onCambiarParada, onVerRepuestos, onPuntuar, onJustificacion,
+  versionDelHistorial,
   onPostergada,
 }: {
   onVerRepuestos?: () => void;
@@ -981,12 +1157,24 @@ function OTDetail({
   onCambiarParada: (id: string, valor: boolean) => void;
   /** Se agregó o se borró una justificación: el cartel de la fila cambió. */
   onJustificacion?: () => void;
+  /** Cambia cuando algo de afuera escribió en el historial: hay que leerlo de nuevo. */
+  versionDelHistorial?: number;
   /** Se corrió la fecha: el listado tiene que volver a leerse. */
   onPostergada?: () => void;
 }) {
   const [postergando, setPostergando] = useState(false);
   const [mandandoAlCalendario, setMandandoAlCalendario] = useState(false);
-  const ESTADO_OPTIONS = ["POR_HACER", "EN_PROCESO", "REALIZADO", "ATRASADO"];
+  const [fueUnCambio, setFueUnCambio] = useState(false);
+  // Cancelar sólo se ofrece como destino desde donde la ruta lo deja: una
+  // realizada tiene cierre.
+  const ESTADO_OPTIONS = [
+    "POR_HACER", "EN_PROCESO", "REALIZADO", "ATRASADO",
+    // También cuando ya está cancelada, para que la orden muestre su estado
+    // como chip (deshabilitado, como el actual de cualquier otra). Sin eso una
+    // cancelada se vería con cuatro chips y ninguno marcado.
+    ...(SE_CANCELA_DESDE.includes(o.estado) || o.estado === ESTADO_CANCELADA
+      ? [ESTADO_CANCELADA] : []),
+  ];
   return (
     <div className="px-4 pb-4 pt-2 bg-slate-50 border-t border-slate-100 space-y-3">
       <div className="grid grid-cols-2 md:grid-cols-3 gap-x-6 gap-y-2">
@@ -999,7 +1187,7 @@ function OTDetail({
         <D label="Operarios"       value={[o.operario_1, o.operario_2, o.operario_3].filter(Boolean).join(", ") || null} />
         <D label="Repuesto"        value={o.repuesto} />
         <D label="Fecha de inicio" value={fechaDeLaOT(o.fecha_ejecucion)} />
-        <D label="Fecha cierre"    value={fechaDeLaOT(o.fecha_cierre)} />
+        <D label="Fecha de cierre" value={fechaDeLaOT(o.fecha_cierre)} />
         {o.app_created && <D label="Origen" value="Creada desde la app" />}
       </div>
 
@@ -1009,7 +1197,8 @@ function OTDetail({
           va a la pestaña OT a corregirlo. Hacer eso no deja nada: esas
           columnas son derrame de un IMPORTRANGE y se revierten solas, sin
           error y sin aviso. Eso fue lo que el 26/10/2026 dio vuelta dos veces
-          la fecha de ejecución de la 2896 y la 2897.
+          la fecha de inicio —la J, que entonces se llamaba «FECHA DE
+          EJECUCIÓN»— de la 2896 y la 2897.
           La frase se arma con la lista de `ordenes.ts`, que está pegada al
           mapa de columnas y tiene un test que no deja que se despeguen. */}
       <p className="text-xs text-slate-400">
@@ -1090,8 +1279,27 @@ function OTDetail({
           Repuestos que hacen falta
         </button>
 
+        {/* ── FUE UN CAMBIO, NO UNA ROTACIÓN ────────────────────────────
+            Sólo en una hija de un ciclo que sigue abierta. En la madre no —ya
+            es el cambio— y en una cerrada tampoco. A diferencia de «Postergar»,
+            acá no se explica por qué no está: en una orden que no viene de un
+            ciclo nadie espera este botón, así que un cartel sería ruido.
+            `laOTEstaCerrada` mira el estado **y** `fecha_cierre`, que son las
+            dos cosas que el servidor rechaza: la segunda existe porque
+            «Registrar el trabajo» con resultado Parcial deja la orden
+            EN_PROCESO con fecha, y cancelarla dejaría una CANCELADA con día de
+            cierre. El servidor no confía en esto y lo vuelve a preguntar. */}
+        {canEdit && o.ciclo_id && (o.ciclo_vuelta ?? 0) > 0 && !laOTEstaCerrada(o) && (
+          <button
+            onClick={() => setFueUnCambio(true)}
+            className="rounded-lg border border-slate-300 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            Fue un cambio
+          </button>
+        )}
+
         {/* ── POSTERGAR, Y POR QUÉ SÓLO EN ALGUNAS ──────────────────────────
-            La fecha de ejecución de una OT del formulario vive en la pestaña
+            La fecha de inicio de una OT del formulario vive en la pestaña
             que maneja Google Forms, y escribir ahí corre las filas de las
             demás — es lo que dejó el registro de la OT 2796 pegado a la 2798
             el 16/10/2026. Las que creó el SdG tienen su fila en «Altas del
@@ -1113,7 +1321,7 @@ function OTDetail({
         )}
 
         {/* ── AL CALENDARIO ─────────────────────────────────────────────────
-            Sin fecha de ejecución no hay día para el evento, así que el botón
+            Sin fecha de inicio no hay día para el evento, así que el botón
             queda deshabilitado **diciendo por qué**: uno gris sin explicación
             no se distingue de uno roto. La fecha que cuenta es la pendiente
             cuando la hay (`fechaParaElCalendario`), la misma que usa el
@@ -1139,7 +1347,7 @@ function OTDetail({
                 Mandar al calendario
               </button>
               <span className="text-xs text-slate-400">
-                No se puede mandar al calendario: la orden no tiene fecha de ejecución.
+                No se puede mandar al calendario: la orden no tiene fecha de inicio.
               </span>
             </>
           )
@@ -1162,11 +1370,26 @@ function OTDetail({
         />
       )}
 
+      {fueUnCambio && (
+        <FueUnCambioModal
+          orden={o}
+          onCerrar={() => setFueUnCambio(false)}
+          onRegistrado={() => { setFueUnCambio(false); onPostergada?.(); }}
+        />
+      )}
+
       {/* Sólo en las que siguen abiertas: una realizada ya no debe ninguna
           explicación, y lo que se encontró al hacerla va en la observación de
           la ejecución, que es otra cosa. */}
       {pideJustificacion(o.estado) && (
-        <JustificacionOT ordenId={o.id} puedeEditar={canEdit} onCambio={onJustificacion} />
+        <JustificacionOT
+          ordenId={o.id}
+          estado={o.estado}
+          puedeEditar={canEdit}
+          cancelada={o.estado === ESTADO_CANCELADA}
+          onCambio={onJustificacion}
+          version={versionDelHistorial}
+        />
       )}
 
       {/* Los mensajes de la orden, aparte de la justificación de arriba y fuera
@@ -1213,9 +1436,9 @@ function KanbanCard({ order: o, canEdit, onChangeEstado }: {
 }) {
   const [menu, setMenu] = useState(false);
   const NEXT: Record<string, string[]> = {
-    POR_HACER:  ["EN_PROCESO", "ATRASADO"],
-    EN_PROCESO: ["REALIZADO", "ATRASADO"],
-    ATRASADO:   ["EN_PROCESO", "REALIZADO"],
+    POR_HACER:  ["EN_PROCESO", "ATRASADO", ESTADO_CANCELADA],
+    EN_PROCESO: ["REALIZADO", "ATRASADO", ESTADO_CANCELADA],
+    ATRASADO:   ["EN_PROCESO", "REALIZADO", ESTADO_CANCELADA],
     REALIZADO:  ["EN_PROCESO"],
   };
   const nextOptions = NEXT[o.estado] ?? [];

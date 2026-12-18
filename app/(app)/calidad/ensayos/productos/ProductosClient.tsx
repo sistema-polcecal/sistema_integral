@@ -5,6 +5,7 @@ import InfoTip from "@/components/InfoTip";
 import { useRouter } from "next/navigation";
 import Select from "@/components/Select";
 import { mallasDesdeTexto } from "@/lib/calidad/ensayos/mallas";
+import { materiasDesdeTexto } from "@/lib/calidad/ensayos/materiasPrimas";
 import type { GrupoDeProducto, ProductoDeEnsayo } from "@/lib/calidad/ensayos/types";
 
 /**
@@ -22,7 +23,9 @@ export default function ProductosClient({ productos }: { productos: ProductoDeEn
   const [nombre, setNombre] = useState("");
   const [grupo, setGrupo] = useState<GrupoDeProducto>("proceso");
   const [mallas, setMallas] = useState("");
+  const [materias, setMaterias] = useState("");
   const [editando, setEditando] = useState<string | null>(null);
+  const [materiasEditadas, setMateriasEditadas] = useState("");
   const [mallasEditadas, setMallasEditadas] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [guardando, setGuardando] = useState(false);
@@ -31,31 +34,52 @@ export default function ProductosClient({ productos }: { productos: ProductoDeEn
     setError(null);
     const parseadas = mallasDesdeTexto(mallas);
     if (parseadas.problema) return setError(parseadas.problema);
+    const materiasParseadas = materiasDesdeTexto(materias);
+    if (materiasParseadas.problema) return setError(materiasParseadas.problema);
 
     setGuardando(true);
     const res = await fetch("/api/calidad/ensayos/productos", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ nombre, grupo, mallas: parseadas.mallas }),
+      body: JSON.stringify({
+        nombre,
+        grupo,
+        mallas: parseadas.mallas,
+        materias_primas: materiasParseadas.materias,
+      }),
     });
     setGuardando(false);
 
     if (!res.ok) return setError((await res.json()).error ?? "No se pudo guardar.");
     setNombre("");
     setMallas("");
+    setMaterias("");
     router.refresh();
   }
 
-  async function guardarMallas(id: string) {
+  /**
+   * Los tamices y las materias primas se guardan juntos.
+   *
+   * Son las dos cosas que el producto declara y que la pantalla de carga mira
+   * para decidir qué preguntar, así que separarlas en dos modos de edición
+   * sería pedir dos viajes para configurar un producto.
+   */
+  async function guardarLoQueDeclara(id: string) {
     setError(null);
     const parseadas = mallasDesdeTexto(mallasEditadas);
     if (parseadas.problema) return setError(parseadas.problema);
+    const materiasParseadas = materiasDesdeTexto(materiasEditadas);
+    if (materiasParseadas.problema) return setError(materiasParseadas.problema);
 
     setGuardando(true);
     const res = await fetch("/api/calidad/ensayos/productos", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id, mallas: parseadas.mallas }),
+      body: JSON.stringify({
+        id,
+        mallas: parseadas.mallas,
+        materias_primas: materiasParseadas.materias,
+      }),
     });
     setGuardando(false);
 
@@ -82,10 +106,15 @@ export default function ProductosClient({ productos }: { productos: ProductoDeEn
       <div>
         <h1 className="text-xl font-bold text-slate-900">Productos de ensayo</h1>
         <p className="text-sm text-slate-500">
-          Lo que el laboratorio muestrea, y el juego de tamices que la pantalla de carga propone.
-          No es el catálogo de productos del sistema: acá <em>Filler 1</em> y <em>Filler 2</em> son
-          el mismo material en dos líneas.
+          Lo que el laboratorio muestrea, con el juego de tamices y las materias primas que la
+          pantalla de carga propone. No es el catálogo de productos del sistema: acá{" "}
+          <em>Filler 1</em> y <em>Filler 2</em> son el mismo material en dos líneas.
           <InfoTip className="ml-1" text="Las mallas de cada producto no sólo se proponen al cargar: deciden qué columnas de acumulado muestra el listado. Con la #325 el producto es fino y muestra #50, #100, #200 y #325; sin ella, sólo la #200. Cambiarlas cambia el listado y no la curva, que usa las mallas que midió cada muestra." />
+        </p>
+        <p className="mt-1 text-sm text-slate-500">
+          Un producto que declara materias primas hace que la carga pregunte de cuál salió la
+          muestra — hoy sólo <em>Filler 1</em>, que sale de chocolata, de caliza o de dolomita. El
+          que no declara ninguna no pregunta nada.
         </p>
       </div>
 
@@ -115,12 +144,18 @@ export default function ProductosClient({ productos }: { productos: ProductoDeEn
                     <input
                       value={mallasEditadas}
                       onChange={(e) => setMallasEditadas(e.target.value)}
-                      placeholder="50, 100, 200, 325"
+                      placeholder="Tamices: 50, 100, 200, 325"
                       inputMode="numeric"
                       className="w-full rounded border border-slate-300 px-2 py-1 text-sm sm:w-56"
                     />
+                    <input
+                      value={materiasEditadas}
+                      onChange={(e) => setMateriasEditadas(e.target.value)}
+                      placeholder="Materias primas: Chocolata, Caliza"
+                      className="w-full rounded border border-slate-300 px-2 py-1 text-sm sm:w-56"
+                    />
                     <button
-                      onClick={() => guardarMallas(p.id)}
+                      onClick={() => guardarLoQueDeclara(p.id)}
                       disabled={guardando}
                       className="rounded bg-slate-900 px-3 py-1 text-sm text-white disabled:opacity-50"
                     >
@@ -151,14 +186,30 @@ export default function ProductosClient({ productos }: { productos: ProductoDeEn
                       // diez productos de proceso.
                       <span className="text-xs italic text-slate-400">sin juego habitual</span>
                     )}
+                    {/* Sólo si declara alguna: la mayoría de los productos no
+                        distingue materia prima, y un "—" en cada renglón haría
+                        creer que a todos les falta cargarla. */}
+                    {p.materias_primas.length > 0 && (
+                      <span className="flex flex-wrap gap-1">
+                        {p.materias_primas.map((m) => (
+                          <span
+                            key={m}
+                            className="rounded bg-emerald-50 px-1.5 py-0.5 text-xs text-emerald-800"
+                          >
+                            {m}
+                          </span>
+                        ))}
+                      </span>
+                    )}
                     <button
                       onClick={() => {
                         setEditando(p.id);
                         setMallasEditadas(p.mallas.join(", "));
+                        setMateriasEditadas(p.materias_primas.join(", "));
                       }}
                       className="text-sm text-slate-600 underline"
                     >
-                      Tamices
+                      Configurar
                     </button>
                     <button
                       onClick={() => cambiarActivo(p.id, !p.activo)}
@@ -197,6 +248,12 @@ export default function ProductosClient({ productos }: { productos: ProductoDeEn
             placeholder="Tamices: 50, 100, 200"
             inputMode="numeric"
             className="rounded border border-slate-300 px-2 py-1 text-sm"
+          />
+          <input
+            value={materias}
+            onChange={(e) => setMaterias(e.target.value)}
+            placeholder="Materias primas: Chocolata, Caliza"
+            className="rounded border border-slate-300 px-2 py-1 text-sm sm:col-span-2"
           />
         </div>
         <button

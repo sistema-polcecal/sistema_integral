@@ -4,13 +4,17 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { auditar, nombreParaAuditoria } from "@/lib/core/auditoria";
 import { cuerpoJson } from "@/lib/core/cuerpo";
 import { puedeEditarDespacho } from "@/lib/despacho/auth";
-import { LUGARES_DE_DESCARGA, netoDeLaRecepcion } from "@/lib/despacho/recepcion";
+import {
+  LUGARES_DE_DESCARGA,
+  netoDeLaRecepcion,
+  sePuedeCancelarLaRecepcion,
+} from "@/lib/despacho/recepcion";
 import { empujarRecepcion } from "@/lib/despacho/pushRecepcion";
 import { espejarRecepcion } from "@/lib/despacho/espejoRecepcion";
 import type { Recepcion } from "@/lib/despacho/types";
 
 const COLUMNAS =
-  "id, fecha, empresa_id, proveedor_id, odoo_product_id, odoo_product_nombre, peso_bruto_kg, peso_tara_kg, lugar_descarga, notas, odoo_purchase_order_id, odoo_purchase_name, odoo_picking_id, odoo_error, odoo_error_en, sheets_fila, sheets_pendiente, sheets_pendiente_en, cargado_por, cargado_en, actualizado_por, actualizado_en";
+  "id, fecha, empresa_id, proveedor_id, odoo_product_id, odoo_product_nombre, peso_bruto_kg, peso_tara_kg, lugar_descarga, notas, odoo_purchase_order_id, odoo_purchase_name, odoo_picking_id, odoo_error, odoo_error_en, sheets_fila, sheets_pendiente, sheets_pendiente_en, stock_error, stock_error_en, cargado_por, cargado_en, actualizado_por, actualizado_en";
 
 /**
  * Los pasos de una recepción: el bruto, la tara, y cerrar.
@@ -223,6 +227,101 @@ async function cerrar(
     recepcionValidada: push.recepcionValidada,
     ...(avisos.length ? { avisos } : {}),
   });
+}
+
+/**
+ * Cancelar una recepción abierta: el camión que se fue sin descargar, o el que
+ * se cargó por error.
+ *
+ * **Sólo las abiertas**, y eso lo decide `sePuedeCancelarLaRecepcion()`: una
+ * cerrada tiene orden en Odoo, remito validado, fila en la planilla y entrada
+ * en el stock de carbonilla, y borrar esta fila no deshace ninguna de las
+ * cuatro — las deja sin el único registro que las ataba. Son dos candados y no
+ * uno: además la foreign key de `calidad_movimientos` haría fallar el borrado.
+ *
+ * **Se audita con `borrar`, y el registro va ANTES del borrado**: si no entra,
+ * no se borra. Es la misma regla que el borrado de espejo, y acá pesa más que
+ * en otros lados porque **el pesaje no está en ningún otro lugar** — ni Odoo ni
+ * la planilla guardan el bruto y la tara. Por eso los dos van en el `contexto`:
+ * esa fila de auditoría pasa a ser lo único que queda de lo que pesó ese
+ * camión.
+ *
+ * El motivo es opcional. Con un camión esperando, una pantalla que obliga a
+ * escribir es una pantalla que se esquiva.
+ */
+export async function DELETE(
+  request: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const { id } = await params;
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
+  if (!(await puedeEditarDespacho(supabase, user.id))) {
+    return NextResponse.json({ error: "Sin permiso para cancelar recepciones" }, { status: 403 });
+  }
+
+  const { data: actual } = await supabase
+    .from("despacho_recepciones")
+    .select(COLUMNAS)
+    .eq("id", id)
+    .maybeSingle();
+
+  if (!actual) return NextResponse.json({ error: "Esa recepción no existe" }, { status: 404 });
+  const recepcion = actual as unknown as Recepcion;
+
+  const permitido = sePuedeCancelarLaRecepcion(recepcion);
+  if (!permitido.puede) {
+    return NextResponse.json({ error: permitido.motivo }, { status: 409 });
+  }
+
+  const b = await cuerpoJson(request);
+  const motivo = textoOpcional(b?.motivo);
+
+  const { data: quien } = await supabase
+    .from("usuarios")
+    .select("nombre, apellido, email")
+    .eq("id", user.id)
+    .maybeSingle();
+
+  const { data: proveedor } = await supabase
+    .from("proveedores")
+    .select("nombre")
+    .eq("id", recepcion.proveedor_id)
+    .maybeSingle();
+
+  const admin = createAdminClient();
+  const registro = await auditar(admin, {
+    modulo: "despacho",
+    entidad: "despacho_recepciones",
+    entidadId: id,
+    accion: "borrar",
+    usuario: { id: user.id, nombre: nombreParaAuditoria(quien) },
+    motivo,
+    valorAnterior: `${recepcion.fecha} · ${(proveedor as { nombre: string } | null)?.nombre ?? "?"}`,
+    contexto: {
+      fecha: recepcion.fecha,
+      proveedorId: recepcion.proveedor_id,
+      proveedor: (proveedor as { nombre: string } | null)?.nombre ?? null,
+      // Lo único que no está en ningún otro lado.
+      pesoBrutoKg: recepcion.peso_bruto_kg,
+      pesoTaraKg: recepcion.peso_tara_kg,
+      lugarDescarga: recepcion.lugar_descarga,
+      notas: recepcion.notas,
+    },
+  });
+
+  if (!registro.ok) {
+    return NextResponse.json(
+      { error: `No se canceló: el registro de auditoría no entró (${registro.error}).` },
+      { status: 500 }
+    );
+  }
+
+  const { error } = await admin.from("despacho_recepciones").delete().eq("id", id);
+  if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+
+  return NextResponse.json({ ok: true });
 }
 
 function textoOpcional(valor: unknown): string | null {

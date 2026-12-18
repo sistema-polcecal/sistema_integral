@@ -4,6 +4,8 @@ import type { EventoParaGoogle } from "@/lib/core/calendar";
 import { anotarEnLaFila } from "./cargar";
 import { escribirEnGoogle, columnasDespuesDeEscribir } from "./escribirEnGoogle";
 import { eventoParaGoogle } from "./pedido";
+import { casillasActivas, comoCasilla, cuantasCasillasActivas, elBaldeQueCorresponde } from "./canales";
+import { esCasillaQueNoExiste } from "@/lib/core/google";
 
 /**
  * La cola de escrituras a Google que fallaron (`google_pendiente`) y su
@@ -41,6 +43,18 @@ export interface PendienteLeido {
   casilla: string;
   google_event_id: string | null;
   divergencia: string | null;
+  /** De qué OT es, o null si lo creó una persona: decide si Google avisa. */
+  ot_id: string | null;
+  /**
+   * Hasta cuándo se repite. **Un reintento sin esto le sacaba la repetición al
+   * evento**: el `crear` salía sin `recurrence` y la OT de veintiún días nacía
+   * de un solo día en los cinco calendarios, y el `actualizar` —un `PATCH`, donde
+   * omitirla es «no la toques»— dejaba la regla vieja, que con un recorte
+   * pendiente es Google prometiendo trabajo ya hecho. Nada lo revelaba: no hay
+   * error, no queda pendiente, `queDivergio` mira sólo inicio y fin, y con
+   * `repite_hasta` ya guardado la sincronización dice «nada» para siempre.
+   */
+  repite_hasta: string | null;
 }
 
 /**
@@ -78,6 +92,15 @@ export interface DeLosPendientes {
   saltados: number;
   /** Una frase por cada cosa que no quedó bien, con el evento nombrado. */
   fallos: string[];
+  /**
+   * Igual que en las otras dos fases. Un pendiente cuya casilla no es buzón
+   * del Workspace **no cuenta en `siguen`**: no es que la escritura fracasó,
+   * es que no hay a quién escribirle, y contarlo mandaría a alguien a mirar
+   * un evento que no tiene nada de malo.
+   */
+  sinBuzon: string[];
+  /** Las casillas cuyo pendiente Google aceptó: prueban tener buzón. */
+  conBuzon: string[];
 }
 
 const textoDe = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -108,12 +131,20 @@ export async function reintentarLosPendientes(
   ahora: Date = new Date(),
   limiteEnMsDeEpoca: number = Infinity
 ): Promise<DeLosPendientes> {
-  const r: DeLosPendientes = { limpiados: 0, siguen: 0, divergidos: 0, saltados: 0, fallos: [] };
+  const r: DeLosPendientes = {
+    limpiados: 0, siguen: 0, divergidos: 0, saltados: 0, fallos: [], sinBuzon: [], conBuzon: [],
+  };
+  /** Las casillas candidatas a «sin buzón», con la frase que iría a `fallos`. */
+  const candidatos: { casilla: string; frase: string }[] = [];
 
   const filas = await traerTodo<PendienteLeido>((desde, hasta) =>
     supabase
       .from("agenda_eventos")
-      .select("id, titulo, descripcion, lugar, inicio, fin, casilla, google_event_id, divergencia")
+      // `ot_id` entra sólo para decidir si Google avisa a los invitados
+      // (`avisaALosInvitados`): esta cola reintenta tanto eventos de OT como
+      // los que creó una persona, y confundirlos le mandaría un correo a
+      // cuatro casillas por cada OT que se reintenta.
+      .select("id, titulo, descripcion, lugar, inicio, fin, casilla, google_event_id, divergencia, ot_id, repite_hasta")
       .not("google_pendiente", "is", null)
       .order("id")
       .range(desde, hasta)
@@ -167,7 +198,11 @@ export async function reintentarLosPendientes(
 
     const enGoogle = await escribirEnGoogle(
       f.google_event_id ? "actualizar" : "crear",
-      { casilla: f.casilla, google_event_id: f.google_event_id, inicio: f.inicio, fin: f.fin },
+      {
+        casilla: f.casilla, google_event_id: f.google_event_id, inicio: f.inicio, fin: f.fin, ot_id: f.ot_id,
+        // La ventana viaja con la fila: ver `PendienteLeido.repite_hasta`.
+        repite_hasta: f.repite_hasta,
+      },
       evento
     );
 
@@ -177,16 +212,60 @@ export async function reintentarLosPendientes(
       : "";
 
     if (enGoogle.pendiente) {
-      r.siguen++;
-      r.fallos.push(`${nombrar(f)}: Google volvió a rechazarlo. Google dijo: ${enGoogle.pendiente}.${alAnotar}`);
+      const frase = `${nombrar(f)}: Google volvió a rechazarlo. Google dijo: ${enGoogle.pendiente}.${alAnotar}`;
+      // Acá la falla llega como una CADENA y no como excepción: es la
+      // diferencia de esta fase con las otras dos.
+      if (esCasillaQueNoExiste(enGoogle.pendiente)) {
+        candidatos.push({ casilla: f.casilla, frase });
+      } else {
+        r.siguen++;
+        r.fallos.push(frase);
+      }
     } else if (errorAlAnotar) {
       // Google lo recibió y la fila sigue diciendo que falta: se reintenta mañana,
       // y crear/actualizar con el mismo contenido no duplica nada.
       r.fallos.push(`${nombrar(f)}: Google lo recibió pero no se pudo limpiar el pendiente: ${errorAlAnotar}.`);
     } else if (enGoogle.divergencia) {
       r.divergidos++;
+      if (!r.conBuzon.includes(f.casilla)) r.conBuzon.push(f.casilla);
     } else {
       r.limpiados++;
+      if (!r.conBuzon.includes(f.casilla)) r.conBuzon.push(f.casilla);
+    }
+  }
+
+  // El portón, con el mismo denominador que las otras dos fases: el padrón
+  // entero, contado en casillas. Ver `elBaldeQueCorresponde` en `canales.ts`.
+  if (candidatos.length > 0) {
+    const activas = await casillasActivas(supabase);
+    const delPadron = new Set(activas.map((u) => comoCasilla(u.email)));
+    const casillasMalas = [...new Set(candidatos.map((c) => comoCasilla(c.casilla)))];
+    if (elBaldeQueCorresponde(casillasMalas, cuantasCasillasActivas(activas)) === "sistemico") {
+      for (const c of candidatos) {
+        r.siguen++;
+        r.fallos.push(c.frase);
+      }
+    } else {
+      /*
+       * ESTA FASE ES LA ÚNICA DE LAS TRES QUE NO ITERA EL PADRÓN.
+       *
+       * Lee `agenda_eventos` por `google_pendiente`, así que puede toparse con
+       * la casilla de alguien **ya desactivado** —al que le borraron el buzón
+       * al irse—. A ése `laTablaQueQueda` no le escribe fila, porque la tabla
+       * habla de usuarios activos; mandarlo igual a `sinBuzon` lo sacaría de
+       * **todas** las superficies a la vez y dejaría una escritura encolada
+       * atascada para siempre, en silencio. Antes de esta rama era un `fallos`
+       * ruidoso, y eso es lo que tiene que seguir siendo.
+       */
+      for (const c of candidatos) {
+        if (delPadron.has(comoCasilla(c.casilla))) continue;
+        r.siguen++;
+        r.fallos.push(
+          `${c.frase} Y esa casilla ya no está en el padrón, así que nadie más la va a nombrar: ` +
+            `el pendiente queda encolado hasta que alguien lo resuelva a mano.`
+        );
+      }
+      r.sinBuzon.push(...casillasMalas.filter((c) => delPadron.has(c)));
     }
   }
   return r;

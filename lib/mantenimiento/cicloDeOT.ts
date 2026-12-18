@@ -43,6 +43,7 @@
  */
 
 import { comoSeLee, sumarDias } from "@/lib/core/fechas";
+import { ESTADO_CANCELADA } from "@/lib/mantenimiento/cancelacion";
 
 export interface CicloParaDecidir {
   id: string;
@@ -81,9 +82,28 @@ const CERRADA = "REALIZADO";
 /**
  * La OT que manda, aplicando el corte.
  *
- * Es la de mayor vuelta, y a igualdad la creada más tarde: la vuelta ordena el
- * ciclo, así que una hija 2 creada antes que una hija 3 reencolada sigue siendo
- * la anterior.
+ * Es la más avanzada de la vuelta, y a igualdad la creada más tarde: el lugar
+ * en la vuelta ordena el ciclo, así que una hija 2 creada antes que una hija 3
+ * reencolada sigue siendo la anterior.
+ *
+ * ── LA VUELTA 0 NO ES EL PRINCIPIO: ES EL FINAL ────────────────────────────
+ *
+ * El ciclo avanza 1 → 2 → … → n y **termina en la madre**, que es la vuelta 0.
+ * Ordenar por el número crudo la pone antes de sus propias hijas, y eso costó
+ * **426 OT en cuatro días** en PO-C1-04 (Hidratación), del 20 al 24/11/2026:
+ * cerrada la hija 3 nació la madre 3166, pero la «última» seguía siendo la
+ * hija 3 —vuelta 3 contra vuelta 0—, así que cada corrida del cron volvía a
+ * decidir «crear la madre». Una cada diez minutos, hasta la 3594.
+ *
+ * Y la otra mitad, que lo volvía permanente: `elCorteQueSigue` exige que la
+ * última sea la madre para mover el corte, así que **el corte tampoco se movía
+ * nunca**. El ciclo no podía ni ver la madre que acababa de crear ni cerrar la
+ * vuelta. Las dos mitades se arreglan con este orden.
+ *
+ * El lugar de la madre se calcula contra **la hija más alta que haya**, y no
+ * contra `repeticiones` a secas: ese número se edita en el catálogo, y bajarlo
+ * de 4 a 3 con una hija 4 todavía en el rango reabriría exactamente el mismo
+ * agujero.
  */
 function laUltimaEnRango(
   ciclo: CicloParaDecidir,
@@ -92,11 +112,47 @@ function laUltimaEnRango(
   const desde = ciclo.desde;
   if (!desde) return undefined;
 
-  return [...ots]
-    .filter((o) => (o.created_at_app ?? "").slice(0, 10) >= desde)
+  // La madre que fijó este corte: `desde` **es** su fecha de cierre. No se la
+  // excluye sola sino junto con todo lo nacido hasta ella, porque la vuelta
+  // que ella cerró también incluye a sus hijas — y el corte es un día mientras
+  // que las OT nacen a una hora.
+  //
+  // Dejarla adentro la vuelve «la última» para siempre, y una madre cerrada
+  // devuelve `esperar`: el ciclo se congela, en el modo de falla silencioso de
+  // siempre (una OT que no nace tampoco se atrasa, así que nada lo avisa).
+  //
+  // Y dejar adentro a **sus hijas** es el otro lado del mismo error, el que
+  // costó las madres 3255, 3296 y 3298 de Hidratación el 02 y 03/12/2026: la
+  // hija 3 había nacido el mismo día al que el corte se movió, así que
+  // sobrevivía al recorte por día, volvía a ser la última ahora que la madre
+  // no estaba, y después de la hija 3 viene la madre. Una por cada vez que
+  // alguien cerraba la anterior.
+  //
+  // De las que empatan se toma **la más nueva**: si hay varias, las viejas son
+  // justamente las de más, y quedarse con la vieja deja a la duplicada en
+  // rango siendo una madre cerrada, o sea el congelamiento del párrafo de
+  // arriba.
+  const laMadreDelCorte =
+    ots
+      .filter((o) => o.ciclo_vuelta === 0 && (o.fecha_cierre ?? o.fecha_ejecucion) === desde)
+      .map((o) => o.created_at_app ?? "")
+      .sort()
+      .at(-1) ?? null;
+
+  const enRango = ots.filter((o) => {
+    if ((o.created_at_app ?? "").slice(0, 10) < desde) return false;
+    if (laMadreDelCorte !== null && (o.created_at_app ?? "") <= laMadreDelCorte) return false;
+    return true;
+  });
+
+  const lugarDeLaMadre =
+    Math.max(ciclo.repeticiones, ...enRango.map((o) => o.ciclo_vuelta)) + 1;
+  const lugar = (o: OTDelCiclo) => (o.ciclo_vuelta === 0 ? lugarDeLaMadre : o.ciclo_vuelta);
+
+  return [...enRango]
     .sort(
       (a, b) =>
-        a.ciclo_vuelta - b.ciclo_vuelta ||
+        lugar(a) - lugar(b) ||
         String(a.created_at_app ?? "").localeCompare(String(b.created_at_app ?? ""))
     )
     .at(-1);
@@ -128,14 +184,29 @@ export function queSigueEnElCiclo(
   const ultima = laUltimaEnRango(ciclo, ots);
 
   if (!ultima) {
-    return crearLaSiguiente(ciclo, ciclo.vuelta_desde, ciclo.desde);
+    return crearLaSiguiente(ciclo, ciclo.vuelta_desde, ciclo.desde, ots);
   }
 
-  if (ultima.estado === "SUSPENDIDA") {
+  // Decía `SUSPENDIDA`, que salió del vocabulario el 16/11/2026 cuando
+  // `CANCELADA` lo reemplazó: la rama quedó muerta y una cancelada caía en el
+  // `esperar` de abajo, o sea que el ciclo se quedaba esperando para siempre
+  // una orden que ya nadie iba a hacer. Es la trampa exacta que este estado
+  // vino a cerrar, entrando por el único lugar que no la miraba.
+  //
+  // **Trabado y no «crear la siguiente»**, aunque cancelada sea cerrada: de
+  // una cancelación no sale ninguna fecha desde la cual contar los días —la
+  // regla le prohíbe tener `fecha_cierre`— y, sobre todo, nadie dijo que el
+  // ciclo deba seguir. Cancelar una vuelta es un juicio sobre esa orden; si el
+  // ciclo sigue o no lo decide una persona, con el botón de reinicio.
+  //
+  // La que cancela el **propio** reinicio no llega acá: esa ruta le limpia el
+  // `ciclo_id`, y lo que entra a esta función son las OT de este ciclo. Lo que
+  // esta rama atrapa es una cancelación hecha a mano desde la pantalla de la OT.
+  if (ultima.estado === ESTADO_CANCELADA) {
     return {
       que: "trabado",
       porque:
-        `La OT ${ultima.ot_number} del ciclo está suspendida, así que no se ` +
+        `La OT ${ultima.ot_number} del ciclo está cancelada, así que no se ` +
         `sabe si había que seguir. Se destraba reiniciando el ciclo desde la ` +
         `ficha del equipo.`,
     };
@@ -159,7 +230,7 @@ export function queSigueEnElCiclo(
     };
   }
 
-  return crearLaSiguiente(ciclo, ultima.ciclo_vuelta, cerradaEl);
+  return crearLaSiguiente(ciclo, ultima.ciclo_vuelta, cerradaEl, ots);
 }
 
 /**
@@ -192,13 +263,48 @@ export function elCorteQueSigue(
   return { desde: cerradaEl, vuelta_desde: 0 };
 }
 
-/** Después de la vuelta `hecha`, qué toca y cuándo. */
+/** Todavía hay trabajo pendiente en esa orden. */
+const estaAbierta = (o: OTDelCiclo): boolean =>
+  o.estado !== CERRADA && o.estado !== ESTADO_CANCELADA;
+
+/**
+ * Después de la vuelta `hecha`, qué toca y cuándo — salvo que esa vuelta ya
+ * tenga una orden abierta.
+ *
+ * ── EL GUARDRAIL, Y POR QUÉ NO MIRA NI EL ORDEN NI EL CORTE ────────────────
+ *
+ * El 24/11/2026 este ciclo creó 426 órdenes de cambio de martillos en cuatro
+ * días porque el orden de `laUltimaEnRango` no reconocía a la madre. Ese
+ * defecto está arreglado; esto es la segunda línea, para el próximo.
+ *
+ * Y la única forma de que una segunda línea sirva es que **no se apoye en nada
+ * de lo que puede fallar**: no mira el orden, no mira `desde` y no mira
+ * `created_at_app`. Pregunta una sola cosa sobre el dato —¿este ciclo ya tiene
+ * una OT abierta para esta vuelta?— y si la hay, espera esa en vez de crear
+ * otra. Un guardrail escrito en los mismos términos que la función que vigila
+ * se equivoca junto con ella.
+ *
+ * **Mira todas las OT del ciclo y no sólo las del rango**, que es lo que lo
+ * hace valer: una orden abierta de una vuelta anterior significa que ese
+ * trabajo no se hizo, y una vuelta nueva no empieza sobre trabajo pendiente.
+ * Pasa de verdad cuando el corte se mueve hacia adelante —al cerrarse la madre,
+ * o porque alguien lo cargó a mano como se hizo con Planta 0-2— dejando atrás
+ * una orden que nadie cerró.
+ *
+ * Lo cerrado **no** frena: la hija 1 de la vuelta pasada, ya hecha, es
+ * exactamente lo normal cuando arranca la siguiente.
+ */
 function crearLaSiguiente(
   ciclo: CicloParaDecidir,
   hecha: number,
-  desdeCuando: string
+  desdeCuando: string,
+  ots: readonly OTDelCiclo[]
 ): Decision {
   const vuelta = hecha >= ciclo.repeticiones ? 0 : hecha + 1;
+
+  const yaAbierta = ots.find((o) => o.ciclo_vuelta === vuelta && estaAbierta(o));
+  if (yaAbierta) return { que: "esperar", ot: yaAbierta.ot_number };
+
   return {
     que: "crear",
     vuelta,

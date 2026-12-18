@@ -183,10 +183,56 @@ export function semanaDe(iso: string, corrimiento = 0): string[] {
   return Array.from({ length: 7 }, (_, i) => sumarDias(lunes, i));
 }
 
+/**
+ * Número de semana ISO 8601 de un día: la semana pertenece al año de su jueves.
+ * Por eso el lunes 29/12/2025 ya es la semana 1 (de 2026) y el 28/12/2026 es la
+ * 53: los bordes de enero y diciembre son donde esta cuenta se equivoca.
+ */
+export function numeroDeSemana(iso: string): number {
+  const dow = diaDeLaSemana(iso);
+  const jueves = sumarDias(iso, 4 - (dow === 0 ? 7 : dow));
+  const [a, m, d] = jueves.split("-").map(Number);
+  const diaDelAnio = Math.round((Date.UTC(a, m - 1, d) - Date.UTC(a, 0, 1)) / 86_400_000) + 1;
+  return Math.ceil(diaDelAnio / 7);
+}
+
 /** Una fecha "YYYY-MM-DD" como la escribe una persona: 24/08/2026. */
 export function comoSeLee(iso: string): string {
   const [a, m, d] = iso.split("-");
   return d && m && a ? `${d}/${m}/${a}` : iso;
+}
+
+const NOMBRE_DEL_MES = [
+  "enero",
+  "febrero",
+  "marzo",
+  "abril",
+  "mayo",
+  "junio",
+  "julio",
+  "agosto",
+  "septiembre",
+  "octubre",
+  "noviembre",
+  "diciembre",
+];
+
+/**
+ * Un mes "YYYY-MM" como lo diría una persona: "noviembre de 2026".
+ *
+ * La lista de nombres está escrita y no sale de `Intl`: con un Node compilado
+ * sin los datos de todos los idiomas, `toLocaleString("es-AR")` devuelve el
+ * nombre en inglés sin avisar, y eso aparecería recién en producción.
+ *
+ * Vive acá y no en el módulo que la necesitó porque ya había **tres** copias
+ * de estos doce nombres en el repo —Agenda, Cantera y Despacho—, cada una
+ * dentro de la función que la usa. No se tocaron: están en otros módulos y
+ * mudarlas es un cambio ajeno a esto. Lo que esto sí hace es dar el lugar
+ * adonde va la próxima, para que no sean cinco.
+ */
+export function mesComoSeLee(mes: string): string {
+  const nombre = NOMBRE_DEL_MES[Number(mes.slice(5, 7)) - 1];
+  return nombre ? `${nombre} de ${mes.slice(0, 4)}` : mes;
 }
 
 function comoUtc(iso: string): Date {

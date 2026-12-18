@@ -17,6 +17,9 @@
  * las dos cosas se nota mirando la pantalla.
  */
 
+import { norm, coincide } from "@/lib/core/texto";
+import { sigueDesestimado, type Desestimacion } from "./desestimar";
+
 /**
  * La ventana de consumo, en días. Medido el 02/10/2026 sobre los 497 faltantes
  * sin pedido: con 30 días quedan 28, con 90 quedan 75 y con 180 quedan 95. Se
@@ -65,6 +68,21 @@ export interface RequerimientoConCodigo {
   estado_compra: string | null;
 }
 
+/**
+ * Una entrada al pañol que nombra el requerimiento que la trajo.
+ *
+ * El `tipo` entra sin filtrar, igual que en `MovimientoDelConsumo` y por el
+ * mismo motivo: que una salida no cuente como recepción es una decisión de
+ * `riConEntrada`, y si la consulta la filtrara no habría nada que probar.
+ * Medido el 24/11/2026: los 766 movimientos con `requerimiento_id` son
+ * entradas, así que hoy el filtro no saca ninguno — existe para el día que la
+ * forma de cargar cambie.
+ */
+export interface EntradaDeRequerimiento {
+  requerimiento_id: string | null;
+  tipo: string;
+}
+
 export interface Candidato {
   articulo: ArticuloConFaltante;
   /** Cuántas salidas tuvo dentro de la ventana. */
@@ -82,10 +100,51 @@ export interface ConPedido extends Candidato {
   diasDelRi: number;
 }
 
+/** Un faltante que alguien decidió no reponer, con quién lo decidió y por qué. */
+export interface Desestimado extends Candidato {
+  desestimacion: Desestimacion;
+}
+
 export interface Reposicion {
   paraPedir: Candidato[];
   yaPedidos: ConPedido[];
+  /**
+   * Los que alguien desestimó y todavía nadie movió.
+   *
+   * **Van a una lista aparte y no se esconden**, por lo mismo que `yaPedidos`:
+   * quien busca algo que sabe que falta tiene que poder distinguir «el sistema
+   * no lo vio» de «alguien dijo que no». Esconderlos del todo además dejaría un
+   * click sin vuelta atrás — y acá la vuelta atrás es la mitad de la función.
+   */
+  desestimados: Desestimado[];
 }
+
+/**
+ * Por qué criterio se puede ordenar la lista.
+ *
+ * Son cinco y no uno porque la pregunta que trae a alguien acá no siempre es la
+ * misma: "¿qué conviene pedir?" se contesta con el uso, "¿está el buje de la
+ * cinta?" se contesta alfabéticamente, y "¿qué se nos acabó del todo?" con lo
+ * que más falta. El orden de arranque sigue siendo el uso, que es el que
+ * sostiene el recorte de la lista (el porqué está en `clasificarParaReponer`).
+ *
+ * La etiqueta vive acá y no en la pantalla porque el criterio y su nombre son
+ * la misma decisión: un comparador que dice una cosa bajo un rótulo que dice
+ * otra no lo nota nadie hasta que alguien se pregunta por qué la lista está
+ * "mal ordenada".
+ */
+export const ORDENES_DE_REPOSICION = [
+  { valor: "uso", etiqueta: "Ordenar por lo que más se usa" },
+  { valor: "descripcion", etiqueta: "Ordenar por descripción (A–Z)" },
+  { valor: "codigo", etiqueta: "Ordenar por código" },
+  { valor: "falta", etiqueta: "Ordenar por lo que más falta" },
+  { valor: "ultima", etiqueta: "Ordenar por la salida más reciente" },
+] as const;
+
+export type OrdenDeReposicion = (typeof ORDENES_DE_REPOSICION)[number]["valor"];
+
+/** Con cuál arranca la pantalla. */
+export const ORDEN_POR_DEFECTO: OrdenDeReposicion = "uso";
 
 /** El pedido abierto más nuevo de un código, y cuántos hay. */
 export interface PedidoAbierto {
@@ -105,16 +164,59 @@ export interface AltaDeReposicion {
 }
 
 /**
+ * Los requerimientos que **ya recibieron mercadería** en el pañol.
+ *
+ * Es la segunda forma de saber que un pedido terminó, y hoy es la que más
+ * contesta. Medido el 24/11/2026: de los 149 RI con código que el estado daba
+ * por abiertos, **85 ya tenían su propia entrada en el kardex**; 128 de esos
+ * 149 estaban en `PEDIDO` y 49 llevaban más de 60 días ahí. El estado
+ * `RECIBIDO` lo escribe una persona en la planilla y casi nadie lo escribe, así
+ * que mirar sólo esa columna deja a «Ya pedidos» lleno de pedidos que llegaron
+ * hace meses — que es justo lo que se reportó con el RI 2082, cuyas 8 correas
+ * entraron el 21/10/2026 nombrándolo.
+ *
+ * El enlace es `requerimiento_id`, o sea el RI **resuelto**, nunca "una entrada
+ * del mismo código después de esa fecha". Esa otra lectura cerraría 96 en vez
+ * de 85, y las 11 de diferencia son entradas que no dicen de qué pedido vienen:
+ * enlazar al que se le parece es peor que dejar en null.
+ */
+export function riConEntrada(movimientos: EntradaDeRequerimiento[]): Set<string> {
+  const recibidos = new Set<string>();
+  for (const m of movimientos) {
+    if (m.tipo !== "entrada") continue;
+    const id = clave(m.requerimiento_id);
+    if (id) recibidos.add(id);
+  }
+  return recibidos;
+}
+
+/**
  * Si un pedido sigue en curso.
  *
- * `estado_compra` en null es un pedido que recién entra, no uno cerrado: la
- * fila nace así hasta que Compras la toma.
+ * Son **tres** condiciones y no dos, y la tercera es la que faltaba:
+ *
+ * 1. no está denegado;
+ * 2. su `estado_compra` no es `RECIBIDO` ni `DENEGADO` —`estado_compra` en null
+ *    es un pedido que recién entra, no uno cerrado: la fila nace así hasta que
+ *    Compras la toma—;
+ * 3. **todavía no llegó nada contra él**.
+ *
+ * La tercera no mira la cantidad a propósito. De los 85 RI con entrada propia,
+ * 78 entraron completos (12 de más) y **7 parciales**, y de esos 7 seis ya no
+ * tienen faltante, o sea que ni siquiera aparecen en la lista. Para el que
+ * queda —el `00802`, que pidió 12 y recibió 6 hace más de 50 días— mostrarlo
+ * como «para pedir» es lo correcto: lo que el RI probaba era que valía la pena
+ * esperar, y eso dejó de ser cierto el día que llegó la primera mitad. Comparar
+ * cantidades agregaría una cuenta cuyo error —una unidad mal contada, una
+ * entrega en dos partes— es mucho menos explicable que esto.
  */
 export function estaAbierto(
-  ri: Pick<RequerimientoConCodigo, "estado_aprobacion" | "estado_compra">
+  ri: Pick<RequerimientoConCodigo, "id" | "estado_aprobacion" | "estado_compra">,
+  yaRecibidos: ReadonlySet<string>
 ): boolean {
   if (ri.estado_aprobacion === "DENEGADA") return false;
-  return !COMPRA_CERRADA.has(String(ri.estado_compra ?? ""));
+  if (COMPRA_CERRADA.has(String(ri.estado_compra ?? ""))) return false;
+  return !yaRecibidos.has(clave(ri.id));
 }
 
 /**
@@ -148,15 +250,23 @@ const clave = (v: string | null | undefined) => String(v ?? "").trim();
  *
  * Los abiertos de cada código vienen **del más nuevo al más viejo**: lo que
  * interesa contestar es "¿esto se pidió recién?", no cuál fue el primero.
+ *
+ * `yaRecibidos` no tiene valor por defecto a propósito. Un conjunto vacío es la
+ * respuesta correcta cuando de verdad no llegó nada, y un parámetro opcional
+ * haría que olvidarse de pasarlo se vea igual: la pantalla volvería callada al
+ * comportamiento que mostraba el RI 2082 cincuenta días después de que sus
+ * correas entraran al pañol. Son dos llamadores y los dos tienen que contestar
+ * de dónde lo sacan.
  */
 export function pedidosAbiertosPorCodigo(
   requerimientos: RequerimientoConCodigo[],
-  hoy: string
+  hoy: string,
+  yaRecibidos: ReadonlySet<string>
 ): Map<string, PedidoAbierto> {
   const abiertos = new Map<string, RequerimientoConCodigo[]>();
   for (const r of requerimientos) {
     const c = clave(r.codigo);
-    if (!c || !estaAbierto(r)) continue;
+    if (!c || !estaAbierto(r, yaRecibidos)) continue;
     if (!abiertos.has(c)) abiertos.set(c, []);
     abiertos.get(c)!.push(r);
   }
@@ -212,6 +322,23 @@ export function riAbiertoDe(pedido: PedidoAbierto): RiAbierto {
   };
 }
 
+/**
+ * Hace cuánto, dicho como lo diría una persona.
+ *
+ * Vive acá y no adentro del cartel desde el 26/11/2026, cuando el aviso de
+ * stock bajo del formulario de movimiento necesitó la misma frase para decir
+ * de cuándo es el pedido que ya está en curso. Son dos textos distintos que
+ * tienen que envejecer igual: escrita dos veces, basta que alguien arregle el
+ * singular en una para que digan cosas distintas sobre el mismo RI.
+ *
+ * El cero es "hoy" y no "hace 0 días", que es la diferencia entre sonar como
+ * alguien y sonar como un sistema.
+ */
+export function haceCuanto(dias: number): string {
+  if (dias === 0) return "hoy";
+  return `hace ${dias} día${dias === 1 ? "" : "s"}`;
+}
+
 /** Lo que muestra el cartel antes de pedir algo que ya tiene pedido. */
 export interface AvisoDePedido {
   title: string;
@@ -240,10 +367,7 @@ export interface AvisoDePedido {
  * acción con consecuencia.
  */
 export function avisoDePedidoAbierto(pedido: RiAbierto): AvisoDePedido {
-  const cuando =
-    pedido.diasDelRi === 0
-      ? "hoy"
-      : `hace ${pedido.diasDelRi} día${pedido.diasDelRi === 1 ? "" : "s"}`;
+  const cuando = haceCuanto(pedido.diasDelRi);
   // Con uno solo la cuenta no agrega nada; con tres cambia la decisión.
   const cuantos =
     pedido.cuantosAbiertos > 1 ? ` (y hay ${pedido.cuantosAbiertos} abiertos en total)` : "";
@@ -268,23 +392,123 @@ export function avisoDePedidoAbierto(pedido: RiAbierto): AvisoDePedido {
  * la diferencia propondría sistemáticamente menos de lo que se termina
  * comprando.
  *
+ * **El detalle extra dice sólo «Reposición de stock»**, a pedido. Antes agregaba
+ * «Había 0 de un mínimo de 4», y esos dos números son una foto del momento en
+ * que alguien apretó el botón: el RI los lleva escritos para siempre y nadie
+ * los vuelve a actualizar, así que a la semana el texto afirma un stock que ya
+ * no es. Lo que hoy pasa a ese campo es **por qué** se pide, que es lo único
+ * que no se puede mirar en otro lado — el stock y el mínimo están en el
+ * artículo, a un click, y siempre al día.
+ *
  * Todo es editable antes de enviar: esto propone, no decide. Y vive acá porque
- * lo arman dos pantallas: con una copia en cada una, este texto y esta regla se
- * separan sin que nadie lo note.
+ * lo arman tres pantallas —«Para reponer», el stock y los artículos—: con una
+ * copia en cada una, este texto y esta regla se separan sin que nadie lo note.
  */
 export function altaDeReposicion(articulo: ArticuloConFaltante): AltaDeReposicion {
   return {
     descripcion: articulo.descripcion,
     codigo: articulo.codigo,
     cantidad: String(articulo.stock_seguridad),
-    detalle:
-      `Reposición de stock. Había ${articulo.stock_actual} ` +
-      `de un mínimo de ${articulo.stock_seguridad}.`,
+    detalle: "Reposición de stock",
   };
 }
 
 /**
- * Parte los artículos en los dos grupos de la pantalla.
+ * Cuán por debajo del mínimo está, de 0 a 1.
+ *
+ * **No es el faltante.** Comparar faltantes crudos entre artículos distintos no
+ * dice nada: faltan 30 bolsas de un mínimo de 500 y falta 1 rodamiento de un
+ * mínimo de 1, y el segundo es el que dejó la máquina sin repuesto. La
+ * proporción sí es comparable, y en 1 quiere decir "no queda ninguno".
+ *
+ * El mínimo en cero no puede pasar —`faltante > 0` exige que haya un mínimo por
+ * encima del stock— pero si llegara, 1 es la lectura que no esconde la fila.
+ */
+export function cuantoFalta(articulo: ArticuloConFaltante): number {
+  const minimo = Number(articulo.stock_seguridad);
+  if (!(minimo > 0)) return 1;
+  return Math.min(1, Number(articulo.faltante) / minimo);
+}
+
+/**
+ * El desempate final, igual para los cinco criterios.
+ *
+ * Sin él, dos artículos que empatan quedan en el orden en que vinieron de la
+ * consulta y la lista se reacomoda sola entre dos cargas. Pasa de verdad: por
+ * descripción hay códigos distintos con el mismo texto, y por uso la mayoría de
+ * las filas tiene una sola salida.
+ */
+const porCodigo = (a: Candidato, b: Candidato) =>
+  clave(a.articulo.codigo).localeCompare(clave(b.articulo.codigo), "es", { numeric: true });
+
+/**
+ * El criterio de cada orden, **sin** el desempate: lo pone `ordenarParaReponer`
+ * una sola vez, que es lo que garantiza que ninguno se olvide de ponerlo.
+ */
+const COMPARADORES: Record<OrdenDeReposicion, (a: Candidato, b: Candidato) => number> = {
+  // Lo que más se mueve arriba; a igual uso, lo más reciente.
+  uso: (a, b) => b.salidas - a.salidas || a.diasDesdeLaUltima - b.diasDesdeLaUltima,
+  // `norm` y no el texto crudo: las descripciones llegan de la planilla en
+  // mayúsculas, en minúsculas y con acentos según quién las escribió, y
+  // ordenar sin normalizar manda «Árbol» después de «Zapata». `numeric` hace
+  // que «BUJE 9» vaya antes que «BUJE 10».
+  descripcion: (a, b) =>
+    norm(a.articulo.descripcion).localeCompare(norm(b.articulo.descripcion), "es", { numeric: true }),
+  // El propio desempate alcanza: agregar algo acá sería ordenar dos veces por
+  // lo mismo.
+  codigo: () => 0,
+  falta: (a, b) => cuantoFalta(b.articulo) - cuantoFalta(a.articulo),
+  ultima: (a, b) => a.diasDesdeLaUltima - b.diasDesdeLaUltima,
+};
+
+/**
+ * Ordena una de las dos listas por el criterio elegido.
+ *
+ * Devuelve una copia: ordenar en el lugar lo que llega del servidor hace que
+ * React vea el mismo arreglo y no vuelva a dibujar.
+ *
+ * Un `orden` que no existe cae en el por defecto en vez de romper. No es
+ * paranoia: el valor viene de un `<select>`, o sea de un string, y el día que
+ * esto se guarde en la URL va a llegar lo que alguien tenga pegado.
+ */
+export function ordenarParaReponer<T extends Candidato>(
+  lista: T[],
+  orden: OrdenDeReposicion
+): T[] {
+  const criterio = COMPARADORES[orden] ?? COMPARADORES[ORDEN_POR_DEFECTO];
+  return [...lista].sort((a, b) => criterio(a, b) || porCodigo(a, b));
+}
+
+/**
+ * Contra qué texto busca el buscador: lo mismo que la fila muestra.
+ *
+ * Son la descripción y el código, que es lo que se ve. Meter acá algo que no
+ * está en pantalla —el id, por ejemplo— da una fila que aparece sin que se
+ * pueda explicar por qué; es el mismo criterio que `coincide` deja escrito.
+ */
+const dondeSeBusca = (c: Candidato) =>
+  `${c.articulo.descripcion} ${c.articulo.codigo}`;
+
+/**
+ * Las filas que responden a lo que se escribió.
+ *
+ * Usa el `coincide` del núcleo, el mismo de los desplegables y del listado de
+ * órdenes de servicio: ignora acentos y acepta las palabras en cualquier
+ * orden, así que «bronce buje» encuentra lo mismo que «buje bronce». Que los
+ * buscadores del sistema busquen igual es lo que permite contestar por qué uno
+ * encuentra algo y otro no.
+ *
+ * Con la consulta vacía devuelve **la misma lista**, no una copia: la pantalla
+ * la pasa por `useMemo` y un arreglo nuevo en cada tecla haría redibujar las
+ * 92 filas sin que haya cambiado nada.
+ */
+export function filtrarParaReponer<T extends Candidato>(lista: T[], consulta: string): T[] {
+  if (!consulta.trim()) return lista;
+  return lista.filter((c) => coincide(dondeSeBusca(c), consulta));
+}
+
+/**
+ * Parte los artículos en los tres grupos de la pantalla.
  *
  * Entra el que tiene faltante, está activo y tuvo **al menos una salida** en la
  * ventana. Se ordena por cantidad de salidas: lo que más se mueve queda arriba,
@@ -293,18 +517,40 @@ export function altaDeReposicion(articulo: ArticuloConFaltante): AltaDeReposicio
  * El que además tiene un RI abierto va a `yaPedidos` y no a `paraPedir`, con
  * cuál es y de cuándo. No se oculta: quien busca algo que sabe que falta tiene
  * que poder distinguir "el sistema no lo vio" de "ya está pedido", que son dos
- * problemas con dos arreglos distintos.
+ * problemas con dos arreglos distintos. Por eso mismo hay un tercer grupo y no
+ * un filtro: el que alguien desestimó sale de la propuesta pero sigue estando,
+ * con quién lo decidió y por qué.
+ *
+ * **`desestimaciones` no tiene valor por defecto**, por lo mismo que
+ * `yaRecibidos`: un mapa vacío es la respuesta correcta cuando nadie desestimó
+ * nada, y un parámetro opcional haría que olvidarse de pasarlo se vea igual
+ * —la pantalla volvería a proponer, callada, lo que alguien ya contestó—.
  */
 export function clasificarParaReponer(
   articulos: ArticuloConFaltante[],
   movimientos: MovimientoDelConsumo[],
   requerimientos: RequerimientoConCodigo[],
-  hoy: string
+  hoy: string,
+  yaRecibidos: ReadonlySet<string>,
+  desestimaciones: ReadonlyMap<string, Desestimacion>
 ): Reposicion {
   // El consumo, por código: cuántas salidas y cuál fue la última.
   const consumo = new Map<string, { salidas: number; diasDesdeLaUltima: number }>();
+  /*
+   * Y aparte el día del último movimiento **de cualquier tipo**, que es contra
+   * lo que se mide si una desestimación sigue en pie. Son dos cuentas distintas
+   * sobre el mismo recorrido: el consumo cuenta salidas dentro de la ventana
+   * —es lo que justifica un pedido— y esto busca el hecho más nuevo, sea
+   * entrada, salida o ajuste.
+   *
+   * Alcanza con los movimientos que llegan acá aunque vengan acotados a la
+   * ventana: para estar en esta pantalla el artículo necesita una salida
+   * adentro de ella, así que su movimiento más nuevo también está adentro. Si
+   * la desestimación es más vieja que la ventana, cualquiera de los que se ven
+   * ya es posterior y la levanta, que es lo correcto.
+   */
+  const ultimoMovimiento = new Map<string, string>();
   for (const m of movimientos) {
-    if (m.tipo !== "salida") continue;
     const c = clave(m.codigo);
     if (!c || !m.fecha) continue;
 
@@ -312,6 +558,11 @@ export function clasificarParaReponer(
     // Fuera de la ventana, o en el futuro —que es una fila mal cargada y no un
     // consumo—, no cuenta.
     if (d === null || d < 0 || d > DIAS_DE_CONSUMO) continue;
+
+    const dia = m.fecha.slice(0, 10);
+    if (dia > (ultimoMovimiento.get(c) ?? "")) ultimoMovimiento.set(c, dia);
+
+    if (m.tipo !== "salida") continue;
 
     const previo = consumo.get(c);
     consumo.set(c, {
@@ -322,10 +573,11 @@ export function clasificarParaReponer(
 
   // Los pedidos abiertos, por código. La misma función que usa el stock para
   // avisar antes de pedir de nuevo: una sola definición de "ya está pedido".
-  const abiertos = pedidosAbiertosPorCodigo(requerimientos, hoy);
+  const abiertos = pedidosAbiertosPorCodigo(requerimientos, hoy, yaRecibidos);
 
   const paraPedir: Candidato[] = [];
   const yaPedidos: ConPedido[] = [];
+  const desestimados: Desestimado[] = [];
 
   for (const articulo of articulos) {
     if (articulo.activo === false) continue;
@@ -336,6 +588,22 @@ export function clasificarParaReponer(
     if (!uso) continue;
 
     const base: Candidato = { articulo, salidas: uso.salidas, diasDesdeLaUltima: uso.diasDesdeLaUltima };
+
+    /*
+     * La desestimación se mira **antes** que el pedido abierto, así que gana
+     * sobre las otras dos listas. Es la regla más simple de explicar —«lo
+     * desestimé y no aparece más hasta que se mueva»— y es la que se pidió. La
+     * otra lectura posible, que un RI abierto le gane porque «ya pedido» es más
+     * informativo que «desestimado», deja al sistema contestando que no puede
+     * sacar algo de la lista; y si se pidió igual, la desestimación ya no le
+     * estorba a nadie.
+     */
+    const desestimacion = desestimaciones.get(articulo.id);
+    if (sigueDesestimado(desestimacion, ultimoMovimiento.get(c) ?? null)) {
+      desestimados.push({ ...base, desestimacion: desestimacion as Desestimacion });
+      continue;
+    }
+
     const pedido = abiertos.get(c);
 
     if (!pedido) {
@@ -351,16 +619,12 @@ export function clasificarParaReponer(
     });
   }
 
-  // Primero lo que más se mueve; a igual uso, lo más reciente; y a igual todo,
-  // por código — si no, el orden lo decide en qué orden vino la consulta y la
-  // pantalla se reordena sola entre dos cargas.
-  const orden = (a: Candidato, b: Candidato) =>
-    b.salidas - a.salidas ||
-    a.diasDesdeLaUltima - b.diasDesdeLaUltima ||
-    clave(a.articulo.codigo).localeCompare(clave(b.articulo.codigo));
-
-  paraPedir.sort(orden);
-  yaPedidos.sort(orden);
-
-  return { paraPedir, yaPedidos };
+  // El orden de arranque. La pantalla deja cambiarlo, pero el que llega del
+  // servidor es éste: lo que más se mueve arriba es lo que sostiene el recorte
+  // de la lista, y es también el único que no depende de que alguien elija.
+  return {
+    paraPedir: ordenarParaReponer(paraPedir, ORDEN_POR_DEFECTO),
+    yaPedidos: ordenarParaReponer(yaPedidos, ORDEN_POR_DEFECTO),
+    desestimados: ordenarParaReponer(desestimados, ORDEN_POR_DEFECTO),
+  };
 }

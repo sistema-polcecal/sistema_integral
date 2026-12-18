@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { fecha, monedaExacta } from "@/lib/compras/constants";
 import type { Diferencia } from "@/lib/compras/divergenciaDeOrden";
 import type { OrdenLeida } from "@/lib/odoo/ordenEnOdoo";
+import { nombreDeLaCabecera } from "@/lib/core/descarga";
 import Select from "@/components/Select";
 import {
   explicacionDeSugerencia,
@@ -287,13 +288,12 @@ export default function OrdenEnOdoo({
         return;
       }
 
-      const nombre =
-        /filename\*=UTF-8''([^;]+)/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? "";
+      const nombre = nombreDeLaCabecera(res.headers.get("Content-Disposition"));
 
       const url = URL.createObjectURL(await res.blob());
       const a = document.createElement("a");
       a.href = url;
-      a.download = nombre ? decodeURIComponent(nombre) : `${odooNombre ?? odooOrderId}.pdf`;
+      a.download = nombre ?? `${odooNombre ?? odooOrderId}.pdf`;
       a.click();
       URL.revokeObjectURL(url);
     } catch (e) {

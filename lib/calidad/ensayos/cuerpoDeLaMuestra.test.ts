@@ -154,3 +154,34 @@ describe("validarMuestra", () => {
     expect(r.retenidos).toHaveLength(1);
   });
 });
+
+describe("validarMuestra · materia prima", () => {
+  const CON_HUMEDAD = { ...BASE, humedad_p_recipiente: 1, humedad_p_inicial: 3, humedad_p_final: 2 };
+  const DE_FILLER_1 = ["Chocolata", "Caliza", "Dolomita"];
+
+  it("la guarda con la forma que declara el producto", () => {
+    expect(ok(validarMuestra({ ...CON_HUMEDAD, materia_prima: "dolomita" }, DE_FILLER_1)).muestra
+      .materia_prima).toBe("Dolomita");
+  });
+
+  it("sin materia prima la muestra se guarda igual, con null", () => {
+    expect(ok(validarMuestra(CON_HUMEDAD, DE_FILLER_1)).muestra.materia_prima).toBeNull();
+    expect(ok(validarMuestra({ ...CON_HUMEDAD, materia_prima: "" }, DE_FILLER_1)).muestra
+      .materia_prima).toBeNull();
+  });
+
+  it("una que el producto no declara frena la carga", () => {
+    const r = validarMuestra({ ...CON_HUMEDAD, materia_prima: "Membranero" }, DE_FILLER_1);
+    expect("problema" in r).toBe(true);
+  });
+
+  /**
+   * Sin la lista, falla cerrado. Es lo que hace que una ruta que se olvide de
+   * pasarla se note en la pantalla en vez de guardar en silencio un valor que
+   * el producto no declara.
+   */
+  it("sin lista declarada no entra ninguna, pero la muestra sin ella sigue siendo válida", () => {
+    expect("problema" in validarMuestra({ ...CON_HUMEDAD, materia_prima: "Dolomita" })).toBe(true);
+    expect(ok(validarMuestra(CON_HUMEDAD)).muestra.materia_prima).toBeNull();
+  });
+});

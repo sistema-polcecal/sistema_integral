@@ -190,7 +190,7 @@ en su documento, enlazado desde [CLAUDE.md](../CLAUDE.md).
 | Carpeta | Rutas | Para qué |
 |---|---|---|
 | `rrhh` | 54 | Legajos, asistencia, liquidaciones, vacaciones, francos y feriados. Incluye el espejo de las marcaciones del reloj Lenox |
-| `mantenimiento` | 54 | Avisos, órdenes de trabajo, ejecuciones, planificación, MTBF, GUT, la programación del taller y los partes de contratista |
+| `mantenimiento` | 64 | Avisos, órdenes de trabajo, ejecuciones, planificación, MTBF, GUT, la programación del taller, los partes de contratista y el análisis semanal de OT |
 | `remises` | 30 | El submódulo de RRHH: hojas de ruta, viajes y la liquidación de los choferes |
 | `compras` | 26 | Requerimientos, aprobaciones por área y órdenes de servicio |
 | `cron` | 18 | Los procesos que corren solos. Ver arriba |
@@ -253,6 +253,18 @@ Cómo está conectada, en cuatro hechos que no se deducen de un archivo suelto:
 - **El aviso es un correo y no un push**, y no pasa por
   `avisarAQuienDecide()`: ver la fila de la mensajería en
   [CLAUDE.md](../CLAUDE.md).
+
+### `mantenimiento/repuestos/[id]`: artículo, RI y salida del pañol
+
+Tres rutas hermanas sobre un renglón de repuesto de una OT: `articulo` (a qué
+artículo del pañol se refiere), `ri` (qué RI de Compras lo cubre) y
+`movimiento` (de qué salida del pañol salió: el hecho, no la intención).
+`movimiento` ofrece con `GET` las salidas candidatas del artículo —permiso de
+**ver** Mantenimiento—, y con `PATCH {movimiento_id}` y `DELETE` declara o saca el
+vínculo —permiso de **editar**—. Lee `inventario_movimientos` con el **cliente
+admin**: está cerrada con `tiene_acceso_inventario()` y con la sesión alguien de
+Mantenimiento sin Inventario recibiría `null` sin error, así que el permiso lo
+pone la ruta. `movimiento_puesto_por` sale de la sesión y nunca del cuerpo.
 
 ---
 

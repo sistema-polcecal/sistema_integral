@@ -2,12 +2,13 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { modulosVisibles, nivelEnModulo, MODULOS_ORDEN } from "@/lib/core/access";
 import { FILTRO_FALTA_ALGO } from "@/lib/seguridadHigiene/condicion";
 import { corteDeFotosAtascadas } from "@/lib/seguridadHigiene/respaldoDeFotos";
-import { puedeAprobarCompras } from "@/lib/compras/auth";
+import { puedeAprobarCompras, esConsultadoDeCompras } from "@/lib/compras/auth";
 import type { Modulo, Rol, UsuarioModulo } from "@/lib/core/types";
 import {
   sospechasDeCambio, type CicloVigilado, type Sospecha,
 } from "@/lib/mantenimiento/sospechaDeCambio";
 import { hoyEnArgentina } from "@/lib/core/fechas";
+import { condicionDeAtrasada, CERRADAS } from "@/lib/mantenimiento/alertas";
 import { filtrarDescartadas, type Notificacion } from "./notificaciones";
 import { avisosDeCiclos, avisosDeConteos, avisosDeRitmo, avisosDeSalud, type ConteosParaAvisos } from "./avisos";
 import { contarDivergenciasSinVer } from "@/lib/agenda/avisosDeLaAgenda";
@@ -15,7 +16,10 @@ import { leerLaSalud, type SaludDelSistema } from "@/lib/core/saludDeLasSincroni
 import { contarMencionesSinLeer } from "@/lib/mensajes/menciones";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { ritmoPorModulo } from "./ritmo";
-import { traerRitmo, sinClasificarDelUltimoDiaHabil, equiposTallerVialSinService } from "./consultas";
+import {
+  traerRitmo, sinClasificarDelUltimoDiaHabil, equiposTallerVialSinService,
+  consultasDeRepuestosAbiertas,
+} from "./consultas";
 
 /** Lo que hace falta saber de alguien para armarle sus avisos. */
 export interface QuienMira {
@@ -53,22 +57,58 @@ export interface QuienMira {
  * entra (la foto diaria es de todos y no la lleva). `opciones.saludDelSistema`
  * dice si se leen las sincronizaciones, que son del sistema y sólo le llegan a
  * `admin_sistema`: es para no pagar esa lectura por cada persona del cron.
+ *
+ * **Y hay una segunda excepción, por el otro lado: un conteo que no usa este
+ * cliente sino siempre el admin.** Es `consultasDeRepuestosAbiertas`, el de las
+ * consultas de repuestos. La Agenda se cuida del admin porque filtra por fila;
+ * éste lo necesita por lo contrario — su aviso es de Compras y las dos tablas
+ * que lee son de Mantenimiento, cerradas con `mant_puede_ver()`. Con el cliente
+ * de sesión de quien contesta —medido el 31/10/2026: el encargado de compras no
+ * tiene Mantenimiento— la lectura vuelve vacía **sin error** y el conteo da 0,
+ * así que la campana diría que no hay nada mientras el push del cron dice que
+ * hay tres. No amplía lo que alguien ve: el conteo sale sólo con el módulo
+ * Compras, y el aviso sólo para quien está en `compras_consultados`.
  */
 async function avisosDeLosModulos(
   supabase: SupabaseClient,
   modulos: Modulo[],
-  opciones: { usuarioId?: string; saludDelSistema?: boolean } = {}
+  opciones: {
+    usuarioId?: string;
+    saludDelSistema?: boolean;
+    /** Qué hacer con un conteo que falla. Ver `contarSiTiene`. */
+    alFallar?: "cero" | "tirar";
+  } = {}
 ): Promise<Notificacion[]> {
   const tiene = (m: Modulo) => modulos.includes(m);
   const hoy = hoyEnArgentina();
 
-  /** Un conteo, o 0 si la persona no tiene ese módulo. Sin `any`: eslint lo rechaza. */
+  /**
+   * Un conteo, o 0 si la persona no tiene ese módulo. Sin `any`: eslint lo
+   * rechaza.
+   *
+   * **Un conteo que falla es un 0, y eso miente de una forma cara.** Con
+   * `alFallar: "cero"` —lo que hace la campana— un timeout en una tabla deja
+   * ese aviso en 0 y la pantalla muestra un número de menos: molesto, pero se
+   * arregla solo en la próxima carga.
+   *
+   * Para los dos crons es peor, y por eso existe `"tirar"`: lo que ellos hacen
+   * con el resultado es **guardarlo como la referencia contra la que se mide
+   * el movimiento**. Un 0 espurio saca el aviso de la foto o del vistazo, y la
+   * corrida siguiente —cuando el conteo vuelve a andar— lo ve aparecer de cero
+   * y manda **el stock entero rotulado como delta**: «23 más · Órdenes de
+   * trabajo atrasadas» sin que se haya atrasado ninguna. Es el anti-goal
+   * textual de los dos diseños, y es exactamente el agujero que `ultimaFoto`
+   * ya había tenido por otra puerta.
+   */
   const contarSiTiene = async (
     modulo: Modulo,
-    armar: () => PromiseLike<{ count: number | null }>
+    armar: () => PromiseLike<{ count: number | null; error?: { message: string } | null }>
   ): Promise<number> => {
     if (!tiene(modulo)) return 0;
-    const { count } = await armar();
+    const { count, error } = await armar();
+    if (error && opciones.alFallar === "tirar") {
+      throw new Error(`no se pudo contar un aviso de ${modulo}: ${error.message}`);
+    }
     return count ?? 0;
   };
   const head = (tabla: string) =>
@@ -76,15 +116,21 @@ async function avisosDeLosModulos(
 
   const [
     rrhhSinClasificar, mantenimientoAtrasadas, mantenimientoDivergencias,
-    comprasEsperandoAprobacion,
+    comprasEsperandoAprobacion, comprasConsultasAbiertas,
     inventarioSinPlanilla, produccionSinPlanilla, despachoAbiertas, despachoSinPlanilla,
     facturacionSinVincular, calidadEnvasesSinPlanilla, calidadCarbonillaBandeja,
     trituracionSinPlanilla,
     tallerVialSinEquipo, tallerVialSinService, syhVencidas, syhSinCompletar, syhFotosSinRespaldar, filasRitmo,
-    agendaDivergencias, salud, mensajesMencionesSinLeer,
+    agendaDivergencias, salud, mensajesMencionesSinLeer, casillasSinBuzon,
   ] = await Promise.all([
     tiene("rrhh") ? sinClasificarDelUltimoDiaHabil(supabase, hoy) : Promise.resolve(0),
-    contarSiTiene("mantenimiento", () => head("ordenes_trabajo").eq("estado", "ATRASADO")),
+    contarSiTiene("mantenimiento", () => head("ordenes_trabajo")
+      // Atrasada es que se pasó la fecha, no lo que marca la planilla. El
+      // `.not` no es redundante: la condición no excluye las cerradas, y sin él
+      // entrarían las 2.467 REALIZADO con fecha pasada. Es la misma pareja que
+      // usa el listado con `?atrasada=1`.
+      .not("estado", "in", `(${CERRADAS.join(",")})`)
+      .or(condicionDeAtrasada(hoy))),
     // La tabla se rehace entera en cada sincronización, así que su tamaño ES
     // la divergencia de hoy. Su PK es `(ot_number, campo)` y no `id`, así que
     // el conteo va por una de esas columnas.
@@ -100,6 +146,13 @@ async function avisosDeLosModulos(
           .then(({ count }) => count ?? 0)
       : Promise.resolve(0),
     contarSiTiene("compras", () => head("compras_requerimientos").in("estado_aprobacion", ["PENDIENTE", "EN_REVISION"])),
+    // No es un `count … head`, y es la decisión de ese conteo: «pregunta abierta»
+    // es una anti-unión que PostgREST no sabe expresar, así que las candidatas se
+    // traen y se cuentan con la única función que define «abierta». Y **lee con el
+    // cliente admin y no con éste**, porque las dos tablas que mira son de
+    // Mantenimiento y quien contesta no lo tiene: el porqué, medido, está en su
+    // encabezado.
+    tiene("compras") ? consultasDeRepuestosAbiertas() : Promise.resolve(0),
     contarSiTiene("inventario", () => head("inventario_movimientos").not("sheets_pendiente", "is", null)),
     contarSiTiene("produccion", () => head("produccion_partes").not("sheets_pendiente", "is", null)),
     contarSiTiene("despacho", () => head("despacho_ordenes_carga").lt("fecha", hoy).is("salida_predio", null).not("cargado_por", "is", null)),
@@ -157,17 +210,34 @@ async function avisosDeLosModulos(
     // los permisos de la persona nombrada y con la sesión `usuarios` sólo deja
     // leer la fila propia. Ver `mensajesMencionesSinLeer` en `avisos.ts`.
     opciones.usuarioId ? contarMencionesSinLeer(createAdminClient(), opciones.usuarioId) : Promise.resolve(0),
+    // Tampoco por módulo: el padrón de usuarios no es uno. Va detrás de
+    // `saludDelSistema` porque es un hecho de `admin_sistema`, como la salud,
+    // y la policy de la tabla es `es_admin()`.
+    //
+    // **Tolera que la tabla no exista** —la migración `20261204090526` la corre
+    // una persona— igual que `mantenimiento_divergencias`: PostgREST devuelve
+    // el error en el resultado en vez de tirar, así que `count` llega en null y
+    // esto da 0. En esa ventana el aviso calla y lo que grita es el recurso
+    // `agenda/revision-de-casillas`, que es de la misma audiencia; dejarlo
+    // reventar se llevaría la campana entera de los catorce.
+    opciones.saludDelSistema
+      ? supabase
+          .from("agenda_casillas_sin_buzon")
+          .select("usuario_id", { count: "exact", head: true })
+          .then(({ count }) => count ?? 0)
+      : Promise.resolve(0),
   ]);
 
   const conteos: Partial<ConteosParaAvisos> = {
     rrhhSinClasificar, mantenimientoAtrasadas, mantenimientoDivergencias,
-    comprasEsperandoAprobacion,
+    comprasEsperandoAprobacion, comprasConsultasAbiertas,
     inventarioSinPlanilla, produccionSinPlanilla, despachoAbiertas, despachoSinPlanilla,
     facturacionSinVincular, calidadEnvasesSinPlanilla, calidadCarbonillaBandeja,
     trituracionSinPlanilla,
     tallerVialSinEquipo, tallerVialSinService, syhVencidas, syhSinCompletar, syhFotosSinRespaldar,
     agendaDivergencias,
     mensajesMencionesSinLeer,
+    casillasSinBuzon,
   };
 
   // La salud va al final: es de `admin_sistema` y no desplaza en la campana a
@@ -243,6 +313,11 @@ async function lasSospechasDeLosCiclos(
  * **No pasa por `filtrarDescartadas` a propósito.** Un descarte es de alguien;
  * la foto no es de nadie. Si la foto se calculara con los descartes de una
  * persona, el movimiento de todos quedaría atado a lo que esa persona silenció.
+ *
+ * **Tira si un conteo falla, y por eso quien la llama tiene que atajarla.** Lo
+ * que se hace con este resultado es guardarlo como la referencia contra la que
+ * se mide el movimiento, así que un 0 espurio no se nota hoy y mañana sale
+ * como un delta del tamaño del stock. El porqué largo está en `contarSiTiene`.
  */
 export async function avisosDeTodoElSistema(
   supabase: SupabaseClient
@@ -250,35 +325,46 @@ export async function avisosDeTodoElSistema(
   // Sin `usuarioId`: la Agenda de una persona no entra en una foto que es de
   // todos. Con la salud sí: ésa es del sistema y la foto la recuerda como a
   // cualquier otra, de modo que el resumen avisa el día que un recurso cae.
-  return avisosDeLosModulos(supabase, [...MODULOS_ORDEN], { saludDelSistema: true });
+  return avisosDeLosModulos(supabase, [...MODULOS_ORDEN], {
+    saludDelSistema: true,
+    alFallar: "tirar",
+  });
 }
 
 /**
  * Qué puede atender quien mira: las listas de responsables que integra y los
  * niveles que le habilitan una acción.
  *
- * Hay una lista porque hoy hay un solo aviso con lista. **Falta el de las
- * órdenes de servicio**: `os_aprobadores` existe y el aviso al instante ya la
- * usa, pero la campana no tiene un aviso de OS esperando aprobación. El día que
- * se agregue, va acá con su `apruebaOS` — no se deja preparado porque sería una
- * consulta por persona y por día que hoy no la usa nadie.
+ * **Las dos listas son distintas a propósito**: `compras_aprobadores` decide el
+ * gasto y `compras_consultados` contesta qué pasa con un repuesto, y no es la
+ * misma gente. Medido el 26/10/2026 al acordar el diseño: la de aprobadores
+ * tiene cuatro personas y sólo una es quien contesta.
  *
- * `evaluaSyh` no sale de una lista sino de un **nivel**: evaluar y cerrar una
- * condición insegura lo puede hacer el `admin` de Seguridad e Higiene. Sale sin
- * consulta, porque los grants ya vienen en `QuienMira`.
+ * **Falta el de las órdenes de servicio**: `os_aprobadores` existe y el aviso al
+ * instante ya la usa, pero la campana no tiene un aviso de OS esperando
+ * aprobación. El día que se agregue, va acá con su `apruebaOS` — no se deja
+ * preparado porque sería una consulta por persona y por día que hoy no la usa
+ * nadie.
  *
- * Y `administraElSistema` es el rol pelado: lo piden las fotos sin respaldar y
- * todos los avisos de salud, que se arreglan tocando Vercel y las credenciales.
+ * Y no todo lo de acá es una lista, que es lo que conviene mirar antes de sumar
+ * el próximo: `evaluaSyh` sale de un **nivel** —evaluar y cerrar una condición
+ * insegura lo puede hacer el `admin` de Seguridad e Higiene— y sale sin
+ * consulta, porque los grants ya vienen en `QuienMira`. Y `administraElSistema`
+ * es el rol pelado: lo piden las fotos sin respaldar y todos los avisos de
+ * salud, que se arreglan tocando Vercel y las credenciales.
  */
 export interface QuePuedeAtender {
   apruebaCompras: boolean;
+  /** Está en `compras_consultados`: contesta lo que Mantenimiento pregunta. */
+  contestaConsultas: boolean;
   evaluaSyh: boolean;
   administraElSistema: boolean;
 }
 
 /** Los avisos que piden algo que no todos pueden hacer, y qué lo habilita. */
-const DE_UNA_LISTA: Record<string, keyof QuePuedeAtender> = {
+export const DE_UNA_LISTA: Record<string, keyof QuePuedeAtender> = {
   "compras-por-aprobar": "apruebaCompras",
+  "compras-consultas-repuestos": "contestaConsultas",
   "syh-vencidas": "evaluaSyh",
   "syh-sin-completar": "evaluaSyh",
   /*
@@ -295,6 +381,14 @@ const DE_UNA_LISTA: Record<string, keyof QuePuedeAtender> = {
    * recibiéndolo; lo que se saca es a los demás.
    */
   "syh-fotos-sin-respaldar": "administraElSistema",
+  /*
+   * El mismo argumento, y por eso esta entrada **es** lo que justifica su
+   * `modulo: null`: una casilla que no es buzón del Workspace se arregla
+   * desactivando al usuario y volviéndolo a crear con el email bueno, y eso
+   * lo hace `admin_sistema` en `/administracion/usuarios`. A los otros trece
+   * les llegaría un push sobre algo que no pueden tocar.
+   */
+  "agenda-casillas-sin-buzon": "administraElSistema",
   // `agenda-divergencias` **no está acá**: es de cada uno y ya llega sólo a
   // quien le toca, por su propio conteo.
 };
@@ -340,6 +434,7 @@ const POR_PREFIJO: { prefijo: string; puede: keyof QuePuedeAtender }[] = [
  *
  * **Los administradores siguen recibiendo todo lo demás**, decidido a pedido el
  * 18/10/2026: sólo se filtran los avisos que están en `DE_UNA_LISTA`.
+
  */
 export function sinLoQueNoPuedeAtender(
   avisos: Notificacion[],
@@ -359,7 +454,7 @@ export async function avisosDeUsuario(
   supabase: SupabaseClient,
   quien: QuienMira
 ): Promise<Notificacion[]> {
-  const [avisos, descartes, apruebaCompras] = await Promise.all([
+  const [avisos, descartes, apruebaCompras, contestaConsultas] = await Promise.all([
     avisosDeLosModulos(supabase, modulosVisibles(quien.rol, quien.grants), {
       usuarioId: quien.id,
       saludDelSistema: quien.rol === "admin_sistema",
@@ -370,12 +465,17 @@ export async function avisosDeUsuario(
       .eq("usuario_id", quien.id)
       .then((r) => r.data ?? []),
     puedeAprobarCompras(supabase, quien.id),
+    // `compras_consultados` la lee cualquier autenticado —su policy de select es
+    // `using (true)`, como la de los aprobadores—, así que acá sí sirve el cliente
+    // que llegó, tenga sesión o sea el admin del cron.
+    esConsultadoDeCompras(supabase, quien.id),
   ]);
 
   const evaluaSyh = nivelEnModulo(quien.rol, quien.grants, "seguridad_higiene") === "admin";
 
   return sinLoQueNoPuedeAtender(filtrarDescartadas(avisos, descartes), {
     apruebaCompras,
+    contestaConsultas,
     evaluaSyh,
     administraElSistema: quien.rol === "admin_sistema",
   });

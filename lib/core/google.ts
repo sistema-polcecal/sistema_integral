@@ -92,6 +92,39 @@ const MARGEN_SEGUNDOS = 60;
 const CORTE_DEL_TOKEN_MS = 30_000;
 const tokensEnMemoria = new Map<string, { token: string; vence: number }>();
 
+/*
+ * «Esa casilla no es un buzón del Workspace»: un hecho sobre UN dato, y no
+ * sobre la credencial.
+ *
+ * Cuando `obtenerToken` impersona (`sub`) una dirección que el directorio de
+ * Google no conoce, el canje contesta exactamente esto:
+ *
+ *   Google OAuth: {"error":"invalid_grant","error_description":"Invalid email or User ID"}
+ *
+ * POR QUÉ ES ANGOSTA, Y POR QUÉ NO SE ENSANCHA A `invalid_grant` A SECAS
+ *
+ * Los otros modos de falla de la delegación alcanzan a TODAS las casillas, y
+ * tienen que seguir poniendo el recurso en rojo:
+ *
+ *   - `unauthorized_client`                     → la delegación de dominio se revocó
+ *   - `invalid_grant` / `Invalid JWT Signature` → la clave privada ya no sirve
+ *   - `invalid_grant` / `Invalid grant: account not found`
+ *                                               → borraron la cuenta de servicio
+ *
+ * Los dos últimos dicen `invalid_grant`: reconocer sólo esa mitad convertiría
+ * «se rompió la credencial» en «faltan dieciocho usuarios», que es
+ * precisamente el anti-objetivo —el recurso en verde con cero canales
+ * abiertos—. Por eso se piden las dos mitades.
+ *
+ * Y la dirección del error es siempre hacia el rojo: un texto nuevo que Google
+ * invente mañana no se reconoce, así que va a `fallos` como hasta ahora. Lo
+ * que se pierde es que esa casilla tarde en nombrarse; lo que no se pierde
+ * nunca es la alarma.
+ */
+export function esCasillaQueNoExiste(mensaje: string): boolean {
+  return mensaje.includes("invalid_grant") && mensaje.includes("Invalid email or User ID");
+}
+
 export async function obtenerToken(scopes: string[], comoQuien?: string): Promise<string> {
   const crudo = process.env.GOOGLE_SERVICE_ACCOUNT_JSON ?? "";
   if (!crudo) throw new Error("GOOGLE_SERVICE_ACCOUNT_JSON no configurado");

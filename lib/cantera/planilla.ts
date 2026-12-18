@@ -8,7 +8,7 @@
  * todo lo que se escriba de acá en más.
  */
 
-import { montoBochon, montoPerforacion, montoVoladura, cruce, type LecturaDeCruce } from "./costos";
+import { baseDeConsumosUsd, montoBochon, montoPerforacion, montoVoladura, cruce, type LecturaDeCruce } from "./costos";
 import { toneladasEstimadas } from "./toneladas";
 import { metrosYPozos } from "./tramos";
 import type { Bochon, Voladura, Yacimiento } from "./types";
@@ -92,9 +92,122 @@ export interface RenglonPlano {
  */
 export function resumenExplosivos(consumos: RenglonPlano[]): string {
   return consumos
-    .filter((c) => c.tipo === "detonador" && c.insumo)
+    .filter((c) => c.tipo === "detonador" && c.insumo && c.cantidad !== 0)
     .map((c) => `${c.insumo}${c.cantidad != null ? `: ${numeroEnTexto(c.cantidad)}` : ""}`)
     .join(" - ");
+}
+
+/**
+ * Los renglones de la pestaña CONSUMOS de una voladura, de la A a la E:
+ * código, tipo, insumo, cantidad y precio USD. **La F y la G no se escriben**:
+ * son fórmulas de la planilla (Total USD y Total ARS) que ya vienen en cada
+ * fila, y pisarlas con un valor las dejaría fijas.
+ *
+ * Esta pestaña es de donde el informe de la planilla saca los gramos de
+ * explosivo (Σ cantidad de los "Detonador" × 1000), el costo de cada voladura
+ * y el detalle de consumos. Mientras el sistema no la escribía, una voladura
+ * cargada acá aparecía en el informe con 0 gramos y sin consumos.
+ *
+ * El tipo va con la etiqueta de la planilla —"Detonador", "Otros insumos",
+ * "Voladura"—: las fórmulas y el informe lo comparan por texto. El servicio de
+ * voladura se agrega como un renglón más (cantidad 1, precio "4%"), porque la
+ * fórmula de Total USD lo calcula como el 4% de lo demás **del mismo código**
+ * y el informe lo cuenta de ahí; en el sistema no se guarda, se recalcula.
+ */
+const ETIQUETA_DE_TIPO: Record<string, string> = {
+  detonador: "Detonador",
+  otros_insumos: "Otros insumos",
+};
+
+export function filasDeConsumos(codigo: string, consumos: RenglonPlano[]): (string | number)[][] {
+  // Sin los renglones en cero: el editor trae la grilla entera con los insumos
+  // del catálogo y los que no se usaron quedan en 0 (V18C326 tiene diez). En la
+  // planilla serían diez filas de ruido que el informe después lista una a una.
+  const reales = consumos.filter((c) => c.tipo !== "voladura" && c.cantidad != null && c.cantidad !== 0);
+  const filas: (string | number)[][] = reales.map((c) => [
+    codigo,
+    ETIQUETA_DE_TIPO[c.tipo ?? ""] ?? "Otros insumos",
+    c.insumo ?? "",
+    c.cantidad as number,
+    c.precio_usd ?? "",
+  ]);
+  // Sin insumos con precio no hay base de la que sacar el 4%: nada de servicio.
+  if (baseDeConsumosUsd(reales) > 0) filas.push([codigo, "Voladura", "servicios de voladuras", 1, "4%"]);
+  return filas;
+}
+
+/**
+ * Las celdas a escribir para dejar los renglones de CONSUMOS de `codigo` como
+ * `renglones`, dado lo que hoy hay en la columna A (desde la fila 2).
+ *
+ * - Los renglones nuevos van sobre las filas que el código ya tenía, en orden.
+ * - Si ahora hay más, el resto se agrega **después de la última fila con algo**
+ *   —no en la primera vacía: una fila vacía en el medio no es el final—.
+ * - Si ahora hay menos, las filas que sobran se **vacían** de la A a la E. No se
+ *   borran: borrar corre las de abajo y se lleva las fórmulas F y G de esas
+ *   filas. Una fila vacía vale 0 en las sumas.
+ * - Sólo se escribe de la A a la E; nunca la F ni la G.
+ * - No toca las filas de otros códigos.
+ */
+/** CONSUMOS: de la A a la E se escribe; la F y la G son fórmulas de la planilla. */
+export const COLUMNAS_CONSUMOS_ESCRITAS = 5;
+
+export function celdasParaConsumos(
+  pestana: string,
+  columnaA: readonly (readonly unknown[])[],
+  codigo: string,
+  renglones: readonly (string | number)[][]
+): { pestana: string; columna: number; fila: number; valor: string | number }[] {
+  const delCodigo: number[] = [];
+  let ultimaConDatos = 1; // el encabezado
+  columnaA.forEach((fila, i) => {
+    const valor = String(fila?.[0] ?? "").trim();
+    if (!valor) return;
+    ultimaConDatos = i + 2;
+    if (valor === codigo) delCodigo.push(i + 2);
+  });
+
+  const celdas: { pestana: string; columna: number; fila: number; valor: string | number }[] = [];
+  let siguienteLibre = ultimaConDatos + 1;
+  renglones.forEach((valores, k) => {
+    const fila = delCodigo[k] ?? siguienteLibre++;
+    valores.forEach((valor, columna) => celdas.push({ pestana, columna, fila, valor }));
+  });
+  for (const fila of delCodigo.slice(renglones.length)) {
+    for (let columna = 0; columna < COLUMNAS_CONSUMOS_ESCRITAS; columna++) {
+      celdas.push({ pestana, columna, fila, valor: "" });
+    }
+  }
+  return celdas;
+}
+
+/**
+ * Qué columnas de una fila tienen una fórmula, dada la fila tal como se lee con
+ * las fórmulas a la vista.
+ */
+export function columnasConFormula(fila: readonly unknown[] | undefined): Set<number> {
+  const columnas = new Set<number>();
+  (fila ?? []).forEach((celda, i) => {
+    if (typeof celda === "string" && celda.startsWith("=")) columnas.add(i);
+  });
+  return columnas;
+}
+
+/**
+ * Las celdas de una fila que el espejo puede escribir: **las que no tienen una
+ * fórmula**. Un `null` tampoco se escribe. La planilla calcula varias columnas
+ * por su cuenta (metros, totales, el texto de explosivos, la malla) y un valor
+ * encima las convierte en un número fijo que ya no sigue a nada.
+ */
+export function celdasDeUnaFila(
+  pestana: string,
+  fila: number,
+  valores: readonly (string | number | null)[],
+  conFormula: ReadonlySet<number>
+): { pestana: string; columna: number; fila: number; valor: string | number }[] {
+  return valores.flatMap((valor, columna) =>
+    valor === null || conFormula.has(columna) ? [] : [{ pestana, columna, fila, valor }]
+  );
 }
 
 export const COLUMNAS_PERFORACION = 13;
@@ -128,6 +241,29 @@ export function filaPerforacion(v: Voladura, yac: Yacimiento | null): (string | 
     coincideComoSeEscribe(cruce(montoPerf, v.perf_odoo_importe).lectura),
     textoParaLaCelda(v.observaciones),
   ];
+}
+
+/**
+ * La columna J de VOLADURAS ("Pesos"), contando desde 0.
+ *
+ * **En la planilla es una fórmula, no un dato**: el total de la voladura es la
+ * suma del Total ARS de los renglones de CONSUMOS con el mismo código. Si el
+ * espejo escribe un número ahí, la fórmula se pierde y el total deja de seguir
+ * a los consumos. Por eso el espejo no la escribe como valor sino que la deja
+ * (o la vuelve a poner) con `formulaDeTotalDeVoladura`.
+ */
+export const COLUMNA_PESOS_DE_VOLADURA = 9;
+
+/**
+ * La fórmula de "Pesos" de la fila `fila` de VOLADURAS, la misma que ya tienen
+ * las filas de la planilla: suma el Total ARS (columna G de CONSUMOS) de todos
+ * los renglones cuyo código (columna A) es el de esa fila.
+ *
+ * Va con `;` porque la planilla está en es_AR y escribe como si se tipeara
+ * (`USER_ENTERED`), igual que las fórmulas que ya tiene.
+ */
+export function formulaDeTotalDeVoladura(fila: number): string {
+  return `=SUMIF(CONSUMOS!$A${fila}:$A;A${fila};CONSUMOS!$G${fila}:$G)`;
 }
 
 /** La fila de VOLADURAS para una voladura, A a S. */
@@ -193,10 +329,19 @@ export function filaBochon(b: Bochon, yac: Yacimiento | null): (string | number)
     tc: b.tc_usd,
   });
 
+  // El editor de bochones carga una sola fecha, la de la voladura, y deja
+  // inicio y fin vacíos. Pero el informe de la planilla filtra los bochones por
+  // "Fecha fin": una fila con esa celda vacía no entra en ningún mes. La fecha
+  // del bochón es la misma que usa el informe del sistema (`fecha_voladura`, y
+  // si no hay, `fin`); el inicio, si no se cargó, es ese mismo día — un bochón
+  // se perfora y se vuela en el día.
+  const fechaFin = b.fecha_voladura ?? b.fin;
+  const fechaInicio = b.inicio ?? fechaFin;
+
   return [
     b.codigo,
-    fechaParaLaPlanilla(b.inicio),
-    fechaParaLaPlanilla(b.fin),
+    fechaParaLaPlanilla(fechaInicio),
+    fechaParaLaPlanilla(fechaFin),
     numeroComoSeEscribe(b.precio_usd_m),
     yac?.codigo ?? "",
     b.voladura_codigo ?? "",

@@ -42,7 +42,7 @@ export type ClaveColumna =
   | "nro_ri" | "fecha" | "area" | "descripcion" | "proveedor" | "marca"
   | "unidad_medida" | "precio_unitario" | "cantidad" | "envio" | "descuento"
   | "iva" | "precio_total" | "precio_hasta" | "plazos" | "condiciones_pago"
-  | "disponibilidad" | "comentario" | "eleccion";
+  | "disponibilidad" | "comentario" | "eleccion" | "id_sistema";
 
 /**
  * Cómo puede venir escrito cada encabezado. El primero es el nombre canónico.
@@ -74,6 +74,10 @@ const ALIAS: Record<ClaveColumna, string[]> = {
   disponibilidad: ["DISPONIBILIDAD", "ENTREGA"],
   comentario: ["COMENTARIO", "COMENTARIOS", "OBSERVACIONES"],
   eleccion: ["ELECCIÓN", "ELECCION", "ELEGIDO"],
+  // La escribe el sistema, una por fila que él mismo agrega, para distinguir
+  // sus filas de las que tipeó una persona. NO es imprescindible: las 200
+  // planillas todavía no la tienen y tienen que seguir leyéndose igual.
+  id_sistema: ["ID SISTEMA"],
 };
 
 /** Sin estas columnas la planilla no es una comparativa y no se toca. */
@@ -111,6 +115,69 @@ export function mapearEncabezados(encabezado: string[]): ResultadoMapeo {
   return faltan.length > 0
     ? { ok: false, faltan, encontrados: encabezado.filter((h) => String(h ?? "").trim() !== "") }
     : { ok: true, idx };
+}
+
+/**
+ * Dónde está la columna `ID SISTEMA` en este encabezado, o -1.
+ *
+ * Aparte de `mapearEncabezados` porque ésa devuelve `ok: false` sin índices
+ * cuando falta algo imprescindible, y la pregunta de dónde va el id no depende
+ * de eso.
+ */
+export function indiceDeLaColumnaDelId(encabezado: string[]): number {
+  const normalizado = encabezado.map(norm);
+  for (const nombre of ALIAS.id_sistema) {
+    const i = normalizado.indexOf(norm(nombre));
+    if (i >= 0) return i;
+  }
+  return -1;
+}
+
+/**
+ * Cuántas columnas usa de verdad una comparativa, contando de a una desde la A.
+ *
+ * Es la última columna con algo, en el encabezado o en cualquier fila. No es el
+ * ancho de la plantilla: medido el 26/11/2026 sobre 30 de las 200, los anchos
+ * son 16, 19 y 20, y REPUESTOS MÁQUINAS ya usa la T para EQUIPO con datos
+ * adentro. «La primera libre después de las 19» dejaría tres huecos en la de 16
+ * y pisaría el equipo en la de 20.
+ */
+export function anchoUsado(encabezado: string[], filas: string[][]): number {
+  let ancho = 0;
+  for (const fila of [encabezado, ...filas]) {
+    for (let i = fila.length - 1; i >= ancho; i--) {
+      if (String(fila[i] ?? "").trim() !== "") { ancho = i + 1; break; }
+    }
+  }
+  return ancho;
+}
+
+/**
+ * Cuántas columnas ocupa la fila que el sistema escribe en una comparativa.
+ *
+ * Es la cuenta de `filaParaPlanilla` sacada afuera, **para que el borrado use el
+ * mismo ancho que la escritura y no una constante**. Con
+ * `COLUMNAS_COMPARATIVA.length` fijo, vaciar la fila de un presupuesto 'app'
+ * dejaba el uuid colgado sobre una fila por lo demás vacía en las planillas
+ * donde `ID SISTEMA` cae en el índice 19 o 20 —las de 19 y 20 columnas, que son
+ * dos de los tres anchos medidos— y lo limpiaba en las de 16: el resultado
+ * dependía del ancho de la planilla, que es lo que ubicar la columna por nombre
+ * existe para evitar.
+ *
+ * `idxIdSistema` es el índice 0-based que devuelve `asegurarLaColumnaDelId` o
+ * `indiceDeLaColumnaDelId`; -1 o ausente es una planilla sin esa columna.
+ */
+/**
+ * Lo que puede ir en una celda que escribe el sistema.
+ *
+ * Un número va como número **a propósito**: `USER_ENTERED` interpreta los
+ * strings según el locale de la planilla, y las comparativas son `es_ES`. Ver
+ * `montoParaLaPlanilla`.
+ */
+export type CeldaDeComparativa = string | number;
+
+export function anchoDeLaFilaEscrita(idxIdSistema?: number): number {
+  return Math.max(COLUMNAS_COMPARATIVA.length, (idxIdSistema ?? -1) + 1);
 }
 
 /** "NRO RI (o N° RI, NUMERO RI)", para que se pueda corregir la planilla. */
@@ -366,11 +433,30 @@ export function enPesos(moneda: string | null | undefined, dolar: number | null 
   return dolar && dolar > 0 ? dolar : null;
 }
 
-/** Un monto convertido, listo para la celda. Vacío si no se puede convertir. */
-export function montoParaLaPlanilla(monto: number | null, aPesos: number | null): string {
+/**
+ * Un monto convertido, listo para la celda. Vacío si no se puede convertir.
+ *
+ * **Devuelve un número y no su texto, y eso no es cosmético.** Las escrituras
+ * usan `USER_ENTERED`, así que un string lo interpreta la planilla según su
+ * locale — y las comparativas están en `es_ES`, donde el punto es el separador
+ * de miles: `"14477.68"` no es un número válido y Google lo guarda como
+ * **texto**. La fórmula del total multiplica esa celda y devuelve `#VALUE!`.
+ *
+ * Medido en la planilla CORREAS el 30/11/2026: las **tres** filas que había
+ * escrito el sistema tenían el unitario como texto —`"22.63"`, `"15267.5"`,
+ * `"14477.68"`— y las tres mostraban `#VALUE!` en PRECIO TOTAL. Los enteros
+ * pasaban desapercibidos porque un `"290"` sin separador sí se parsea: lo que
+ * rompe es el decimal, así que el error aparecía sólo en algunos presupuestos
+ * y parecía un problema de esa fila.
+ *
+ * Un número en el JSON no se interpreta, y por eso es la forma correcta. Es la
+ * misma regla que ya obligó a mandar la fecha como serial con `serialDelDia()`,
+ * escrita en CLAUDE.md: «al escribir, nada va como texto».
+ */
+export function montoParaLaPlanilla(monto: number | null, aPesos: number | null): number | "" {
   if (monto === null || monto === undefined) return "";
   if (aPesos === null) return "";
-  return String(Math.round(monto * aPesos * 100) / 100);
+  return Math.round(monto * aPesos * 100) / 100;
 }
 
 /**
@@ -467,8 +553,22 @@ export function parsearFila(fila: string[], idx: Indice): CotizacionLeida | null
   };
 }
 
-const porcentaje = (v: number | null | undefined) =>
-  v === null || v === undefined ? "" : `${Math.round(v * 10000) / 100}%`;
+/**
+ * El descuento y el IVA, como la fracción que son.
+ *
+ * Iba como `"21%"`, que `USER_ENTERED` parsea bien y deja 0,21 en la celda. Lo
+ * que no sobrevive es el decimal: el IVA del 10,5% —que existe y es el de
+ * varios insumos— sale `"10.5%"`, con el punto, y en una planilla `es_ES` eso
+ * es texto. Entonces la misma celda que venía funcionando rompe el total, y
+ * rompe sólo para algunas alícuotas.
+ *
+ * La fracción va como número por la misma razón que el monto. La celda está
+ * formateada como porcentaje —lo prueba que un 0,21 guardado se vea «21,00%»—,
+ * así que se sigue leyendo igual; y donde no lo estuviera, un 0,21 visible es
+ * un número correcto, mientras que un `"10.5%"` de texto es una fórmula rota.
+ */
+const porcentaje = (v: number | null | undefined): number | "" =>
+  v === null || v === undefined ? "" : Math.round(v * 10000) / 10000;
 
 /**
  * Arma la fila para escribirla en la planilla.
@@ -489,10 +589,23 @@ export function filaParaPlanilla(args: {
   idx: Indice;
   numeroFila: number;
   nroRi: number;
+  /** La fecha en que contestó el proveedor; NO la del pedido. */
   fecha: string | null;
   area: string | null;
   descripcion: string | null;
   cotizacion: CotizacionLeida;
+  /**
+   * Id de la cotización, para que el sistema reconozca su propio eco al
+   * releer. Va tal cual —sin `textoParaLaCelda`—: `esEcoDelSistema` lo compara
+   * contra `String(cotizacion.id)`.
+   */
+  idCotizacion?: string | null;
+  /**
+   * Índice 0-based de `ID SISTEMA` que devolvió `asegurarLaColumnaDelId`;
+   * -1 o ausente es una planilla sin esa columna. No sale de `idx` porque la
+   * columna puede haberse creado en esta misma llamada.
+   */
+  idxIdSistema?: number;
   /**
    * En qué moneda se cargó el presupuesto y con qué dólar convertirlo.
    *
@@ -503,17 +616,24 @@ export function filaParaPlanilla(args: {
    */
   moneda?: string | null;
   dolar?: number | null;
-}): string[] {
+}): CeldaDeComparativa[] {
   const { idx, numeroFila: n, nroRi, cotizacion: c } = args;
-  const fila: string[] = new Array(COLUMNAS_COMPARATIVA.length).fill("");
+  const idxId = args.idxIdSistema ?? -1;
+  // El ancho que haga falta: la columna del id puede estar más allá de las 19.
+  // Sale de `anchoDeLaFilaEscrita` y no de una cuenta propia porque el DELETE de
+  // un presupuesto vacía la fila con ese mismo número.
+  const fila: CeldaDeComparativa[] = new Array(anchoDeLaFilaEscrita(idxId)).fill("");
 
-  const poner = (clave: ClaveColumna, valor: string) => {
+  const poner = (clave: ClaveColumna, valor: CeldaDeComparativa) => {
     if (idx[clave] >= 0) fila[idx[clave]] = valor;
   };
 
   const col = (clave: ClaveColumna) => letraDeColumna(idx[clave]);
 
-  poner("nro_ri", String(nroRi));
+  // Todo lo que es número va como número: ver `CeldaDeComparativa`. El N° de
+  // RI es entero y se parseaba igual, pero dejarlo como texto invita a copiar
+  // el patrón que rompió el unitario.
+  poner("nro_ri", nroRi);
   // La planilla la lee gente, no un parser: "24/08/2026" y no
   // "2026-08-24T00:00:00+00:00", que es lo que venía guardado.
   poner("fecha", fechaCorta(args.fecha));
@@ -525,7 +645,9 @@ export function filaParaPlanilla(args: {
   const aPesos = enPesos(args.moneda, args.dolar);
   const unitarioEnLaCelda = montoParaLaPlanilla(c.precio_unitario, aPesos);
   poner("precio_unitario", unitarioEnLaCelda);
-  poner("cantidad", c.cantidad === null ? "" : String(c.cantidad));
+  // Número, no su texto: una cantidad fraccionada —"2.5" metros de correa— es
+  // la misma trampa del locale que el monto, y además multiplica en la fórmula.
+  poner("cantidad", c.cantidad === null || c.cantidad === undefined ? "" : c.cantidad);
   poner("envio", montoParaLaPlanilla(c.costo_envio, aPesos));
   poner("descuento", porcentaje(c.descuento));
   poner("iva", porcentaje(c.iva));
@@ -540,6 +662,7 @@ export function filaParaPlanilla(args: {
   poner("disponibilidad", textoParaLaCelda(c.disponibilidad));
   poner("comentario", textoParaLaCelda(c.comentario));
   poner("eleccion", "FALSE");
+  if (idxId >= 0 && args.idCotizacion) fila[idxId] = String(args.idCotizacion);
 
   // Sin unitario en la celda no se escribe fórmula ninguna.
   //
@@ -824,5 +947,12 @@ export function plazosAlCambiarDeProveedor(
   return actual.length === 0 || mismosPlazos(actual, puestosAntes) ? nuevos : actual;
 }
 
-/** Un proveedor en el selector del formulario, con lo que se autocompleta de él. */
-export type ProveedorElegible = { id: string; nombre: string } & PagoDelProveedor;
+/**
+ * Un proveedor en el selector del formulario, con lo que se autocompleta de él.
+ *
+ * El `cuit` no se autocompleta en ningún campo: viaja para poder **avisar que
+ * falta** en el momento de elegir al proveedor, que es cuando todavía se puede
+ * hacer algo. Sin él, el único que lo dice es `armarOrdenes()`, y eso llega
+ * después de toda la comparativa — ver `lib/compras/avisoDeCuit.ts`.
+ */
+export type ProveedorElegible = { id: string; nombre: string; cuit: string | null } & PagoDelProveedor;

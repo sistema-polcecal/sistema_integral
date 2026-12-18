@@ -4,6 +4,7 @@ import { cuerpoJson } from "@/lib/core/cuerpo";
 import { esAdminCantera, puedeEditarCantera, tieneAccesoCantera } from "@/lib/cantera/auth";
 import { traerConsumos, traerInsumos, traerVoladura, traerYacimientos } from "@/lib/cantera/consultas";
 import { esTipoDeConsumoValido } from "@/lib/cantera/vocabulario";
+import { leerFecha } from "@/lib/cantera/fechas";
 import { desespejarVoladura, espejarVoladura } from "@/lib/cantera/espejo";
 import type { RenglonPlano } from "@/lib/cantera/planilla";
 import { numeroDeCampo } from "@/lib/cantera/numero";
@@ -39,9 +40,6 @@ import { numeroDeCampo } from "@/lib/cantera/numero";
  * `Number(v)` propio que daba NaN con "2,5" y guardaba el campo vacío.
  */
 const num = numeroDeCampo;
-function fecha(v: unknown): string | null {
-  return typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null;
-}
 function texto(v: unknown): string | null {
   if (typeof v !== "string") return null;
   const s = v.trim();
@@ -72,6 +70,12 @@ export async function GET(
 }
 
 const CAMPOS_FECHA = ["perf_inicio", "perf_fin", "vol_fecha_carga", "vol_fecha"] as const;
+const NOMBRE_DE_FECHA: Record<(typeof CAMPOS_FECHA)[number], string> = {
+  perf_inicio: "inicio de la perforación",
+  perf_fin: "fin de la perforación",
+  vol_fecha_carga: "carga de la voladura",
+  vol_fecha: "la voladura",
+};
 const CAMPOS_NUM = [
   "burden_m", "espaciamiento_m", "perf_precio_usd_m", "perf_tc_usd",
   "perf_noches_sereno", "perf_monto_noche",
@@ -117,7 +121,12 @@ export async function PATCH(
     actualizado_por: user.id,
     actualizado_en: new Date().toISOString(),
   };
-  for (const c of CAMPOS_FECHA) if (c in b) cambios[c] = fecha(b[c]);
+  for (const c of CAMPOS_FECHA) {
+    if (!(c in b)) continue;
+    const lectura = leerFecha(b[c], NOMBRE_DE_FECHA[c]);
+    if (lectura.error) return NextResponse.json({ error: lectura.error }, { status: 400 });
+    cambios[c] = lectura.valor;
+  }
   for (const c of CAMPOS_NUM) if (c in b) cambios[c] = num(b[c]);
   if ("explosivos_raw" in b) cambios.explosivos_raw = texto(b.explosivos_raw);
   if ("observaciones" in b) cambios.observaciones = texto(b.observaciones);

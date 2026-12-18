@@ -157,6 +157,143 @@ export function filasParaGuardar(
   };
 }
 
+/** Una fila de `proveedores_odoo` tal como está hoy en la base. */
+export interface EnlaceExistente {
+  proveedor_id: string;
+  empresa_id: string;
+  odoo_partner_id: number;
+  /** `true` si lo enlazó una persona: el cruce no lo toca. */
+  enlazado_a_mano: boolean;
+}
+
+export interface ChoqueConOtro {
+  proveedor: string;
+  partnerId: number;
+}
+
+/**
+ * Qué escribiría el cruce, contado en **una sola unidad: el enlace**, o sea un
+ * par (proveedor, empresa). Es la unidad de `proveedores_odoo` y la de las
+ * filas que se guardan, así que previa y guardado pueden sumar:
+ *
+ *   propuestos = aEscribir + respetadasAMano + chocaronConOtro
+ *
+ * Esa igualdad es el control. Si alguien vuelve a contar lo propuesto en vez de
+ * lo escrito, la pantalla de la previa deja de coincidir con la del guardado.
+ *
+ * Lo que se saca, y por qué:
+ *
+ * - **Respetadas**: la clave `(proveedor, empresa)` la hizo una persona. El
+ *   enlace a mano existe para lo que el CUIT no resuelve, así que lo que el
+ *   cruce escribiría encima es, por construcción, peor — y el cruce no audita.
+ * - **Chocan**: el cruce quiere el partner P para B, pero P ya es de otro
+ *   proveedor en esa empresa (a mano o no). El único `(empresa, partner)` de la
+ *   tabla lo rechazaría con un 23505; se detecta antes para que la previa pueda
+ *   decirlo. Si el otro dueño se va a mover en esta misma corrida igual se
+ *   cuenta como choque: la unicidad se verifica fila a fila y fallaría igual.
+ */
+export function repartirElCruce(
+  propuestas: FilaDeEnlace[],
+  existentes: EnlaceExistente[],
+  /** Para nombrar en el aviso a quien chocó; si falta, va el id. */
+  nombreDe?: (proveedorId: string) => string | undefined
+): {
+  aEscribir: FilaDeEnlace[];
+  respetadasAMano: number;
+  chocaronConOtro: ChoqueConOtro[];
+} {
+  const clavesAMano = new Set(
+    existentes.filter((e) => e.enlazado_a_mano).map((e) => `${e.proveedor_id}|${e.empresa_id}`)
+  );
+  const duenoDelPartner = new Map(
+    existentes.map((e) => [`${e.empresa_id}|${e.odoo_partner_id}`, e.proveedor_id])
+  );
+
+  const aEscribir: FilaDeEnlace[] = [];
+  const chocaronConOtro: ChoqueConOtro[] = [];
+  let respetadasAMano = 0;
+
+  for (const fila of propuestas) {
+    if (clavesAMano.has(`${fila.proveedor_id}|${fila.empresa_id}`)) {
+      respetadasAMano++;
+      continue;
+    }
+    const dueno = duenoDelPartner.get(`${fila.empresa_id}|${fila.odoo_partner_id}`);
+    if (dueno !== undefined && dueno !== fila.proveedor_id) {
+      chocaronConOtro.push({
+        proveedor: nombreDe?.(fila.proveedor_id) ?? fila.proveedor_id,
+        partnerId: fila.odoo_partner_id,
+      });
+      continue;
+    }
+    aEscribir.push(fila);
+  }
+
+  return { aEscribir, respetadasAMano, chocaronConOtro };
+}
+
+/**
+ * De los que el cruce no pudo emparejar por CUIT, los que **de verdad** siguen
+ * sin enlace: los que además no tienen ninguna fila en `proveedores_odoo`.
+ *
+ * `cruzarProveedores()` no sabe nada de esa tabla —clasifica por CUIT y nada
+ * más—, así que su `sinEnlazar` quiere decir «el CUIT no lo resolvió» y no «no
+ * tiene enlace». Hasta que existió el enlace a mano las dos cosas eran la
+ * misma; desde entonces no, y justo en el caso central: **el proveedor cuyo
+ * CUIT no está en Odoo** —los 20 que el enlace a mano vino a destrabar— sigue
+ * sin emparejar por CUIT para siempre, enlazado o no, y lo mismo el que no
+ * tiene CUIT. Sin este descarte, la pantalla diría «N siguen sin enlace»
+ * contando a los que una persona acaba de enlazar, y el número no bajaría
+ * nunca: es una afirmación sobre el estado y no sobre esta corrida.
+ *
+ * Se descuenta por proveedor y no por par (proveedor, empresa): acá la unidad
+ * es el proveedor —así la cuentan las dos pantallas— y «sin enlace» es cero
+ * filas, nunca «le falta una empresa» (el porqué está en
+ * `lib/compras/enlacesDeOdoo.ts`).
+ *
+ * **No toca la identidad `propuestos = aEscribir + respetados + chocaron`** de
+ * `repartirElCruce`: nadie que el cruce proponga está en `sinEnlazar`, porque
+ * para proponerlo tuvo que emparejar su CUIT.
+ */
+export function losQueSiguenSinEnlace(
+  sinEnlazar: ProveedorSinEnlazar[],
+  existentes: { proveedor_id: string }[]
+): ProveedorSinEnlazar[] {
+  const yaTienen = new Set(existentes.map((e) => e.proveedor_id));
+  return sinEnlazar.filter((s) => !yaTienen.has(s.proveedorId));
+}
+
+/** Cuántos de cada motivo, en las claves que la pantalla ya conoce. */
+export function contarMotivos(
+  sinEnlazar: ProveedorSinEnlazar[]
+): Record<ProveedorSinEnlazar["motivo"], number> {
+  const porMotivo = { "sin cuit": 0, "cuit invalido": 0, "no esta en odoo": 0 };
+  for (const s of sinEnlazar) porMotivo[s.motivo]++;
+  return porMotivo;
+}
+
+/**
+ * Cuenta lo que quedó (o quedaría) escrito, **a partir de las filas** y no de lo
+ * propuesto: un proveedor está «en las dos empresas» sólo si tiene dos enlaces
+ * efectivamente escritos, no porque el cruce se los haya propuesto.
+ */
+export function contarLoEscrito(filas: FilaDeEnlace[]): {
+  enlaces: number;
+  proveedores: number;
+  enLasDosEmpresas: number;
+} {
+  const porProveedor = new Map<string, Set<string>>();
+  for (const f of filas) {
+    if (!porProveedor.has(f.proveedor_id)) porProveedor.set(f.proveedor_id, new Set());
+    porProveedor.get(f.proveedor_id)!.add(f.empresa_id);
+  }
+  return {
+    enlaces: filas.length,
+    proveedores: porProveedor.size,
+    enLasDosEmpresas: [...porProveedor.values()].filter((e) => e.size > 1).length,
+  };
+}
+
 /**
  * Cruza los dos padrones por CUIT normalizado.
  *

@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { nivelEnModulo } from "@/lib/core/access";
 import type { Rol, UsuarioModulo } from "@/lib/core/types";
 
@@ -97,6 +98,35 @@ export async function puedeAprobarOS(
   return Boolean(data);
 }
 
+/**
+ * Si a esta persona le toca contestar lo que Mantenimiento pregunta por un
+ * repuesto: está en `compras_consultados`.
+ *
+ * Es la gemela de `puedeAprobarCompras`, y la lista es otra a propósito —medido
+ * el 26/10/2026, `compras_aprobadores` tiene cuatro personas y sólo una es quien
+ * contesta—. Lo que decide no es el nivel en el módulo ni ser admin del sistema:
+ * es estar en la lista.
+ *
+ * **No es un permiso: es un destinatario.** Contestar lo habilita
+ * `puedeResponderConsulta` —acceso a Compras y la pregunta abierta, y nada más—,
+ * así que quien cubre a alguien de licencia contesta sin que nadie edite la
+ * lista. Esto decide a quién se le **avisa**: el push del momento
+ * (`avisarAQuienDecide`) y el aviso `compras-consultas-repuestos` del resumen
+ * diario y la campana.
+ */
+export async function esConsultadoDeCompras(
+  supabase: SupabaseClient,
+  userId: string
+): Promise<boolean> {
+  const { data } = await supabase
+    .from("compras_consultados")
+    .select("usuario_id")
+    .eq("usuario_id", userId)
+    .maybeSingle();
+
+  return Boolean(data);
+}
+
 /** Administrar el módulo: entre otras cosas, quién está en la lista. */
 export async function esAdminCompras(
   supabase: SupabaseClient,
@@ -104,6 +134,41 @@ export async function esAdminCompras(
 ): Promise<boolean> {
   return (await nivelComprasDe(supabase, userId)) === "admin";
 }
+
+/**
+ * **Las tres listas de abajo leen con el cliente admin, y no es una comodidad.**
+ *
+ * Las tres traen gente embebiendo `usuarios(...)` desde su tabla de pertenencia,
+ * y `usuarios` está cerrada con `usuarios_select_self` (migración 002):
+ * `using (id = auth.uid() or es_admin())`. Nunca se ensanchó, y desde la
+ * `20260910091647` `es_admin()` es **sólo `admin_sistema`**. O sea que a
+ * cualquier otro el embed le devuelve `usuarios: null` en todas las filas que no
+ * son la suya — **sin error**, que es lo que lo volvía invisible: el `.filter()`
+ * de cada función las descarta como si esas personas no existieran.
+ *
+ * Medido en producción el 27/11/2026, y el síntoma lo reportó quien lo sufría:
+ * `compras_aprobadores` tiene cuatro —MAXI, NICO, ADMIN (Bernardo Strupp) y
+ * COMPRAS (Facundo Ortiz)—, los cuatro activos. Facundo es el **encargado de
+ * compras** y su rol es `encargado`, no `admin_sistema`, así que el desplegable
+ * «A quien le toca aprobarla» del diálogo «Comparativa lista» le ofrecía **una
+ * sola opción: él mismo**, y no podía mandarle la compra a Maxi ni a Nico. Nico y
+ * Bernardo veían las cuatro porque son `admin_sistema`: por eso nadie lo vio.
+ * En `/compras/configuracion` es lo mismo tres veces, en la pantalla cuyo
+ * propósito es mostrar quién está en cada lista.
+ *
+ * **Por eso ya no reciben un cliente.** Dejarles el parámetro era dejar abierta
+ * la puerta por la que entró el bug: quien escriba la próxima pantalla pasaría
+ * la sesión —que es lo natural— y la lista volvería a venir corta y callada. No
+ * hay nada que variar acá: estas tres **tienen** que saltear RLS para ser
+ * correctas, y el permiso lo pone la pantalla (las dos de requerimientos piden
+ * el módulo; Configuración pide `edicion`).
+ *
+ * Lo que esto expone, dicho: nombre, apellido y correo de las cuatro personas de
+ * cada lista. Sus nombres ya estaban a la vista en todo el módulo —el estado de
+ * la planilla dice literalmente `PARA COMPRAR (NICO)`—, y el correo llega sólo a
+ * Configuración, que pide `edicion`; las dos pantallas de requerimientos lo
+ * descartan al mapear antes de pasarlo al cliente.
+ */
 
 /** Quiénes pueden aprobar. Es la misma fuente que el permiso. */
 export interface Aprobador {
@@ -114,8 +179,8 @@ export interface Aprobador {
   alias: string | null;
 }
 
-export async function aprobadoresDeCompras(supabase: SupabaseClient): Promise<Aprobador[]> {
-  const { data } = await supabase
+export async function aprobadoresDeCompras(): Promise<Aprobador[]> {
+  const { data } = await createAdminClient()
     .from("compras_aprobadores")
     .select("alias_planilla, usuarios(id, nombre, apellido, email, activo)");
 
@@ -143,11 +208,42 @@ export async function aprobadoresDeCompras(supabase: SupabaseClient): Promise<Ap
  * Sin alias, que es la única diferencia con `aprobadoresDeCompras()`: la
  * planilla de OS no firma la aprobación.
  */
-export async function aprobadoresDeOS(
-  supabase: SupabaseClient
-): Promise<Omit<Aprobador, "alias">[]> {
-  const { data } = await supabase
+export async function aprobadoresDeOS(): Promise<Omit<Aprobador, "alias">[]> {
+  const { data } = await createAdminClient()
     .from("os_aprobadores")
+    .select("usuarios(id, nombre, apellido, email, activo)");
+
+  type Usuario = { id: string; nombre: string; apellido: string; email: string; activo: boolean };
+
+  return (data ?? [])
+    .map((fila) => fila.usuarios as unknown as Usuario | null)
+    .filter((u): u is Usuario => Boolean(u?.activo))
+    .map((u) => ({ id: u.id, nombre: u.nombre, apellido: u.apellido, email: u.email }))
+    .sort((a, b) => a.nombre.localeCompare(b.nombre));
+}
+
+/**
+ * Quiénes contestan cuando Mantenimiento le pregunta a Compras por un repuesto.
+ *
+ * Es la gemela de `aprobadoresDeCompras()`, sin alias, que es lo que la hace
+ * igual a `aprobadoresDeOS()`: esta lista no firma nada en ninguna planilla, así
+ * que `compras_consultados` no tiene `alias_planilla` y no hay nada que traer.
+ *
+ * Pertenecer a la lista ES el destino del aviso: a quien está acá le llega el push
+ * en el momento en que alguien pregunta. Por eso es una lista propia y **no
+ * `compras_aprobadores`**: medido el 26/10/2026, Facundo Ortiz —el encargado de
+ * compras, a quien contesta esto— ya estaba ahí, pero esa lista tiene cuatro
+ * personas y las otras tres no son quien contesta. Reusarla es repetir el error
+ * que `compras-por-aprobar` ya pagó por el otro lado: le llegaba a 6 personas y 3
+ * no podían aprobar. Lo explica el encabezado de la migración 20261029082249.
+ *
+ * Una cuenta dada de baja no figura, igual que en las otras dos: `avisarAQuienDecide`
+ * tampoco le manda. Y estar en la lista no abre el módulo: la bandeja vive bajo
+ * `/compras`, así que sumar a alguien sin darle Compras no le hace nada visible.
+ */
+export async function consultadosDeCompras(): Promise<Omit<Aprobador, "alias">[]> {
+  const { data } = await createAdminClient()
+    .from("compras_consultados")
     .select("usuarios(id, nombre, apellido, email, activo)");
 
   type Usuario = { id: string; nombre: string; apellido: string; email: string; activo: boolean };

@@ -12,6 +12,7 @@ import {
   type AltaDeReposicion, type RiAbierto,
 } from "@/lib/inventario/reponer";
 import { useConfirm } from "@/components/ConfirmProvider";
+import { Modal, PieDeModal } from "@/components/Modal";
 import NuevoRequerimientoModal from "@/app/(app)/compras/requerimientos/NuevoRequerimientoModal";
 import type { UltimaSync } from "@/lib/core/sincronizaciones";
 
@@ -86,10 +87,15 @@ export default function ArticulosClient({
   /**
    * Pedir un artículo, tenga faltante o no.
    *
-   * A diferencia del stock, acá el botón está en todas las filas: desde el
-   * catálogo se pide lo que se sabe que va a hacer falta, no sólo lo que ya se
-   * acabó. La precarga es la misma —el stock de seguridad como cantidad— y es
-   * editable, que es donde se ajusta cuando el artículo está bien de stock.
+   * El botón está en todas las filas: se pide lo que se sabe que va a hacer
+   * falta, no sólo lo que ya se acabó. La precarga es la misma —el stock de
+   * seguridad como cantidad— y es editable, que es donde se ajusta cuando el
+   * artículo está bien de stock.
+   *
+   * Decía "a diferencia del stock", y desde el 26/11/2026 ya no: esa pantalla
+   * mostraba el botón sólo en lo que faltaba y ahora lo muestra siempre. Las
+   * dos contestan igual a la misma pregunta, que es lo que hace que se pueda
+   * explicar por qué una deja pedir algo y la otra no.
    */
   async function pedir(a: Articulo) {
     if (a.riAbierto && !(await confirmar(avisoDePedidoAbierto(a.riAbierto)))) return;
@@ -211,9 +217,9 @@ export default function ArticulosClient({
                           RI {a.riAbierto.nro_ri}
                         </Link>
                       )}
-                      {/* En todas las filas, haya faltante o no: desde el
-                          catálogo se pide lo que se sabe que va a hacer falta.
-                          Y sin mirar `esAdmin`, que gobierna Editar. */}
+                      {/* En todas las filas, haya faltante o no: se pide lo
+                          que se sabe que va a hacer falta. Y sin mirar
+                          `esAdmin`, que gobierna Editar. */}
                       <button
                         type="button"
                         onClick={() => pedir(a)}
@@ -276,53 +282,45 @@ function ModalArticulo({
   const [seguridad, setSeguridad] = useState(String(articulo.stock_seguridad));
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4" onClick={onCerrar}>
-      <div onClick={(e) => e.stopPropagation()} className="mt-16 w-full max-w-md rounded-xl bg-white shadow-xl">
-        <div className="border-b border-slate-200 px-6 py-4">
-          <h2 className="text-lg font-bold text-slate-900">
-            <span className="font-mono text-sm text-slate-500">{articulo.codigo}</span>
-          </h2>
-        </div>
-
-        <div className="space-y-4 px-6 py-5">
-          <label className="block">
-            <span className="text-xs font-medium text-slate-600">Descripción</span>
-            <input value={descripcion} onChange={(e) => setDescripcion(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-          </label>
-          <label className="block">
-            <span className="text-xs font-medium text-slate-600">Ubicación</span>
-            <input value={ubicacion} onChange={(e) => setUbicacion(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-          </label>
-          <label className="block">
-            <span className="text-xs font-medium text-slate-600">Stock de seguridad</span>
-            <input type="number" min="0" step="any" value={seguridad}
-              onChange={(e) => setSeguridad(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-            <span className="mt-1 block text-xs text-slate-500">
-              Debajo de este número, el artículo aparece como faltante.
-            </span>
-          </label>
-        </div>
-
-        <div className="flex justify-end gap-2 border-t border-slate-200 px-6 py-4">
-          <button onClick={onCerrar}
-            className="rounded-lg border border-slate-300 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50">
-            Cancelar
-          </button>
-          <button
-            onClick={() => onGuardar({
-              descripcion: descripcion.trim(),
-              ubicacion: ubicacion.trim() || null,
-              stock_seguridad: Number(seguridad) || 0,
-            })}
-            className="rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-semibold text-white hover:bg-[var(--primary-dark)]"
-          >
-            Guardar
-          </button>
-        </div>
+    <Modal titulo={articulo.codigo} alSalir={onCerrar}>
+      <div className="space-y-4">
+        <label className="block">
+          <span className="text-xs font-medium text-slate-600">Descripción</span>
+          <input value={descripcion} onChange={(e) => setDescripcion(e.target.value)}
+            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+        </label>
+        <label className="block">
+          <span className="text-xs font-medium text-slate-600">Ubicación</span>
+          <input value={ubicacion} onChange={(e) => setUbicacion(e.target.value)}
+            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+        </label>
+        <label className="block">
+          <span className="text-xs font-medium text-slate-600">Stock de seguridad</span>
+          <input type="number" min="0" step="any" value={seguridad}
+            onChange={(e) => setSeguridad(e.target.value)}
+            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+          <span className="mt-1 block text-xs text-slate-500">
+            Debajo de este número, el artículo aparece como faltante.
+          </span>
+        </label>
       </div>
-    </div>
+
+      <PieDeModal>
+        <button onClick={onCerrar}
+          className="rounded-lg border border-slate-300 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50">
+          Cancelar
+        </button>
+        <button
+          onClick={() => onGuardar({
+            descripcion: descripcion.trim(),
+            ubicacion: ubicacion.trim() || null,
+            stock_seguridad: Number(seguridad) || 0,
+          })}
+          className="rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-semibold text-white hover:bg-[var(--primary-dark)]"
+        >
+          Guardar
+        </button>
+      </PieDeModal>
+    </Modal>
   );
 }

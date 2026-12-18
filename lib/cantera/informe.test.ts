@@ -14,8 +14,11 @@ function voladura(v: Partial<VoladuraParaInforme> & { codigo: string; cantera: s
     perfMetros: null,
     perfMontoUsd: null,
     perfMontoArs: null,
+    perfTc: null,
     volFecha: null,
     volTc: null,
+    volMetros: null,
+    volPozos: null,
     toneladas: null,
     consumos: [],
     ...v,
@@ -110,15 +113,28 @@ describe("armarInformeMensual", () => {
     expect(informe.consumosDetalle).toHaveLength(2);
     expect(informe.consumosDetalle[0]).toMatchObject({ codigo: "V01D626", insumo: "emulex", cantidad: 100 });
     const servicio = informe.consumosDetalle[1];
-    expect(servicio.insumo).toBe("Servicio de voladura");
+    expect(servicio.insumo).toBe("servicios de voladuras");
     expect(servicio.totalUsd).toBeCloseTo(400 * 0.04, 2);
     expect(servicio.totalArs).toBeCloseTo(400 * 0.04 * 1000, 0);
   });
 
+  it("el detalle de consumos no lista los renglones en cero", () => {
+    const informe = armarInformeMensual("2026-08", [
+      voladura({
+        codigo: "V01D626", cantera: "D6", volFecha: "2026-08-10", volTc: 1000, toneladas: 200,
+        consumos: [
+          { tipo: "detonador", cantidad: 100, precio_usd: 4, insumo: "emulex" },
+          { tipo: "detonador", cantidad: 0, precio_usd: 3, insumo: "anfo" },
+        ],
+      }),
+    ], []);
+    expect(informe.consumosDetalle.map((c) => c.insumo)).toEqual(["emulex", "servicios de voladuras"]);
+  });
+
   it("bochones del mes se filtran por su fecha y no afectan a las otras dos listas", () => {
     const bochones: BochonParaInforme[] = [
-      { codigo: "B01D626", cantera: "D6", fecha: "2026-08-15", cantidad: 197, metros: 1, montoUsd: 998.79, montoArs: 1513166.85 },
-      { codigo: "B02D626", cantera: "D6", fecha: "2026-07-15", cantidad: 100, metros: 1, montoUsd: 507, montoArs: 700000 },
+      { codigo: "B01D626", cantera: "D6", fecha: "2026-08-15", cantidad: 197, metros: 1, precioUsdM: 5.07, tc: 1515, montoUsd: 998.79, montoArs: 1513166.85 },
+      { codigo: "B02D626", cantera: "D6", fecha: "2026-07-15", cantidad: 100, metros: 1, precioUsdM: 5.07, tc: 1450, montoUsd: 507, montoArs: 700000 },
     ];
     const informe = armarInformeMensual("2026-08", [], bochones);
     expect(informe.bochones.map((b) => b.codigo)).toEqual(["B01D626"]);

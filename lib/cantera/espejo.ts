@@ -1,6 +1,8 @@
-import { agregarFila, escribirCeldas, leerValores } from "@/lib/core/sheets";
+import { escribirCeldas, filaSiguienteSegunLaColumna, leerFormulas, leerValores, letraDeColumna } from "@/lib/core/sheets";
 import { hayCredencialesGoogle } from "@/lib/core/google";
-import { filaBochon, filaPerforacion, filaVoladura, type RenglonPlano } from "./planilla";
+import {
+  celdasDeUnaFila, celdasParaConsumos, columnasConFormula, COLUMNA_PESOS_DE_VOLADURA, filaBochon, formulaDeTotalDeVoladura, filaPerforacion, filasDeConsumos, filaVoladura, type RenglonPlano,
+} from "./planilla";
 import type { Bochon, Voladura, Yacimiento } from "./types";
 
 /**
@@ -15,16 +17,18 @@ import type { Bochon, Voladura, Yacimiento } from "./types";
  * lo que dijo Google sin traducir, y se lo dice a quien guardó — un fallo de
  * escritura no es un `console.warn`, eso ya costó una tarde entera en Compras.
  *
- * Cada voladura escribe DOS pestañas (PERFORACIÓN y VOLADURAS: son dos etapas,
- * dos filas). Los consumos (pestaña CONSUMOS) todavía no se espejan — hace
- * falta poder borrar filas de Sheets para reemplazarlos enteros al editar, y
- * `lib/core/sheets.ts` hoy no tiene esa operación.
+ * Cada voladura escribe TRES pestañas: PERFORACIÓN y VOLADURAS (son dos etapas,
+ * dos filas) y CONSUMOS (una fila por insumo). **CONSUMOS es la que más
+ * importa**: de ahí saca el informe de la planilla los gramos de explosivo y el
+ * costo de cada voladura. Hasta el 02/12/2026 no se escribía, y una voladura
+ * cargada en el sistema salía en el informe con 0 gramos y sin consumos.
  */
 
 const PLANILLA = () => process.env.GOOGLE_SHEETS_CANTERA_ID ?? "";
 const TAB_PERFORACION = () => process.env.GOOGLE_SHEETS_CANTERA_TAB_PERF || "PERFORACIÓN";
 const TAB_VOLADURAS = () => process.env.GOOGLE_SHEETS_CANTERA_TAB_VOL || "VOLADURAS";
 const TAB_BOCHONES = () => process.env.GOOGLE_SHEETS_CANTERA_TAB_BOCH || "BOCHONES";
+const TAB_CONSUMOS = () => process.env.GOOGLE_SHEETS_CANTERA_TAB_CONS || "CONSUMOS";
 
 export interface ResultadoEspejo {
   ok: boolean;
@@ -51,21 +55,71 @@ async function buscarFilaPorCodigo(planilla: string, pestana: string, codigo: st
 }
 
 /**
+ * Las columnas con fórmula de la fila `fila`. **Hay que mirarlo cada vez**: es lo
+ * que decide qué celdas se pueden escribir.
+ */
+async function formulasDeLaFila(planilla: string, pestana: string, fila: number, ancho: number): Promise<Set<number>> {
+  const leida = await leerFormulas(planilla, `${pestana}!A${fila}:${letraDeColumna(ancho - 1)}${fila}`);
+  return columnasConFormula(leida[0]);
+}
+
+/**
  * Agrega la fila si el código es nuevo, o reescribe la que ya tiene.
+ *
+ * **Nunca escribe sobre una celda con fórmula.** La planilla calcula por su
+ * cuenta varias columnas —metros y total de PERFORACIÓN, pozos, metros, toneladas
+ * y explosivos de VOLADURAS, el total de BOCHONES—, y un valor encima la borra:
+ * esa celda deja de seguir a las demás sin que nada avise. Antes de escribir se
+ * lee la fila con las fórmulas a la vista y esas columnas se saltean. Las filas
+ * de abajo de lo cargado ya traen sus fórmulas puestas; las que no tienen
+ * fórmula se escriben.
  *
  * Reescribir es lo que hace que corregir una voladura en el sistema no deje la
  * planilla diciendo lo de antes. Se busca por columna A en vez de guardar el
- * número de fila (como sí hace Despacho): acá no hace falta la migración —el
- * código YA es la clave, así que buscarlo de nuevo en cada guardado sale una
- * lectura de más y ningún riesgo de escribir en la fila de otro código.
+ * número de fila (como sí hace Despacho): el código YA es la clave, así que
+ * buscarlo de nuevo en cada guardado sale una lectura de más y ningún riesgo de
+ * escribir en la fila de otro código.
+ *
+ * Devuelve la fila y qué columnas tenían fórmula.
  */
-async function upsertFila(planilla: string, pestana: string, codigo: string, valores: (string | number)[]): Promise<void> {
-  const fila = await buscarFilaPorCodigo(planilla, pestana, codigo);
-  if (fila !== null) {
-    await escribirCeldas(planilla, valores.map((valor, columna) => ({ pestana, columna, fila, valor })));
-  } else {
-    await agregarFila(planilla, pestana, valores);
-  }
+async function upsertFila(
+  planilla: string,
+  pestana: string,
+  codigo: string,
+  /** Un `null` es "esta celda no se toca". */
+  valores: (string | number | null)[]
+): Promise<{ fila: number; conFormula: Set<number> }> {
+  const fila =
+    (await buscarFilaPorCodigo(planilla, pestana, codigo)) ??
+    // Una fila nueva va después de la última con algo en la columna A: no en la
+    // primera vacía, que puede estar en el medio.
+    filaSiguienteSegunLaColumna(await leerValores(planilla, `${pestana}!A:A`));
+  const conFormula = await formulasDeLaFila(planilla, pestana, fila, valores.length);
+  await escribirCeldas(planilla, celdasDeUnaFila(pestana, fila, valores, conFormula));
+  return { fila, conFormula };
+}
+
+/**
+ * Reemplaza los renglones de una voladura en CONSUMOS por los de ahora.
+ *
+ * Es la misma idea que `upsertFila` pero con varias filas por código, y con una
+ * restricción: **sólo se escribe de la A a la E**. La F y la G (Total USD y
+ * Total ARS) son fórmulas ya cargadas en cada fila de la pestaña, incluso en
+ * las vacías de abajo, y un valor encima las congelaría.
+ *
+ * - Los renglones nuevos van sobre las filas que el código ya tenía, en orden.
+ * - Si ahora hay más, el resto se agrega al final de lo cargado.
+ * - Si ahora hay menos, las filas que sobran se **vacían** (no se borran: borrar
+ *   corre las de abajo y se llevaría las fórmulas de esas filas, igual que en
+ *   `desespejarVoladura`). Una fila vacía vale 0 en las sumas y el informe la
+ *   saltea, como las de abajo del todo.
+ *
+ * Es idempotente: guardar dos veces lo mismo deja la pestaña igual.
+ */
+async function espejarConsumos(planilla: string, codigo: string, renglones: (string | number)[][]): Promise<void> {
+  const pestana = TAB_CONSUMOS();
+  const columnaA = await leerValores(planilla, `${pestana}!A2:A5000`);
+  await escribirCeldas(planilla, celdasParaConsumos(pestana, columnaA, codigo, renglones));
 }
 
 export async function espejarVoladura(
@@ -83,11 +137,41 @@ export async function espejarVoladura(
   const planilla = PLANILLA();
   try {
     await upsertFila(planilla, TAB_PERFORACION(), voladura.codigo, filaPerforacion(voladura, yacimiento));
-    await upsertFila(planilla, TAB_VOLADURAS(), voladura.codigo, filaVoladura(voladura, yacimiento, consumos));
+    // El "Pesos" de VOLADURAS no se escribe como número: es la fórmula que suma
+    // los consumos del mismo código, y el espejo la deja puesta.
+    const valoresVoladura: (string | number | null)[] = filaVoladura(voladura, yacimiento, consumos).map((v, i) =>
+      i === COLUMNA_PESOS_DE_VOLADURA ? null : v
+    );
+    const { fila: filaVol, conFormula } = await upsertFila(planilla, TAB_VOLADURAS(), voladura.codigo, valoresVoladura);
+    // Si la celda ya tiene su fórmula se la deja; si quedó un número (de cuando
+    // el espejo lo escribía), se vuelve a poner la fórmula.
+    if (!conFormula.has(COLUMNA_PESOS_DE_VOLADURA)) {
+      await escribirCeldas(planilla, [
+        { pestana: TAB_VOLADURAS(), columna: COLUMNA_PESOS_DE_VOLADURA, fila: filaVol, valor: formulaDeTotalDeVoladura(filaVol) },
+      ]);
+    }
+    await espejarConsumos(planilla, voladura.codigo, filasDeConsumos(voladura.codigo, consumos));
     return { ok: true };
   } catch (e) {
     // El mensaje ya viene de `mensajeDeGoogle`: dice el código de Google, la
     // cuenta de servicio y qué se estaba haciendo. No se lo vuelve a envolver.
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/**
+ * Escribe sólo los renglones de CONSUMOS de una voladura, sin tocar PERFORACIÓN
+ * ni VOLADURAS. Es lo que usa el script de reparación para ponerse al día con
+ * las voladuras que se cargaron cuando CONSUMOS todavía no se espejaba.
+ */
+export async function espejarSoloConsumos(codigo: string, consumos: RenglonPlano[]): Promise<ResultadoEspejo> {
+  if (!hayEspejoDeCantera()) {
+    return { ok: false, error: "Falta GOOGLE_SHEETS_CANTERA_ID o la credencial de Google." };
+  }
+  try {
+    await espejarConsumos(PLANILLA(), codigo, filasDeConsumos(codigo, consumos));
+    return { ok: true };
+  } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
   }
 }
@@ -118,15 +202,14 @@ export async function espejarBochon(bochon: Bochon, yacimiento: Yacimiento | nul
 async function limpiarFilaSiExiste(planilla: string, pestana: string, codigo: string, ancho: number): Promise<void> {
   const fila = await buscarFilaPorCodigo(planilla, pestana, codigo);
   if (fila === null) return;
-  await escribirCeldas(
-    planilla,
-    Array.from({ length: ancho }, (_, columna) => ({ pestana, columna, fila, valor: "" }))
-  );
+  // Se vacían sólo las celdas sin fórmula: las que calcula la planilla se quedan.
+  const conFormula = await formulasDeLaFila(planilla, pestana, fila, ancho);
+  await escribirCeldas(planilla, celdasDeUnaFila(pestana, fila, Array.from({ length: ancho }, () => ""), conFormula));
 }
 
 /**
  * Al borrar una voladura del sistema, vaciar su fila en PERFORACIÓN y en
- * VOLADURAS — a pedido, para que la planilla no siga mostrando algo que ya no
+ * VOLADURAS, y sus renglones de CONSUMOS — a pedido, para que la planilla no siga mostrando algo que ya no
  * existe. Se vacía en vez de borrar la fila entera: borrar una fila corre
  * todas las de abajo, y eso puede romper una fórmula de otra fila que sume un
  * rango fijo — vaciar dentro es más chico pero seguro.
@@ -141,6 +224,7 @@ export async function desespejarVoladura(codigo: string): Promise<ResultadoEspej
   try {
     await limpiarFilaSiExiste(planilla, TAB_PERFORACION(), codigo, 13);
     await limpiarFilaSiExiste(planilla, TAB_VOLADURAS(), codigo, 19);
+    await espejarConsumos(planilla, codigo, []); // sin renglones: vacía los que tenía
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };

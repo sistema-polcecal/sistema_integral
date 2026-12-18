@@ -250,6 +250,143 @@ Vercel no se puede comprobar leyéndola —las variables del proyecto son
 *sensitive* y `vercel env pull` las devuelve vacías—. Sin ella la recepción se
 cierra igual —la orden se crea— pero queda con `sheets_pendiente`.
 
+### Y desde el 03/12, una recepción abierta se puede cancelar
+
+El camión que se fue sin descargar, o el que se cargó por error. Es un `DELETE`
+de verdad sobre `despacho_recepciones`, no un estado.
+
+Tres cosas que no se deducen del código:
+
+- **La línea es la orden de Odoo, y no el pesaje** (`sePuedeCancelarLaRecepcion`).
+  Mientras está abierta, la recepción no existe en ningún otro lado: no hay
+  orden, ni remito, ni fila en la planilla, ni movimiento en el libro de
+  carbonilla, así que borrarla no deja nada huérfano. Una **cerrada** se niega
+  con un 409 porque arrastra las cuatro cosas y borrar la fila no deshace
+  ninguna — las deja sin el único registro que las ataba. **Eso ya pasó el
+  01/12/2026** y costó una tarde de rastrear ids huérfanos en una planilla de
+  producción. Son dos candados: además la foreign key de `calidad_movimientos`
+  haría fallar el borrado.
+- **Se mira `odoo_purchase_order_id` y nunca el nombre.** El `P#####` llega
+  recién al confirmar, así que una orden creada cuya confirmación falló tiene id
+  y no tiene nombre — y existe lo mismo.
+- **Se audita con `borrar` y el registro va antes del borrado**: si no entra, no
+  se borra. Acá eso pesa más que en otros circuitos porque **el pesaje no está
+  en ningún otro lugar** —ni Odoo ni la planilla guardan el bruto y la tara—,
+  así que los dos van en el `contexto` y esa fila de auditoría pasa a ser lo
+  único que queda de lo que pesó ese camión. El motivo es **opcional**:
+  `borrar` no está en `EXIGEN_MOTIVO` —que son sólo `denegar` y `ajustar`— y con
+  un camión esperando, una pantalla que obliga a escribir es una que se esquiva.
+
+### Y desde el 01/12, el papel se baja desde la balanza
+
+Dos botones —`Ver orden` y `Descargar`— en la fila de una recepción **ya
+cerrada**, que traen el PDF oficial de Odoo por
+`/api/despacho/recepciones/[id]/pdf`.
+[Spec](superpowers/specs/2026-12-01-despacho-ver-y-bajar-la-orden-design.md) ·
+[plan](superpowers/plans/2026-12-01-despacho-ver-y-bajar-la-orden.md).
+
+Tres cosas que no se deducen del código:
+
+- **El id de la orden sale de la fila y nunca de la URL**, y eso *es* la
+  autorización. La ruta gemela de Compras recibe `?orden=…` y tiene que
+  comprobar que esa orden sea de ese requerimiento, porque un RI puede tener
+  varias; una recepción tiene una sola, así que sin número en la URL no hay
+  número que cambiar. Alcanza con acceso de **lectura**: bajar un papel que ya
+  existe no cambia nada de ningún lado.
+- **La pestaña de «Ver» se abre en el clic, antes del `await`.** Medido el
+  01/12/2026: Odoo tarda **8,2 s** en renderizar la `P02619` (41 KB), y para
+  cuando vuelve, el navegador ya no considera que haya un gesto del usuario
+  detrás — un `window.open` de ahí en adelante queda bloqueado. Por lo mismo el
+  object URL **no se revoca en el acto**: la pestaña todavía lo está cargando.
+- **Los botones no aparecen mientras el camión se pesa.** La pantalla tiene un
+  solo botón por fila, el del próximo paso, y ése es su criterio; éstos salen
+  cuando ya no hay próximo paso. Una recepción que se cerró y falló en Odoo
+  queda sin orden, así que tampoco los muestra — y la ruta, si se la pide a
+  mano, contesta 404 diciendo que todavía no hay orden.
+
+**Y el papel se puede sacar de cualquier día**, con el selector de arriba
+(`?fecha=`, en la URL y no en memoria, por lo mismo que los filtros del
+histórico de órdenes). Lo que hay que saber antes de tocarlo vive en
+[lib/despacho/diaDeLaBalanza.ts](../lib/despacho/diaDeLaBalanza.ts):
+
+- **Mirar otro día apaga el alta, no le corrige la fecha por abajo.** La
+  pantalla le pasaba su `fecha` al alta, así que con un selector de día apretar
+  «Llegó un camión» mirando el martes pasado habría creado la recepción con esa
+  fecha — y detrás hay una orden de compra confirmada en la contabilidad del
+  grupo, que no se deshace desde acá. Que el botón no esté se ve; que el botón
+  haga algo distinto de lo que dice, no. Por las dudas el alta recibe `hoy` y
+  no el día mirado, que es el mismo cuidado por el otro lado.
+- **Las atrasadas sólo salen en hoy.** Son «lo que quedó abierto y hay que
+  cerrar», o sea una cola del día, no historia: mezclarlas con un día pasado
+  haría ver camiones que no tienen nada que ver con lo que se está mirando.
+- **Una fecha futura se trae a hoy** en vez de mostrar un día vacío en el que
+  además no se puede hacer nada, y una ilegible es como no haber puesto
+  ninguna. El `?fecha=` acepta d/m además de ISO, nunca m/d.
+
+### La hora del papel: dos cosas distintas, las dos arregladas el 01/12/2026
+
+Se vio en la primera recepción real (`P02620`): el PDF decía
+*Fecha de la orden 05:07:09* y *Fecha de solicitud 06:00:00*, y el camión se
+había pesado a las **08:07 de Argentina**. Eran dos causas sumadas y conviene
+no volver a confundirlas:
+
+- **El usuario de integración de Odoo tenía zona horaria `America/Mexico_City`.**
+  El PDF lo renderiza Odoo **como ese usuario** —por el compositor de correo de
+  `lib/odoo/pdfDeOrden.ts`—, así que todo lo que lleva hora salía **3 horas
+  atrasado**. No era sólo de Despacho: **el mismo PDF lo genera Compras para
+  las órdenes que se le mandan a los proveedores**. De 12 usuarios activos, 9
+  estaban en Buenos Aires; éste era uno de los 2 en México, herencia del armado
+  inicial. Se cambió a `America/Argentina/Buenos_Aires` y el papel pasó a decir
+  08:07:09. **Esto no está en el repo**: es configuración de Odoo, y si alguien
+  clona el usuario de integración vuelve a pasar.
+- **El SdG mandaba un mediodía fijo.** `fechaParaOdoo()` escribía `12:00:00`
+  con el argumento de que «la recepción es de un día, no de un instante». Medido
+  contra las ocho órdenes anteriores: **las ocho** llevan el minuto real en que
+  alguien las cargó, y la única con hora redonda era la del SdG. Ahora lo decide
+  `momentoDeLaOrden()` a partir de `cargado_en`, que es cuándo entró el camión a
+  la balanza.
+
+Lo que no se deduce del código de ese segundo arreglo: **la fecha manda sobre el
+instante**. Una recepción se puede cargar con fecha de otro día, y ahí usar el
+instante mandaría la orden al día equivocado —que es peor que una hora redonda,
+porque la fecha es contra lo que se concilia la planilla—. Por eso el instante
+se usa sólo si cae en esa misma fecha **mirada desde Argentina**: un camión de
+las 22:30 ya es del día siguiente en UTC, y comparar en UTC le haría perder la
+hora real a todos los camiones de la noche. Ese caso está fijado con un test.
+
+### El camión que no entró al stock de carbonilla (03/12/2026)
+
+Cerrar una recepción tiene un cuarto paso además de los tres de Odoo: anotar el
+camión en el libro de carbonilla de Calidad. Va después de confirmar la orden y
+antes de validar el picking, y **nunca bloquea el cierre** — hay un camión
+afuera esperando el papel.
+
+Lo que cambió el 03/12 es que **el motivo queda escrito**. Antes el aviso se
+mostraba una vez, vivía en un `useState` y se iba con el refresh; eso alcanzaba
+mientras el sector cargaba igual esas entradas a mano en la planilla, porque el
+camión entraba por la otra puerta. Desde el 02/12 la recepción es la única
+entrada de esos proveedores, y desde el 13/10 el cron de Calidad controla pero
+**no inserta**, así que un camión que no entra deja el saldo corto y nada avisa.
+
+- `stock_error` **en null quiere decir que el camión entró.** Cualquier texto es
+  el motivo sin traducir, igual que `odoo_error`.
+- El botón «Reintentar stock» llama a `POST /api/despacho/recepciones/[id]/stock`
+  y **no vuelve a cerrar la recepción**: la orden ya está creada y confirmada en
+  Odoo, y cerrar de nuevo crearía una segunda. Es el último tramo y nada más.
+- **Es seguro apretarlo dos veces**: el upsert va con `ignoreDuplicates` sobre
+  `odoo_purchase_line_id` y la planilla sólo se escribe si al movimiento le
+  falta `sheets_fila`.
+- **No se audita**, a diferencia de cerrar: lo irreversible —la orden y el
+  remito validado en Odoo— ya pasó al cerrar, y eso sí está auditado.
+- Los datos los arma `datosParaElStock()` en `lib/despacho/recepcionAlStock.ts`,
+  y no cada llamador: el cierre y el reintento tienen que armar **los mismos**.
+  Es pura y tiene tests, que es lo que las rutas no tienen.
+
+El motivo más probable es «este proveedor no está declarado como carbonillero»,
+y ése no lo arregla quien está en la balanza: se declara en Calidad. Quién llega
+y quién no lo dice
+`npx tsx --env-file=.env.local scripts/declarar-carbonilleros-de-recepcion.mts`.
+
 ## Cómo está armado
 
 | | |
@@ -274,7 +411,7 @@ cierra igual —la orden se crea— pero queda con `sheets_pendiente`.
 | Movimientos diarios (la pantalla de la balanza) | `app/(app)/despacho` |
 | Histórico e indicadores | `app/(app)/despacho/ordenes` |
 | Clasificar el catálogo | `app/(app)/despacho/productos` |
-| Rutas | `app/api/despacho/{ordenes,ordenes/[id],remitos,productos,importar,recepciones,recepciones/[id]}` |
+| Rutas | `app/api/despacho/{ordenes,ordenes/[id],remitos,productos,importar,recepciones,recepciones/[id],recepciones/[id]/pdf}` |
 | Importador del histórico (script) | `scripts/importar-despacho.mts` |
 | Comparar planilla contra base | `scripts/comparar-despacho.mts` |
 | Diagnóstico de punta a punta | `scripts/probar-despacho.mts` |

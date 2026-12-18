@@ -7,7 +7,7 @@ import { areaPorDefecto } from "@/lib/compras/areaDelUsuario";
 import { sectoresDePlanta, type SectorDePlanta } from "@/lib/mantenimiento/sectores";
 import AvisosClient from "./AvisosClient";
 import type { Aviso } from "@/lib/mantenimiento/types";
-import type { EquipoDelAviso } from "./GenerarOTModal";
+import type { EquipoDelAviso } from "@/lib/mantenimiento/otDesdeAviso";
 
 export default async function AvisosPage() {
   const supabase = await createClient();
@@ -21,7 +21,7 @@ export default async function AvisosPage() {
   const avisos = await traerTodo<Aviso>((desde, hasta) =>
     supabase
       .from("avisos")
-      .select("*, equipos(name, code), sectores(nombre)")
+      .select("*, equipos(name, code), sectores(nombre), ordenes_trabajo(ot_number, estado, fecha_cierre)")
       .order("fecha", { ascending: false, nullsFirst: false })
       .range(desde, hasta)
   );

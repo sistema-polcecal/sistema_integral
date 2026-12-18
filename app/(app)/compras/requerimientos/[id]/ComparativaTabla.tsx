@@ -4,6 +4,7 @@ import { monedaExacta, fecha } from "@/lib/compras/constants";
 import { diferenciaPorcentual, detalleCotizacion, textoDePlazos } from "@/lib/compras/comparativa";
 import type { Cotizacion } from "@/lib/compras/types";
 import { hoyEnArgentina } from "@/lib/core/fechas";
+import MarcaSinCuit from "./MarcaSinCuit";
 
 /**
  * La comparativa mientras Compras la arma.
@@ -15,7 +16,7 @@ import { hoyEnArgentina } from "@/lib/core/fechas";
  * lo abre quien tiene que elegir.
  */
 export default function ComparativaTabla({
-  cotizaciones, minimo, puedeBorrar, onBorrar, enPesos,
+  cotizaciones, minimo, puedeBorrar, onBorrar, onCorregir, enPesos,
 }: {
   /** Ya ordenadas por total. */
   cotizaciones: Cotizacion[];
@@ -24,6 +25,14 @@ export default function ComparativaTabla({
   enPesos: Record<string, number | null>;
   puedeBorrar: boolean;
   onBorrar: (c: Cotizacion) => void;
+  /**
+   * Corregir un presupuesto cargado acá.
+   *
+   * No se ofrece para los que vinieron de la planilla: sobre ésos manda ella, y
+   * lo que se corrigiera en el sistema lo borra la próxima relectura. Para esos
+   * está el enlace a la planilla, arriba.
+   */
+  onCorregir: (c: Cotizacion) => void;
 }) {
   const hoy = hoyEnArgentina();
 
@@ -48,6 +57,7 @@ export default function ComparativaTabla({
                 <td className="px-3 py-2">
                   <div className={c.elegida ? "font-semibold" : ""}>
                     {c.proveedores?.nombre ?? "—"}
+                    <MarcaSinCuit proveedor={c.proveedores} />
                     {c.elegida && <span className="ml-1.5 text-xs text-green-700">✓ elegida</span>}
                     {c.origen === "drive" && (
                       <span className="ml-1.5 text-xs text-slate-400">de la planilla</span>
@@ -91,12 +101,22 @@ export default function ComparativaTabla({
                 </td>
                 <td className="px-3 py-2 text-right">
                   {puedeBorrar && (
-                    <button
-                      onClick={() => onBorrar(c)}
-                      className="text-xs text-slate-400 hover:text-red-600"
-                    >
-                      Borrar
-                    </button>
+                    <div className="flex justify-end gap-2.5">
+                      {c.origen === "app" && (
+                        <button
+                          onClick={() => onCorregir(c)}
+                          className="text-xs text-slate-400 hover:text-sky-700"
+                        >
+                          Corregir
+                        </button>
+                      )}
+                      <button
+                        onClick={() => onBorrar(c)}
+                        className="text-xs text-slate-400 hover:text-red-600"
+                      >
+                        Borrar
+                      </button>
+                    </div>
                   )}
                 </td>
               </tr>

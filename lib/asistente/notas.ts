@@ -33,6 +33,29 @@ export const NOTAS: Record<string, string> = {
     "Entradas y salidas del pañol. `fecha` puede faltar: el kardex de la planilla " +
     "no siempre la trae, y se dejó nullable en vez de inventarla.",
 
+  ordenes_trabajo_repuestos:
+    "Los repuestos de una OT, en texto libre. `articulo_id` en null quiere decir " +
+    "que nadie lo vinculó, **nunca** que el artículo no exista en el pañol, y no " +
+    "se completa jamás por parecido de nombre.",
+
+  mant_ri_de_repuesto:
+    "El número de RI que Mantenimiento pegó a mano a un artículo o a un repuesto. " +
+    "`nro_ri` **no es una foreign key** a `compras_requerimientos`: cruzarlas con " +
+    "un join pierde en silencio los RI que la planilla de Compras ya dejó de tener.",
+
+  mant_reprogramaciones_ot:
+    "Cada vez que a una OT se le corrió la fecha de inicio: de `fecha_anterior` " +
+    "a `fecha_nueva`. `origen` dice por dónde pasó — `sistema` es el botón " +
+    "Postergar y `planilla` es alguien que editó la fecha en la hoja de cálculo. " +
+    "**No cubre a las órdenes cerradas**: un cambio de fecha en la planilla sobre " +
+    "una REALIZADO o CANCELADA no genera fila, a propósito, porque ahí lo más " +
+    "probable es que estén corrigiendo la carga de algo ya hecho. Así que contar " +
+    "reprogramaciones sobre el total de OT subcuenta, y eso no es un hueco. " +
+    "`ordenes_trabajo.reprogramada_veces` es el conteo de esta misma tabla, que " +
+    "mantiene un trigger: usá una o la otra, nunca las dos sumadas. " +
+    "`razon_etiqueta` en null con `razon = 'planificacion_del_dia'` quiere decir " +
+    "«el plan del día», que es un código del sistema y no una razón del catálogo.",
+
   avisos:
     "El primer eslabón de Mantenimiento: alguien vio que algo anda mal. De un aviso " +
     "sale después una orden de trabajo.",
@@ -70,11 +93,18 @@ export const NOTAS: Record<string, string> = {
     "todo esto y se queda con una fila por recurso.",
 
   ordenes_trabajo_notas:
-    "**Por qué una OT todavía no se hizo**, con quién lo escribió y cuándo. Es un " +
-    "historial: no se edita y puede tener varias por orden, así que la última " +
-    "es la que vale. Ojo con confundirla: esto es de ANTES de hacer el " +
-    "trabajo. Lo que se encontró AL hacerlo lo escribe el registro de la " +
-    "ejecución, en otro lado.",
+    "**Por qué una OT todavía no se hizo, y la conversación con Compras por un " +
+    "repuesto que falta.** Son dos cosas en la misma tabla y las separa `tipo`: " +
+    "`JUSTIFICACION` (el default, y lo único que había antes del 31/10/2026), " +
+    "`PREGUNTA` y `RESPUESTA`. **Para 'por qué sigue abierta' filtrá " +
+    "`tipo = 'JUSTIFICACION'`**: sin eso, la última fila de una orden puede ser " +
+    "una pregunta a Compras y la justificación vigente queda tapada. De las " +
+    "justificaciones, la última es la que vale. " +
+    "Una `PREGUNTA` apunta al repuesto por `repuesto_id` y la contesta una " +
+    "`RESPUESTA` con `responde_a`; `responde_a` también lo usa una `PREGUNTA` " +
+    "cuando alguien insiste, y entonces la anterior queda superada. " +
+    "Ojo con confundirla: todo esto es de ANTES de hacer el trabajo. Lo que se " +
+    "encontró AL hacerlo lo escribe el registro de la ejecución, en otro lado.",
 
   ordenes_trabajo:
     "Las OT. Los campos de persona apuntan a `usuarios`, no a `empleados`. " +
@@ -90,9 +120,9 @@ export const NOTAS: Record<string, string> = {
     "lleva 27 para las órdenes sin puntuar y +1000 para las que siguen abiertas (una " +
     "abierta sin puntuar tiene 1027). Sirve para ordenar, no para mostrar: no la " +
     "muestres ni la describas como puntaje; si hay que mostrar un puntaje, calculá el " +
-    "producto de las tres notas. Abiertas son las que no están REALIZADO ni SUSPENDIDA, " +
+    "producto de las tres notas. Abiertas son las que no están REALIZADO ni CANCELADA, " +
     "y **'las más urgentes' o 'qué atacar primero' son las abiertas**: filtrá " +
-    "`estado not in ('REALIZADO','SUSPENDIDA')`, porque una realizada de diciembre no es " +
+    "`estado not in ('REALIZADO','CANCELADA')`, porque una realizada de diciembre no es " +
     "urgente aunque tenga 125. Para ordenar usá `order by gut_orden desc`, que es la clave " +
     "correcta (abiertas primero, y entre ellas el mayor puntaje); o, si preferís el " +
     "producto, `order by gut_gravedad * gut_urgencia * gut_tendencia desc nulls last`: " +

@@ -37,8 +37,13 @@ export interface VoladuraParaInforme {
   perfMontoUsd: number | null;
   /** El monto real que se pagó, en pesos (incluye noches de sereno). */
   perfMontoArs: number | null;
+  /** El tipo de cambio de la perforación: la columna "TC USD" de la Tabla 2. */
+  perfTc: number | null;
   volFecha: string | null;
   volTc: number | null;
+  /** Metros y pozos de la voladura (los tramos de la voladura, o los de la perforación si no se cargaron aparte). */
+  volMetros: number | null;
+  volPozos: number | null;
   toneladas: number | null;
   consumos: RenglonParaInforme[];
 }
@@ -51,6 +56,9 @@ export interface BochonParaInforme {
   cantidad: number | null;
   /** Metros por bochón (≤ 1, casi siempre). */
   metros: number | null;
+  /** Precio USD por metro: la columna "Precio USD/m" de la Tabla 4. */
+  precioUsdM: number | null;
+  tc: number | null;
   montoUsd: number | null;
   montoArs: number | null;
 }
@@ -63,6 +71,7 @@ export interface FilaPerforacion {
   /** metros / pozos — la profundidad promedio, "Prof. (mts)" de la planilla. */
   profundidadProm: number | null;
   metros: number | null;
+  tc: number | null;
   montoUsd: number | null;
   montoArs: number | null;
 }
@@ -72,6 +81,10 @@ export interface FilaVoladura {
   cantera: string;
   fecha: string | null;
   toneladas: number | null;
+  /** Metros y pozos volados, para los KPI "Total metros volados" / "Total pozos volados". */
+  metros: number | null;
+  pozos: number | null;
+  tc: number | null;
   /** Σ cantidad de los renglones de tipo "detonador": lo que la planilla llama "Gr Detonador". */
   gramosDetonador: number;
   montoUsd: number | null;
@@ -84,6 +97,8 @@ export interface FilaBochon {
   fecha: string | null;
   cantidad: number | null;
   metros: number | null;
+  precioUsdM: number | null;
+  tc: number | null;
   montoUsd: number | null;
   montoArs: number | null;
 }
@@ -196,6 +211,7 @@ export function armarInforme(
     pozos: v.perfPozos,
     profundidadProm: v.perfPozos && v.perfMetros != null ? v.perfMetros / v.perfPozos : null,
     metros: v.perfMetros,
+    tc: v.perfTc,
     montoUsd: v.perfMontoUsd,
     montoArs: v.perfMontoArs,
   }));
@@ -205,6 +221,9 @@ export function armarInforme(
     cantera: v.cantera,
     fecha: v.volFecha,
     toneladas: v.toneladas,
+    metros: v.volMetros,
+    pozos: v.volPozos,
+    tc: v.volTc,
     gramosDetonador: gramosDeDetonador(v.consumos),
     montoUsd: montoVoladuraUsd(v.consumos),
     montoArs: montoVoladura(v.consumos, v.volTc),
@@ -216,6 +235,8 @@ export function armarInforme(
     fecha: b.fecha,
     cantidad: b.cantidad,
     metros: b.metros,
+    precioUsdM: b.precioUsdM,
+    tc: b.tc,
     montoUsd: b.montoUsd,
     montoArs: b.montoArs,
   }));
@@ -277,7 +298,9 @@ export function armarInforme(
   const consumosDetalle: FilaConsumoDetalle[] = [];
   for (const v of conVol) {
     for (const c of v.consumos) {
-      if (c.cantidad === null) continue;
+      // Los renglones en cero (insumos del catálogo que no se usaron) no son un
+      // consumo: no suman y sólo alargan el detalle.
+      if (c.cantidad === null || c.cantidad === 0) continue;
       const totalUsd = c.precio_usd !== null ? c.cantidad * c.precio_usd : null;
       consumosDetalle.push({
         codigo: v.codigo,
@@ -295,7 +318,7 @@ export function armarInforme(
       consumosDetalle.push({
         codigo: v.codigo,
         tipo: "voladura",
-        insumo: "Servicio de voladura",
+        insumo: "servicios de voladuras", // el nombre que le pone la planilla al renglón del servicio
         cantidad: 1,
         precioUsd: TASA_SERVICIO_VOLADURA,
         totalUsd: servicioUsd,

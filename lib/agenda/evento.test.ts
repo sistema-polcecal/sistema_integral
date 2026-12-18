@@ -2,9 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   DURACION_OT_MINUTOS, INVITADOS_DE_UNA_OT, TURNOS_DEL_TALLER, datosDeLaOT, fechaParaElCalendario,
   CASILLA_DE_MANTENIMIENTO, advertenciaDeReenviarDivergido, duenoDelEventoDeLaOT, faltaConfirmarElPisado,
-  invitacionesDeLaOT, leyendaDelDuenoDeLaOT,
+  invitacionesDeLaOT, leyendaDelDuenoDeLaOT, elCierreQueAdelanta, laFechaQueMandaEnElEvento,
   horarioDeLaOT, invitadosExtraDeLaOT, laOTEstaCerrada, instanteDe, problemasDeMandarLaOT, problemasDelEvento,
+  diasDeAparicion, reglaDeRepeticion, ventanaDelEvento,
 } from "./evento";
+import { sumarDias } from "@/lib/core/fechas";
+import { vencimientoDe } from "@/lib/mantenimiento/alertas";
 import { invitadosLimpios } from "./pedido";
 
 const bueno = { titulo: "x", inicio: "2026-11-03T08:00:00", fin: "2026-11-03T09:30:00", invitados: ["ok@polcecal.com"] };
@@ -214,12 +217,24 @@ describe("una OT cerrada no se manda", () => {
     expect(problemasDeMandarLaOT({ fecha_ejecucion: "2026-11-03", turno: "8-16", fecha_cierre: null, estado: "REALIZADO" }))
       .toContain("La OT ya está cerrada: no se manda al calendario una orden que ya se hizo");
   });
-  it("laOTEstaCerrada: fecha de cierre o REALIZADO, y SUSPENDIDA no", () => {
+  it("laOTEstaCerrada: fecha de cierre, REALIZADO o CANCELADA", () => {
     expect(laOTEstaCerrada({ fecha_cierre: "2026-11-04", estado: "POR_HACER" })).toBe(true);
     expect(laOTEstaCerrada({ fecha_cierre: null, estado: "REALIZADO" })).toBe(true);
-    expect(laOTEstaCerrada({ fecha_cierre: null, estado: "SUSPENDIDA" })).toBe(false);
     expect(laOTEstaCerrada({ fecha_cierre: null, estado: "EN_PROCESO" })).toBe(false);
     expect(laOTEstaCerrada({})).toBe(false);
+  });
+
+  /**
+   * La cancelada es la única cerrada que **no puede** dejar rastro en
+   * `fecha_cierre` —la regla de `cancelacion.ts` se lo prohíbe—, así que si el
+   * estado no se mira, no hay otra punta por donde se note. Sin esto, el botón
+   * de mandar al calendario seguía apareciendo sobre una orden que nadie va a
+   * hacer, y el evento se seguía moviendo detrás de su fecha.
+   */
+  it("una CANCELADA está cerrada, y con la fecha de cierre vacía que le obliga su regla", () => {
+    expect(laOTEstaCerrada({ fecha_cierre: null, estado: "CANCELADA" })).toBe(true);
+    expect(problemasDeMandarLaOT({ fecha_ejecucion: "2026-11-03", turno: "8-16", fecha_cierre: null, estado: "CANCELADA" }))
+      .toContain("La OT ya está cerrada: no se manda al calendario una orden que ya se hizo");
   });
 });
 
@@ -296,4 +311,144 @@ describe("faltaConfirmarElPisado", () => {
     expect(faltaConfirmarElPisado("movido", true)).toBeNull();
     expect(faltaConfirmarElPisado("borrado", true)).toBeNull();
   });
+});
+
+describe("el cierre que adelanta al inicio", () => {
+  const cerradaEl = (cierre: string | null, inicio: string | null, extra = {}) =>
+    ({ fecha_ejecucion: inicio, fecha_ejecucion_pendiente: null, fecha_cierre: cierre, estado: "REALIZADO", ...extra });
+
+  it("un cierre anterior al inicio manda, y la fecha es la del cierre", () => {
+    expect(elCierreQueAdelanta(cerradaEl("2026-11-18", "2026-11-24")))
+      .toEqual({ tipo: "manda-el-cierre", fecha: "2026-11-18" });
+  });
+
+  it("un cierre en el mismo dia o despues no es el caso", () => {
+    expect(elCierreQueAdelanta(cerradaEl("2026-11-24", "2026-11-24"))).toBeNull();
+    expect(elCierreQueAdelanta(cerradaEl("2026-11-25", "2026-11-24"))).toBeNull();
+  });
+
+  it("una OT abierta no es el caso, ni una cerrada sin fecha de cierre", () => {
+    expect(elCierreQueAdelanta({ fecha_ejecucion: "2026-11-24", fecha_cierre: null, estado: "POR_HACER" })).toBeNull();
+    expect(elCierreQueAdelanta({ fecha_ejecucion: "2026-11-24", fecha_cierre: null, estado: "REALIZADO" })).toBeNull();
+    expect(elCierreQueAdelanta({ fecha_ejecucion: "2026-11-24", fecha_cierre: null, estado: "CANCELADA" })).toBeNull();
+  });
+
+  it("sin fecha de inicio no hay contra que comparar", () => {
+    expect(elCierreQueAdelanta(cerradaEl("2026-11-18", null))).toBeNull();
+  });
+
+  /* La OT 953: cerrada en «2016-01-28» contra un inicio del 2026-01-27. Es un
+   * 2016 por un 2026 —seria un dia de brecha bien escrito—, y es la unica de las
+   * 73 que pasa el ano. */
+  it("mas de un ano de brecha no se cree: la OT 953 y su 2016 por 2026", () => {
+    expect(elCierreQueAdelanta(cerradaEl("2016-01-28", "2026-01-27")))
+      .toEqual({ tipo: "no-creible", cierre: "2016-01-28", inicio: "2026-01-27", dias: 3652 });
+  });
+
+  it("los 89 dias de la OT 1671 si se creen: el corte es el ano y no el mes", () => {
+    expect(elCierreQueAdelanta(cerradaEl("2026-02-03", "2026-05-03"))).toMatchObject({ tipo: "manda-el-cierre" });
+  });
+
+  /* Review Focus: la columna es `date` y Postgres normaliza, pero la funcion es
+   * pura y recibe lo que le den. Una fecha que no es un dia no puede terminar en
+   * el inicio de un evento. */
+  it("un cierre que no es un dia no es el caso", () => {
+    for (const malo of ["2026-11-18 00:00:00", "18/11/2026", "  ", "2026-13-01"]) {
+      expect(elCierreQueAdelanta(cerradaEl(malo, "2026-11-24"))).toBeNull();
+    }
+  });
+
+  /* Review Focus: la que manda es la pendiente, que es la que el SdG fijo y la
+   * planilla todavia no devolvio. Medir contra `fecha_ejecucion` daria 2 dias de
+   * brecha donde hay 6. */
+  it("la brecha se mide contra la fecha que manda, o sea la pendiente", () => {
+    expect(elCierreQueAdelanta({
+      fecha_ejecucion: "2026-11-20", fecha_ejecucion_pendiente: "2026-11-24",
+      fecha_cierre: "2026-11-18", estado: "REALIZADO",
+    })).toEqual({ tipo: "manda-el-cierre", fecha: "2026-11-18" });
+  });
+
+  it("laFechaQueMandaEnElEvento devuelve la del cierre solo cuando el cierre manda", () => {
+    expect(laFechaQueMandaEnElEvento(cerradaEl("2026-11-18", "2026-11-24"))).toBe("2026-11-18");
+    expect(laFechaQueMandaEnElEvento(cerradaEl("2026-11-25", "2026-11-24"))).toBe("2026-11-24");
+    expect(laFechaQueMandaEnElEvento(cerradaEl("2016-01-28", "2026-01-27"))).toBe("2026-01-27");
+    expect(laFechaQueMandaEnElEvento({ fecha_ejecucion: null, fecha_cierre: "2026-11-18" })).toBeNull();
+  });
+});
+
+describe("la ventana de un evento", () => {
+  const ORDEN = { fecha_ejecucion: "2026-12-02", fecha_cierre: null, estado: "POR_HACER" };
+
+  it("sin fecha_fin dura un día", () =>
+    expect(ventanaDelEvento(ORDEN)).toEqual({ tipo: "un-dia", desde: "2026-12-02" }));
+
+  it("con fecha_fin igual al inicio dura un día", () =>
+    expect(ventanaDelEvento({ ...ORDEN, fecha_fin: "2026-12-02" }))
+      .toEqual({ tipo: "un-dia", desde: "2026-12-02" }));
+
+  it("con fecha_fin anterior al inicio dura un día: es dato sucio", () =>
+    expect(ventanaDelEvento({ ...ORDEN, fecha_fin: "2026-11-20" }))
+      .toEqual({ tipo: "un-dia", desde: "2026-12-02" }));
+
+  // La OT 3071: miércoles 2 a sábado 5 de diciembre, sin domingos en el medio.
+  it("la 3071 son cuatro apariciones", () =>
+    expect(ventanaDelEvento({ ...ORDEN, fecha_fin: "2026-12-05" }))
+      .toEqual({ tipo: "se-repite", desde: "2026-12-02", hasta: "2026-12-05", apariciones: 4 }));
+
+  // La OT 3108: 22 días del 9 al 30 de noviembre, con tres domingos.
+  it("la 3108 son 22 días y 19 apariciones", () =>
+    expect(ventanaDelEvento({ ...ORDEN, fecha_ejecucion: "2026-11-09", fecha_fin: "2026-11-30" })!)
+      .toMatchObject({ tipo: "se-repite", apariciones: 19 }));
+
+  it("90 días todavía es creíble", () =>
+    expect(ventanaDelEvento({ ...ORDEN, fecha_fin: sumarDias("2026-12-02", 90) })!)
+      .toMatchObject({ tipo: "se-repite" }));
+
+  it("91 días no", () =>
+    expect(ventanaDelEvento({ ...ORDEN, fecha_fin: sumarDias("2026-12-02", 91) })!)
+      .toMatchObject({ tipo: "no-creible", dias: 91 }));
+
+  it("la fecha pendiente le gana a la de la planilla", () =>
+    expect(ventanaDelEvento({ ...ORDEN, fecha_ejecucion_pendiente: "2026-12-03", fecha_fin: "2026-12-05" })!)
+      .toMatchObject({ desde: "2026-12-03", apariciones: 3 }));
+
+  it("un cierre adelantado mueve el desde, y la ventana se mide desde ahí", () =>
+    expect(ventanaDelEvento({ ...ORDEN, fecha_cierre: "2026-11-30", fecha_fin: "2026-12-05" })!)
+      .toMatchObject({ desde: "2026-11-30" }));
+
+  it("sin fecha de ejecución no hay ventana", () =>
+    expect(ventanaDelEvento({ ...ORDEN, fecha_ejecucion: null })).toBeNull());
+
+  it("el hasta de la Agenda es el vencimiento de alertas: una sola regla", () => {
+    for (const fin of [null, "2026-12-02", "2026-11-20", "2026-12-05"]) {
+      const o = { ...ORDEN, fecha_fin: fin };
+      const v = ventanaDelEvento(o)!;
+      expect(v.tipo === "se-repite" ? v.hasta : v.desde).toBe(vencimientoDe(o));
+    }
+  });
+});
+
+describe("los días en que aparece", () => {
+  it("saltea los domingos del medio", () =>
+    expect(diasDeAparicion("2026-12-04", "2026-12-08"))
+      .toEqual(["2026-12-04", "2026-12-05", "2026-12-07", "2026-12-08"]));
+
+  it("si el primer día es domingo, ese día igual aparece", () =>
+    expect(diasDeAparicion("2026-12-06", "2026-12-08"))
+      .toEqual(["2026-12-06", "2026-12-07", "2026-12-08"]));
+
+  it("un solo domingo es un solo día", () =>
+    expect(diasDeAparicion("2026-12-06", "2026-12-06")).toEqual(["2026-12-06"]));
+
+  it("un hasta anterior al desde es un solo día y nunca una lista vacía", () =>
+    expect(diasDeAparicion("2026-12-02", "2026-11-20")).toEqual(["2026-12-02"]));
+});
+
+describe("la regla de repetición", () => {
+  it("una sola aparición no lleva regla", () =>
+    expect(reglaDeRepeticion(1)).toBeNull());
+
+  it("cuatro apariciones salen sin domingos", () =>
+    expect(reglaDeRepeticion(4))
+      .toEqual(["RRULE:FREQ=DAILY;BYDAY=MO,TU,WE,TH,FR,SA;COUNT=4"]));
 });

@@ -53,7 +53,7 @@ export default function TurnosClient() {
 
   return (
     <div>
-      <h1 className="text-xl font-bold text-slate-900 mb-4">Turnos</h1>
+      <h1 className="text-xl font-bold text-slate-900 mb-4">Catálogo de jornadas</h1>
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         <div className="card p-5 md:col-span-1">
           <h2 className="font-medium text-slate-700 mb-3 flex items-center gap-1.5">

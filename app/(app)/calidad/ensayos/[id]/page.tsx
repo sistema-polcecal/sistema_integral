@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { usuarioActual } from "@/lib/core/sesion";
 import { nivelCalidadDe } from "@/lib/calidad/auth";
 import { traerLimites, traerMuestra, traerProductos } from "@/lib/calidad/ensayos/consultas";
@@ -24,7 +25,22 @@ export default async function MuestraPage({ params }: { params: Promise<{ id: st
 
   if (!datos) notFound();
 
-  const { data: quienes } = await supabase
+  // Quién la cargó y quién la tocó por última vez, **con el cliente admin**.
+  // Con la sesión esto devuelve a lo sumo una fila: `usuarios_select_self` sólo
+  // deja ver la propia a quien no es `admin_sistema`, así que `nombreDe` cae en
+  // su «alguien» para toda muestra que no haya cargado quien mira. Medido el
+  // 30/11/2026: las 155 muestras las cargó Mayra Benítez, y de las otras cuatro
+  // personas con acceso a Calidad que no son `admin_sistema` —Enzo, Alejandro,
+  // Luna y Martín— ninguna leía un nombre en ninguna muestra.
+  //
+  // A diferencia de `/seguridad-higiene/condiciones`, acá lo que se rompe es un
+  // renglón informativo y no un flujo: degrada a «alguien» y nadie queda sin
+  // poder hacer su trabajo. Se arregla igual porque es el mismo defecto, no
+  // porque duela lo mismo.
+  //
+  // El permiso lo pone esta página, que ya redirigió a quien no tenga Calidad.
+  // Y se piden sólo los dos ids que la muestra ya nombra, no el padrón.
+  const { data: quienes } = await createAdminClient()
     .from("usuarios")
     .select("id, nombre")
     .in(

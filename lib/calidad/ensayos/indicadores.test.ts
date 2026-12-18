@@ -20,6 +20,7 @@ function muestra(parcial: Partial<Muestra> & { fecha: string }): Muestra {
     id: `m-${parcial.fecha}-${Math.random()}`,
     producto_id: FILLER,
     observaciones: null,
+    materia_prima: null,
     humedad_p_recipiente: null,
     humedad_p_inicial: null,
     humedad_p_final: null,
@@ -58,7 +59,7 @@ function evaluar(m: Muestra, retenidos: Retenido[] = [], limites: Limite[] = [])
 
 describe("estadisticaDe", () => {
   it("devuelve promedio, mínimo, máximo y sobre cuántos", () => {
-    expect(estadisticaDe([1, 2, 3])).toEqual({ n: 3, promedio: 2, minimo: 1, maximo: 3 });
+    expect(estadisticaDe([1, 2, 3])).toEqual({ n: 3, promedio: 2, desvio: 1, minimo: 1, maximo: 3 });
   });
 
   /**
@@ -66,13 +67,14 @@ describe("estadisticaDe", () => {
    * promedio en cada muestra donde esa determinación no se hizo.
    */
   it("los nulos no entran al promedio ni lo bajan", () => {
-    expect(estadisticaDe([2, null, 4])).toEqual({ n: 2, promedio: 3, minimo: 2, maximo: 4 });
+    expect(estadisticaDe([2, null, 4])).toEqual({ n: 2, promedio: 3, desvio: 1.41, minimo: 2, maximo: 4 });
   });
 
   it("sin ningún dato no hay promedio, y lo dice con n en cero", () => {
     expect(estadisticaDe([null, undefined])).toEqual({
       n: 0,
       promedio: null,
+      desvio: null,
       minimo: null,
       maximo: null,
     });
@@ -180,7 +182,7 @@ describe("resumenPorProducto", () => {
 
     expect(r.map((x) => x.nombre)).toEqual(["Filler 1", "Cal"]);
     expect(r[0].muestras).toBe(2);
-    expect(r[0].humedad).toEqual({ n: 2, promedio: 2, minimo: 1, maximo: 3 });
+    expect(r[0].humedad).toEqual({ n: 2, promedio: 2, desvio: 1.41, minimo: 1, maximo: 3 });
     expect(r[1].muestras).toBe(1);
   });
 

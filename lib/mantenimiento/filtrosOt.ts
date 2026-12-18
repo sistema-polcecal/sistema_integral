@@ -17,10 +17,11 @@
  */
 
 import {
-  losQueEstanEnLaLista, escribirEnLaUrl, conLaPagina, hayAlgunFiltro as hayAlguno,
+  losQueEstanEnLaLista, escribirEnLaUrl, conLaPagina, elSiONo, hayAlgunFiltro as hayAlguno,
 } from "@/lib/core/filtrosUrl";
 import { fechaDeTexto } from "@/lib/core/fechas";
 import { ESPECIALIDADES, ESTADOS_DE_OT } from "./ordenes";
+import { CERRADAS } from "./alertas";
 
 /**
  * Los valores que la planilla usa en estas tres columnas.
@@ -88,6 +89,58 @@ export const ETIQUETA_DE_QUIEN: Record<(typeof QUIENES_DE_OT)[number], string> =
 };
 
 /**
+ * Las dos cosas que se pueden querer decir con «reprogramada», que son filtros
+ * distintos y se pidieron alcanzables juntos o por separado:
+ *
+ * - `hechas`: la orden ya se corrió de fecha alguna vez (`reprogramada_veces`
+ *   mayor a cero; la mantiene un trigger y nadie la escribe).
+ * - `necesitan`: la orden sigue abierta y su fecha de inicio ya pasó, o sea que
+ *   hay que correrla.
+ *
+ * Es un solo filtro con dos valores y no dos filtros porque dentro de un filtro
+ * los valores suman, que es lo que se pidió: elegir los dos da la unión.
+ *
+ * El `Record` es sobre el tuple, por lo mismo que `ETIQUETA_DE_TIPO`.
+ */
+export const VALORES_DE_REPROGRAMACION = ["hechas", "necesitan"] as const;
+
+export const ETIQUETA_DE_REPROGRAMACION: Record<(typeof VALORES_DE_REPROGRAMACION)[number], string> = {
+  hechas: "Ya reprogramadas",
+  necesitan: "Que necesitan reprogramarse",
+};
+
+/**
+ * La condición de PostgREST para `.or()` que sale de ese filtro, o `null` si no
+ * hay nada que agregar. Vive acá y no en la ruta —que no tiene tests— para que
+ * lo que decide cada valor se pueda probar.
+ *
+ * - `necesitan` usa el campo `estado` y **nunca el valor `ATRASADO`**: la planilla
+ *   lo calcula contra el `TODAY()` de su última recalculada y envejece sola
+ *   (de 29 abiertas vencidas, 17 decían ATRASADO). Abierta es «fuera de
+ *   `CERRADAS`», la misma lista que decide qué orden está atrasada.
+ * - Los dos valores se unen con coma, que en `.or()` es un o. El `and(...)` de
+ *   `necesitan` va adentro para que su coma no se lea como otro o.
+ * - `hoy` se valida: llega armado a un string de filtro y una fecha que no lo es
+ *   podría meter otra condición.
+ */
+export function condicionDeReprogramacion(
+  valores: readonly string[],
+  hoy: string
+): string | null {
+  const condiciones: string[] = [];
+  if (valores.includes("hechas")) condiciones.push("reprogramada_veces.gt.0");
+  if (valores.includes("necesitan")) {
+    const dia = fechaDeTexto(hoy);
+    if (dia) {
+      condiciones.push(
+        `and(estado.not.in.(${CERRADAS.join(",")}),fecha_ejecucion.lt.${dia})`
+      );
+    }
+  }
+  return condiciones.length ? condiciones.join(",") : null;
+}
+
+/**
  * La prioridad viene con el emoji adelante, tal cual la escribe la planilla:
  * "🟠 Alta". Se guarda así y se filtra así, porque cambiarla acá la separaría
  * de lo que dice la celda. Ver `pesoDePrioridad` en `prioridad.ts`, que sí
@@ -98,17 +151,26 @@ export const PRIORIDADES_DE_OT = ["🟠 Alta", "🟡 Media", "🟢 Baja"] as con
 /**
  * Sobre qué fecha corre el rango.
  *
- * Una orden tiene tres y no son la misma pregunta: **cuándo se emitió**
+ * Una orden tiene tres y no son la misma pregunta: **cuándo se creó**
  * (`fecha`), **cuándo se hizo o se va a hacer** (`fecha_ejecucion`) y **cuándo
  * se cerró** (`fecha_cierre`). Las tres están cargadas —1.818, 1.818 y 1.566 de
  * 1.819— y elegir una por nosotros sería contestar otra cosa: "las de agosto"
- * da 180 por emisión y 195 por ejecución, y quien pregunta sabe cuál quiere.
+ * da 180 por creación y 195 por inicio, y quien pregunta sabe cuál quiere.
  *
  * El default es `fecha`, que es la que la tabla muestra y la más completa.
+ *
+ * **Los rótulos cambiaron el 18/11/2026 y las columnas no.** La planilla pasó
+ * a llamar «FECHA DE INICIO» a la J —que decía «FECHA DE EJECUCIÓN»— y acá se
+ * emparejó la pantalla, incluida la primera, que se decía «fecha de la orden»
+ * y ahora dice de creación. Los valores (`""`, `fecha_ejecucion`,
+ * `fecha_cierre`) son los mismos a propósito: viajan en la URL del listado y
+ * en los filtros guardados, así que renombrarlos rompería los enlaces que
+ * alguien ya tiene anotados, y la columna de la base sigue llamándose
+ * `fecha_ejecucion`.
  */
 export const CAMPOS_DE_FECHA = [
-  ["", "Fecha de la orden"],
-  ["fecha_ejecucion", "Fecha de ejecución"],
+  ["", "Fecha de creación"],
+  ["fecha_ejecucion", "Fecha de inicio"],
   ["fecha_cierre", "Fecha de cierre"],
 ] as const;
 
@@ -117,28 +179,64 @@ const CAMPOS_VALIDOS: readonly string[] = CAMPOS_DE_FECHA.map(([v]) => v);
 /**
  * En qué orden se listan las órdenes.
  *
- * El default es el sugerido —`gut_orden` descendente—, que sube lo abierto por
- * encima de lo cerrado y dentro de eso lo de más puntaje GUT. Sirve para
- * repartir trabajo, que es para lo que se mira el listado casi siempre.
+ * **Desde el 18/11/2026 el listado arranca por número**, de la más nueva a la
+ * más vieja, que es como se nombra una orden cuando alguien pregunta "¿qué pasó
+ * con la 2884?". Se pidió, y el motivo es que las dos cosas que se hacen con
+ * esta pantalla no se ordenan igual: buscar una orden puntual quiere el número,
+ * y repartir trabajo quiere el GUT.
  *
- * **Pero no sirve para buscar una orden puntual**, y eso es lo que faltaba: con
- * el sugerido, la OT 2884 puede estar en cualquier página. Por número va de la
- * más nueva a la más vieja, que es como se las nombra cuando alguien pregunta
- * "¿qué pasó con la 2884?".
+ * El sugerido —`gut_orden` descendente, que sube lo abierto por encima de lo
+ * cerrado y dentro de eso lo de más puntaje— **no se fue a ningún lado**: sigue
+ * en el desplegable y a un clic. Y la pregunta para la que existe ya tiene su
+ * propia pestaña en esta misma pantalla, «En qué orden hacer lo que está
+ * pendiente», que no está paginada ni filtrada y lo contesta mejor que un
+ * listado de 2.516 filas de a 50.
  *
- * Ordenar **en la base y no en el cliente**, igual que el resto: son 2.264
+ * EL QUE SE DIO VUELTA ES EL `""`, Y ESO HAY QUE LEERLO DESPACIO PORQUE LA
+ * PANTALLA Y LA RUTA NO LO ENTIENDEN IGUAL, A PROPÓSITO:
+ *
+ * - Para **la pantalla**, `""` es el número: el default no viaja a la barra de
+ *   direcciones —`escribirEnLaUrl` saltea lo vacío—, igual que el primer valor
+ *   de `CAMPOS_DE_FECHA`. Por eso el sugerido necesitó un valor propio: si
+ *   fuera él el vacío, **elegirlo no se podría guardar en el enlace** y al
+ *   recargar volvería al número.
+ * - Para **la ruta**, un pedido sin `orden` sigue siendo el sugerido, y eso es
+ *   lo que deja en su sitio a los **cuatro** lugares que piden órdenes sin
+ *   decir ninguno: el tablero kanban —donde cada columna muestra primero lo más
+ *   urgente—, el historial de un equipo, la pantalla de mantenimientos y
+ *   `?pendientes=1`.
+ *
+ * Las dos lecturas conviven porque **`consultaDeLaRuta` traduce**: lo que la
+ * pantalla calla, al pedirle los datos a la API lo dice como `orden=numero`.
+ * La barra de direcciones habla el idioma de la pantalla y la consulta el de la
+ * ruta, que es la misma distinción que ya hacía la página (`pagina` contra
+ * `page`).
+ *
+ * Un enlace viejo con `?orden=numero` sigue ordenando por número: la pantalla
+ * sólo distingue el sugerido de todo lo demás, así que lo lee como `""`, que es
+ * justamente el número, y en la próxima escritura el parámetro se cae solo.
+ *
+ * Ordenar **en la base y no en el cliente**, igual que el resto: son 2.516
  * filas paginadas de a 50, y ordenar la página que se está mirando no es
  * ordenar nada.
  */
 export const ORDENES_DEL_LISTADO = [
-  ["", "Sugerido (GUT)"],
-  ["numero", "N° de OT"],
+  ["", "N° de OT"],
+  ["gut", "Sugerido (GUT)"],
 ] as const;
 
-const ORDENES_VALIDOS: readonly string[] = ORDENES_DEL_LISTADO.map(([v]) => v);
+/**
+ * **La lista blanca no sale del desplegable, y es la única del archivo que no
+ * lo hace.** `numero` no es una opción —la opción por número vale `""`— pero sí
+ * es un valor que hay que aceptar: es el que `consultaDeLaRuta` le manda a la
+ * ruta, porque del otro lado el vacío quiere decir el sugerido, y es además el
+ * que traen los enlaces anteriores al 18/11/2026.
+ */
+const ORDENES_VALIDOS: readonly string[] = ["", "numero", "gut"];
 
 /**
- * El orden pedido, o `""` —el sugerido— si no se reconoce.
+ * El orden pedido, o `""` —que para la pantalla es el número y para la ruta el
+ * sugerido— si no se reconoce. El porqué de esas dos lecturas está arriba.
  *
  * La lista blanca vive acá y no en la ruta por lo mismo que `columnaDeFecha`:
  * de esto sale un nombre de columna para la consulta, y dejar que quien lo use
@@ -194,12 +292,31 @@ export interface FiltrosOt {
   proveedor: string[];
   sector: string[];
   equipo: string[];
+  /** `hechas` y/o `necesitan`. Ver `VALORES_DE_REPROGRAMACION`. */
+  reprogramacion: string[];
+  /**
+   * «Se le pasó la fecha», el mismo criterio que `estaAtrasada` de `alertas.ts`
+   * (abierta y con la fecha de inicio —o la pendiente— anterior a hoy).
+   *
+   * **No es un valor más de `estado`**: ese vocabulario espeja el de la
+   * planilla y `ATRASADO` ahí es lo que alguien escribió en la celda, que no
+   * es lo mismo. Meterle un valor inventado rompería la validación contra
+   * `ESTADOS_DE_OT`. Es un sí o un no, y viaja como `atrasada=1`.
+   *
+   * **Se parece a `reprogramacion=necesitan` y no es lo mismo**, que es lo que
+   * hay que saber antes de tocar cualquiera de los dos: éste cuenta además el
+   * `ATRASADO` que escribió una persona en la planilla y respeta la ventana de
+   * `fecha_fin`, mientras que el otro pregunta por lo que hay que correr de
+   * fecha y mira sólo las fechas. Ver `condicionDeReprogramacion`.
+   */
+  atrasada: boolean;
 }
 
 export const FILTROS_VACIOS: FiltrosOt = {
   busqueda: "", campoFecha: "", orden: "", desde: "", hasta: "",
   estado: [], especialidad: [], tipo: [], quien: [],
-  prioridad: [], proveedor: [], sector: [], equipo: [],
+  prioridad: [], proveedor: [], sector: [], equipo: [], reprogramacion: [],
+  atrasada: false,
 };
 
 /** Las listas contra las que se validan los filtros que son referencias. */
@@ -220,7 +337,12 @@ export function leerFiltrosDeLaUrl(
     campoFecha: CAMPOS_VALIDOS.includes(params.get("campo_fecha") ?? "")
       ? params.get("campo_fecha") ?? ""
       : "",
-    orden: ordenDelListado(params.get("orden")),
+    // La pantalla tiene dos estados y no tres: el sugerido, o el número —que
+    // es `""` desde el 18/11/2026—. Todo lo demás cae en el número, y ahí entra
+    // el `orden=numero` de los enlaces viejos, que así siguen diciendo lo
+    // mismo y además se limpian solos en la próxima escritura. Ver
+    // `ORDENES_DEL_LISTADO`: la ruta lee ese mismo vacío al revés.
+    orden: ordenDelListado(params.get("orden")) === "gut" ? "gut" : "",
     desde: laFecha(params, "desde"),
     hasta: laFecha(params, "hasta"),
     estado: losQueEstanEnLaLista(params, "estado", ESTADOS_DE_OT),
@@ -231,6 +353,8 @@ export function leerFiltrosDeLaUrl(
     proveedor: losQueEstanEnLaLista(params, "proveedor", catalogos.proveedores),
     sector: losQueEstanEnLaLista(params, "sector", catalogos.sectores),
     equipo: losQueEstanEnLaLista(params, "equipo", catalogos.equipos),
+    reprogramacion: losQueEstanEnLaLista(params, "reprogramacion", VALORES_DE_REPROGRAMACION),
+    atrasada: elSiONo(params, "atrasada"),
   };
 }
 
@@ -259,6 +383,8 @@ const NOMBRES: readonly [keyof FiltrosOt, string][] = [
   ["proveedor", "proveedor"],
   ["sector", "sector"],
   ["equipo", "equipo"],
+  ["reprogramacion", "reprogramacion"],
+  ["atrasada", "atrasada"],
 ];
 
 /**
@@ -292,8 +418,86 @@ export const escribirFiltrosEnLaUrl = (f: FiltrosOt, pagina = 1): string =>
  * cuando no es la primera: son dos cosas parecidas con reglas distintas, una
  * para pedirle datos al servidor y otra para que un enlace se pueda leer y
  * compartir. Por eso acá se piden los filtros sin página y se pega la propia.
+ *
+ * **El orden es el segundo de esos casos, y desde el 18/11/2026 es el que más
+ * importa:** la pantalla calla el suyo cuando es el de siempre —por número—,
+ * pero callarlo del lado de la ruta querría decir otra cosa, el sugerido, que
+ * es lo que la ruta le sigue dando a los cuatro lugares que no piden ninguno.
+ * Así que acá se dice en voz alta. Sin esta línea el listado arrancaría por
+ * GUT y el desplegable diría «N° de OT»: nada fallaría y todo estaría mal. El
+ * porqué completo está en `ORDENES_DEL_LISTADO`.
  */
 export function consultaDeLaRuta(f: FiltrosOt, pagina: number): string {
-  const query = escribirFiltrosEnLaUrl(f);
+  const query = escribirFiltrosEnLaUrl({ ...f, orden: f.orden || "numero" });
   return query ? `${query}&page=${pagina}` : `page=${pagina}`;
+}
+
+/* ── El desplegable de equipos escucha al de sectores ─────────────────────── */
+
+/** Lo mínimo de un equipo para cruzarlo con el filtro de sector. */
+export interface EquipoDelFiltro {
+  id: string;
+  sector_id: string | null;
+}
+
+/**
+ * Qué equipos ofrece el desplegable con esos sectores elegidos.
+ *
+ * Se pidió el 03/12/2026: la lista traía **los 269 equipos activos** aunque el
+ * filtro de al lado dijera «Planta de trituración 1», que tiene 25. El resto
+ * no es que sobre: es que elegirlo da cero filas, porque entre filtros se
+ * recortan.
+ *
+ * **Se puede hacer porque el dato está completo**, y eso hay que medirlo antes
+ * de copiar esto a otra pantalla: de los 269 activos, **0 tienen `sector_id`
+ * en null** (03/12/2026). Con la columna a medio cargar, esconder lo que no
+ * tiene sector sería esconder equipos que sí existen, y el filtro pasaría de
+ * ayudar a mentir.
+ *
+ * LO QUE TILDARON NO SE ESCONDE NUNCA, aunque no sea de esos sectores. Es la
+ * misma regla que `MultiSelect` ya aplica con su buscador, y acá además evita
+ * un estado que el propio componente llama el peor final para un filtro: su
+ * resumen de un solo valor cae en el texto de «vacío» cuando ese valor no está
+ * entre las opciones, o sea que el desplegable **diría «Todo equipo» mientras
+ * filtra por uno**. Pasa con un enlace escrito a mano, `?sector=A&equipo=B`
+ * con B de otro sector, y eso sigue dando las cero filas de siempre: lo que no
+ * puede pasar es que no se vea por qué.
+ */
+export function equiposQueSeOfrecen<T extends EquipoDelFiltro>(
+  equipos: T[],
+  sectores: string[],
+  elegidos: string[]
+): T[] {
+  if (sectores.length === 0) return equipos;
+  const tildado = new Set(elegidos);
+  return equipos.filter(
+    (e) => (e.sector_id !== null && sectores.includes(e.sector_id)) || tildado.has(e.id)
+  );
+}
+
+/**
+ * Cuáles de los equipos tildados siguen teniendo sentido con esos sectores.
+ *
+ * Lo usa el desplegable de sectores al cambiar: dejar tildado un equipo de otro
+ * sector deja la pantalla en cero filas **sin decir por qué**, y el que acaba
+ * de elegir el sector no tiene motivo para sospechar del otro desplegable.
+ *
+ * Se hace al cambiar el sector y no al dibujar, que son dos cosas distintas:
+ * podar al dibujar le cambiaría el significado a un enlace que ya circula —el
+ * `?sector=A&equipo=B` de arriba pasaría de «ninguna fila» a «todas las de
+ * A»—, y nadie pidió eso. Acá hay una persona tocando el filtro, que es lo que
+ * vuelve suya la decisión.
+ */
+export function equiposQueSobreviven(
+  equipos: EquipoDelFiltro[],
+  sectores: string[],
+  elegidos: string[]
+): string[] {
+  if (sectores.length === 0 || elegidos.length === 0) return elegidos;
+  const delSector = new Set(
+    equipos
+      .filter((e) => e.sector_id !== null && sectores.includes(e.sector_id))
+      .map((e) => e.id)
+  );
+  return elegidos.filter((id) => delSector.has(id));
 }

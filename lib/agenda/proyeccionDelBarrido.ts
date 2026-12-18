@@ -1,4 +1,4 @@
-import { claveDelHueco, horarioApilado } from "./apilado";
+import { claveDelHueco, horarioDeLaVentana } from "./apilado";
 
 /**
  * Lo que el barrido mandaría, **sin escribir nada**: a qué hora caería cada
@@ -13,8 +13,11 @@ import { claveDelHueco, horarioApilado } from "./apilado";
  *
  * El grupo es el de `claveDelHueco` —día, especialidad y turno—, la misma
  * definición que usa `mandarLaOTAlCalendario`, y el horario sale de
- * `horarioApilado`. Si cambia uno de los dos, esto cambia con ellos y no por
- * separado.
+ * `horarioDeLaVentana`. **Una orden con ventana se coloca mirando todos sus
+ * días** (`dias`): la hora es una sola y tiene que estar libre en cada uno, así
+ * que predecirla con el primer día daría una hora más temprana que la que se
+ * escribe. Y al colocarla toma su cupo en cada día, como lo hace en la base el
+ * evento ya guardado con su `repite_hasta`.
  *
  * Supone que **todas salen bien**. Si una falla en la corrida de verdad, las
  * siguientes de su grupo suben un lugar; la proyección no lo puede saber.
@@ -31,13 +34,15 @@ export interface OrdenParaProyectar {
 export interface Proyectada<O extends OrdenParaProyectar> {
   orden: O;
   fecha: string;
+  /** Los días en que el evento aparece; `[fecha]` si es de uno solo. */
+  dias: string[];
   inicio: string;
   fin: string;
   topeado: boolean;
 }
 
 export function proyectarElBarrido<O extends OrdenParaProyectar>(
-  faltan: { orden: O; fecha: string }[],
+  faltan: { orden: O; fecha: string; dias?: string[] }[],
   turno: string,
   ocupadosEnLaBase: (clave: string, orden: O, fecha: string) => number,
   tope: number
@@ -51,16 +56,21 @@ export function proyectarElBarrido<O extends OrdenParaProyectar>(
   for (; i < faltan.length; i++) {
     if (van.length >= tope) break;
     const { orden, fecha } = faltan[i];
-    const clave = claveDelHueco(fecha, orden.especialidad, turno);
-    if (!deLaBase.has(clave)) deLaBase.set(clave, ocupadosEnLaBase(clave, orden, fecha));
-    const propias = yaColocadas.get(clave) ?? 0;
-    const horario = horarioApilado(fecha, deLaBase.get(clave)! + propias);
+    const dias = faltan[i].dias?.length ? faltan[i].dias! : [fecha];
+    const claveDe = (dia: string) => claveDelHueco(dia, orden.especialidad, turno);
+    for (const dia of dias) {
+      const k = claveDe(dia);
+      if (!deLaBase.has(k)) deLaBase.set(k, ocupadosEnLaBase(k, orden, dia));
+    }
+    const horario = horarioDeLaVentana(
+      dias, (dia) => deLaBase.get(claveDe(dia))! + (yaColocadas.get(claveDe(dia)) ?? 0)
+    );
     if (!horario) {
       sinHorario.push(orden);
       continue;
     }
-    yaColocadas.set(clave, propias + 1);
-    van.push({ orden, fecha, ...horario });
+    for (const dia of dias) yaColocadas.set(claveDe(dia), (yaColocadas.get(claveDe(dia)) ?? 0) + 1);
+    van.push({ orden, fecha, dias, ...horario });
   }
   return { van, quedan: faltan.length - i, sinHorario };
 }

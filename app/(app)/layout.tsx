@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { Sidebar } from "@/components/Sidebar";
 import { Header } from "@/components/Header";
 import { NavMovilProvider } from "@/components/NavMovil";
+import { ConfirmProvider } from "@/components/ConfirmProvider";
 import { BarraInstalar } from "@/components/BarraInstalar";
 import { CargasEsperando } from "@/components/CargasEsperando";
 import { RegistrarServiceWorker } from "@/components/RegistrarServiceWorker";
@@ -75,6 +76,18 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   return (
     <NavMovilProvider>
+      {/* El `ConfirmProvider` se monta una sola vez, acá, y no en el layout de
+          cada módulo. El hueco creció solo: el 11/11/2026 eran dos módulos con
+          un modal y sin proveedor, y el 13/11 eran tres, porque apareció
+          `mis-pedidos` entre una fecha y la otra. Una lista por módulo es una
+          lista que se queda corta sola; montado acá lo hereda el módulo que
+          venga. Importa porque `useConfirm()` **rompe** a propósito sin
+          proveedor —devolver `false` se leería como «el usuario canceló»—, y
+          esa mentira dejó muerto el botón «Pedir» de `/inventario/stock` nueve
+          días sin que el build ni los tests lo notaran.
+
+          No cubre `app/cargar`: vive fuera del grupo `(app)` y monta el suyo. */}
+      <ConfirmProvider>
       {/* `h-dvh` y no `h-screen`: en Safari de iPhone `100vh` es la altura
           **con las barras ocultas**, no la que se ve, así que el armazón mide
           más que la pantalla y el layout se recalcula cada vez que Safari
@@ -84,7 +97,24 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           No lleva reserva a `100vh`: Tailwind 4 ya exige Safari 16.4+, y `dvh`
           existe desde la 15.4, así que no hay navegador soportado sin él —
           Lightning CSS borra la reserva por muerta, medido. */}
-      <div className="flex h-dvh flex-col">
+      {/* Los costados son el otro borde físico, y se ven sólo con el teléfono
+          acostado: ahí la muesca del iPhone se come los 44 px de la izquierda,
+          que es justo donde cae el panel lateral —de `md` para arriba vuelve a
+          ser una columna fija, y 844 px de un iPhone horizontal ya son `md`—.
+          Va en el armazón y no en cada hijo porque el recorte es de la pantalla
+          y no de un componente: así quedan cubiertos el encabezado, el panel,
+          el `<main>` y la barra de instalar de una vez.
+
+          Acá hubo un `background` verde, para que esas dos franjas no mostraran
+          el gris claro del `<body>` al lado del encabezado oscuro. Se sacó el
+          03/12/2026 a pedido: el usuario no quiere que esto cambie ningún
+          color, y el arreglo de verdad es el padding. Si algún día molesta el
+          gris al costado de la muesca, es un problema de pintura de dos
+          franjas de 44 px en horizontal, no de este padding.
+
+          En vertical, en la computadora y en Safari como pestaña, `env()` vale
+          0 y esto no cambia un píxel. */}
+      <div className="flex h-dvh flex-col pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
         <Header
           usuarioNombre={`${usuario.nombre} ${usuario.apellido}`.trim()}
           asistenteHabilitado={puedeUsarAsistente({ rol, puede_usar_asistente: usuario.puede_usar_asistente })}
@@ -133,7 +163,22 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           {/* En un teléfono cada píxel de ancho cuenta: 24 de padding por lado
               eran 48 de los 375 que hay. `min-w-0` es lo que deja que las
               tablas scrolleen adentro en vez de estirar la página entera. */}
-          <main className="min-w-0 flex-1 overflow-auto p-4 md:p-6">{children}</main>
+          {/* El `pb` con `max()` es el borde de abajo del iPhone con gesto: la
+              raya del sistema flota encima de la página, así que sin esto el
+              último renglón de cualquier pantalla —o el botón «Guardar»— queda
+              debajo de ella. Lo resolvía `BarraInstalar`, que trae su propio
+              `safe-area-inset-bottom`, pero esa barra devuelve `null` justo
+              cuando hace falta: si la app está instalada no hay nada que
+              ofrecer, y la app instalada es la que corre a pantalla completa.
+              Era el único lugar del sistema que miraba el `env()` de abajo.
+
+              Cuando la barra sí se dibuja, el `max()` deja ~34 px de aire de
+              más al final del scroll. Es el final del contenido y no tapa
+              nada; la alternativa era que el layout adivinara desde el
+              servidor algo que la barra decide en el teléfono. */}
+          <main className="min-w-0 flex-1 overflow-auto p-4 pb-[max(1rem,env(safe-area-inset-bottom))] md:p-6 md:pb-[max(1.5rem,env(safe-area-inset-bottom))]">
+            {children}
+          </main>
         </div>
 
         {/* La ofrece a quien todavía no la instaló. Se dibuja sola o no se
@@ -151,6 +196,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           No dibuja nada; va en el layout porque tiene que correr para todos y
           en cada carga, no detrás de un botón. */}
       <RegistrarServiceWorker />
+      </ConfirmProvider>
     </NavMovilProvider>
   );
 }

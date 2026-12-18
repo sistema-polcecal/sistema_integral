@@ -2,9 +2,16 @@
 
 import { useState } from "react";
 import { useCargar } from "@/lib/core/useCargar";
+import { useBorrador } from "@/lib/core/useBorrador";
+import { claveDelBorrador } from "@/lib/core/borradorDeFormulario";
 import Select from "@/components/Select";
+import { Modal, PieDeModal } from "@/components/Modal";
 import { instanteDeArgentina } from "@/lib/core/fechas";
-import FallaDeLaOT, { type LaFalla } from "@/components/FallaDeLaOT";
+import FallaDeLaOT from "@/components/FallaDeLaOT";
+import RepuestosDeLaOT from "@/components/RepuestosDeLaOT";
+import {
+  lineasDesdeLasFilas, type LineaDeRepuesto,
+} from "@/lib/mantenimiento/repuestosDeLaOT";
 import { avisoDelPendiente } from "@/lib/mantenimiento/reintentoDePendientes";
 import { loQueImpideCerrar } from "@/lib/mantenimiento/cierreDeOT";
 import { comoSeLee } from "@/lib/core/fechas";
@@ -26,24 +33,24 @@ import {
  * palabra y el compilador no lo comprueba.
  */
 
+/*
+ * Sin «Cancelado», a propósito. Este modal es «se fue a hacer el trabajo y
+ * salió así»: registra una ejecución con horas, operarios y `fecha_cierre`, y
+ * la explicación que pide va a la columna W (lo que se encontró al hacerlo).
+ * Cancelar una OT no es el resultado de una visita sino que no se va a hacer
+ * nunca: es su propia acción, con su propio motivo (columna X), y no pone
+ * `fecha_cierre`. Y no se pierde ningún caso real: esa opción era el único
+ * camino que llevaba a SUSPENDIDA, y en 2.453 órdenes no produjo ni una fila.
+ */
 const RESULTADOS = [
   { valor: "completado", label: "Completado" },
   { valor: "parcial", label: "Parcial" },
-  { valor: "cancelado", label: "Cancelado" },
 ] as const;
 
 /** A qué estado de la OT lleva cada resultado. */
 const ESTADO_SEGUN: Record<string, string> = {
   completado: "REALIZADO",
   parcial: "EN_PROCESO",
-  cancelado: "SUSPENDIDA",
-};
-
-const hoy = () => {
-  const d = new Date();
-  const mes = String(d.getMonth() + 1).padStart(2, "0");
-  const dia = String(d.getDate()).padStart(2, "0");
-  return `${d.getFullYear()}-${mes}-${dia}`;
 };
 
 export default function RegistrarOTModal({
@@ -98,38 +105,55 @@ export default function RegistrarOTModal({
   onCerrar: () => void;
   onRegistrada: () => void;
 }) {
-  const [resultado, setResultado] = useState<string>("completado");
   /*
-   * Arranca en la fecha de cierre que la orden ya tiene, y en hoy sólo si no
-   * tiene. Antes arrancaba siempre en hoy, así que reabrir una OT cerrada para
-   * corregirle las horas le movía la fecha de cierre al día de hoy, en
-   * silencio. Es un cambio de comportamiento en una pantalla que nadie pidió
-   * cambiar, y está acá porque sin él «corregir una OT vieja no la obliga a
-   * justificar nada de nuevo» no se sostiene: una orden cerrada antes de su
-   * inicio se reabriría con la fecha de hoy, que ya no es anterior.
+   * Los once campos del formulario, en un solo objeto y recordados mientras la
+   * app esté abierta: **acá empezó todo**, con un toque fuera del formulario que
+   * se llevó diecisiete campos cargados.
+   *
+   * Van **planos y no anidados**, la falla incluida: el borrador guarda campo por
+   * campo lo que se tocó (`soloLoTocado`), así que escribir el detalle de la
+   * falla no se lleva puesto el modo ni la causa si alguien los corrigió desde
+   * otro lado mientras tanto. Este modal manda los once en un solo `PATCH`, que
+   * es justo lo que vuelve caro guardar el registro entero.
+   *
+   * La falla nace precargada y no vacía: este modal se abre cada vez que una
+   * orden se da por realizada y manda todos sus campos en cada guardado, así que
+   * arrancar en blanco le borraría la falla a quien reabre una OT para corregir
+   * las horas. Vaciar el desplegable sigue siendo "borrala": viaja como "" y la
+   * ruta lo guarda como null.
+   *
+   * Lo que **no** entra: `guardando`, el error, el aviso, la foto y las listas de
+   * Configuración. No son lo que la persona escribió.
    */
-  const [cuando, setCuando] = useState(orden.fecha_cierre ?? hoy());
-  // Precargada por lo mismo que la fecha: si arrancara vacía, corregir las
-  // horas de una OT adelantada mandaría "" y borraría el motivo guardado.
-  const [justificacion, setJustificacion] = useState(orden.cierre_justificacion ?? "");
-  const [horas, setHoras] = useState(orden.horas != null ? String(orden.horas) : "");
-  const [contratista, setContratista] = useState(orden.contratista ?? "");
-  const [operario1, setOperario1] = useState(orden.operario_1 ?? "");
-  const [operario2, setOperario2] = useState(orden.operario_2 ?? "");
-  const [operario3, setOperario3] = useState(orden.operario_3 ?? "");
-  const [observaciones, setObservaciones] = useState("");
-  /*
-   * Precargada y no vacía: este modal se abre cada vez que una orden se da por
-   * realizada y manda todos sus campos en cada guardado, así que arrancar en
-   * blanco le borraría la falla a quien reabre una OT para corregir las horas.
-   * Vaciar el desplegable sigue siendo "borrala": viaja como "" y la ruta lo
-   * guarda como null.
-   */
-  const [falla, setFalla] = useState<LaFalla>({
-    falla_modo: orden.falla_modo ?? "",
-    falla_causa: orden.falla_causa ?? "",
-    falla_detalle: orden.falla_detalle ?? "",
-  });
+  const { valores, cambiar, tocado, tirar } = useBorrador(
+    claveDelBorrador("mantenimiento-registrar-ot", { tipo: "ot", id: orden.id }),
+    {
+      resultado: "completado",
+      /*
+       * Arranca en la fecha de cierre que la orden ya tiene, y **vacía si no
+       * tiene**. Las dos mitades se pidieron y cada una arregla algo distinto:
+       * precargar la de la orden evita que reabrir una OT cerrada para
+       * corregirle las horas le mueva la fecha en silencio; no poner hoy
+       * (16/11/2026) evita que una fecha puesta por el sistema se confunda con
+       * una elegida — quien registra el jueves un lunes aceptaba el lunes sin
+       * mirar, y de esa fecha viven el MTTR y el historial del equipo.
+       */
+      cuando: orden.fecha_cierre ?? "",
+      // Precargada por lo mismo que la fecha: si arrancara vacía, corregir las
+      // horas de una OT adelantada mandaría "" y borraría el motivo guardado.
+      justificacion: orden.cierre_justificacion ?? "",
+      horas: orden.horas != null ? String(orden.horas) : "",
+      contratista: orden.contratista ?? "",
+      operario_1: orden.operario_1 ?? "",
+      operario_2: orden.operario_2 ?? "",
+      operario_3: orden.operario_3 ?? "",
+      observaciones: "",
+      falla_modo: orden.falla_modo ?? "",
+      falla_causa: orden.falla_causa ?? "",
+      falla_detalle: orden.falla_detalle ?? "",
+    },
+  );
+  const { resultado, cuando, justificacion, horas, contratista, observaciones } = valores;
 
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState("");
@@ -144,6 +168,88 @@ export default function RegistrarOTModal({
   // que evita que "Candia" y "CANDIA" terminen siendo dos personas distintas.
   const [operarios, setOperarios] = useState<{ id: string; slot: number; nombre: string }[]>([]);
   const [contratistas, setContratistas] = useState<{ id: string; nombre: string }[]>([]);
+
+  /*
+   * Los repuestos que se usaron, que es para lo que existe este campo: que
+   * quede registrado qué se gastó en cada OT. Arrancan con los que la orden ya
+   * tenía anotados —lo que hacía falta suele ser lo que se usó— y se corrigen.
+   *
+   * **Fuera del borrador, a propósito y aunque sea lo que la persona escribió.**
+   * Dos razones, y la segunda es la que decide: el borrador congela su
+   * `inicial` en el primer render y esta lista llega después, del servidor, así
+   * que meterla ahí marcaría el formulario como «tocado» en cada apertura y
+   * preguntaría si se quiere salir sin guardar a quien no tocó nada. Y además
+   * esta lista **la escriben otras pantallas** —«Repuestos que hacen falta», y
+   * cualquiera con la OT abierta—: recordar una copia vieja entre aperturas
+   * volvería a insertar un renglón que otro acaba de sacar. Lo que cuesta,
+   * dicho: salir por la X y volver a entrar pierde los renglones tipeados y no
+   * guardados, mientras el resto del formulario sí se recuerda.
+   */
+  const [repuestos, setRepuestos] = useState<LineaDeRepuesto[]>([{ cantidad: "", nombre: "" }]);
+  /*
+   * Y en qué estado está esa lista, que **no es lo mismo que si está vacía**.
+   * «No se pudieron traer» y «esta OT no tenía ninguno» se ven igual en
+   * pantalla, y mandar la primera como lista vacía borraría los repuestos que
+   * la orden sí tenía. Por eso el guardado mira esto y no el largo.
+   */
+  const [estadoDeLaLista, setEstadoDeLaLista] = useState<"cargando" | "lista" | "falla">("cargando");
+
+  useCargar(async (vigente) => {
+    /*
+     * El `catch` no es de más: un `fetch` que **rechaza** —la red que se corta
+     * en la planta, que es donde se usa esto— no es lo mismo que uno que
+     * contesta mal, y `useCargar` no atrapa nada. Sin esto la función cortaba
+     * en el `await` y el estado se quedaba en «cargando» para siempre: el campo
+     * gris, sin cartel y sin nada que explique por qué.
+     */
+    const cuerpo = await fetch(`/api/mantenimiento/ordenes/${orden.id}/repuestos`)
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
+    if (!vigente()) return;
+    if (!cuerpo) { setEstadoDeLaLista("falla"); return; }
+    setRepuestos(lineasDesdeLasFilas(cuerpo.data));
+    setEstadoDeLaLista("lista");
+  }, [orden.id]);
+
+  /**
+   * Los repuestos, al final de todo y sin tirar nada si no salen.
+   *
+   * Devuelve el aviso para la pantalla, o `""` si no hay nada que decir. El
+   * trabajo ya quedó registrado y la OT cerrada cuando esto corre: la lista es
+   * accesoria y se puede volver a cargar desde «Repuestos que hacen falta»,
+   * así que un fallo acá no puede deshacer lo otro ni esconderse.
+   */
+  async function guardarLosRepuestos(): Promise<string> {
+    if (estadoDeLaLista !== "lista") return "";
+
+    const noSalio = (porque: string) =>
+      `Los repuestos no se guardaron: ${porque} ` +
+      "Se pueden cargar desde «Repuestos que hacen falta».";
+
+    try {
+      const r = await fetch(`/api/mantenimiento/ordenes/${orden.id}/repuestos`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ repuestos }),
+      });
+      if (r.ok) return "";
+
+      const cuerpo = await r.json().catch(() => ({}));
+      // Un 502 contesta HTML y deja `error` en undefined: sin esto el cartel
+      // salía con los dos puntos colgando y sin ningún motivo.
+      return noSalio(cuerpo.error ?? "no contestó el servidor.");
+    } catch (e) {
+      /*
+       * Y si el `fetch` rechaza, el aviso sale igual. Dejarlo propagar cortaba
+       * `guardar()` acá: nunca corrían `setGuardando(false)`, `tirar()` ni el
+       * cartel, así que el modal quedaba congelado **con la OT ya cerrada** y
+       * sin forma de saber que el trabajo sí quedó registrado — lo más probable
+       * es que alguien lo registre de nuevo. Es la tercera escritura y la que
+       * más chance tiene de encontrar la red caída.
+       */
+      return noSalio(e instanceof Error ? e.message : String(e));
+    }
+  }
 
   const traerListas = useCargar(async (vigente) => {
     const [o, c] = await Promise.all([
@@ -221,7 +327,24 @@ export default function RegistrarOTModal({
 
   async function guardar() {
     if (!observaciones.trim() && resultado !== "completado") {
-      setError("Contá qué pasó: un trabajo parcial o cancelado sin explicación no sirve después.");
+      setError("Contá qué pasó: un trabajo parcial sin explicación no sirve después.");
+      return;
+    }
+
+    // ── LA FECHA, ANTES QUE TODO LO DEMÁS ───────────────────────────────────
+    //
+    // Es lo primero porque sin ella nada de lo que sigue se puede ni evaluar:
+    // el adelanto se mide contra una fecha, la contradicción compara dos, y la
+    // ejecución manda `${cuando}T00:00` — con el campo vacío eso es
+    // `"T00:00"`, una fecha inválida que terminaría en un 400 de la ruta de
+    // ejecuciones **después** de no haber guardado nada, o peor, en un
+    // `executed_at` que nadie eligió.
+    //
+    // Se exige en los tres resultados y no sólo en «completado», aunque el
+    // estado `REALIZADO` salga de ése: lo que se está diciendo con este campo
+    // es **qué día se trabajó**, y la ejecución se guarda igual en los tres.
+    if (!cuando) {
+      setError("Falta cargar la fecha de cierre.");
       return;
     }
 
@@ -293,22 +416,34 @@ export default function RegistrarOTModal({
         cierre_justificacion: justificacion.trim() || null,
         horas: horas ? Number(horas) : null,
         contratista: contratista.trim() || null,
-        operario_1: operario1.trim() || null,
-        operario_2: operario2.trim() || null,
-        operario_3: operario3.trim() || null,
+        operario_1: valores.operario_1.trim() || null,
+        operario_2: valores.operario_2.trim() || null,
+        operario_3: valores.operario_3.trim() || null,
         observaciones: observaciones.trim() || null,
         // Las tres claves son las de la base: viajan sin traducir.
-        ...falla,
+        falla_modo: valores.falla_modo,
+        falla_causa: valores.falla_causa,
+        falla_detalle: valores.falla_detalle,
         foto_url: foto?.link ?? undefined,
       }),
     });
     const body = await res.json().catch(() => ({}));
-    setGuardando(false);
 
     if (!res.ok) {
+      setGuardando(false);
       setError(`El trabajo quedó registrado, pero no se pudo cerrar la OT: ${body.error ?? ""}`);
       return;
     }
+
+    // Y al final los repuestos, que es la tercera escritura. Van últimos
+    // porque son los únicos que se pueden volver a cargar después.
+    const errorDeRepuestos = await guardarLosRepuestos();
+    setGuardando(false);
+
+    // El borrador se tira acá y no al apretar «Registrar»: son dos escrituras, y
+    // si la segunda falla el modal queda abierto con el error y lo cargado tiene
+    // que seguir estando. Recién con el `PATCH` en verde no hay nada que recordar.
+    tirar();
     // Quedó todo bien en la app y lo único que falta es la planilla. Qué decir
     // depende de si el sistema va a insistir: desde que el PATCH anota el
     // pendiente, fallar acá es lo normal —la fila del master llega por
@@ -317,25 +452,37 @@ export default function RegistrarOTModal({
     const avisoDeLaPlanilla = avisoDelPendiente(
       body.planilla_error, Boolean(body.planilla_reintentando)
     );
-    if (avisoDeLaPlanilla) {
-      setAviso(`Se registró todo. ${avisoDeLaPlanilla}`);
+
+    // «Se registró todo» sólo cuando de verdad salió todo: decirlo y al lado
+    // que algo no se guardó son dos frases que se contradicen en el mismo
+    // cartel. Y los dos avisos pueden darse juntos, así que van juntos: hasta
+    // acá el de la planilla cortaba con un `return` y se habría comido al otro.
+    const avisos = [avisoDeLaPlanilla, errorDeRepuestos].filter(Boolean);
+    if (avisos.length > 0) {
+      const cabecera = errorDeRepuestos
+        ? "El trabajo quedó registrado y la OT cerrada."
+        : "Se registró todo.";
+      setAviso([cabecera, ...avisos].join(" "));
       return;
     }
     onRegistrada();
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-4 md:items-center" onClick={onCerrar}>
-      <div
-        className="max-h-[90vh] w-full max-w-lg space-y-4 overflow-y-auto rounded-2xl bg-white p-6 shadow-xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div>
-          <h2 className="text-base font-bold text-slate-900">Registrar el trabajo</h2>
-          <p className="mt-0.5 text-xs text-slate-400">
-            OT #{orden.ot_number ?? "—"} · {orden.equipo_raw ?? orden.descripcion ?? ""}
-          </p>
-        </div>
+    // El fondo, la X y Escape salen conservando: lo cargado queda en el borrador
+    // y aparece igual al volver a abrir. Sólo «Cancelar» tira. Acá empezó todo:
+    // el fondo cerraba sin preguntar y se perdían diecisiete campos. Con el aviso
+    // de la planilla en pantalla el trabajo ya quedó registrado, así que salir
+    // por cualquier lado es «Entendido» (`onRegistrada`) y no sólo ocultar: quien
+    // llama tiene que refrescar el listado.
+    //
+    // `tocado` es false después de un guardado bueno, porque `tirar()` ya corrió:
+    // así el cartel del aviso de la planilla no se cruza con la pregunta al salir.
+    <Modal titulo="Registrar el trabajo" alSalir={aviso ? onRegistrada : onCerrar} tocado={tocado}>
+      <div className="space-y-4">
+        <p className="-mt-2 text-xs text-slate-400">
+          OT #{orden.ot_number ?? "—"} · {orden.equipo_raw ?? orden.descripcion ?? ""}
+        </p>
 
         {error && (
           <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-700">{error}</div>
@@ -351,14 +498,14 @@ export default function RegistrarOTModal({
           <Campo etiqueta="Cómo salió">
             <Select
               value={resultado}
-              onChange={(e) => setResultado(e.target.value)}
+              onChange={(e) => cambiar({ resultado: e.target.value })}
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
             >
               {RESULTADOS.map((r) => <option key={r.valor} value={r.valor}>{r.label}</option>)}
             </Select>
           </Campo>
 
-          <Campo etiqueta="Cuándo">
+          <Campo etiqueta="Cuándo" obligatorio>
             {/*
               **Sin `min`, desde el 12/11/2026.** Tenía la fecha de inicio de la
               OT para que el calendario dejara los días anteriores en gris, y
@@ -374,7 +521,7 @@ export default function RegistrarOTModal({
             <input
               type="date"
               value={cuando}
-              onChange={(e) => setCuando(e.target.value)}
+              onChange={(e) => cambiar({ cuando: e.target.value })}
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
             />
             {/*
@@ -397,7 +544,7 @@ export default function RegistrarOTModal({
               min="0"
               step="0.5"
               value={horas}
-              onChange={(e) => setHoras(e.target.value)}
+              onChange={(e) => cambiar({ horas: e.target.value })}
               placeholder="—"
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
             />
@@ -406,7 +553,7 @@ export default function RegistrarOTModal({
           <Campo etiqueta="Contratista">
             <Select
               value={contratista}
-              onChange={(e) => setContratista(e.target.value)}
+              onChange={(e) => cambiar({ contratista: e.target.value })}
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
             >
               <option value="">Lo hizo personal propio</option>
@@ -453,7 +600,7 @@ export default function RegistrarOTModal({
           <Campo etiqueta="Por qué se cierra antes de la fecha de inicio">
             <textarea
               value={justificacion}
-              onChange={(e) => setJustificacion(e.target.value)}
+              onChange={(e) => cambiar({ justificacion: e.target.value })}
               className="input min-h-20"
             />
           </Campo>
@@ -461,19 +608,15 @@ export default function RegistrarOTModal({
 
         <Campo etiqueta="Quiénes lo hicieron">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            {[
-              [operario1, setOperario1],
-              [operario2, setOperario2],
-              [operario3, setOperario3],
-            ].map(([valor, set], i) => {
+            {(["operario_1", "operario_2", "operario_3"] as const).map((campo, i) => {
               // Cada columna de la orden tiene su propia lista de gente.
               const suyos = operarios.filter((o) => o.slot === i + 1).map((o) => o.nombre);
-              const elegido = valor as string;
+              const elegido = valores[campo];
               return (
                 <Select
-                  key={i}
+                  key={campo}
                   value={elegido}
-                  onChange={(e) => (set as (v: string) => void)(e.target.value)}
+                  onChange={(e) => cambiar({ [campo]: e.target.value })}
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 >
                   <option value="">Operario {i + 1}</option>
@@ -489,14 +632,45 @@ export default function RegistrarOTModal({
         <Campo etiqueta="Qué se hizo y qué se encontró">
           <textarea
             value={observaciones}
-            onChange={(e) => setObservaciones(e.target.value)}
+            onChange={(e) => cambiar({ observaciones: e.target.value })}
             rows={3}
             placeholder="Se cambió el rodamiento del lado motor; el acople está gastado y va a haber que cambiarlo."
             className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
           />
         </Campo>
 
-        <FallaDeLaOT falla={falla} onCambiar={setFalla} deshabilitado={guardando} />
+        {/* Los repuestos usados. **No va adentro de `Campo`**, que es un
+            `<label>` que envuelve a sus hijos: con varios inputs adentro, el
+            clic en cualquier parte del rótulo se lo lleva el primero. */}
+        <div className="space-y-1">
+          <span className="block text-xs font-medium text-slate-600">Repuestos utilizados</span>
+          {estadoDeLaLista === "falla" && (
+            <p className="text-xs text-amber-700">
+              No se pudieron traer los repuestos de esta orden, así que no se van a
+              guardar. El resto del registro se guarda igual.
+            </p>
+          )}
+          {/* Buscando contra el inventario, como en el alta: esta pantalla ya
+              depende del servidor para dibujarse. Y deshabilitado mientras la
+              lista viaja, para que nadie escriba en renglones que el `fetch`
+              está por reemplazar. */}
+          <RepuestosDeLaOT
+            lineas={repuestos}
+            onCambiar={setRepuestos}
+            deshabilitado={guardando || estadoDeLaLista !== "lista"}
+            buscarEnInventario
+          />
+        </div>
+
+        <FallaDeLaOT
+          falla={{
+            falla_modo: valores.falla_modo,
+            falla_causa: valores.falla_causa,
+            falla_detalle: valores.falla_detalle,
+          }}
+          onCambiar={(f) => cambiar(f)}
+          deshabilitado={guardando}
+        />
 
         <Campo etiqueta="Foto del trabajo">
           {foto ? (
@@ -532,7 +706,7 @@ export default function RegistrarOTModal({
           {subiendo && <p className="text-xs text-slate-400">Subiendo…</p>}
         </Campo>
 
-        <div className="flex gap-2 pt-1">
+        <PieDeModal className="flex gap-2">
           <button
             onClick={guardar}
             disabled={guardando}
@@ -540,22 +714,37 @@ export default function RegistrarOTModal({
           >
             {guardando ? "Guardando…" : "Registrar"}
           </button>
+          {/* El único que tira: «Cancelar» descarta lo cargado a propósito. */}
           <button
-            onClick={onCerrar}
+            onClick={() => { tirar(); onCerrar(); }}
             className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
           >
             Cancelar
           </button>
-        </div>
+        </PieDeModal>
       </div>
-    </div>
+    </Modal>
   );
 }
 
-function Campo({ etiqueta, children }: { etiqueta: string; children: React.ReactNode }) {
+function Campo({
+  etiqueta, obligatorio = false, children,
+}: {
+  etiqueta: string;
+  /**
+   * Pinta el asterisco y nada más. **Quien exige es `guardar()`**, no esto:
+   * un `required` en el `<input>` lo frena el navegador con un mensaje suyo,
+   * en su idioma y sin el «Falta cargar» del resto del sistema.
+   */
+  obligatorio?: boolean;
+  children: React.ReactNode;
+}) {
   return (
     <label className="block space-y-1">
-      <span className="block text-xs font-medium text-slate-600">{etiqueta}</span>
+      <span className="block text-xs font-medium text-slate-600">
+        {etiqueta}
+        {obligatorio && <span className="ml-0.5 text-red-500">*</span>}
+      </span>
       {children}
     </label>
   );

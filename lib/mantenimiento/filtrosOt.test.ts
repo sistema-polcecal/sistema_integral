@@ -3,7 +3,9 @@ import {
   leerFiltrosDeLaUrl, escribirFiltrosEnLaUrl, hayAlgunFiltro, consultaDeLaRuta,
   columnaDeFecha, FILTROS_VACIOS, type FiltrosOt,
   TIPOS_DE_OT, QUIENES_DE_OT, ETIQUETA_DE_TIPO, ETIQUETA_DE_QUIEN,
-  ordenDelListado,
+  ordenDelListado, ORDENES_DEL_LISTADO,
+  VALORES_DE_REPROGRAMACION, ETIQUETA_DE_REPROGRAMACION, condicionDeReprogramacion,
+  equiposQueSeOfrecen, equiposQueSobreviven,
 } from "./filtrosOt";
 import { leerPaginaDeLaUrl } from "@/lib/core/filtrosUrl";
 
@@ -85,7 +87,10 @@ describe("escribir los filtros en la URL", () => {
     const filtros: FiltrosOt = {
       busqueda: "rodamiento",
       campoFecha: "fecha_ejecucion",
-      orden: "numero",
+      // El sugerido y no el numero: el numero es el default de la pantalla y
+      // vale `""`, asi que no viaja. Lo que tiene que volver igual es lo que
+      // alguien eligio.
+      orden: "gut",
       desde: "2026-08-01",
       hasta: "2026-08-31",
       estado: ["ATRASADO", "EN_PROCESO"],
@@ -95,7 +100,9 @@ describe("escribir los filtros en la URL", () => {
       prioridad: ["🟠 Alta"],
       proveedor: ["p-piparo"],
       sector: ["s-filler1", "s-filler2"],
+      atrasada: true,
       equipo: ["e-1"],
+      reprogramacion: ["hechas", "necesitan"],
     };
     expect(leer(escribirFiltrosEnLaUrl(filtros))).toEqual(filtros);
   });
@@ -183,17 +190,23 @@ describe("si hay algun filtro puesto", () => {
 });
 
 /**
- * La ruta entiende el mismo query string que la barra de direcciones: asi,
- * reproducir lo que alguien ve no requiere traducir nada.
+ * La ruta entiende el mismo query string que la barra de direcciones, asi que
+ * reproducir lo que alguien ve casi no requiere traducir nada.
+ *
+ * CASI: hay dos cosas que no se escriben igual de los dos lados, y las dos
+ * estan probadas aca abajo. La pagina —`pagina` y solo cuando no es la
+ * primera, contra `page` y siempre— y, desde el 18/11/2026, el orden: la
+ * pantalla calla el suyo cuando es por numero y la ruta necesita oirlo, porque
+ * de ese lado el silencio quiere decir el sugerido.
  */
 describe("la consulta que se le manda a la ruta", () => {
-  it("sin filtros va solo la pagina", () => {
-    expect(consultaDeLaRuta(FILTROS_VACIOS, 1)).toBe("page=1");
+  it("sin filtros va la pagina y el orden, que no es un filtro", () => {
+    expect(consultaDeLaRuta(FILTROS_VACIOS, 1)).toBe("orden=numero&page=1");
   });
 
   it("con filtros, los filtros y la pagina", () => {
     expect(consultaDeLaRuta({ ...FILTROS_VACIOS, estado: ["ATRASADO"] }, 3))
-      .toBe("estado=ATRASADO&page=3");
+      .toBe("orden=numero&estado=ATRASADO&page=3");
   });
 });
 
@@ -242,7 +255,7 @@ describe("la pagina en la barra de direcciones", () => {
 
   // La de la ruta es otra: siempre va, y con otro nombre.
   it("la de la API no se mezcla con la de la URL", () => {
-    expect(consultaDeLaRuta(FILTROS_VACIOS, 1)).toBe("page=1");
+    expect(consultaDeLaRuta(FILTROS_VACIOS, 1)).toBe("orden=numero&page=1");
     expect(escribirFiltrosEnLaUrl(FILTROS_VACIOS, 1)).toBe("");
   });
 });
@@ -293,7 +306,10 @@ describe("en que orden se lista", () => {
    * nombre de columna para la consulta, asi que la lista blanca vive en `lib/`
    * y no en la ruta — lo mismo que `columnaDeFecha`.
    */
-  it("acepta los dos que existen y nada mas", () => {
+  it("acepta los tres que existen y nada mas", () => {
+    expect(ordenDelListado("gut")).toBe("gut");
+    // `numero` no es una opcion del desplegable pero si un valor valido: es el
+    // que `consultaDeLaRuta` le manda a la ruta.
     expect(ordenDelListado("numero")).toBe("numero");
     expect(ordenDelListado("")).toBe("");
     expect(ordenDelListado("ot_number; drop table")).toBe("");
@@ -302,10 +318,44 @@ describe("en que orden se lista", () => {
     expect(ordenDelListado(undefined)).toBe("");
   });
 
-  it("viaja en la URL y vuelve igual", () => {
-    const url = escribirFiltrosEnLaUrl({ ...FILTROS_VACIOS, orden: "numero" });
-    expect(url).toContain("orden=numero");
-    expect(leerFiltrosDeLaUrl(new URLSearchParams(url), catalogos).orden).toBe("numero");
+  /**
+   * Pedido el 18/11/2026: que el listado arranque por numero de OT.
+   *
+   * La pantalla tiene dos estados y no tres —el sugerido o el numero—, y el
+   * numero es el vacio, asi que entrar por el menu lo da sin que viaje nada.
+   */
+  it("sin nada en la URL, la pantalla arranca por numero", () => {
+    expect(leerFiltrosDeLaUrl(new URLSearchParams(""), catalogos).orden).toBe("");
+    expect(ORDENES_DEL_LISTADO[0]).toEqual(["", "N° de OT"]);
+  });
+
+  /**
+   * La otra mitad del pedido, y la que es facil de romper sin que nada falle:
+   * al pedirle los datos a la ruta el orden se dice EN VOZ ALTA, porque de ese
+   * lado el vacio quiere decir el sugerido. Sin esto el listado arrancaria por
+   * GUT con el desplegable diciendo «N° de OT».
+   */
+  it("lo que la pantalla calla, la consulta de la ruta lo dice", () => {
+    expect(consultaDeLaRuta(FILTROS_VACIOS, 1)).toBe("orden=numero&page=1");
+    expect(consultaDeLaRuta({ ...FILTROS_VACIOS, orden: "gut" }, 1)).toBe("orden=gut&page=1");
+    // Y en la barra de direcciones el default sigue sin ensuciar el enlace.
+    expect(escribirFiltrosEnLaUrl(FILTROS_VACIOS)).toBe("");
+  });
+
+  /**
+   * El sugerido necesito un valor propio justamente para esto: si fuera el
+   * vacio no viajaria —`escribirEnLaUrl` saltea lo vacio— y elegirlo no se
+   * podria guardar en el enlace.
+   */
+  it("el sugerido viaja en la URL y vuelve igual", () => {
+    const url = escribirFiltrosEnLaUrl({ ...FILTROS_VACIOS, orden: "gut" });
+    expect(url).toContain("orden=gut");
+    expect(leerFiltrosDeLaUrl(new URLSearchParams(url), catalogos).orden).toBe("gut");
+  });
+
+  /** Un enlace de antes del 18/11/2026 sigue ordenando por numero. */
+  it("el `orden=numero` viejo sigue siendo el numero", () => {
+    expect(leerFiltrosDeLaUrl(new URLSearchParams("orden=numero"), catalogos).orden).toBe("");
   });
 
   /**
@@ -315,5 +365,194 @@ describe("en que orden se lista", () => {
    */
   it("no cuenta como filtro puesto", () => {
     expect(hayAlgunFiltro({ ...FILTROS_VACIOS, orden: "numero" })).toBe(false);
+  });
+});
+
+describe("el filtro de reprogramacion", () => {
+  it("viaja a la URL como ?reprogramacion=hechas", () => {
+    const f = { ...FILTROS_VACIOS, reprogramacion: ["hechas"] };
+    expect(escribirFiltrosEnLaUrl(f)).toBe("reprogramacion=hechas");
+    expect(leer("reprogramacion=hechas").reprogramacion).toEqual(["hechas"]);
+  });
+
+  it("acepta los dos valores a la vez y los escribe como se eligieron", () => {
+    const leidos = leer("reprogramacion=necesitan&reprogramacion=hechas");
+    expect(leidos.reprogramacion).toEqual(["necesitan", "hechas"]);
+    // Una lista viaja como un solo parametro con los valores separados por coma,
+    // igual que el resto de los filtros, en el orden en que se eligieron.
+    expect(escribirFiltrosEnLaUrl(leidos)).toBe("reprogramacion=necesitan%2Chechas");
+    expect(leer("reprogramacion=necesitan%2Chechas").reprogramacion).toEqual(["necesitan", "hechas"]);
+  });
+
+  it("descarta un valor que no esta en la lista", () => {
+    expect(leer("reprogramacion=todas").reprogramacion).toEqual([]);
+    expect(leer("reprogramacion=hechas,todas").reprogramacion).toEqual(["hechas"]);
+  });
+
+  /** A diferencia de `campoFecha`, este SI esconde filas. */
+  it("cuenta para hayAlgunFiltro", () => {
+    expect(hayAlgunFiltro({ ...FILTROS_VACIOS, reprogramacion: ["necesitan"] })).toBe(true);
+  });
+
+  it("vuelve a FILTROS_VACIOS al limpiar", () => {
+    expect(FILTROS_VACIOS.reprogramacion).toEqual([]);
+    expect(leer("")).toEqual(FILTROS_VACIOS);
+  });
+
+  it("viaja a la ruta con el mismo nombre", () => {
+    const f = { ...FILTROS_VACIOS, reprogramacion: ["hechas", "necesitan"] };
+    expect(consultaDeLaRuta(f, 1)).toContain("reprogramacion=hechas%2Cnecesitan");
+  });
+
+  it("ninguna etiqueta esta vacia ni se repite", () => {
+    const etiquetas = VALORES_DE_REPROGRAMACION.map((v) => ETIQUETA_DE_REPROGRAMACION[v]);
+    for (const e of etiquetas) expect(e.trim()).not.toBe("");
+    expect(new Set(etiquetas).size).toBe(VALORES_DE_REPROGRAMACION.length);
+  });
+});
+
+describe("la condicion de reprogramacion para la consulta", () => {
+  const hoy = "2026-11-19";
+  // El estado ATRASADO no aparece nunca: la planilla lo calcula contra el
+  // TODAY() de su ultima recalculada y envejece sola.
+  const necesitan = "and(estado.not.in.(REALIZADO,CANCELADA),fecha_ejecucion.lt.2026-11-19)";
+
+  it("sin valores no agrega condicion", () => {
+    expect(condicionDeReprogramacion([], hoy)).toBeNull();
+  });
+
+  it("hechas: las que ya se corrieron", () => {
+    expect(condicionDeReprogramacion(["hechas"], hoy)).toBe("reprogramada_veces.gt.0");
+  });
+
+  it("necesitan: abiertas con la fecha de inicio ya pasada, sin mirar el estado ATRASADO", () => {
+    const c = condicionDeReprogramacion(["necesitan"], hoy)!;
+    expect(c).toBe(necesitan);
+    expect(c).not.toContain("ATRASADO");
+    expect(c).not.toContain("SUSPENDIDA");
+  });
+
+  it("los dos suman: es un o entre las dos condiciones, no una y", () => {
+    expect(condicionDeReprogramacion(["hechas", "necesitan"], hoy))
+      .toBe(`reprogramada_veces.gt.0,${necesitan}`);
+  });
+
+  it("un valor que no existe no agrega condicion", () => {
+    expect(condicionDeReprogramacion(["todas"], hoy)).toBeNull();
+  });
+
+  it("la fecha que no es una fecha no llega a la consulta", () => {
+    expect(condicionDeReprogramacion(["necesitan"], "x),estado.eq.1")).toBeNull();
+  });
+});
+
+describe("el filtro «atrasada»", () => {
+  it("lee atrasada=1 de la url", () => {
+    expect(leer("atrasada=1").atrasada).toBe(true);
+  });
+  it("cualquier otro valor es false", () => {
+    expect(leer("atrasada=0").atrasada).toBe(false);
+    expect(leer("atrasada=true").atrasada).toBe(false);
+    expect(leer("").atrasada).toBe(false);
+  });
+  it("escribe atrasada=1 y no escribe nada cuando es false", () => {
+    expect(escribirFiltrosEnLaUrl({ ...FILTROS_VACIOS, atrasada: true })).toBe("atrasada=1");
+    expect(escribirFiltrosEnLaUrl({ ...FILTROS_VACIOS, atrasada: false })).toBe("");
+  });
+  it("cuenta como filtro puesto", () => {
+    expect(hayAlgunFiltro({ ...FILTROS_VACIOS, atrasada: true })).toBe(true);
+  });
+  it("viaja a la consulta de la ruta", () => {
+    expect(consultaDeLaRuta({ ...FILTROS_VACIOS, atrasada: true }, 1)).toContain("atrasada=1");
+  });
+  it("no es un estado: no entra al vocabulario de la planilla", () => {
+    expect(leer("estado=ATRASADA").estado).toEqual([]);
+  });
+});
+
+/**
+ * Pedido el 03/12/2026: el desplegable de equipos traia los 269 activos aunque
+ * al lado dijera «Planta de trituracion 1», que tiene 25.
+ */
+describe("el desplegable de equipos escucha al de sectores", () => {
+  const equipos = [
+    { id: "e-tri1-a", sector_id: "s-tri1" },
+    { id: "e-tri1-b", sector_id: "s-tri1" },
+    { id: "e-filler2", sector_id: "s-filler2" },
+    // Hoy no hay ninguno asi —0 de 269 el 03/12/2026— pero la columna es
+    // nullable y una fila nueva puede entrar sin sector.
+    { id: "e-huerfano", sector_id: null },
+  ];
+
+  it("sin sector elegido se ofrecen todos, el huerfano incluido", () => {
+    expect(equiposQueSeOfrecen(equipos, [], [])).toEqual(equipos);
+  });
+
+  it("con un sector elegido, solo los de ese sector", () => {
+    expect(equiposQueSeOfrecen(equipos, ["s-tri1"], []).map((e) => e.id))
+      .toEqual(["e-tri1-a", "e-tri1-b"]);
+  });
+
+  it("con varios sectores, los de todos ellos", () => {
+    expect(equiposQueSeOfrecen(equipos, ["s-tri1", "s-filler2"], []).map((e) => e.id))
+      .toEqual(["e-tri1-a", "e-tri1-b", "e-filler2"]);
+  });
+
+  /**
+   * El estado que hay que poder ver: un enlace escrito a mano con un equipo de
+   * otro sector. Sigue dando cero filas, como siempre, pero el equipo tiene
+   * que seguir en la lista — si no, `MultiSelect` cae en su texto de «vacio» y
+   * el desplegable **dice «Todo equipo» mientras filtra por uno**.
+   */
+  it("lo tildado no se esconde aunque no sea del sector", () => {
+    expect(equiposQueSeOfrecen(equipos, ["s-tri1"], ["e-filler2"]).map((e) => e.id))
+      .toEqual(["e-tri1-a", "e-tri1-b", "e-filler2"]);
+  });
+
+  it("y no se duplica si ademas es del sector", () => {
+    expect(equiposQueSeOfrecen(equipos, ["s-tri1"], ["e-tri1-a"]).map((e) => e.id))
+      .toEqual(["e-tri1-a", "e-tri1-b"]);
+  });
+
+  it("el huerfano se esconde al elegir un sector, que es lo que el dato dice", () => {
+    expect(equiposQueSeOfrecen(equipos, ["s-tri1"], []).map((e) => e.id))
+      .not.toContain("e-huerfano");
+  });
+
+  it("el orden de la lista no se toca", () => {
+    const alReves = [...equipos].reverse();
+    expect(equiposQueSeOfrecen(alReves, ["s-tri1", "s-filler2"], []).map((e) => e.id))
+      .toEqual(["e-filler2", "e-tri1-b", "e-tri1-a"]);
+  });
+});
+
+describe("cambiar de sector poda los equipos tildados", () => {
+  const equipos = [
+    { id: "e-tri1-a", sector_id: "s-tri1" },
+    { id: "e-filler2", sector_id: "s-filler2" },
+    { id: "e-huerfano", sector_id: null },
+  ];
+
+  it("saca el que ya no es de ninguno de los sectores", () => {
+    expect(equiposQueSobreviven(equipos, ["s-tri1"], ["e-tri1-a", "e-filler2"]))
+      .toEqual(["e-tri1-a"]);
+  });
+
+  it("quedarse sin sectores no poda nada", () => {
+    expect(equiposQueSobreviven(equipos, [], ["e-tri1-a", "e-filler2"]))
+      .toEqual(["e-tri1-a", "e-filler2"]);
+  });
+
+  it("sin nada tildado no hay nada que podar", () => {
+    expect(equiposQueSobreviven(equipos, ["s-tri1"], [])).toEqual([]);
+  });
+
+  it("un equipo sin sector no sobrevive a elegir uno", () => {
+    expect(equiposQueSobreviven(equipos, ["s-tri1"], ["e-huerfano"])).toEqual([]);
+  });
+
+  /** Un id que no existe en el catalogo tampoco: no hay con que decir que sí. */
+  it("un id desconocido se poda", () => {
+    expect(equiposQueSobreviven(equipos, ["s-tri1"], ["e-que-no-esta"])).toEqual([]);
   });
 });

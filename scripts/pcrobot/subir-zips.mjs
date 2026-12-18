@@ -43,12 +43,21 @@
  *    propiedad que lo hace confiable.
  *
  *    Lo que importa es la ACUMULATIVIDAD, no que sea un zip ni que sea uno
- *    solo. La balanza (05/11/2026) tiene doce CSV, uno por camión, y cada uno
- *    también arranca en agosto y llega a hoy: entra por la misma puerta con
- *    `carpetaEntera: true` y conserva la misma propiedad. Lo que NO se puede
- *    agregar acá es una carpeta donde cada archivo sea el dato de un día y
- *    nunca se reescriba — ahí un día perdido se pierde para siempre, y eso
- *    pide una cola, que es justamente lo que este script no tiene.
+ *    solo. La balanza (05/11/2026) tiene doce CSV, uno por camión, y entra por
+ *    la misma puerta con `carpetaEntera: true`. Lo que NO se puede agregar acá
+ *    es una carpeta donde cada archivo sea el dato de un día y nunca se
+ *    reescriba — ahí un día perdido se pierde para siempre, y eso pide una
+ *    cola, que es justamente lo que este script no tiene.
+ *
+ *    Y la balanza terminó mostrando que la acumulatividad hay que medirla, no
+ *    suponerla: sus CSV son una VENTANA CORRIDA que el software purga cada
+ *    tanto. El 19/11/2026 arrancaron de cero y el freno del punto 3 —bien—
+ *    dejó de subirlos seis días. Para eso está `fusionar: true`, que hace que
+ *    el archivo de Drive sea la historia completa aunque el origen la tire:
+ *    ver scripts/pcrobot/fusionar.mjs, que tiene las dos mitades medidas.
+ *    Con eso el archivo de DRIVE vuelve a sólo crecer, que es la propiedad
+ *    que el resto de este script necesita. El origen puede hacer lo que
+ *    quiera.
  *
  * 3. UN ARCHIVO MÁS CHICO NO PISA AL QUE YA ESTÁ. De lo anterior se sigue que
  *    estos archivos sólo crecen, así que uno que encogió no es un dato nuevo:
@@ -79,6 +88,9 @@
 import { createSign } from "node:crypto";
 import { readFileSync, readdirSync, statSync, appendFileSync } from "node:fs";
 import { join, basename, resolve } from "node:path";
+
+import { comoDecirlo, relojRotoVigente, separarPorFecha } from "./fechas.mjs";
+import { fusionarLineas } from "./fusionar.mjs";
 
 const SCOPE = "https://www.googleapis.com/auth/drive";
 
@@ -158,7 +170,7 @@ function b64url(x) {
  * `if` arriba que elige qué archivos son el dato, y un camino abajo que los
  * sube; dos caminos de subida se habrían separado a la primera corrección.
  */
-function zipMasNuevo(carpeta, ignorar) {
+function zipMasNuevo(carpeta, ignorar, relojRoto) {
   let archivos;
   try {
     archivos = readdirSync(carpeta);
@@ -166,23 +178,49 @@ function zipMasNuevo(carpeta, ignorar) {
     return { error: `no se pudo leer ${carpeta}: ${e.message}` };
   }
   const descartar = ignorar ? new RegExp(ignorar, "i") : null;
-  const zips = archivos
+  const todos = archivos
     .filter((n) => n.toLowerCase().endsWith(".zip"))
     .filter((n) => !descartar?.test(n))
     .map((n) => {
       const ruta = join(carpeta, n);
       const s = statSync(ruta);
       return { ruta, nombre: n, mtime: s.mtime, tamano: s.size };
-    })
-    .sort((a, b) => b.mtime - a.mtime);
-  if (zips.length === 0) {
-    return {
-      error: ignorar
-        ? `no hay ningún .zip en ${carpeta} que no coincida con "ignorar"`
-        : `no hay ningún .zip en ${carpeta}`,
-    };
+    });
+
+  // Un archivo con fecha imposible NO entra en la elección de "el más nuevo",
+  // porque acá la fecha es lo único que elige. Los 20 zips del reloj en 2107
+  // caían al fondo del orden —Node los lee como 1971— y el elegido pasó a ser
+  // uno de dos semanas antes, sin que nada lo dijera. Ver fechas.mjs.
+  const { confiables, sospechosos } = separarPorFecha(todos);
+  const zips = confiables.sort((a, b) => b.mtime - a.mtime);
+
+  // Con el permiso `relojRoto` vigente, los sospechosos entran igual a la
+  // elección. Dos cosas que hay que saber para leer esto:
+  //
+  // - **Entre ellos el orden por mtime sigue siendo bueno**, aunque el valor
+  //   no lo sea: la vuelta de los 32 bits le resta lo mismo a todos, así que
+  //   es monótona. Lo que se perdió es cuándo, no cuál va primero.
+  // - **Un archivo creíble le gana sólo si es de las últimas 48 h**, porque
+  //   eso es lo que dice que el reloj volvió a andar. Sin esa cláusula, el
+  //   día que alguien arregle la PC el subidor seguiría prefiriendo los
+  //   viejos —que están «después» por esta regla— y nadie se enteraría.
+  if (relojRoto && sospechosos.length) {
+    const volvioElReloj = zips[0] && Date.now() - zips[0].mtime.getTime() < 2 * 86_400_000;
+    if (!volvioElReloj) {
+      const enOrden = [...sospechosos].sort((a, b) => b.mtime - a.mtime);
+      return { archivos: [enOrden[0]], sospechosos, sinFechaCreible: true };
+    }
   }
-  return { archivos: [zips[0]] };
+
+  if (zips.length === 0) {
+    const porQue = sospechosos.length
+      ? `ninguno de los ${todos.length} .zip de ${carpeta} tiene una fecha creíble. ${comoDecirlo(sospechosos)}`
+      : ignorar
+        ? `no hay ningún .zip en ${carpeta} que no coincida con "ignorar"`
+        : `no hay ningún .zip en ${carpeta}`;
+    return { error: porQue };
+  }
+  return { archivos: [zips[0]], sospechosos };
 }
 
 /**
@@ -215,7 +253,14 @@ function todosLosArchivos(carpeta) {
     .filter(Boolean)
     .sort((a, b) => a.nombre.localeCompare(b.nombre));
   if (archivos.length === 0) return { error: `no hay ningún archivo en ${carpeta}` };
-  return { archivos };
+
+  // Acá los sospechosos se informan pero **no se sacan**, al revés que en
+  // `zipMasNuevo`, y la diferencia es qué se pierde en cada caso. Allá la
+  // fecha elige, así que una fecha mala elige mal; acá se suben todos y la
+  // fecha sólo alimenta el aviso de "hace N días que no exporta", así que
+  // sacar un archivo no arregla una elección: tira sus filas.
+  const { sospechosos } = separarPorFecha(archivos);
+  return { archivos, sospechosos };
 }
 
 /**
@@ -392,6 +437,24 @@ async function principal() {
   };
 
   /**
+   * Baja el contenido de un archivo de Drive, como texto.
+   *
+   * Lo usa sólo la fusión. Se lee en latin1 y no en utf8 **a propósito**: la
+   * balanza escribe bytes de 8 bits sin declarar codificación, y leer en utf8
+   * convierte cualquier byte suelto >127 en U+FFFD, que al volver a escribir
+   * ya no es el byte original. latin1 es una ida y vuelta exacta byte a byte
+   * para lo único que esta función hace: partir en líneas y volver a pegar.
+   */
+  const bajarTexto = async (id) => {
+    const res = await fetch(
+      `https://www.googleapis.com/drive/v3/files/${id}?alt=media&supportsAllDrives=true`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+    if (!res.ok) salir(explicar(res.status, await res.text()));
+    return Buffer.from(await res.arrayBuffer()).toString("latin1");
+  };
+
+  /**
    * Multipart: metadatos y contenido en un solo request. Los zips pesan
    * decenas de kilobytes, así que no hace falta subida resumible.
    *
@@ -401,7 +464,7 @@ async function principal() {
    * mismo día dejarían dos archivos con el mismo nombre y nadie podría sacar
    * el viejo.
    */
-  const subir = async (nombre, ruta, id) => {
+  const subir = async (nombre, contenido, id) => {
     const LIMITE = "limite-" + Math.random().toString(36).slice(2);
     const metadatos = JSON.stringify(id ? { name: nombre } : { name: nombre, parents: [carpetaDrive] });
     const cuerpo = Buffer.concat([
@@ -409,7 +472,7 @@ async function principal() {
         `--${LIMITE}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadatos}\r\n` +
           `--${LIMITE}\r\nContent-Type: ${tipoDe(nombre)}\r\n\r\n`
       ),
-      readFileSync(ruta),
+      contenido,
       Buffer.from(`\r\n--${LIMITE}--\r\n`),
     ]);
 
@@ -444,29 +507,119 @@ async function principal() {
     // En un PC Robot el dato es UN zip acumulativo y los de días anteriores
     // sobran. En la balanza son doce CSV, uno por camión, y hacen falta los
     // doce. `carpetaEntera: true` lo dice en la configuración.
-    const { archivos, error } = origen.carpetaEntera
+    const permiso = relojRotoVigente(origen.relojRoto);
+    const { archivos, error, sospechosos = [], sinFechaCreible } = origen.carpetaEntera
       ? todosLosArchivos(origen.carpeta)
-      : zipMasNuevo(origen.carpeta, origen.ignorar);
+      : zipMasNuevo(origen.carpeta, origen.ignorar, permiso?.vigente);
     if (error) {
       decir(`ERROR ${etiqueta}: ${error}`);
       fallaron++;
       continue;
     }
 
-    // El aviso de "dejó de exportar" mira el archivo MÁS NUEVO de la carpeta.
+    // Una fecha imposible cuenta como FALLO aunque después se suba algo, por
+    // lo mismo que el guardia de encogimiento: lo único que hace que alguien
+    // se entere es que el "último resultado" de la tarea programada pase a
+    // 0x1. Y se sigue subiendo lo que sí tiene fecha creíble, porque cada
+    // archivo de Drive lleva su propia fecha en el nombre: lo peor que puede
+    // pasar es que se reescriba el día que ya estaba, nunca pisar uno nuevo.
+    //
+    // La excepción es el permiso `relojRoto`, que una persona escribió en la
+    // configuración sabiendo esto. Ahí sale como AVISO y **no** cuenta como
+    // fallo: dejarlo en 0x1 todos los días mientras la decisión ya está
+    // tomada es la forma de que el 0x1 deje de significar algo. Lo que
+    // mantiene vivo el control es que el permiso vence.
+    if (sospechosos.length) {
+      if (permiso?.vigente) {
+        decir(
+          `AVISO ${etiqueta}: ${comoDecirlo(sospechosos)} Declarado "relojRoto" hasta el ` +
+            `${permiso.hasta}: se sube igual y el archivo de Drive lleva el día de hoy, que es ` +
+            `cuándo se recibió. Después de esa fecha vuelve a fallar.`
+        );
+      } else {
+        decir(
+          `ERROR ${etiqueta}: ${comoDecirlo(sospechosos)}` +
+            (permiso ? ` El permiso "relojRoto" venció el ${permiso.hasta}.` : "")
+        );
+        fallaron++;
+      }
+    }
+
+    // El aviso de "dejó de exportar" mira el archivo MÁS NUEVO de la carpeta,
+    // **de los que tienen fecha creíble**: con los otros adentro, un reloj en
+    // 1971 lo vuelve mudo o lo hace mentir.
     // En la balanza eso es correcto y no es lo mismo que mirarlos uno por uno:
     // un camión que no viaja hace una semana no tiene nada de raro, pero que
     // ninguno de los doce se haya movido sí.
-    const masNuevo = Math.max(...archivos.map((a) => a.mtime.getTime()));
+    const fechables = archivos.filter((a) => !sospechosos.some((s) => s.nombre === a.nombre));
+    const masNuevo = fechables.length ? Math.max(...fechables.map((a) => a.mtime.getTime())) : NaN;
     const dias = Math.floor((Date.now() - masNuevo) / 86_400_000);
-    const aviso = dias >= 2 ? `  (OJO: el robot no exporta hace ${dias} días)` : "";
+    // `masNuevo` puede ser NaN si ningún archivo tiene fecha creíble, y
+    // entonces `dias >= 2` es false y el aviso queda vacío: cuando no se sabe
+    // hace cuánto no exporta, no se dice un número. Lo que hay que mirar en
+    // ese caso ya salió arriba, con el nombre del archivo y el motivo.
+    // Y con `sinFechaCreible` no se dice ningún número: el único archivo con
+    // fecha creíble que queda es de antes de que se rompiera el reloj, así
+    // que el aviso diría "no exporta hace 17 días" justo mientras se sube lo
+    // que exportó. Hace cuánto no exporta es, otra vez, lo que no se sabe.
+    const aviso = dias >= 2 && !sinFechaCreible ? `  (OJO: el robot no exporta hace ${dias} días)` : "";
 
     for (const archivo of archivos) {
+      // Sin fecha creíble el nombre lleva HOY y no la del archivo, que sería
+      // `Porteria 1971-10-26.zip`. No es adivinar cuándo se escribió: es
+      // decir cuándo se recibió, que es lo único cierto que hay para poner.
       const destino = origen.carpetaEntera
         ? nombreDestinoDeArchivo(etiqueta, archivo.nombre)
-        : nombreDestino(etiqueta, archivo.mtime);
+        : nombreDestino(etiqueta, sinFechaCreible ? new Date() : archivo.mtime);
 
       const yaEsta = await buscar(destino);
+
+      // Con el día de hoy por nombre, el de mañana es un nombre nuevo, así
+      // que ni el atajo por tamaño ni el guardia de encogimiento miran nada:
+      // un robot que dejó de exportar subiría los mismos 10 MB todos los días
+      // y Drive seguiría recibiendo un archivo por día, que es exactamente la
+      // señal de "sigue andando". Por eso se mira también el de ayer. Si un
+      // día la tarea no corrió, el de ayer no está y se sube un duplicado:
+      // barato al lado de perder la señal.
+      if (sinFechaCreible && !yaEsta) {
+        const ayer = nombreDestino(etiqueta, new Date(Date.now() - 86_400_000));
+        const elDeAyer = await buscar(ayer);
+        if (elDeAyer && Number(elDeAyer.size) === archivo.tamano) {
+          decir(`= ${etiqueta}: ${archivo.nombre} pesa lo mismo que ${ayer}, no cambió, no se sube`);
+          continue;
+        }
+      }
+
+      // ── El origen no acumula: Drive guarda la historia ────────────────────
+      // Antes del atajo por tamaño y antes del freno, porque para un origen
+      // así los dos razonan sobre una premisa que no vale. El tamaño igual no
+      // quiere decir "lo mismo" —una ventana corrida puede pesar igual y
+      // traer otras filas—, y el archivo más chico no es el origen roto sino
+      // una purga. El porqué medido está en fusionar.mjs.
+      if (origen.fusionar) {
+        const antes = yaEsta ? await bajarTexto(yaEsta.id) : "";
+        const { texto, agregadas, repetidas, sinCambios } = fusionarLineas(
+          antes,
+          readFileSync(archivo.ruta, "latin1")
+        );
+        const repes = repetidas ? `, ${repetidas} ya estaban` : "";
+
+        if (sinCambios) {
+          decir(`= ${etiqueta}: ${destino} no trae filas nuevas${repes}, no se sube${aviso}`);
+          continue;
+        }
+        if (seco) {
+          decir(`~ ${etiqueta}: agregaría ${agregadas} fila(s)${repes} a ${destino}${aviso}`);
+          continue;
+        }
+        const subido = await subir(destino, Buffer.from(texto, "latin1"), yaEsta?.id);
+        decir(
+          `+ ${etiqueta}: ${destino} con ${agregadas} fila(s) nueva(s)${repes}, ` +
+            `${subido.size} bytes, id ${subido.id}${aviso}`
+        );
+        continue;
+      }
+
       if (yaEsta && Number(yaEsta.size) === archivo.tamano) {
         decir(`= ${etiqueta}: ${destino} ya está en Drive con el mismo tamaño, no se sube${aviso}`);
         continue;
@@ -498,7 +651,7 @@ async function principal() {
         continue;
       }
 
-      const subido = await subir(destino, archivo.ruta, yaEsta?.id);
+      const subido = await subir(destino, readFileSync(archivo.ruta), yaEsta?.id);
       const que = yaEsta ? "reemplazado" : "subido";
       decir(`+ ${etiqueta}: ${destino} ${que}, ${subido.size} bytes, id ${subido.id}${aviso}`);
     }

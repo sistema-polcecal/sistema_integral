@@ -13,11 +13,14 @@
 
 import { fechaParaElCalendario } from "@/lib/agenda/evento";
 import { sumarDias } from "@/lib/core/fechas";
+import { diasDeAtraso as diasDeAtrasoDe, estaAtrasada } from "./alertas";
 import type { GenteDelDia } from "./genteDelDia";
 
 export interface DiaDelCalendario {
   dia: string;
   ordenes: {
+    /** El uuid, para poder llamar a `postergar` desde la grilla. */
+    id: string;
     ot_number: number;
     especialidad: string | null;
     tipo: string | null;
@@ -27,12 +30,53 @@ export interface DiaDelCalendario {
     equipo_raw: string | null;
     /** true si ese día es parte de la ventana, no el inicio */
     arrastre: boolean;
+    /**
+     * Los tres que deciden si la orden se puede mover desde el sistema, para
+     * que la grilla lo conteste sin otro viaje. Lo decide `porQueNoSePuedeMover`
+     * de `moverLaOT.ts`, y **`fecha_ejecucion` va cruda a propósito**: es la
+     * fecha contra la que `postergar` cuenta los días, y no la que esta grilla
+     * pinta —que puede ser la pendiente—. Confundirlas manda la orden a un día
+     * que nadie eligió. El porqué completo está en el encabezado de aquel
+     * archivo.
+     */
+    app_created: boolean | null;
+    estado: string | null;
+    fecha_ejecucion: string | null;
+    /**
+     * Se decide una vez por orden, contra su ventana entera y no contra el día
+     * de la celda: así una orden vencida es roja en todos los días que ocupa y
+     * ninguno futuro se pinta de rojo por error.
+     */
+    atrasada: boolean;
+    /**
+     * Hace cuántos días venció, o `null` si no está atrasada o está marcada a
+     * mano sin decir desde cuándo. **Viaja calculado y no se recalcula en el
+     * cliente**: `diasDeAtraso` necesita la pendiente y `fecha_fin`, que esta
+     * entrada no lleva —lleva `fecha_ejecucion` cruda por otra razón—, y llamarla
+     * con lo que hay anclaría en la fecha equivocada sin error ni aviso. Además
+     * el día de «hoy» lo decidió el servidor, y el reloj del navegador no es el
+     * de Argentina.
+     */
+    diasDeAtraso: number | null;
+    /**
+     * Quién está puesto en cada una de las tres posiciones, para que el panel
+     * de asignar sepa cuáles están ocupadas sin otro viaje.
+     *
+     * **No son dato sensible**: quien llega hasta acá ya ve las órdenes enteras
+     * en el listado de Mantenimiento, y son los mismos nombres que la planilla
+     * publica en sus columnas P, Q y R. Lo que sí es sensible —quién falta y
+     * por qué— viaja por `/api/mantenimiento/taller-del-mes`, que es de admin.
+     */
+    operario_1: string | null;
+    operario_2: string | null;
+    operario_3: string | null;
   }[];
   gente: GenteDelDia;
 }
 
 /** Una fila de `ordenes_trabajo` como la lee la grilla. */
 export interface OrdenDelCalendario {
+  id: string;
   ot_number: number;
   fecha_ejecucion: string | null;
   fecha_ejecucion_pendiente: string | null;
@@ -43,6 +87,11 @@ export interface OrdenDelCalendario {
   descripcion: string | null;
   sector_raw: string | null;
   equipo_raw: string | null;
+  app_created: boolean | null;
+  estado: string | null;
+  operario_1: string | null;
+  operario_2: string | null;
+  operario_3: string | null;
 }
 
 /**
@@ -74,12 +123,15 @@ export function diasQueOcupa(fechaInicio: string, fechaFin: string | null): stri
  * planilla todavía no devolvió, y si no, la de la planilla. Una orden sin
  * ninguna fecha no aparece. Un día que no está en `gentePorDia` queda como «no
  * sé», nunca como cero.
+ *
+ * `hoy` (AAAA-MM-DD, hora de Argentina) decide `atrasada` con `estaAtrasada`.
  */
 export function armarElCalendario(
   ordenes: OrdenDelCalendario[],
   desde: string,
   hasta: string,
   gentePorDia: Map<string, GenteDelDia>,
+  hoy: string,
 ): DiaDelCalendario[] {
   const dias = new Map<string, DiaDelCalendario>();
   for (let d = desde; d <= hasta; d = sumarDias(d, 1)) {
@@ -89,6 +141,10 @@ export function armarElCalendario(
   for (const o of ordenes) {
     const inicio = fechaParaElCalendario(o);
     if (!inicio) continue;
+    // Antes del recorte y del bucle: contra el inicio verdadero de la orden.
+    const atrasada = estaAtrasada(o, hoy);
+    // Sólo si está atrasada: `diasDeAtraso` solo da 0 para una orden futura.
+    const diasDeAtraso = atrasada ? diasDeAtrasoDe(o, hoy) : null;
 
     // Se recorta al rango antes de enumerar: una `fecha_fin` de 2099 en una
     // celda mal tipeada no puede costar treinta mil días. El inicio verdadero
@@ -102,6 +158,7 @@ export function armarElCalendario(
     const primero = inicio < desde ? desde : inicio;
     for (const dia of diasQueOcupa(primero, fin)) {
       dias.get(dia)?.ordenes.push({
+        id: o.id,
         ot_number: o.ot_number,
         especialidad: o.especialidad,
         tipo: o.tipo,
@@ -110,6 +167,14 @@ export function armarElCalendario(
         sector_raw: o.sector_raw,
         equipo_raw: o.equipo_raw,
         arrastre: dia !== inicio,
+        app_created: o.app_created,
+        estado: o.estado,
+        fecha_ejecucion: o.fecha_ejecucion,
+        atrasada,
+        diasDeAtraso,
+        operario_1: o.operario_1,
+        operario_2: o.operario_2,
+        operario_3: o.operario_3,
       });
     }
   }

@@ -10,6 +10,7 @@
  */
 
 import { numeroDelFormulario } from "@/lib/core/numeroArgentino";
+import { haceCuanto, type AvisoDePedido, type RiAbierto } from "@/lib/inventario/reponer";
 
 export type TipoMovimiento = "entrada" | "salida" | "ajuste";
 
@@ -144,6 +145,147 @@ export function stockQueQueda(
 export function avisoDeStockNegativo(stockResultante: number | null): string | null {
   if (stockResultante === null || stockResultante >= 0) return null;
   return `El stock queda en ${stockResultante}. Un stock negativo es un error de carga: falta registrar una entrada, o el conteo está viejo.`;
+}
+
+/** Lo que hay que mostrar cuando el stock quedó bajo el mínimo. */
+export interface AvisoDeStockBajo {
+  /**
+   * Lo que dice la tarjeta de «Registrado». **Siempre hay texto cuando hay
+   * aviso**, también cuando además hay cartel: si alguien contesta «Ahora no»,
+   * lo que se enteró no se borra de la pantalla.
+   */
+  texto: string;
+  /** El cartel que tapa, o `null` cuando no hay nada que decidir. */
+  cartel: AvisoDePedido | null;
+}
+
+/** Los tres cortes, que son lo único que hace falta para saber si hay aviso. */
+interface CortesDelAviso {
+  tipo: TipoMovimiento;
+  stockResultante: number;
+  stockSeguridad: number;
+}
+
+/**
+ * Si antes de avisar hace falta ir a buscar si ese código ya tiene un pedido
+ * en curso.
+ *
+ * **Existe para que el corte tenga un solo dueño.** La ruta tiene que decidir
+ * si consulta `compras_requerimientos` *antes* de llamar a
+ * `avisoDeStockBajo`, y hasta el 26/11/2026 repetía los tres cortes en un `if`
+ * propio. Mientras coincidan no pasa nada; el problema es **la dirección en
+ * que se separan**: si alguien afloja la regla de acá abajo —el `<=` contra el
+ * que esta misma función argumenta— la ruta deja de consultar, `riAbierto`
+ * queda en null, y el cartel termina afirmando «No tiene ningún pedido en
+ * curso» sobre un código que nadie preguntó. Eso es el segundo fracaso que el
+ * spec nombra, el silencioso: RI duplicados saliendo del pañol.
+ *
+ * Y no lo atraparía nada. Los tests puros seguirían pasando —la función
+ * seguiría teniendo razón—, `tsc` y el build también, y las rutas no tienen
+ * tests en este repo. Por eso `movimiento.test.ts` tiene la invariante escrita:
+ * si hay cartel, esto tenía que ser `true`.
+ */
+export function necesitaSaberSiEstaPedido(datos: CortesDelAviso): boolean {
+  // Una entrada no avisa: acaba de llegar material, y quien lo cargó lo sabe.
+  if (datos.tipo === "entrada") return false;
+  // Sin mínimo cargado no hay contra qué comparar. Son 395 de 1.213 artículos.
+  if (!(datos.stockSeguridad > 0)) return false;
+  // El corte estricto, que es exactamente `faltante > 0` —la columna generada
+  // de `inventario_articulos`—. Mira **dónde quedó**, no hacia dónde se movió:
+  // un ajuste que sube el stock y lo deja igual por debajo avisa lo mismo.
+  // Escrito así y no con `>=` negado para que un NaN no cuente como bajo.
+  return datos.stockResultante < datos.stockSeguridad;
+}
+
+/**
+ * El aviso de que el stock quedó bajo el mínimo al terminar de cargar un
+ * movimiento, con el camino al pedido. `null` si no hay nada que decir.
+ *
+ * Tres decisiones que no se deducen de la cuenta, todas medidas el 26/11/2026
+ * sobre las 296 salidas+ajustes de los últimos 30 días del pañol:
+ *
+ * 1. **El corte es estricto**, `stockResultante < stockSeguridad`, que es
+ *    exactamente `faltante > 0` —la columna generada de
+ *    `inventario_articulos`—. Con `<=` este formulario llamaría «bajo» a un
+ *    artículo que `/inventario/stock` muestra como normal, y dos definiciones
+ *    de lo mismo dentro de un módulo se separan sin que nadie lo note. El
+ *    precio son los 17 casos que quedaron justo en el mínimo y no avisan.
+ *
+ * 2. **El caso «ya está pedido» no interrumpe.** Un cartel que tapa existe
+ *    para que alguien decida algo, y ahí no hay nada que decidir: el pedido ya
+ *    está hecho. Son **59 de los 112** casos, o sea más de la mitad: si
+ *    interrumpieran, el aviso valdría la mitad y molestaría el doble. Lo dice
+ *    el texto de la tarjeta y listo.
+ *
+ * 3. **Si no se pudo comprobar si ya está pedido, tampoco se ofrece pedir.**
+ *    Proponer un pedido que no se pudo comprobar que no sea duplicado es
+ *    exactamente lo que hace hoy el Apps Script de la planilla, y por lo que
+ *    seis códigos acumulan más de un RI. Se dice que no se pudo comprobar, que
+ *    es distinto de decir que no hay pedido.
+ *
+ * El número tiene que venir del RPC —el real, después de bloquear la fila— y
+ * no del que el navegador tenía cargado, que puede ser de hace horas. Por eso
+ * esto lo llama la ruta y no la pantalla, igual que `avisoDeStockNegativo`.
+ *
+ * No bloquea nada: para cuando esto corre, el movimiento ya quedó registrado.
+ */
+export function avisoDeStockBajo(datos: {
+  tipo: TipoMovimiento;
+  descripcion: string | null | undefined;
+  stockResultante: number;
+  stockSeguridad: number;
+  /** El pedido en curso de ese código, o `null` si no tiene. */
+  riAbierto: RiAbierto | null;
+  /** Por qué no se pudo comprobar si ya está pedido. Si viene, no hay cartel. */
+  errorPedidos?: string | null;
+}): AvisoDeStockBajo | null {
+  const { stockResultante, stockSeguridad, riAbierto } = datos;
+
+  // Los tres cortes viven en `necesitaSaberSiEstaPedido` y no acá: son los
+  // mismos que decidieron si se fue a buscar el pedido abierto, y dos copias
+  // de esto se separan en la dirección que hace mentir al cartel.
+  if (!necesitaSaberSiEstaPedido(datos)) return null;
+
+  const estaBajo = `Está bajo el mínimo de ${stockSeguridad}.`;
+
+  const error = String(datos.errorPedidos ?? "").trim();
+  if (error) {
+    return {
+      texto: `Está bajo el mínimo de ${stockSeguridad}, y no se pudo comprobar si ya está pedido: ${error}`,
+      cartel: null,
+    };
+  }
+
+  if (riAbierto) {
+    // Con uno solo la cuenta no agrega nada; con tres cambia la decisión. Es
+    // la misma distinción que hace `avisoDePedidoAbierto`.
+    const cuantos =
+      riAbierto.cuantosAbiertos > 1
+        ? ` (y hay ${riAbierto.cuantosAbiertos} abiertos en total)`
+        : "";
+    return {
+      texto: `${estaBajo} Ya está pedido: RI ${riAbierto.nro_ri}, ${haceCuanto(riAbierto.diasDelRi)}${cuantos}.`,
+      cartel: null,
+    };
+  }
+
+  // Sin descripción se dice "El artículo" y no el código: el código ya está en
+  // la pantalla, y un cartel que dice "null quedó en 2" es peor que uno genérico.
+  const nombre = String(datos.descripcion ?? "").trim() || "El artículo";
+
+  return {
+    texto: estaBajo,
+    cartel: {
+      title: "Quedó bajo el mínimo",
+      message:
+        `${nombre} quedó en ${stockResultante}, con un mínimo de ${stockSeguridad}. ` +
+        `No tiene ningún pedido en curso.`,
+      // Dicen qué hace cada uno en vez de «Sí» y «No»: lo que se contesta no es
+      // una pregunta de sí o no, es una acción con consecuencia.
+      confirmText: "Pedirlo",
+      cancelText: "Ahora no",
+    },
+  };
 }
 
 /**

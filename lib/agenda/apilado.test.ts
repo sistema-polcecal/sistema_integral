@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AVISO_DE_TOPE, HORA_DE_ARRANQUE, TOPE_DE_ARRANQUE, claveDeApilado, horarioApilado } from "./apilado";
+import { AVISO_DE_TOPE, HORA_DE_ARRANQUE, TOPE_DE_ARRANQUE, claveDeApilado, horarioApilado, horarioDeLaVentana, clavesQueOcupaUnEvento } from "./apilado";
 import { DURACION_OT_MINUTOS } from "./evento";
 
 describe("donde cae una OT en su dia", () => {
@@ -111,5 +111,62 @@ describe("como se agrupa el apilado", () => {
     expect(sinNada).toBe(claveDeApilado(""));
     expect(sinNada).toBe(claveDeApilado("   "));
     expect(sinNada).not.toBe(claveDeApilado("MECÁNICO"));
+  });
+});
+
+describe("el hueco de una OT que dura varios dias", () => {
+  it("con un solo día es lo mismo que horarioApilado", () =>
+    expect(horarioDeLaVentana(["2026-12-02"], () => 2)).toEqual(horarioApilado("2026-12-02", 2)));
+
+  // La 3071 (mié 2 a sáb 5) contra la 3081 (jue 3 y vie 4), las dos MECÁNICO.
+  it("elige el hueco libre en TODOS los días, no en el primero", () => {
+    const ocupados = (d: string) => (d === "2026-12-03" || d === "2026-12-04" ? 1 : 0);
+    const r = horarioDeLaVentana(["2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05"], ocupados);
+    expect(r).toMatchObject({ inicio: "2026-12-02T09:30:00", topeado: false });
+  });
+
+  it("el hueco de un día del medio no se pisa aunque el primero esté libre", () => {
+    const r = horarioDeLaVentana(["2026-12-02", "2026-12-03"], (d) => (d === "2026-12-03" ? 3 : 0));
+    expect(r!.inicio).toBe("2026-12-02T12:30:00");
+  });
+
+  // La otra punta: con el ocupado en un día del medio, el `Math.max` da lo mismo
+  // recorriendo la lista entera o parando antes del final.
+  it("el hueco del último día también cuenta", () => {
+    const r = horarioDeLaVentana(["2026-12-02", "2026-12-03", "2026-12-04"], (d) => (d === "2026-12-04" ? 2 : 0));
+    expect(r!.inicio).toBe("2026-12-02T11:00:00");
+  });
+
+  it("sin ningún hueco libre en todos los días, topea a las 20:00 y lo dice", () => {
+    const r = horarioDeLaVentana(["2026-12-02", "2026-12-03"], () => 9);
+    expect(r).toMatchObject({ inicio: "2026-12-02T20:00:00", topeado: true });
+  });
+
+  it("la lista vacía no tiene horario", () => expect(horarioDeLaVentana([], () => 0)).toBeNull());
+
+  it("un día mal formado no tiene horario", () =>
+    expect(horarioDeLaVentana(["2026-12-02", "mañana"], () => 0)).toBeNull());
+
+  it("respeta el arranque del turno", () =>
+    expect(horarioDeLaVentana(["2026-12-02", "2026-12-03"], () => 1, "04:00")!.inicio).toBe("2026-12-02T05:30:00"));
+});
+
+describe("clavesQueOcupaUnEvento: la cuenta de cupos que comparten el nacimiento y la sincronizacion", () => {
+  it("un evento de un dia ocupa una sola clave", () => {
+    expect(clavesQueOcupaUnEvento("2026-11-06", null, "MECANICO", "8-16")).toEqual(["2026-11-06|MECANICO|8-16"]);
+  });
+
+  it("uno que se repite ocupa una por dia de su ventana, sin el domingo", () => {
+    // 06/11/2026 es viernes: sabado 07, domingo 08 (no), lunes 09.
+    expect(clavesQueOcupaUnEvento("2026-11-06", "2026-11-09", "mecanico", "8-16")).toEqual([
+      "2026-11-06|MECANICO|8-16",
+      "2026-11-07|MECANICO|8-16",
+      "2026-11-09|MECANICO|8-16",
+    ]);
+  });
+
+  it("sin un turno del taller no ocupa nada, y las dos puntas lo leen igual", () => {
+    expect(clavesQueOcupaUnEvento("2026-11-06", null, "MECANICO", null)).toEqual([]);
+    expect(clavesQueOcupaUnEvento("2026-11-06", null, "MECANICO", "7-15")).toEqual([]);
   });
 });

@@ -33,7 +33,11 @@ export interface RequerimientoParaOrden {
   /** Empresa del SdG que paga. `null` + `pagaAmbas` = las dos. */
   empresaId: string | null;
   pagaAmbas: boolean;
-  fechaNecesidad: string | null;
+  /**
+   * El CUIT del proveedor, para distinguir «falta enlazarlo» de «no sabemos
+   * quién es». Sin CUIT no hay partner que crear ni que buscar.
+   */
+  proveedorCuit: string | null;
 }
 
 /**
@@ -68,6 +72,20 @@ export interface EmpresaParaOrden {
   odooCompanyId: number;
   /** El `res.partner` del proveedor **en esta empresa**, de `proveedores_odoo`. */
   odooPartnerId: number | null;
+  /**
+   * Con `odooPartnerId` en null: si el sistema lo va a crear solo.
+   *
+   * Lo decide `hayQueCrearlo()` y lo contesta quien llama, porque depende de
+   * algo que esta función no tiene: los candidatos que Odoo devolvió para ese
+   * CUIT **en esta empresa**. Son dos situaciones que se parecen y mandan a
+   * lugares distintos: «no está, lo creo solo» no pide nada a nadie, y «está
+   * pero archivado / en la otra empresa / hay dos» pide que alguien lo
+   * resuelva en Odoo. Prometer la creación en el segundo caso deja a la
+   * persona generando la orden una y otra vez contra el mismo cartel.
+   */
+  seVaACrear?: boolean;
+  /** Con `seVaACrear` en false: por qué el partner que hay no sirve. */
+  motivoSinPartner?: string | null;
   /** `stock.picking.type` de recepción de esta empresa. */
   pickingTypeId: number;
   /**
@@ -82,6 +100,25 @@ export interface EmpresaParaOrden {
    * borrador, que es exactamente para lo que el borrador existe.
    */
   impuestoId: number | null;
+}
+
+/**
+ * Quién figura como responsable de la orden en Odoo: el **«Buyer»** del papel.
+ *
+ * Odoo lo imprime de `user_id`, que es un vínculo a un `res.users` y **no
+ * acepta un nombre escrito a mano**. O sea que el SdG sólo puede elegir entre
+ * los usuarios que existan allá; no puede imprimir a alguien que no esté.
+ *
+ * Por eso viaja el `login` además del id: cuando el login configurado no está
+ * en esa base, la orden se crea igual y se avisa. Silenciarlo sería lo peor de
+ * los dos mundos — el papel diría «Compras» y parecería que el cambio no se
+ * desplegó.
+ */
+export interface CompradorDeLaOrden {
+  /** El login que se pidió, para poder nombrarlo cuando no se encuentra. */
+  login: string;
+  /** El `res.users` de **esta** base, o null si ese login no está acá. */
+  id: number | null;
 }
 
 export interface ContextoDeOdoo {
@@ -112,6 +149,14 @@ export interface ContextoDeOdoo {
   fleteId: number | null;
   /** Momento de la orden. Se inyecta para que los tests no dependan del reloj. */
   ahora: Date;
+  /**
+   * El responsable de la orden, resuelto contra **esta** base de Odoo.
+   *
+   * `null` es «no se configuró ninguno», y ahí la orden no manda `user_id`:
+   * Odoo le pone el que la crea, que es la cuenta de integración. Es el
+   * comportamiento de siempre y por eso el default no cambia nada.
+   */
+  comprador: CompradorDeLaOrden | null;
 }
 
 export interface LineaDeOrden {
@@ -137,6 +182,7 @@ export interface OrdenParaOdoo {
 
 export type Problema =
   | { tipo: "sin proveedor enlazado"; empresa: string; detalle: string }
+  | { tipo: "sin cuit"; detalle: string }
   | { tipo: "sin impuesto"; empresa: string; detalle: string }
   | { tipo: "sin precio"; detalle: string }
   | { tipo: "sin cantidad"; detalle: string }
@@ -225,15 +271,36 @@ export function armarOrdenes(
   }
 
   for (const empresa of empresas) {
-    if (empresa.odooPartnerId === null) {
+    /*
+     * Faltar el partner y faltar el CUIT son dos problemas distintos, y
+     * confundirlos manda a buscar al lugar equivocado. Medido el 23/11/2026:
+     * de los 45 proveedores cotizados en 180 días que no llegan a una orden,
+     * **40 no tienen CUIT**. Con CUIT el partner lo crea el push solo; sin
+     * CUIT no hay nada que crear, porque es lo único con que Odoo reconoce a
+     * un proveedor. Por eso el `sin cuit` va primero y excluye al otro: decir
+     * los dos sería decirle a alguien que haga dos cosas cuando hay una sola.
+     */
+    if (empresa.odooPartnerId === null && !ri.proveedorCuit) {
+      problemas.push({
+        tipo: "sin cuit",
+        detalle:
+          `El proveedor del RI ${ri.nroRi} no tiene CUIT cargado, que es lo único con que ` +
+          `se lo reconoce en Odoo. Cargáselo en la ficha del proveedor y volvé a intentar.`,
+      });
+    } else if (empresa.odooPartnerId === null) {
+      // El mensaje dice qué hacer, no que algo falló: pasa seguido, porque de
+      // los proveedores de Odoo sólo 147 están en las dos empresas. Y dice
+      // cosas distintas según si el sistema lo resuelve solo o no — ver
+      // `seVaACrear`.
+      const comun = `El proveedor del RI ${ri.nroRi} no está en ${empresa.nombre} dentro de Odoo.`;
       problemas.push({
         tipo: "sin proveedor enlazado",
         empresa: empresa.nombre,
-        // El mensaje dice qué hacer, no que algo falló: pasa seguido, porque de
-        // los proveedores de Odoo sólo 147 están en las dos empresas.
-        detalle:
-          `El proveedor del RI ${ri.nroRi} no existe en ${empresa.nombre} dentro de Odoo. ` +
-          `Hay que darlo de alta ahí, o revisar su CUIT en el padrón del SdG.`,
+        detalle: empresa.seVaACrear
+          ? `${comun} Se va a crear al generar la orden.`
+          : empresa.motivoSinPartner
+            ? `${comun} ${empresa.motivoSinPartner}`
+            : `${comun} Hay que enlazarlo o darlo de alta allá antes de generar la orden.`,
       });
     }
 
@@ -304,6 +371,24 @@ export function armarOrdenes(
    * metros, horas— y porque la alternativa (romper el 50/50) es peor. Se avisa.
    */
   const advertencias: string[] = [];
+
+  /*
+   * El comprador configurado que no está en esta base **se dice**.
+   *
+   * No bloquea —la orden es correcta sin él, igual que lo fue hasta el
+   * 01/12/2026— pero tampoco se calla, porque las dos cosas se ven iguales
+   * desde el papel: dice «Buyer: Compras» tanto cuando nadie lo configuró
+   * como cuando el login está mal escrito o el usuario vive en la otra base.
+   * Sin este aviso, lo segundo se diagnostica como «no se desplegó».
+   */
+  if (contexto.comprador && contexto.comprador.id === null) {
+    advertencias.push(
+      `En Odoo no hay ningún usuario con el login ${contexto.comprador.login}, así que la ` +
+        `orden queda a nombre de la cuenta de integración y el papel va a decir ` +
+        `«Buyer: Compras». Revisá el login o el usuario en Odoo.`
+    );
+  }
+
   if (esCompartido && cantidadQuedaFraccionada(cantidad, porcentaje)) {
     const mitad = partes![0].cantidad;
     advertencias.push(
@@ -352,11 +437,22 @@ function armarUna(
     // producto en kilos, Odoo rechaza la línea si la unidad no es la de su
     // categoría.
     product_uom: producto?.uomId ?? contexto.uomId,
-    // La línea también exige `date_planned`. Si el RI no tiene fecha de
-    // necesidad, la de la orden: no hay razón para prometer una fecha inventada.
-    date_planned: ri.fechaNecesidad
-      ? `${ri.fechaNecesidad} 00:00:00`
-      : fechaParaOdoo(contexto.ahora),
+    /*
+     * La línea también exige `date_planned`, y lleva **el momento en que se
+     * genera la orden**.
+     *
+     * Hasta el 01/12/2026 llevaba `fecha_necesidad` del RI, y el papel que
+     * salió lo mostró mal por partida doble. El informe de Odoo imprime esta
+     * columna como *Fecha de solicitud*, que es donde alguien busca cuándo se
+     * pidió: poner ahí la fecha de necesidad contesta otra pregunta. Y encima
+     * la contestaba corrida un día — `fecha_necesidad` es un `date`, se mandaba
+     * a medianoche **UTC** y Odoo lo renderiza en hora de Argentina, así que el
+     * 2026-11-20 de la P02624 se imprimió como `19/11/2026 21:00:00`.
+     *
+     * La fecha de necesidad no se pierde: sigue en el RI, que es de donde
+     * salió. Lo que deja de hacer es pisar una columna que significa otra cosa.
+     */
+    date_planned: fechaParaOdoo(contexto.ahora),
     taxes_id: [[6, 0, [empresa.impuestoId!]]] as [[6, 0, number[]]],
   };
 
@@ -402,6 +498,12 @@ function armarUna(
     currency_id: monedaId,
     picking_type_id: empresa.pickingTypeId,
     date_order: fechaParaOdoo(contexto.ahora),
+    /*
+     * El «Buyer» del papel. Va **omitido** y no en `false` cuando no hay
+     * comprador: omitirlo deja que Odoo ponga al que crea la orden, que es la
+     * cuenta de integración; mandarlo vacío dejaría la orden sin responsable.
+     */
+    ...(contexto.comprador?.id ? { user_id: contexto.comprador.id } : {}),
     /*
      * `origin` es el "documento origen" de Odoo, y es el puente entre los dos
      * sistemas para una persona: quien mira la orden ve de qué RI salió sin

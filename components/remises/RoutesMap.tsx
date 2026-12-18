@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { TILES } from "./tiles";
+import { TILES, CENTRO_POR_DEFECTO } from "./tiles";
 
 const COLORS = ["#3b82f6", "#ef4444", "#10b981", "#f59e0b", "#8b5cf6", "#ec4899", "#06b6d4", "#84cc16"];
 
@@ -28,7 +28,7 @@ export default function RoutesMap({
 
   useEffect(() => {
     if (!elRef.current || mapRef.current) return;
-    const center: [number, number] = fabrica.lat != null ? [fabrica.lat, fabrica.lng!] : [-34.6037, -58.3816];
+    const center: [number, number] = fabrica.lat != null ? [fabrica.lat, fabrica.lng!] : CENTRO_POR_DEFECTO;
     const map = L.map(elRef.current).setView(center, 12);
     L.tileLayer(TILES.url, TILES.opts).addTo(map);
     mapRef.current = map;
@@ -65,7 +65,13 @@ export default function RoutesMap({
         layersRef.current.push(l);
       } else if (puntos.length > 0) {
         const secuencia = hoja.tipo === "ida" ? [...puntos, fabrica] : [fabrica, ...puntos];
-        const l = L.polyline(secuencia.map((p) => [p.lat!, p.lng!]), { color, weight: 4, opacity: 0.7, dashArray: hoja.tipo === "ida" ? "8,4" : undefined }).addTo(map);
+        // El `as [number, number]` es el mismo que ya tiene su gemela de arriba:
+        // Leaflet pide una tupla de dos y de un `.map()` sale un `number[]`, que
+        // no es lo mismo. TypeScript 5 y 6 lo dejan pasar por inferencia
+        // contextual, así que esto no arregla nada hoy — lo escribe igual
+        // porque TypeScript 7 lo rechaza, y porque dos líneas que hacen lo
+        // mismo conviene que se escriban igual.
+        const l = L.polyline(secuencia.map((p) => [p.lat!, p.lng!] as [number, number]), { color, weight: 4, opacity: 0.7, dashArray: hoja.tipo === "ida" ? "8,4" : undefined }).addTo(map);
         layersRef.current.push(l);
       }
 

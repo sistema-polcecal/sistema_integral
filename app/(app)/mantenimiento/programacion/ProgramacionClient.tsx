@@ -8,6 +8,7 @@ import { comoSeLee, diaDeLaSemana, hoyEnArgentina, semanaDe, sumarDias } from "@
 import type { Turno } from "@/lib/mantenimiento/programacion";
 import HojaDePersona from "./HojaDePersona";
 import LaReferencia from "./LaReferencia";
+import MesDeOrdenes from "@/app/(app)/mantenimiento/ordenes/MesDeOrdenes";
 import PadronDelTaller, { type EmpleadoElegible } from "./PadronDelTaller";
 import {
   DIA_CORTO, OFICIO_TEXTO, ORDEN_OFICIO, TURNOS, TURNO_TEXTO,
@@ -44,6 +45,10 @@ export default function ProgramacionClient({ empleados }: { empleados: EmpleadoE
 
   const [lunes, setLunes] = useState(() => semanaDe(hoy)[0]);
   const [dia, setDia] = useState(hoy);
+  // Qué mitad se está mirando. Dos pestañas y no una sola pantalla larga: la
+  // semana del taller ya ocupa dos pantallas de teléfono, y un calendario
+  // debajo quedaría a un scroll que nadie hace.
+  const [vista, setVista] = useState<"semana" | "mes">("semana");
   const [semana, setSemana] = useState<Semana | null>(null);
   const [propias, setPropias] = useState<AusenciaPropia[]>([]);
   // Si se pudo traer lo que cargó el encargado. Distingue "esta falta no es
@@ -225,8 +230,14 @@ export default function ProgramacionClient({ empleados }: { empleados: EmpleadoE
   return (
     <div className="mx-auto max-w-5xl space-y-4 md:p-6">
       <div>
+        {/*
+          * Se llamaba «Programación del taller» hasta el 17/11/2026, y ese
+          * nombre ahora es el de la otra pantalla (`/planificacion`): escribirlo
+          * acá mandaría a la gente al lugar equivocado. El porqué del cruce está
+          * en `lib/core/nav.ts`.
+          */}
         <h1 className="flex items-center gap-2 text-xl font-bold text-slate-900">
-          Programación del taller
+          Asignación RR.HH
           <InfoTip text="«No está» sale de las ausencias cargadas y de los francos tomados, y no dice el motivo de las que cargó otra persona. Sólo marca a quien tiene turno ese día, y el franco cuenta por el día en que se descansa y sólo si está tomado: los pendientes y los tomados sin ese día no abren hueco, que son todos los tomados antes del 26/10/2026 y algunos posteriores. Una semana sin huecos no prueba que nadie falte, porque lo que nadie cargó todavía no aparece; la llegada tarde no cuenta como falta." />
         </h1>
         <p className="mt-0.5 text-sm text-slate-500">
@@ -234,6 +245,36 @@ export default function ProgramacionClient({ empleados }: { empleados: EmpleadoE
         </p>
       </div>
 
+      {/* Las dos mitades de programar: la gente y el trabajo. */}
+      <div className="flex gap-1" role="tablist" aria-label="Qué se está programando">
+        {([
+          ["semana", "Semana"],
+          ["mes", "Mes"],
+        ] as const).map(([clave, texto]) => (
+          <button
+            key={clave}
+            type="button"
+            role="tab"
+            aria-selected={vista === clave}
+            onClick={() => { setVista(clave); setHoja(null); }}
+            className={`min-h-[44px] flex-1 rounded-lg border px-3 py-2 text-sm font-medium ${
+              vista === clave
+                ? "border-[var(--primary)] bg-[var(--primary-light)] text-slate-900"
+                : "border-slate-200 bg-white text-slate-600"
+            }`}
+          >
+            {texto}
+          </button>
+        ))}
+      </div>
+
+      {/* Acá va siempre en `true` y no es un descuido: a esta pantalla
+          `page.tsx` sólo deja entrar al admin de Mantenimiento, que es más que
+          el nivel de edición que pide mover. */}
+      {vista === "mes" && <MesDeOrdenes puedeMover puedeAsignar />}
+
+      {vista === "semana" && (
+      <>
       {/* La semana: anterior, esta, siguiente. */}
       <div className="flex items-center gap-2">
         <button type="button" className="btn-secondary" onClick={() => moverSemana(-1)} aria-label="Semana anterior">
@@ -255,7 +296,7 @@ export default function ProgramacionClient({ empleados }: { empleados: EmpleadoE
       </div>
 
       {errorDeCarga && (
-        <div className="card border-red-200 bg-red-50 p-4 text-sm text-red-800">
+        <div className="card bg-red-50 p-4 text-sm text-red-800" style={{ borderColor: "var(--borde-alerta)" }}>
           No se pudo traer la semana: {errorDeCarga}
         </div>
       )}
@@ -378,7 +419,7 @@ export default function ProgramacionClient({ empleados }: { empleados: EmpleadoE
             es cambiar `HojaDePersona` para que ofrezca la falta sin `asignacion`.
           */}
           {semana.sinTurno.some((s) => s.dia === diaActivo) && (
-            <section className="card border-amber-200 bg-amber-50 p-3">
+            <section className="card bg-amber-50 p-3" style={{ borderColor: "var(--borde-aviso)" }}>
               <h2 className="mb-1 text-sm font-semibold text-amber-900">Sin turno este día</h2>
               <p className="mb-2 text-xs text-amber-900">
                 Son del taller pero el ciclo no les da turno. Tocá a uno para asignárselo.
@@ -494,6 +535,8 @@ export default function ProgramacionClient({ empleados }: { empleados: EmpleadoE
           abiertaAlPrincipio={semana.personas.length === 0}
           alCambiar={recargar}
         />
+      )}
+      </>
       )}
 
       {/* La hoja de una persona: desde acá se anota la falta. */}

@@ -211,7 +211,7 @@ export async function remitosYaUsados(
 
 /** Las columnas de una recepción. Literal en cada llamada: ver la cabecera. */
 const RECEPCION =
-  "id, fecha, empresa_id, proveedor_id, odoo_product_id, odoo_product_nombre, peso_bruto_kg, peso_tara_kg, lugar_descarga, notas, odoo_purchase_order_id, odoo_purchase_name, odoo_picking_id, odoo_error, odoo_error_en, sheets_fila, sheets_pendiente, sheets_pendiente_en, cargado_por, cargado_en, actualizado_por, actualizado_en";
+  "id, fecha, empresa_id, proveedor_id, odoo_product_id, odoo_product_nombre, peso_bruto_kg, peso_tara_kg, lugar_descarga, notas, odoo_purchase_order_id, odoo_purchase_name, odoo_picking_id, odoo_error, odoo_error_en, sheets_fila, sheets_pendiente, sheets_pendiente_en, stock_error, stock_error_en, cargado_por, cargado_en, actualizado_por, actualizado_en";
 
 /** Las recepciones de un día, cerradas o no. */
 export async function traerRecepcionesDelDia(
@@ -246,6 +246,39 @@ export async function traerRecepcionesAbiertasAnteriores(
       .select(RECEPCION)
       .lt("fecha", fecha)
       .is("odoo_purchase_order_id", null)
+      .order("fecha", { ascending: false })
+      .range(desde, hasta)
+  );
+}
+
+/**
+ * Las cerradas de días anteriores a las que les falta entrar al stock.
+ *
+ * **Una recepción con `stock_error` está cerrada por definición** —hace falta
+ * una orden de compra para intentar anotarla—, así que no la trae
+ * `traerRecepcionesAbiertasAnteriores`, que filtra por
+ * `odoo_purchase_order_id is null`. Sin esto la fila y su botón «Reintentar
+ * stock» sólo se ven **el día de la fecha del camión**, y hay que acordarse de
+ * poner esa fecha en la URL para volver a verlos.
+ *
+ * Eso no es un detalle de comodidad: el motivo más probable es «este proveedor
+ * no está declarado como carbonillero», que lo arregla Calidad y no quien está
+ * en la balanza, así que **casi siempre se resuelve al día siguiente o más
+ * tarde**. Un pendiente que se esconde justo cuando se puede resolver no es un
+ * pendiente.
+ *
+ * Quedan arriba, con las abiertas, hasta que entren.
+ */
+export async function traerRecepcionesSinStockAnteriores(
+  supabase: SupabaseClient,
+  fecha: string
+): Promise<Recepcion[]> {
+  return traerTodo<Recepcion>((desde, hasta) =>
+    supabase
+      .from("despacho_recepciones")
+      .select(RECEPCION)
+      .lt("fecha", fecha)
+      .not("stock_error", "is", null)
       .order("fecha", { ascending: false })
       .range(desde, hasta)
   );

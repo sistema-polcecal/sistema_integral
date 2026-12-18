@@ -103,18 +103,23 @@ describe("planDelEvento", () => {
   const fila = (e: Record<string, unknown> = {}, o: Record<string, unknown> = {}) =>
     ({ ...evento(), aviso: null as string | null, orden: orden(o), ...e });
 
-  it("una OT cerrada no se toca, cambie o no su fecha, o esté vacía", () => {
-    for (const fecha_ejecucion of ["2026-11-10", null]) {
-      expect(planDelEvento(fila({}, { fecha_cierre: "2026-11-04", fecha_ejecucion })))
-        .toEqual({ tipo: "nada", mover: null, aviso: undefined, volverAAlertar: false });
-    }
+  it("una OT cerrada despues de su inicio no se toca, y sin fecha tampoco", () => {
+    expect(planDelEvento(fila({}, { fecha_cierre: "2026-11-12", fecha_ejecucion: "2026-11-10" })))
+      .toEqual({ tipo: "nada", mover: null, aviso: undefined, volverAAlertar: false });
+    expect(planDelEvento(fila({}, { fecha_cierre: "2026-11-04", fecha_ejecucion: null })))
+      .toEqual({ tipo: "nada", mover: null, aviso: undefined, volverAAlertar: false });
   });
 
   it("una OT REALIZADA sin fecha_cierre tampoco se toca (168 de 986 están así)", () => {
     expect(planDelEvento(fila({}, { fecha_cierre: null, estado: "REALIZADO" })))
       .toEqual({ tipo: "nada", mover: null, aviso: undefined, volverAAlertar: false });
-    // SUSPENDIDA es una pausa y no una terminación: su evento sigue a la fecha.
-    expect(planDelEvento(fila({}, { fecha_cierre: null, estado: "SUSPENDIDA" })).tipo).toBe("mover");
+    // Y una CANCELADA tampoco, que es el cambio del 16/11/2026: donde estaba
+    // `SUSPENDIDA` —una pausa, cuyo evento sí seguía a la fecha— ahora hay un
+    // estado que significa que el trabajo no se hace nunca. Mover el evento de
+    // una orden cancelada es mandarle a alguien un recordatorio de algo que ya
+    // se decidió que no pasa.
+    expect(planDelEvento(fila({}, { fecha_cierre: null, estado: "CANCELADA" })))
+      .toEqual({ tipo: "nada", mover: null, aviso: undefined, volverAAlertar: false });
   });
 
   it("mueve, y se lleva el aviso viejo si lo había", () => {
@@ -175,6 +180,87 @@ describe("planDelEvento", () => {
     expect(planDelEvento(fila({ aviso: AVISO_DE_TOPE })).aviso).toBeNull();
     // Y si en el día nuevo vuelve a topear, se vuelve a escribir.
     expect(planDelEvento(fila({ aviso: null }), 9).aviso).toBe(AVISO_DE_TOPE);
+  });
+});
+
+describe("una OT cerrada antes de empezar", () => {
+  const orden = (extra: Record<string, unknown> = {}) => ({
+    fecha_ejecucion: "2026-11-10", fecha_ejecucion_pendiente: null, fecha_cierre: null, ...extra,
+  });
+  const fila = (e: Record<string, unknown> = {}, o: Record<string, unknown> = {}) =>
+    ({ ...evento(), aviso: null as string | null, orden: orden(o), ...e });
+  const NADA_ESPERADO = { tipo: "nada", mover: null, aviso: undefined, volverAAlertar: false };
+
+  it("el evento se mueve al dia del cierre", () => {
+    const p = planDelEvento(fila({}, { fecha_cierre: "2026-11-04" }));
+    expect(p.tipo).toBe("mover");
+    expect(p.mover!.inicio).toContain("2026-11-04");
+  });
+
+  /* Idempotencia: la sincronizacion corre cada diez minutos. Con el evento ya en
+   * el dia del cierre no se escribe nada, ni siquiera un update de aviso. */
+  it("una vez movido no se vuelve a mover", () => {
+    // 08:00 de Argentina del 04/11, en el mismo formato que la constante INICIO.
+    expect(planDelEvento(fila({ inicio: "2026-11-04T11:00:00+00:00" }, { fecha_cierre: "2026-11-04" })))
+      .toEqual(NADA_ESPERADO);
+  });
+
+  it("un cierre de mas de un ano no mueve: avisa nombrando las dos fechas", () => {
+    const p = planDelEvento(fila({}, { fecha_cierre: "2016-11-04" }));
+    expect(p.tipo).toBe("avisar");
+    expect(p.aviso).toContain("2016-11-04");
+    expect(p.aviso).toContain("2026-11-10");
+  });
+
+  it("el aviso del cierre no creible empieza exactamente asi y no repite el articulo", () => {
+    const p = planDelEvento(fila({}, { fecha_cierre: "2016-11-04" }));
+    expect(p.aviso!.startsWith("La orden se cerró el 2016-11-04, ")).toBe(true);
+    expect(p.aviso).not.toContain("el el");
+  });
+
+  it("el aviso del cierre no creible no se reescribe en cada corrida", () => {
+    const primero = planDelEvento(fila({}, { fecha_cierre: "2016-11-04" }));
+    expect(planDelEvento(fila({ aviso: primero.aviso }, { fecha_cierre: "2016-11-04" })))
+      .toEqual(NADA_ESPERADO);
+  });
+
+  it("corregido el cierre, el aviso del cierre no creible se limpia aunque la OT siga cerrada", () => {
+    const primero = planDelEvento(fila({}, { fecha_cierre: "2016-11-04" }));
+    // Sigue cerrada, pero ahora despues de su inicio: ya no adelanta nada.
+    expect(planDelEvento(fila({ aviso: primero.aviso }, { fecha_cierre: "2026-11-12" })))
+      .toEqual({ tipo: "nada", mover: null, aviso: null, volverAAlertar: false });
+  });
+
+  it("y un aviso que no es el suyo no lo toca", () => {
+    expect(planDelEvento(fila({ aviso: AVISO_DE_TOPE }, { fecha_cierre: "2026-11-12" })))
+      .toEqual(NADA_ESPERADO);
+  });
+
+  it("el aviso de un borrado fallido le gana al del cierre no creible: no se lo pisa", () => {
+    // El del borrado es el unico registro de un evento vivo en cinco calendarios
+    // que ninguna fila nombra; el del cierre se vuelve a deducir de las fechas.
+    const deBorrado = `${AVISO_DE_BORRADO}. Google dijo: 503`;
+    expect(planDelEvento(fila({ aviso: deBorrado }, { fecha_cierre: "2016-11-04" })))
+      .toEqual(NADA_ESPERADO);
+  });
+
+  it("un evento divergido no se pisa, tambien cuando la OT cerro antes", () => {
+    const p = planDelEvento(fila({ divergencia: "movido" }, { fecha_cierre: "2026-11-04" }));
+    expect(p.tipo).toBe("respetar");
+    expect(p.mover).toBeNull();
+  });
+
+  /* Sin turno del taller no se sabe a que hora ponerlo. */
+  it("sin turno del taller se avisa en vez de inventar una hora", () => {
+    expect(planDelEvento(fila({ turno: null }, { fecha_cierre: "2026-11-04" })).tipo).toBe("avisar");
+  });
+
+  /* El apilado corre sobre el dia del cierre, pase o no pase. */
+  it("el apilado cuenta sobre el dia del cierre y puede topear a las 20:00", () => {
+    const p = planDelEvento(fila({}, { fecha_cierre: "2026-11-04" }), 20);
+    expect(p.tipo).toBe("mover");
+    expect(p.mover!.inicio).toContain("2026-11-04");
+    expect(p.aviso).toBe(AVISO_DE_TOPE);
   });
 });
 
@@ -456,14 +542,41 @@ describe("seguirALasOT", () => {
     expect(actualizarEvento).not.toHaveBeenCalled();
   });
 
-  it("una OT cerrada no se toca", async () => {
+  it("una OT cerrada despues de su inicio no se toca", async () => {
     const { cliente, hechos } = clienteFalso({
       eventos: [FILA_DE_EVENTO({
-        ordenes_trabajo: { ot_number: 2900, fecha_ejecucion: "2026-11-10", fecha_ejecucion_pendiente: null, fecha_cierre: "2026-11-04" },
+        ordenes_trabajo: { ot_number: 2900, fecha_ejecucion: "2026-11-10", fecha_ejecucion_pendiente: null, fecha_cierre: "2026-11-12" },
       })],
     });
     const r = await seguirALasOT(cliente);
     expect(r).toMatchObject({ movidos: 0, avisados: 0, respetados: 0 });
+    expect(hechos.filter((h) => h.op === "update")).toEqual([]);
+  });
+
+  it("un cierre no creible escribe el aviso en la fila, lo cuenta y no llama a Google", async () => {
+    const { cliente, hechos } = clienteFalso({
+      eventos: [FILA_DE_EVENTO({
+        ordenes_trabajo: { ot_number: 2900, fecha_ejecucion: "2026-11-10", fecha_ejecucion_pendiente: null, fecha_cierre: "2016-11-04" },
+      })],
+    });
+    const r = await seguirALasOT(cliente);
+    expect(r).toMatchObject({ movidos: 0, avisados: 1, respetados: 0 });
+    const updates = hechos.filter((h) => h.op === "update");
+    expect(updates).toHaveLength(1);
+    expect(updates[0].columnas).toEqual({ aviso: expect.stringContaining("2016-11-04") });
+    expect(actualizarEvento).not.toHaveBeenCalled();
+    expect(crearEvento).not.toHaveBeenCalled();
+  });
+
+  it("un cierre no creible no pisa el aviso de un borrado fallido guardado", async () => {
+    const { cliente, hechos } = clienteFalso({
+      eventos: [FILA_DE_EVENTO({
+        aviso: `${AVISO_DE_BORRADO}. Google dijo: 503`,
+        ordenes_trabajo: { ot_number: 2900, fecha_ejecucion: "2026-11-10", fecha_ejecucion_pendiente: null, fecha_cierre: "2016-11-04" },
+      })],
+    });
+    const r = await seguirALasOT(cliente);
+    expect(r).toMatchObject({ movidos: 0, avisados: 0 });
     expect(hechos.filter((h) => h.op === "update")).toEqual([]);
   });
 
@@ -513,7 +626,7 @@ const enArgentina = (dia: string, hora: string) => {
 /** Un evento de OT que hoy está en `dia` a `hora` y cuya orden pide el día `destino`. */
 const EVENTO_EN = (p: {
   n: number; dia: string; hora: string; destino: string;
-  turno?: string; especialidad?: string | null; aviso?: string | null;
+  turno?: string; especialidad?: string | null; aviso?: string | null; cierre?: string | null;
 }) =>
   FILA_DE_EVENTO({
     id: `${String(p.n).padStart(8, "0")}-89ab-cdef-0123-456789abcdef`,
@@ -522,7 +635,7 @@ const EVENTO_EN = (p: {
     aviso: p.aviso ?? null,
     ordenes_trabajo: {
       ot_number: 2900 + p.n, fecha_ejecucion: p.destino, fecha_ejecucion_pendiente: null,
-      fecha_cierre: null, especialidad: p.especialidad ?? "MECÁNICO",
+      fecha_cierre: p.cierre ?? null, especialidad: p.especialidad ?? "MECÁNICO",
     },
   });
 
@@ -538,6 +651,24 @@ describe("al mover un evento de OT a otra fecha", () => {
     vi.mocked(actualizarEvento).mockResolvedValue(
       ENGOOGLE("2026-11-20T08:00:00-03:00", "2026-11-20T09:30:00-03:00")
     );
+  });
+
+  /* Dos OT cerradas el mismo dia, misma especialidad y mismo turno. Si el
+   * destino del apilado se calculara sobre la fecha de inicio, las dos caerian
+   * a la misma hora en el dia del cierre, sin error y sin aviso. */
+  it("dos OT cerradas el mismo dia se apilan en ese dia y no se pisan", async () => {
+    const { cliente, hechos } = clienteFalso({
+      eventos: [
+        EVENTO_EN({ n: 1, dia: "2026-11-03", hora: "08:00", destino: "2026-11-10", cierre: "2026-11-04" }),
+        EVENTO_EN({ n: 2, dia: "2026-11-03", hora: "08:00", destino: "2026-11-11", cierre: "2026-11-04" }),
+      ],
+    });
+    await seguirALasOT(cliente);
+    const uno = horarioDe(hechos, 1)!;
+    const dos = horarioDe(hechos, 2)!;
+    expect(uno).toContain("2026-11-04");
+    expect(dos).toContain("2026-11-04");
+    expect(uno).not.toBe(dos);
   });
 
   /** Lo que faltaba: llegaba con la hora vieja y se encimaba con otra de su especialidad. */
@@ -668,14 +799,14 @@ describe("borrarLosEventosDeLasOT", () => {
     const { cliente } = clienteFalso({ eventos: [FILA_DE_EVENTO()] });
     const r = await borrarLosEventosDeLasOT(cliente, ["ot-1"]);
     expect(r.size).toBe(0);
-    expect(borrarEvento).toHaveBeenCalledWith("mantenimiento@polcecal.com", "0123456789abcdef0123456789abcdef");
+    expect(borrarEvento).toHaveBeenCalledWith("mantenimiento@polcecal.com", "0123456789abcdef0123456789abcdef", "none");
   });
 
   it("sin google_event_id igual intenta, por el id que sale de la fila", async () => {
     vi.mocked(borrarEvento).mockResolvedValue();
     const { cliente } = clienteFalso({ eventos: [FILA_DE_EVENTO({ google_event_id: null })] });
     await borrarLosEventosDeLasOT(cliente, ["ot-1"]);
-    expect(borrarEvento).toHaveBeenCalledWith("mantenimiento@polcecal.com", "0123456789abcdef0123456789abcdef");
+    expect(borrarEvento).toHaveBeenCalledWith("mantenimiento@polcecal.com", "0123456789abcdef0123456789abcdef", "none");
   });
 
   it("si el borrado en Google falla, esa OT queda en la lista de las que no se borran, y el fallo va a `aviso`, no a la cola", async () => {
@@ -883,5 +1014,327 @@ describe("loQueSeAnotaDeLosEventos", () => {
     expect(r?.ok).toBe(false);
     expect(r?.error).toContain("OT 1: boom");
     expect(r?.error).toContain("Quedaron 2 eventos");
+  });
+});
+
+// ── Una OT con ventana: un solo evento que se repite ────────────────────────
+
+describe("una OT con ventana", () => {
+  /** Un evento que hoy está en su día de inicio (02/12/2026, 08:00 de Argentina). */
+  const FILA = (o: Record<string, unknown> = {}, e: Record<string, unknown> = {}) => ({
+    inicio: "2026-12-02T11:00:00+00:00",
+    turno: "8-16" as const,
+    divergencia: null as string | null,
+    aviso: null as string | null,
+    repite_hasta: null as string | null,
+    orden: {
+      fecha_ejecucion: "2026-12-02", fecha_ejecucion_pendiente: null, fecha_cierre: null,
+      fecha_fin: null as string | null, ...o,
+    },
+    ...e,
+  });
+  const conVentana = (o: Record<string, unknown>, repite_hasta: string | null, e: Record<string, unknown> = {}) =>
+    FILA(o, { repite_hasta, ...e });
+
+  it("un evento que ya está en su día pero sin ventana guardada pasa a repetirse", () => {
+    const p = planDelEvento(conVentana({ fecha_fin: "2026-12-05" }, null));
+    expect(p).toMatchObject({ tipo: "mover", repiteHasta: "2026-12-05" });
+  });
+
+  it("la segunda corrida no escribe nada: es idempotente", () =>
+    expect(planDelEvento(conVentana({ fecha_fin: "2026-12-05" }, "2026-12-05")).tipo).toBe("nada"));
+
+  it("una ventana que se acorta mueve la columna", () =>
+    expect(planDelEvento(conVentana({ fecha_fin: "2026-12-04" }, "2026-12-05")).repiteHasta).toBe("2026-12-04"));
+
+  it("una ventana que desaparece deja la columna en null", () => {
+    const p = planDelEvento(conVentana({ fecha_fin: null }, "2026-12-05"));
+    expect(p).toMatchObject({ tipo: "mover", repiteHasta: null });
+  });
+
+  it("una OT cerrada no se convierte en repetida", () =>
+    expect(planDelEvento(conVentana({ fecha_fin: "2026-12-05", fecha_cierre: "2026-12-03" }, null)).tipo)
+      .toBe("nada"));
+
+  it("una que se cierra a mitad de la ventana la recorta al día del cierre", () => {
+    // cerrada el 3, ventana hasta el 5
+    const p = planDelEvento(conVentana({ fecha_fin: "2026-12-05", fecha_cierre: "2026-12-03" }, "2026-12-05"));
+    expect(p.repiteHasta).toBe("2026-12-03");
+    // El horario no se toca: sólo cambia hasta cuándo se repite.
+    expect(p.mover).toBeNull();
+  });
+
+  it("una cerrada que ya está recortada no vuelve a escribir", () =>
+    expect(planDelEvento(conVentana({ fecha_fin: "2026-12-05", fecha_cierre: "2026-12-03" }, "2026-12-03")).tipo)
+      .toBe("nada"));
+
+  it("una cerrada antes de empezar deja de repetirse: el evento va al día del cierre, solo", () => {
+    const p = planDelEvento(conVentana({ fecha_fin: "2026-12-05", fecha_cierre: "2026-12-01" }, "2026-12-05"));
+    expect(p).toMatchObject({ tipo: "mover", repiteHasta: null });
+    expect(p.mover!.inicio).toContain("2026-12-01");
+  });
+
+  it("una ventana no creíble avisa y no repite", () => {
+    const p = planDelEvento(conVentana({ fecha_fin: "2027-06-01" }, null));
+    expect(p.tipo).toBe("avisar");
+    expect(p.repiteHasta).toBeFalsy();
+    expect(p.aviso).toContain("2026-12-02");
+    expect(p.aviso).toContain("2027-06-01");
+  });
+
+  it("el aviso de la ventana no creíble no se reescribe en cada corrida", () => {
+    const primero = planDelEvento(conVentana({ fecha_fin: "2027-06-01" }, null));
+    expect(planDelEvento(conVentana({ fecha_fin: "2027-06-01" }, null, { aviso: primero.aviso })).tipo).toBe("nada");
+  });
+
+  it("corregida la ventana, el aviso se limpia", () => {
+    const primero = planDelEvento(conVentana({ fecha_fin: "2027-06-01" }, null));
+    expect(planDelEvento(conVentana({ fecha_fin: null }, null, { aviso: primero.aviso })).aviso).toBeNull();
+  });
+
+  it("el aviso de un borrado fallido le gana al de la ventana no creíble", () => {
+    const deBorrado = `${AVISO_DE_BORRADO}. Google dijo: 503`;
+    expect(planDelEvento(conVentana({ fecha_fin: "2027-06-01" }, null, { aviso: deBorrado })).tipo).toBe("nada");
+  });
+
+  it("un evento divergido no se convierte", () =>
+    expect(planDelEvento(conVentana({ fecha_fin: "2026-12-05" }, null, { divergencia: "movido" })).tipo)
+      .not.toBe("mover"));
+
+  it("sin turno del taller no se convierte: avisa en vez de inventar una hora", () =>
+    expect(planDelEvento(conVentana({ fecha_fin: "2026-12-05" }, null, { turno: null })).tipo).toBe("avisar"));
+
+  it("el hueco de la ventana lo decide el más ocupado de sus días, no sólo el primero", () => {
+    // Libre el 2, ocupado por uno el 4: tiene que ir a las 09:30 los cuatro días.
+    const p = planDelEvento(conVentana({ fecha_fin: "2026-12-05" }, null), (dia) => (dia === "2026-12-04" ? 1 : 0));
+    expect(p.mover).toEqual({ inicio: "2026-12-02T09:30:00", fin: "2026-12-02T11:00:00" });
+  });
+});
+
+describe("seguirALasOT con ventanas", () => {
+  beforeEach(() => {
+    vi.mocked(actualizarEvento).mockResolvedValue(
+      ENGOOGLE("2026-12-02T08:00:00-03:00", "2026-12-02T09:30:00-03:00")
+    );
+  });
+
+  /** Un evento de OT que hoy está en `dia` a las 08:00 y cuya orden dura hasta `fin`. */
+  const CON_VENTANA = (p: { n: number; dia: string; fin: string | null; turno?: string | null; repite?: string | null }) =>
+    FILA_DE_EVENTO({
+      id: `${String(p.n).padStart(8, "0")}-89ab-cdef-0123-456789abcdef`,
+      inicio: enArgentina(p.dia, "08:00"),
+      fin: enArgentina(p.dia, "09:30"),
+      turno: p.turno === undefined ? "8-16" : p.turno,
+      repite_hasta: p.repite ?? null,
+      ordenes_trabajo: {
+        ot_number: 3000 + p.n, fecha_ejecucion: p.dia, fecha_ejecucion_pendiente: null, fecha_cierre: null,
+        fecha_fin: p.fin, especialidad: "MECÁNICO",
+      },
+    });
+
+  const columnasDe = (hechos: Hecho[], n: number) => {
+    const id = `${String(n).padStart(8, "0")}-89ab-cdef-0123-456789abcdef`;
+    return hechos.find((h) => h.op === "update" && h.donde === id)?.columnas;
+  };
+
+  // La 3071 (mié 2 a sáb 5/12) y la 3081 (jue 3 y vie 4), las dos MECÁNICO y 8-16.
+  it("dos OT mecánicas con ventanas que se cruzan no comparten horario", async () => {
+    const { cliente, hechos } = clienteFalso({
+      eventos: [
+        CON_VENTANA({ n: 71, dia: "2026-12-02", fin: "2026-12-05" }),
+        CON_VENTANA({ n: 81, dia: "2026-12-03", fin: "2026-12-04" }),
+      ],
+    });
+    const r = await seguirALasOT(cliente);
+
+    expect(r).toMatchObject({ movidos: 2, fallos: [] });
+    const a = columnasDe(hechos, 71)!;
+    const b = columnasDe(hechos, 81)!;
+    // Se reparte en orden: la 3071 toma las 08:00 de sus cuatro días y la 3081 mira
+    // todos los suyos (3 y 4), donde ya está la 3071, así que va a las 09:30.
+    expect(a.inicio).toBe("2026-12-02T11:00:00.000Z"); // 08:00
+    expect(b.inicio).toBe("2026-12-03T12:30:00.000Z"); // 09:30
+    expect(a.repite_hasta).toBe("2026-12-05");
+    expect(b.repite_hasta).toBe("2026-12-04");
+  });
+
+  it("la ventana se escribe en el MISMO update que el horario, y le llega a Google", async () => {
+    const { cliente, hechos } = clienteFalso({ eventos: [CON_VENTANA({ n: 71, dia: "2026-12-02", fin: "2026-12-05" })] });
+    await seguirALasOT(cliente);
+    const updates = hechos.filter((h) => h.op === "update");
+    expect(updates[0].columnas).toMatchObject({ repite_hasta: "2026-12-05", google_pendiente: expect.any(String) });
+    // 02, 03, 04 y 05 de diciembre: cuatro apariciones, ningún domingo.
+    const [, , cuerpo] = vi.mocked(actualizarEvento).mock.calls[0];
+    expect(cuerpo.repeticion).toEqual(["RRULE:FREQ=DAILY;BYDAY=MO,TU,WE,TH,FR,SA;COUNT=4"]);
+  });
+
+  it("a una OT que ya tiene su ventana no se le escribe nada", async () => {
+    const { cliente, hechos } = clienteFalso({
+      eventos: [CON_VENTANA({ n: 71, dia: "2026-12-02", fin: "2026-12-05", repite: "2026-12-05" })],
+    });
+    const r = await seguirALasOT(cliente);
+    expect(r.movidos).toBe(0);
+    expect(hechos.filter((h) => h.op === "update")).toEqual([]);
+  });
+
+  it("el select trae repite_hasta y fecha_fin, y conserva el FK explícito del embed", async () => {
+    const { cliente } = clienteFalso({ eventos: [] });
+    const pedidos: string[] = [];
+    const original = (cliente as unknown as { from: (t: string) => Record<string, unknown> }).from;
+    (cliente as unknown as { from: unknown }).from = (t: string) => {
+      const q = original(t);
+      const select = q.select as () => unknown;
+      q.select = (columnas: string) => { pedidos.push(columnas); return select(); };
+      return q;
+    };
+    await seguirALasOT(cliente);
+    expect(pedidos[0]).toContain("repite_hasta");
+    expect(pedidos[0]).toMatch(/ordenes_trabajo!ot_id\([^)]*fecha_fin/);
+  });
+
+  // Review Focus 5.
+  it("una OT con ventana y sin turno del taller no reclama cupos ni rompe el conteo", async () => {
+    const { cliente, hechos } = clienteFalso({
+      eventos: [
+        // Sin turno: no se sabe en qué grupo pondría su cupo, así que no ocupa ninguno.
+        CON_VENTANA({ n: 71, dia: "2026-12-02", fin: "2026-12-05", turno: null }),
+        CON_VENTANA({ n: 81, dia: "2026-12-03", fin: "2026-12-04" }),
+      ],
+    });
+    const r = await seguirALasOT(cliente);
+
+    expect(r.fallos).toEqual([]);
+    // La de turno propio queda a las 08:00: la otra no le corrió el hueco.
+    expect(columnasDe(hechos, 81)!.inicio).toBe("2026-12-03T11:00:00.000Z");
+    // Y la sin turno no se mueve ni se convierte: se avisa.
+    expect(columnasDe(hechos, 71)).toMatchObject({ aviso: expect.any(String) });
+    expect(columnasDe(hechos, 71)).not.toHaveProperty("repite_hasta");
+  });
+});
+
+describe("seguirALasOT: una OT que se cierra a mitad de su ventana", () => {
+  it("se recorta la repetición sin mover la hora del evento", async () => {
+    vi.mocked(actualizarEvento).mockResolvedValue(
+      ENGOOGLE("2026-12-02T08:00:00-03:00", "2026-12-02T09:30:00-03:00")
+    );
+    const { cliente, hechos } = clienteFalso({
+      eventos: [FILA_DE_EVENTO({
+        inicio: enArgentina("2026-12-02", "08:00"), fin: enArgentina("2026-12-02", "09:30"),
+        repite_hasta: "2026-12-05",
+        ordenes_trabajo: {
+          ot_number: 3071, fecha_ejecucion: "2026-12-02", fecha_ejecucion_pendiente: null,
+          fecha_fin: "2026-12-05", fecha_cierre: "2026-12-03", estado: "REALIZADO", especialidad: "MECÁNICO",
+        },
+      })],
+    });
+    const r = await seguirALasOT(cliente);
+
+    // Cuenta como recorte y **no** como movimiento: los dos salen a
+    // `sincronizaciones` y ahí quedan, y el evento no cambió de día.
+    expect(r).toMatchObject({ movidos: 0, recortados: 1, fallos: [] });
+    const primero = hechos.find((h) => h.op === "update")!;
+    expect(primero.columnas).toMatchObject({
+      inicio: "2026-12-02T11:00:00.000Z", fin: "2026-12-02T12:30:00.000Z", repite_hasta: "2026-12-03",
+    });
+    // Y el pendiente transitorio tampoco dice que se movió, porque no se movió.
+    const pendiente = String(primero.columnas?.google_pendiente ?? "");
+    expect(pendiente).toMatch(/dejó de repetirse/);
+    expect(pendiente).not.toMatch(/se movió/);
+    // Dos apariciones (2 y 3 de diciembre): Google deja de repetirlo al cierre.
+    const [, , cuerpo] = vi.mocked(actualizarEvento).mock.calls[0];
+    expect(cuerpo.repeticion).toEqual(["RRULE:FREQ=DAILY;BYDAY=MO,TU,WE,TH,FR,SA;COUNT=2"]);
+  });
+});
+
+describe("recortar no pisa lo que no se puede pisar", () => {
+  const cerrada = (extra: Record<string, unknown>) => ({
+    inicio: "2026-12-02T11:00:00+00:00", turno: "8-16" as const, divergencia: null as string | null,
+    aviso: null as string | null, repite_hasta: "2026-12-05",
+    orden: {
+      fecha_ejecucion: "2026-12-02", fecha_ejecucion_pendiente: null, fecha_cierre: "2026-12-03",
+      fecha_fin: "2026-12-05",
+    },
+    ...extra,
+  });
+
+  it("sin divergencia ni aviso, recorta (el control de que los otros casos no son un falso verde)", () =>
+    expect(planDelEvento(cerrada({})).tipo).toBe("recortar"));
+
+  for (const divergencia of ["movido", "borrado"]) {
+    it(`un evento divergido (${divergencia}) no se recorta`, () => {
+      expect(planDelEvento(cerrada({ divergencia })).tipo).toBe("nada");
+    });
+  }
+
+  it("un evento con un borrado fallido pendiente no se recorta", () =>
+    expect(planDelEvento(cerrada({ aviso: `${AVISO_DE_BORRADO}. Google dijo: 503` })).tipo).toBe("nada"));
+
+  it("y seguirALasOT no le escribe nada a Google", async () => {
+    const { cliente, hechos } = clienteFalso({
+      eventos: [FILA_DE_EVENTO({
+        divergencia: "movido", repite_hasta: "2026-12-05",
+        ordenes_trabajo: {
+          ot_number: 3071, fecha_ejecucion: "2026-11-10", fecha_ejecucion_pendiente: null,
+          fecha_fin: "2026-12-05", fecha_cierre: "2026-11-12", estado: "REALIZADO", especialidad: "MECÁNICO",
+        },
+        inicio: "2026-11-10T11:00:00+00:00",
+      })],
+    });
+    await seguirALasOT(cliente);
+    expect(hechos.filter((h) => h.op === "update")).toEqual([]);
+    expect(actualizarEvento).not.toHaveBeenCalled();
+  });
+});
+
+describe("seguirALasOT: varios eventos del mismo grupo que se quedan en su día", () => {
+  beforeEach(() => {
+    vi.mocked(actualizarEvento).mockResolvedValue(
+      ENGOOGLE("2026-12-02T08:00:00-03:00", "2026-12-02T09:30:00-03:00")
+    );
+  });
+
+  const MISMO_DIA = (n: number, extra: Record<string, unknown> = {}) =>
+    FILA_DE_EVENTO({
+      id: `${String(n).padStart(8, "0")}-89ab-cdef-0123-456789abcdef`,
+      inicio: enArgentina("2026-12-02", "08:00"), fin: enArgentina("2026-12-02", "09:30"),
+      repite_hasta: null,
+      ordenes_trabajo: {
+        ot_number: 3000 + n, fecha_ejecucion: "2026-12-02", fecha_ejecucion_pendiente: null,
+        fecha_fin: "2026-12-05", fecha_cierre: null, especialidad: "MECÁNICO",
+      },
+      ...extra,
+    });
+  const horas = (hechos: Hecho[], n: number) => horarioDe(hechos, n);
+
+  it("dos que estrenan ventana el mismo día no terminan a la misma hora", async () => {
+    const { cliente, hechos } = clienteFalso({ eventos: [MISMO_DIA(1), MISMO_DIA(2)] });
+    await seguirALasOT(cliente);
+    expect(horas(hechos, 1)).toBe("2026-12-02T11:00:00.000Z"); // 08:00
+    expect(horas(hechos, 2)).toBe("2026-12-02T12:30:00.000Z"); // 09:30
+  });
+
+  it("tres, tampoco: 08:00, 09:30 y 11:00", async () => {
+    const { cliente, hechos } = clienteFalso({ eventos: [MISMO_DIA(1), MISMO_DIA(2), MISMO_DIA(3)] });
+    await seguirALasOT(cliente);
+    expect([1, 2, 3].map((n) => horas(hechos, n))).toEqual([
+      "2026-12-02T11:00:00.000Z", "2026-12-02T12:30:00.000Z", "2026-12-02T14:00:00.000Z",
+    ]);
+  });
+
+  it("uno que ya está asentado en su ventana no se corre, y el que estrena lo esquiva", async () => {
+    const { cliente, hechos } = clienteFalso({ eventos: [MISMO_DIA(1, { repite_hasta: "2026-12-05" }), MISMO_DIA(2)] });
+    await seguirALasOT(cliente);
+    expect(horas(hechos, 1)).toBeUndefined();
+    expect(horas(hechos, 2)).toBe("2026-12-02T12:30:00.000Z");
+  });
+
+  it("si el update de uno falla, su lugar viejo sigue ocupado para los que vienen detrás", async () => {
+    // El primero falla al guardarse y sigue a las 08:00: el segundo no puede caer ahí.
+    const { cliente, hechos } = clienteFalso({ eventos: [MISMO_DIA(1), MISMO_DIA(2)], falla: { update: "boom" } });
+    const r = await seguirALasOT(cliente);
+    expect(r.movidos).toBe(0);
+    // El segundo también falla (el cliente falso falla todos los updates), pero lo que se intentó
+    // escribir es lo que importa: 09:30, y no las 08:00 del primero.
+    expect(horas(hechos, 2)).toBe("2026-12-02T12:30:00.000Z");
   });
 });

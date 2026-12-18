@@ -13,7 +13,7 @@
  * de Mantenimiento entra como si fuera de Producción—.
  */
 
-import type { Disponibilidad, EstadoDeStock } from "@/lib/mantenimiento/stock";
+import { primerNumero, type Disponibilidad, type EstadoDeStock } from "@/lib/mantenimiento/stock";
 import {
   ubicacionesDelEquipo, ubicacionesDelSector, type UbicacionEnlazada,
 } from "@/lib/compras/ubicaciones";
@@ -29,13 +29,30 @@ import {
  *
  * `bajo_minimo` sí entra: alcanza para este trabajo pero hay que reponer, y el
  * momento de darse cuenta es este.
+ *
+ * Y `no_alcanza` entra desde el 04/11/2026, que es el caso que más se parece a
+ * no tener: hay stock, pero menos del que esta orden pide, así que el día del
+ * trabajo falta igual. Hasta entonces la pantalla decía «Hay» en verde con 61
+ * tuercas para una OT que pedía 80.
+ *
+ * **La cantidad sugerida no cambia por esto, y se decidió así:** sale la que
+ * pide la orden —las 80— y no la diferencia. Pedir sólo lo que falta deja el
+ * pañol en cero apenas se hace el trabajo, y el formulario es editable, así
+ * que quien pide ajusta. Además `deDondeSale` escribe cuántos quedaban, con lo
+ * que quien aprueba ve las dos cifras.
  */
 export function convienePedir(estado: EstadoDeStock): boolean {
-  return estado === "no_hay" || estado === "no_esta" || estado === "bajo_minimo";
+  return (
+    estado === "no_hay" ||
+    estado === "no_esta" ||
+    estado === "bajo_minimo" ||
+    estado === "no_alcanza"
+  );
 }
 
 /** Lo que hace falta saber de la orden para armar el pedido. */
 export interface OrdenDelPedido {
+  id: string;
   ot_number: number | null;
   descripcion: string | null;
   equipment_id: string | null;
@@ -46,6 +63,8 @@ export interface OrdenDelPedido {
 
 /** Un repuesto de la lista de la orden. */
 export interface RepuestoPedido {
+  /** El renglón de la lista de la orden: de qué repuesto nace el pedido. */
+  id: string;
   nombre: string;
   codigo: string | null;
   /** Como se anotó: texto libre, porque en la planilla lo es. */
@@ -64,6 +83,10 @@ export interface PedidoSugerido {
   equipoId: string;
   /** Mantenimiento, cuando el catálogo tiene un área con ese nombre. */
   areaId: string;
+  /** La orden de la que nace el pedido, para que Compras sepa para qué era. */
+  otId: string;
+  /** El renglón de repuesto de esa orden. */
+  otRepuestoId: string;
 }
 
 /**
@@ -74,8 +97,7 @@ export interface PedidoSugerido {
  * lo deja poner a mano, y un 1 puesto por el sistema se firma sin mirarlo.
  */
 export function cantidadPedida(texto: string | null | undefined): string {
-  const m = String(texto ?? "").match(/\d+(?:[.,]\d+)?/);
-  return m ? m[0].replace(",", ".") : "";
+  return primerNumero(texto) ?? "";
 }
 
 /**
@@ -198,5 +220,7 @@ export function pedidoSugerido(
     ubicacionId: ubicacionDeLaOrden(orden, ubicaciones),
     equipoId: orden.equipment_id ?? "",
     areaId: areaDeMantenimiento(areas),
+    otId: orden.id,
+    otRepuestoId: repuesto.id,
   };
 }

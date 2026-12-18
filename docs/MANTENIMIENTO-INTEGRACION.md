@@ -163,7 +163,7 @@ toque.
 Se llama `ORDEN DE TRABAJO`, la pestaña `OT`, y tenía 1.728 órdenes al portarla.
 Sus columnas coinciden con lo que leía el código de origen:
 
-`A N° OT · B fecha · C sector · D equipo · E especialidad · F tipo · G quién ·
+`A N° OT · B fecha (la de creación) · C sector · D equipo · E especialidad · F tipo · G quién ·
 H descripción · I repuesto · J inicio · K cierre · L (calculada) · M estado ·
 N contratista · O horas · P/Q/R operarios · S prioridad · T frecuencia ·
 U próxima fecha · V fotos · W observaciones · X observación previa ·
@@ -204,10 +204,62 @@ Tres cosas que no se deducen del código:
   `Altas del sistema`—, cargar la fecha en la app no deja nada del otro lado.
   El par está fijado con un test en `formulario.test.ts`.
 
-Y del lado de la planilla, la Y del master **no es derrame todavía**: nació
-vacía, sin fórmula. Para que traiga lo que cargan las dos pestañas necesita su
-propio `QUERY(IMPORTRANGE(...))` en la `Y2`, con la misma forma que la `S2` y
-—esto es lo que las alinea— el mismo `ORDER BY Col1`.
+Y del lado de la planilla, la Y del master **ya es derrame**: la `Y2` tiene su
+`QUERY(IMPORTRANGE(...))` con el mismo `ORDER BY Col1` que las demás, que es lo
+que las alinea fila por fila.
+
+#### La Y trae la mitad: la misma columna está en dos letras distintas
+
+Medido el 18/11/2026 contra las tres pestañas reales. **La fecha de fin no
+quedó en el mismo lugar en las dos pestañas del libro de respuestas**:
+
+| Pestaña | Dónde quedó `FECHA DE FIN` | Qué hay en la AF |
+|---|---|---|
+| `Respuestas de formulario` | **AG** (la 33) | `Columna 31`, vacía en las 2.273 filas |
+| `Altas del sistema` | **AF** (la 32) | la fecha de fin |
+
+La `Y2` pide `Col32` a las dos, así que de la pestaña del formulario trae la
+columna vacía. El resultado medido: de las **100** fechas cargadas desde el
+SdG llegan **100**, y de las **16** cargadas desde el formulario de Google
+llega **0** — son las OT 2952, 2967 a 2971, 3022, 3038, 3040, 3041, 3057,
+3064, 3072, 3073, 3074 y 3084, que tienen su fecha en el libro de respuestas y
+la Y del master en blanco.
+
+**No lo arregla el código**: el alta del SdG busca la columna por el nombre del
+encabezado, así que escribe bien en la AF sin saber que es la AF, y del otro
+lado no hay nada que leer todavía. Es la fórmula, y hay dos maneras:
+
+1. **Cambiar la `Y2`** para pedirle a cada pestaña su propia columna, que es lo
+   que no se rompe si mañana una de las dos suma un campo:
+
+   ```
+   =QUERY({QUERY(IMPORTRANGE("<url del libro de respuestas>", "Respuestas de formulario!A2:AG10000"), "SELECT Col1, Col33", 0);
+           QUERY(IMPORTRANGE("<url del libro de respuestas>", "Altas del sistema!A2:AF10000"), "SELECT Col1, Col32", 0)},
+          "SELECT Col2 WHERE Col1 IS NOT NULL ORDER BY Col1", 0)
+   ```
+
+2. **Borrar la `Columna 31` de `Respuestas de formulario`**, con lo que la
+   fecha de fin pasa a la AF en las dos y la `Y2` de hoy anda sin tocarla. Esa
+   columna está vacía en las 2.273 filas, así que no se pierde nada — pero es
+   la pestaña que maneja Google Forms, donde mover columnas es justamente lo
+   que dejó el registro de la OT 2796 pegado a la 2798 el 16/10/2026.
+
+Lo que no cambia en ninguno de los dos casos: **el encabezado se busca por su
+nombre y con `trim()`**, y hoy las dos pestañas lo tienen escrito
+`"FECHA DE FIN  "`, con dos espacios al final. Por eso el alta funciona.
+
+#### Y los nombres de la pantalla, emparejados el 18/11/2026
+
+La pantalla de órdenes decía «fecha de ejecución» y «fecha de la orden»
+mientras la planilla ya decía otra cosa. Ahora el filtro, las dos fechas de
+cada fila, el detalle, los cuatro formularios y los errores de postergar dicen
+**fecha de creación** (la B, que en la planilla se llama `FECHA` a secas) y
+**fecha de inicio** (la J).
+
+Lo que **no** cambió, y conviene saberlo antes de buscar: la columna de la base
+sigue siendo `fecha_ejecucion`, y los valores del filtro que viajan en la URL
+—`fecha_ejecucion`, `fecha_cierre`— también, para no romper los enlaces
+guardados. O sea que el nombre viejo sigue vivo en el código a propósito.
 
 **La columna L no es el estado.** Se llama "Column 19" y trae un "Atrasado / al
 día" calculado; el estado está en M. Confundirlas daría por atrasada media
@@ -372,6 +424,41 @@ sector, y como indicador propio ("Sectores a parar").
 Dar por realizada una OT sin decir qué se hizo pierde justamente lo que sirve
 después. Marcarla como "Realizado" abre el registro: cómo salió, cuándo, cuántas
 horas, quiénes, y qué se encontró.
+
+**La fecha —«Cuándo»— es obligatoria y no se precarga con hoy** (16/11/2026, a
+pedido). Arranca con la que la orden ya tenga, y **vacía si no tiene**. Las dos
+mitades arreglan cosas distintas y conviene no juntarlas: precargar la propia
+evita que reabrir una OT para corregirle las horas le mueva el cierre en
+silencio; no poner hoy evita lo contrario, que es el motivo del pedido — **una
+fecha puesta por el sistema no se distingue de una elegida**, así que quien
+registra el jueves un lunes aceptaba el lunes sin mirar y la orden quedaba
+cerrada el día que alguien la cargó. De esa fecha viven el MTTR y el historial
+del equipo.
+
+Lo que no se deduce del código es que **son dos reglas y no una**:
+
+- **En la pantalla la fecha se exige en los tres resultados** —completado,
+  parcial y cancelado— porque lo que dice ese campo es qué día se trabajó, y la
+  **ejecución** se guarda en los tres. Sin ella, `executed_at` sale de
+  `"T00:00"`: una fecha inválida que rebota después de no haber guardado nada.
+- **En el servidor se exige sólo cuando el pedido pone la orden en
+  `REALIZADO`** (`loQueFaltaParaDarPorRealizada`), que es el único de los tres
+  que llega a ese estado.
+
+Y la regla **no** es «toda orden realizada tiene fecha», que sería imposible de
+sostener: medido el 16/11/2026 sobre las 2.466 órdenes, **220 de las 2.415
+realizadas no tienen fecha de cierre y una sola la creó la app**. Las otras 219
+entran por la planilla, donde manda la planilla. Lo que esto cierra es que la
+app cree una más — y el agujero estaba del lado del servidor, porque un PATCH
+que sólo cambiaba el estado **pasaba de largo por todas las comprobaciones del
+cierre**. Ahora `estado: "REALIZADO"` entra a esa puerta aunque no mande
+ninguna fecha; el costo es una lectura más en ese pedido y en ningún otro.
+
+Ojo con una cosa al tocar esa puerta: las dos banderas de ahí son **dos y no
+una**. `tocaElCierre` —que el pedido traiga fecha o justificación— decide
+además si se reescribe la columna W de la planilla, así que ensancharla haría
+que un simple cambio de estado se lleve las observaciones. La que se ensanchó
+es `hayQueMirarElCierre`, que sólo gobierna las comprobaciones.
 
 Queda de los dos lados. En el sistema como **ejecución**
 (`mantenimientos_ejecuciones`), que hasta ahora sólo podía colgar de un
@@ -709,6 +796,118 @@ JSX no es donde alguien va a buscarlo seis meses después. El resto de la
 mensajería —cómo se decide quién puede ver un hilo, por qué el aviso es un
 correo— está en [el spec](superpowers/specs/2026-11-11-mensajeria-interna-design.md)
 y resumido en la fila de CLAUDE.md.
+
+## Preguntarle a Compras por un repuesto (31/10/2026)
+
+El diseño está en
+[el spec del 26/10](superpowers/specs/2026-10-26-mantenimiento-preguntar-a-compras-design.md)
+y el plan en
+[el del 29/10](superpowers/plans/2026-10-29-mantenimiento-preguntar-a-compras.md).
+Resumen: «falta el repuesto» era la justificación más común de una OT atrasada y
+**no tenía vuelta**. Quien la escribía no sabía si Compras lo había pedido, y
+Compras no se enteraba de que lo estaban esperando. Ahora desde la OT se
+pregunta, Compras contesta desde su propia bandeja (`/compras/consultas`), y la
+conversación queda en el historial de esa orden.
+
+**Es la misma tabla que las justificaciones**, `ordenes_trabajo_notas`, separada
+por `tipo` — `JUSTIFICACION` (el default y lo único que había antes),
+`PREGUNTA` y `RESPUESTA`. Seis cosas que no se deducen del código:
+
+- **Compras contesta desde Compras, y eso no es comodidad: es lo único que
+  funciona.** Medido el 30/10/2026 contra producción, el encargado de compras
+  tiene `compras`, `inventario`, `facturacion` y `remises` — **nada de
+  Mantenimiento**. Pedirle que abra una OT para contestar es pedirle que entre a
+  un módulo que no tiene.
+- **Eso mismo obliga a que el conteo del resumen diario lea con el cliente
+  admin.** `ordenes_trabajo_notas` y `ordenes_trabajo` están cerradas con
+  `mant_puede_ver()`, así que con la sesión de quien contesta la campana habría
+  dicho **0 sin un solo error** mientras el push decía 3. Es la misma trampa que
+  el valor hora, por otro módulo.
+- **«Pregunta abierta» se calcula en TypeScript y nunca en SQL.** Es una
+  anti-unión —sin `RESPUESTA` que la apunte, sin otra `PREGUNTA` que la supere,
+  la orden no cerrada, el repuesto todavía en la lista— y PostgREST no la sabe
+  expresar. Escribirla en la base sería una **segunda definición** separada de la
+  que tiene los tests. La única es `preguntasAbiertas` de
+  `lib/mantenimiento/consultaDeRepuesto.ts`, y de ahí salen las tres puntas: la
+  OT, la bandeja de Compras y el resumen.
+- **La columna X sigue mostrando la última nota, y ahora una pregunta puede ser
+  la última.** Una respuesta de Compras **es** la justificación vigente de por
+  qué la orden sigue abierta, así que se escribe ahí a propósito. Si consultás la
+  tabla para «por qué sigue abierta», filtrá `tipo = 'JUSTIFICACION'`.
+- **El aviso va a `compras_consultados` y no a `compras_aprobadores`.** Medido el
+  26/10/2026: la de aprobadores tiene cuatro personas y sólo una es quien
+  contesta. Reusarla repetía por el otro lado el error que `compras-por-aprobar`
+  ya pagó —le llegaba a 6 y 3 no podían aprobar—. **Estar en esa lista no es un
+  permiso sino un destinatario**: contestar lo habilita tener Compras, así que
+  quien cubre a alguien de licencia contesta sin que nadie edite la lista, y
+  vaciarla sólo apaga el aviso.
+- **Borrar una pregunta que ya tiene respuesta lo rechaza la base**, con un
+  `23503` que la ruta traduce a un 409. La FK `responde_a` **no** lleva
+  `on delete cascade` justamente por eso: quien preguntó podía borrar su pregunta
+  y llevarse la respuesta de Compras.
+
+**Al desplegar, el orden es obligatorio: primero la migración
+`20261029082249`.** No es que lo nuevo no ande: el GET y el POST de notas nombran
+`tipo`, `repuesto_id` y `responde_a`, así que sin esas columnas **deja de andar
+lo que ya funcionaba** —leer y escribir cualquier justificación de cualquier OT
+sale 500 o 400—. Al revés no rompe nada: con la migración puesta, el código
+viejo no nombra las columnas nuevas y los inserts viven del `default`. Y hasta
+correr `scripts/sembrar-consultados-de-compras.mts` la lista está vacía: el push
+no interrumpe a nadie y la pantalla lo dice.
+## Cancelar una OT: la que no se va a hacer nunca (16/11/2026)
+
+Una OT sólo sabía terminar haciéndose. La que no se iba a hacer —equipo de baja,
+trabajo absorbido por otra orden— quedaba abierta para siempre: contaba como
+atrasada, se trepaba al tope del GUT con el +1000 y entraba en el push diario.
+La más vieja era del 11/12/2025.
+
+`CANCELADA` **reemplazó** a `SUSPENDIDA` en vez de sumarse. El dato que lo
+decidió: `SUSPENDIDA` tenía **0 filas de 2.453** y el único camino que llevaba
+ahí —el resultado «Cancelado» del modal de registrar— nunca produjo una. Dos
+palabras para «cerrada sin hacerse», una viva y una muerta, es como se pudre un
+vocabulario. El diseño completo está en
+[el spec](superpowers/specs/2026-11-13-mantenimiento-cancelar-una-ot-design.md).
+
+Cinco cosas que no se deducen del código:
+
+- **La justificación no es una columna: es una nota.** Reusa
+  `ordenes_trabajo_notas`, que ya es «por qué no se hizo» y ya exporta a la
+  columna X. Por eso cancelar no necesitó migración, y por eso una cancelada
+  puede volver a justificarse: las notas son un historial, no un campo.
+- **El motivo entra antes que el estado.** Es la regla de la auditoría de lo
+  irreversible: si la nota no entra, la orden no se cancela. Al revés quedarían
+  canceladas sin motivo, que es exactamente lo que este estado vino a impedir.
+  Vale para las **dos** puntas que cancelan: el PATCH de órdenes y el botón de
+  reiniciar un ciclo.
+- **Una cancelada no puede tener `fecha_cierre`**, y ése es el invariante que
+  más cuesta ver. El modal de «Registrar el trabajo» con resultado **Parcial**
+  deja la orden `EN_PROCESO` **con** fecha de cierre; cancelarla después dejaría
+  una fila que `costoEquipo` cobra como gasto real. La fecha que decide es la
+  que la orden va a **tener** —`elCierreQueQueda` de `cierreDeOT.ts`—, no la que
+  trae el cuerpo, y es la misma que miran las tres reglas del cierre.
+- **La puerta de la planilla no se puede cerrar.** La columna M la edita gente a
+  mano y no tiene desplegable, así que alguien puede escribir «Cancelada» sin
+  motivo. No se previene: se **detecta**. `laCancelacionNoTieneMotivo`
+  (`contraste.ts`) la informa como divergencia en el contraste que ya corre
+  dentro de la sincronización. Y si la consulta de notas falla, el detector
+  calla y lo dice en `canceladas_sin_revisar`: un detector apagado no se
+  distingue de uno que no encuentra nada.
+- **`gut_orden` es una columna generada con los estados cerrados escritos
+  adentro**, así que cancelar necesitó la migración `20261116082742`. Sin ella,
+  una cancelada conserva su +1000 y **sube** en el listado de OT en vez de
+  desaparecer — y eso es el listado entero, no sólo un tablero GUT.
+
+  **Ya está aplicada**, comprobado contra producción el 18/11/2026 leyendo el
+  catálogo con `asistente_consulta`: `pg_get_expr` de la columna devuelve
+  `estado = ANY (ARRAY['REALIZADO'::text, 'CANCELADA'::text])`, `attgenerated`
+  es `s` y el índice `ordenes_trabajo_gut_orden_idx` volvió con
+  `(gut_orden DESC, ot_number DESC)`. **Se miraron los tres pedazos y no uno**,
+  porque la migración es `drop column` + `add column` + `create index` y el
+  modo de fallo que importaba era quedarse a medias: sin la columna muere el
+  listado entero, y sin el índice el orden por defecto pasa a ordenar la tabla
+  a mano sin que nada avise. Desde afuera no alcanzaba con leer filas: con 0
+  canceladas, la expresión vieja y la nueva dan el mismo número en las 2.489
+  órdenes, así que lo único que distingue una de otra es el catálogo.
 
 ## Iniciar una OT pregunta por el equipo
 
@@ -1338,6 +1537,32 @@ ninguno, por la orden.
 administra para todos los módulos —igual que hace RRHH— en vez de tener una
 pantalla propia.
 
+### Dos rótulos se cruzaron, y ya no coinciden con su ruta (17/11/2026)
+
+Se pidió, y es la primera vez en el módulo que el nombre de una pantalla y su
+url dicen cosas distintas. Vale la pena saberlo antes de escribir cualquier
+texto que nombre una de las dos:
+
+| Dice el menú | Es la ruta | Era |
+|---|---|---|
+| **Programación** | `/mantenimiento/planificacion` | «Planificación» |
+| **Asignación RR.HH** | `/mantenimiento/programacion` | «Programación» |
+
+El motivo: en la planta «programar» es decidir el trabajo del día —el plan
+diario— y la semana de turnos del taller es repartir gente, no trabajo.
+
+**Las urls no se tocaron, a propósito.** Cambiarlas rompería los enlaces que ya
+circulan, obligaría a tocar los `href` de media docena de pantallas y no le
+cambiaría el nombre a ninguna tabla: `planificacion_diaria`,
+`mant_programacion_referencia` y `mant_programacion_pisadas` siguen diciendo lo
+de antes, y renombrarlas es una migración que no compra nada.
+
+Lo que esto cuesta, dicho: **el nombre viejo es ahora el nombre de la otra
+pantalla**, así que un texto desactualizado no queda raro —manda a la persona al
+lugar equivocado—. Ya pasó con el cartel del parte diario, que decía «se carga
+en Programación» y apuntaba al padrón del taller. Cuando un texto de usuario
+nombre una de las dos, el nombre que vale es el de `lib/core/nav.ts`.
+
 ## Configuración de Mantenimiento
 
 Las listas de las que come el módulo, para que registrar una orden de trabajo
@@ -1489,6 +1714,198 @@ máquina sabe dónde está. Y las urgencias se escriben **con su emoji** —"�
 no "ALTA"— porque así están en la planilla, y dos vocabularios para lo mismo es
 cómo la próxima lectura deja de reconocerlas.
 
+## Un solo formulario de OT para avisos y órdenes, y el aviso lo siembra (19/11/2026)
+
+Hasta esa fecha había **dos** formularios para crear una orden: el completo
+(`app/(app)/mantenimiento/ordenes/NuevaOTModal.tsx`) y uno recortado que se abría
+desde un aviso, `GenerarOTModal.tsx`, al que le faltaban **once** campos. El
+pedido salió de uno solo: no se podía cargar el contratista, así que había que
+generar la orden y después ir a Órdenes de trabajo a completarla. Ahora la
+pantalla de avisos abre el formulario completo, sembrado con lo que el aviso
+propone, y `GenerarOTModal.tsx` está borrado.
+
+Lo que sigue es lo que no se deduce de ninguno de los dos archivos.
+
+**1. Por qué uno solo, y por qué no bastaba con copiarle los campos al
+recortado.** El 19/10/2026 la regla de qué es obligatorio y el botón de generar
+vivían en archivos distintos y ninguno sabía del otro: la regla creció a siete
+campos, el botón siguió mandando seis, y durante días contestó «falta cargar la
+especialidad» sin generar nada. Nada lo notó, porque no hay un tipo que ate el
+cuerpo de un `fetch` ni un test de pantalla. Copiarle los once campos al
+recortado era la peor de las opciones: dejaba el mismo desfasaje armado para la
+próxima vez que la regla cambie. Con un solo formulario hay una sola
+`loQueFaltaParaCrear`, y una regla nueva alcanza a los dos caminos porque es uno.
+
+**2. El aviso propone y no obliga, y el aviso no se toca.** Todo lo que la orden
+va a decir llega llenado con lo que el aviso sabe y se puede cambiar antes de
+crearla. El aviso sigue diciendo lo que escribió quien reportó la falla: eso es
+lo que lo hace una prueba de qué se reportó y cuándo, y editar la orden no lo
+reescribe.
+
+**3. `aviso_id` vive en la prop y no en el estado del formulario.** Es lo más
+importante de la sección, y es el porqué de una decisión: el formulario completo
+tiene arriba un botón «Traer» que recicla una OT vieja y **pisa los campos que
+copia** (sector, equipo, descripción, especialidad, tipo, quién, estado,
+prioridad, contratista, operarios, horas y parada), con un merge sobre el estado.
+En el diseño descartado el enlace hubiera vivido dentro de ese estado, y un
+reciclado que lo arrastrara habría **desenlazado el aviso en silencio**: la orden
+huérfana y el aviso de vuelta en la lista de pendientes, invitando a que alguien
+genere una segunda para el mismo problema, que es lo que ya cuida
+`loQueImpideDesenlazar`. Eso **no pasa hoy**, justamente porque el enlace sale
+siempre de la prop.
+
+Lo que sí pasa hoy y no se deduce leyendo el archivo: abrir el formulario desde
+un aviso y después apretar «Traer» **reemplaza la descripción, el sector y el
+equipo que sembró el aviso por los de la OT vieja, y el `aviso_id` queda**. La
+orden se crea con los datos de una OT y enlazada al aviso. **No es un error**:
+quien tipea un número y aprieta «Traer» está eligiendo reciclar, y la barra
+ámbar avisa que esos campos no los escribió quien mira. Esa es la diferencia con
+el problema del borrador del punto siguiente, que era silencioso.
+
+**4. La clave del borrador lleva el aviso de origen.** Esto apareció
+implementando y no estaba en el diseño. El formulario guarda borrador, y con la
+clave fija que tenía, un borrador dejado en «Nueva OT» o en otro aviso **le gana
+al sembrado**; al mandar, viajarían la descripción y el equipo de un aviso con el
+`aviso_id` de otro, porque el enlace sale de la prop. Eso **enlaza trabajo
+equivocado al aviso**, la clase de error que no se nota nunca. `claveDelBorrador`
+ya aceptaba un origen; faltaba pasárselo. Sin aviso la clave queda **igual que
+siempre**, así que los borradores ya guardados sobreviven.
+
+**5. Desde un aviso ahora se puede crear una orden ya cerrada, y antes no.** El
+argumento viejo era «se está pidiendo trabajo, no cargando trabajo hecho». Cambió
+porque el pedido fue que el formulario fuera el mismo, y registrar trabajo ya
+hecho contra un aviso es un caso real. No queda sin control: `loQueFaltaParaCrear`
+exige las horas y quién lo hizo cuando hay fecha de cierre.
+
+**6. Uno solo quiere decir uno para avisos y órdenes de trabajo, y quedan dos
+afuera.** El título cuenta lo que se unificó y no cuántos archivos crean una OT
+en el repo, que siguen siendo tres. Los otros dos no son un olvido y cada uno
+tiene su razón, que es distinta:
+
+- **`app/cargar/FormularioOTOffline.tsx`** es el mismo formulario de siempre
+  —mismos campos, mismos vocabularios de `lib/`, misma `loQueFaltaParaCrear`—
+  pero vive **fuera del grupo `(app)`** porque tiene que dibujarse **sin
+  servidor**: el layout de `(app)` le pregunta a Supabase quién sos y redirige
+  al login, y sin conexión no contesta. Unificarlo es otro trabajo, y mientras
+  tanto sigue siendo un lugar donde una regla nueva hay que copiarla.
+- **`app/(app)/mantenimiento/mantenimientos/GenerarOTDeMantenimiento.tsx`** es
+  **el pariente más cercano del que se borró**, y por eso conviene mirarlo antes
+  de dar por cerrado este tema. No es un formulario de OT recortado: es la
+  confirmación de las **cuatro cosas que un preventivo programado no dice**
+  —especialidad, quién lo realiza, para cuándo y hasta cuándo—. Las cuatro son
+  obligatorias: `fecha_fin` entró a `IMPRESCINDIBLES` el 04/11/2026 y este
+  formulario la pide como los otros. Todo lo demás lo hereda del mantenimiento
+  y se muestra sin poder editarse, así que no ofrece prioridad, GUT, repuestos,
+  contratista ni los operarios 2 y 3. Tiene su propio `cuerpoDeLaOT`, su
+  `RESPUESTAS_VACIAS`, su `respuestasIniciales` y su `loQueHayQuePreguntar` en
+  [lib/mantenimiento/otDesdeMantenimiento.ts](../lib/mantenimiento/otDesdeMantenimiento.ts).
+  Dos cosas que hay que saber: **la regla de qué falta sí es compartida** —
+  `loQueFaltaDelMantenimiento` corre `loQueFaltaParaCrear` sobre su propio
+  cuerpo, así que el desfasaje de octubre no puede repetirse por ahí—, y
+  **postea con un `fetch` pelado y no pasa por la cola**, que es exactamente lo
+  que este cambio le sacó al camino del aviso: sin señal ese `await fetch`
+  tira, el modal queda con el spinner puesto y lo contestado adentro.
+
+**Y los tres se enlazan a cosas distintas, que es lo que hay que mirar antes de
+decir «éste no enlaza».** `NuevaOTModal` manda **`aviso_id`** cuando la orden
+nace de un aviso, y nada cuando es una OT suelta.
+`GenerarOTDeMantenimiento` manda **`schedule_id`**, el preventivo del que sale.
+`FormularioOTOffline` **no manda ninguno de los dos**, a propósito: ahí se carga
+una orden suelta, parado en la planta, y una que nace de un aviso se carga desde
+el aviso, que es donde está el botón.
+
+**7. Lo que el cambio trajo de arriba, sin ser el objetivo.** El camino viejo
+hacía un `fetch` pelado y se colgaba sin señal; el nuevo pasa por la cola. Y el
+error de marcar el aviso en su planilla ahora llega por el mismo texto que todo
+lo demás que queda a medias, en vez de armarse aparte.
+
+**8. Y lo que ese mismo camino abrió: corregir una OT parada le saca el enlace
+al aviso.** Es la contracara del punto anterior y nadie la había visto. Ahora
+una OT nacida de un aviso puede quedar **encolada**; si el reenvío recibe un
+rechazo definitivo, la carga queda **parada** en `/cargar` y esa pantalla ofrece
+dos salidas que no son equivalentes:
+
+- **«Reintentar igual»** vuelve a mandar `carga.cuerpo`, el cuerpo guardado tal
+  cual, así que **conserva el `aviso_id`** y también las tres notas GUT.
+- **«Corregir y volver a mandar»** rearma el cuerpo desde `FormularioOTOffline`,
+  y ese formulario **no tiene `aviso_id`** ni los campos del GUT: su `vacio()`
+  no los nombra, y `borradorDesdeElCuerpo`
+  ([lib/mantenimiento/borradorDeCarga.ts](../lib/mantenimiento/borradorDeCarga.ts))
+  copia **sólo los campos que `vacio()` tiene** y descarta el resto a propósito.
+  O sea que la OT se crea **sin enlace al aviso**: el aviso queda para siempre
+  en «sin orden de trabajo» con una orden suya dando vueltas, invitando a que
+  alguien genere una segunda — y **nada lo dice**, ni en la pantalla ni en la
+  orden.
+
+Es un agujero **conocido y angosto**: pide que la carga se encole, que después
+la rechacen definitivamente y que quien la corrija elija el segundo botón. No se
+arregla acá a propósito, porque el arreglo vive en `FormularioOTOffline`, que el
+diseño y el plan dejan explícitamente afuera —es el que tiene que dibujarse sin
+servidor y merece su propio trabajo—. **Mientras tanto, la salida es
+«Reintentar igual»** cuando la carga venía de un aviso; si hubo que corregirla,
+el enlace se vuelve a poner a mano desde el aviso, con «Ya tiene OT»
+(`enlazarOtAlAviso`). Lo que corresponde el día que se unifique es que ese
+formulario arrastre los campos del cuerpo que no muestra, en vez de perderlos.
+
+**9. Y hay un segundo camino a dos órdenes para el mismo aviso: cerrar el modal
+y volver a abrirlo.** El modal deshabilita «Crear OT» en cuanto la carga queda
+encolada, y eso cierra el camino de apretar dos veces seguidas — que era el que
+se arregló. Pero **`yaQuedoEnLaCola` sale de `useState`**: si alguien cierra el
+modal con la X o con Escape después de encolar y lo vuelve a abrir, `resultado`
+arranca en `null`, el botón vuelve a estar habilitado y el borrador sigue ahí
+—la X y Escape conservan a propósito—, así que se puede mandar una **segunda OT
+con el mismo `aviso_id`**: `mandarOEncolar` genera una clave nueva por llamada y
+la ruta no miraba si el aviso ya tiene `work_order_id`.
+
+Es **más angosto todavía** que el del punto 8, porque pide perder la señal en
+una pantalla a la que no se llega sin señal —`/mantenimiento/avisos` la dibuja
+el servidor—, encolar, cerrar y reabrir. **No se arregla con más estado en el
+modal**: cualquier memoria que viva adentro del componente se pierde al
+desmontarlo, y una que viva en el borrador haría falta tirarla a mano con cada
+aviso.
+
+### Cerrado el 19/11/2026, del lado que las dos puertas comparten
+
+`POST /api/mantenimiento/ordenes` **se niega con un 409 cuando el aviso ya
+tiene `work_order_id`**, y el mensaje nombra la orden que ya existe: *«El
+aviso A22 ya tiene la orden de trabajo #949. Si hace falta más trabajo sobre
+lo mismo, cargalo desde Órdenes de trabajo.»* La regla pura vive en
+[lib/mantenimiento/avisoYaTieneOrden.ts](../lib/mantenimiento/avisoYaTieneOrden.ts).
+Eso cierra los dos caminos de arriba y cualquier otro que postee a la ruta sin
+pasar por la pantalla.
+
+Tres cosas que no se deducen del código:
+
+- **El rechazo sale de dos lugares distintos, y el motivo es la clave.**
+  Contestar 409 después de `reservarClave` dejaría esa clave reservada y sin
+  resolver para una orden que nunca se va a crear, y el próximo reintento
+  recibiría `en-duda` —«mirá la planilla»— por algo que no tiene que ver con
+  la planilla. Así que sin clave se rechaza antes de reservar, y con clave se
+  espera a que la reserva diga `seguir` y se la suelta con `soltarLaClave`
+  antes de contestar. La consulta al aviso es **una sola** en los dos casos.
+- **No reemplaza al veredicto `ya-esta`, y nunca corre antes que él.** Son
+  cosas distintas: `ya-esta` reconoce *la misma carga* reintentada y contesta
+  200 con su número —que es lo que la cola necesita para darla por hecha—,
+  mientras que esto reconoce *otra carga* apuntando a un aviso ya atendido.
+  Ponerlo primero convertiría un reintento legítimo en un 409 definitivo y
+  dejaría la carga parada en el teléfono para siempre.
+- **El 409 es definitivo para la cola, y eso es lo buscado.** La carga queda
+  parada y la mira una persona, en vez de reintentarse contra una regla que no
+  va a cambiar sola.
+
+Lo que **queda abierto**, dicho: entre la consulta y el insert hay una ventana
+de carrera. Dos cargas simultáneas para el mismo aviso pueden pasar las dos el
+control. Es mucho más angosto que lo que cerró —pide simultaneidad real, no
+sólo repetición— y cerrarlo del todo pide una restricción en la base, que es
+otra tarea: hoy `work_order_id` admite cualquier valor, así que la segunda
+escritura pisa en vez de fallar.
+
+Medido el 19/11/2026 contra producción, con la consulta exacta de la ruta: de
+**254 avisos, 235 ya tienen orden** y 0 tienen el enlace puesto apuntando a una
+orden que no existe. El aviso A22 devuelve el 409 con el #949; el A1, que no
+tiene orden, pasa; y un `aviso_id` que no existe en la tabla **no** se convierte
+en un rechazo —sigue el camino de siempre, como antes—.
+
 ## Los repuestos de una orden, y si los hay
 
 La planilla de OT tiene **una sola columna de repuesto**, texto libre. Eso
@@ -1519,6 +1936,51 @@ media planilla.
 o no se puede leer, la pantalla lo dice y sigue andando sin disponibilidad:
 anotar qué hace falta no depende de saber si lo hay. Para conectarlo:
 `GOOGLE_SHEETS_INVENTARIO_ID` y `GOOGLE_SHEETS_INVENTARIO_TAB`.
+
+### Y se cargan también al registrar el trabajo (19/11/2026)
+
+Hasta ese día «Registrar el trabajo» era el único formulario de OT que no
+pedía repuestos, y es justo el momento en que se sabe cuáles salieron del
+pañol: al crear la orden todavía no se usó nada. Se pidió **para que quede
+registrado qué se gastó en cada OT**. El diseño está en
+[el spec](superpowers/specs/2026-11-19-mantenimiento-repuestos-al-registrar-design.md).
+
+Tres cosas que no se deducen del código:
+
+- **Es una sola lista y no distingue previsto de usado.** Son los mismos
+  renglones de «Repuestos que hacen falta»: el modal abre con lo que la orden
+  ya tenía y lo que quede al cerrar es lo que se gastó. Se eligió así contra
+  una columna `usado` porque en una OT **terminada** las dos contestan lo
+  mismo, y ésta además contesta por las 2.530 que ya estaban cerradas, que con
+  una columna nueva dirían todas que no se gastó nada. Lo que se paga, dicho:
+  en una OT cerrada, «Repuestos que hacen falta» muestra lo que se usó y puede
+  ofrecer «Pedir a Compras» por algo ya consumido.
+- **No va a la planilla, y no es un olvido**: la celda `REPUESTO UTILIZADO`
+  del master es la columna **I**, que es derrame —ver «El repuesto es una
+  celda, y está en dos lugares»—, y la **Z** de «Altas del sistema» sólo
+  existe para las órdenes que creó el sistema: 262 de 2.530. Las otras 2.268
+  entraron por el formulario de Google y no tienen dónde. La lista por
+  renglones nunca se exportó, así que esto no abre ninguna deuda de
+  exportación.
+- **No se valúa en pesos.** `inventario_articulos` no tiene columna de precio
+  y ninguna OT tiene `costo` cargado, así que lo que queda registrado es qué
+  piezas y cuántas. El costo por máquina sigue saliendo de Compras, de las
+  órdenes de servicio y de las horas × tarifa — ver «El costo total de una
+  máquina».
+
+**Y lo que hay que saber antes de tocar el guardado**: el `PUT` que manda ese
+modal **no borra la lista y la vuelve a insertar**. De la fila de un repuesto
+cuelgan dos cosas que no se ven desde ahí —`mant_ri_de_repuesto.repuesto_id`
+es `on delete cascade`, así que los RI pegados a ese renglón mueren con él, y
+`ordenes_trabajo_notas.repuesto_id` es `on delete set null`, así que la
+pregunta que se le hizo a Compras se suelta y deja de estar abierta—, y un
+reemplazo a lo bruto se las lleva **de todos los renglones, incluidos los que
+nadie tocó**, sin fallar ni avisar. Qué insertar, qué actualizar y qué borrar
+lo decide `loQueCambiaDeLaLista()` de
+[lib/mantenimiento/repuestosDeLaOT.ts](../lib/mantenimiento/repuestosDeLaOT.ts),
+con sus tests. Un renglón **cuyo nombre cambió sí se borra**: un RI pegado a
+«rodamiento 6206» no vale para «6207», y heredarle el enlace es enlazar al que
+se le parece. Mayúsculas y espacios de más no cuentan.
 
 ## La sincronización, sola
 
@@ -1678,6 +2140,21 @@ la escala (3×3×3). Y **lo cerrado va al final**: el +1000 existe porque, sin �
 una orden realizada de 125 puntos quedaría para siempre arriba de todo, por
 encima de la que entró hoy.
 
+**El listado de órdenes ya no arranca por GUT (18/11/2026).** Se pidió que
+abriera ordenado por N° de OT, y es un cambio de pantalla y no del GUT: el
+sugerido sigue en el desplegable, a un clic, y la pregunta para la que existe
+—en qué orden hacer el trabajo— ya tiene su propia pestaña sin paginar.
+
+Lo que no se deduce del código y conviene saber antes de tocarlo: **la pantalla
+y la ruta leen el mismo `""` al revés, a propósito**. Para la pantalla es el
+número, así que el default no ensucia el enlace; para la ruta sigue siendo el
+sugerido, que es lo que mantiene en su sitio a los **cuatro** lugares que piden
+órdenes sin decir ningún orden —el tablero kanban, el historial de un equipo,
+la pantalla de mantenimientos y `?pendientes=1`—. Lo que las concilia es una
+sola línea, el `orden: f.orden || "numero"` de `consultaDeLaRuta`: **sin ella
+el listado volvería a arrancar por GUT con el desplegable diciendo «N° de
+OT»**, sin que nada falle. Está fijada con un test.
+
 **El GUT no se exporta a ninguna planilla.** `prioridad` es la columna S de la
 pestaña `OT`, que es parte del derrame de un `IMPORTRANGE`: un `PUT` ahí bloquea
 el derrame o lo pisa el recálculo. Por eso el puntaje vive en columnas propias
@@ -1708,8 +2185,9 @@ Cómo queda el resto:
 
 - **Se puntúa sólo desde el SdG**, nunca en el formulario de Google: de 2.227
   órdenes, 2.209 entraron por ahí y llegan sin puntuar. Se puntúa al crear
-  (`NuevaOTModal`, `GenerarOTModal`), y sobre una orden ya cargada desde el
-  listado y el detalle, por `PATCH /api/mantenimiento/ordenes/[id]/gut`. No
+  (`NuevaOTModal`, que es también el que se abre desde un aviso), y sobre una
+  orden ya cargada desde el listado y el detalle, por
+  `PATCH /api/mantenimiento/ordenes/[id]/gut`. No
   audita: un puntaje se deshace escribiendo otro. Los tres desplegables arrancan
   **vacíos** y no son obligatorios.
 - **Ningún camino de alta hereda un puntaje.** Aviso → OT no siembra
@@ -1740,7 +2218,7 @@ haya marcado `ATRASADO` a mano —lo decide una persona— o que se le haya pasa
 la fecha en que tenía que hacerse —lo decide el calendario—.
 
 Lo que **no** cuenta: una realizada, aunque se haya hecho tarde, porque ya no
-hay nada que hacer con ella; y una suspendida, que se paró a propósito y
+hay nada que hacer con ella; y una cancelada, que se cerró a propósito y
 avisarla todos los días es ruido.
 
 Se muestran **en el tablero**, arriba y sólo cuando hay: un panel que dice "cero
@@ -1759,6 +2237,10 @@ entra a mirar. Si hiciera falta que llegue solo, la lógica ya está separada en
 `lib/mantenimiento/alertas.ts` y sirve igual para cualquier canal.
 
 ## La programación semanal del taller (26/10/2026)
+
+**En el menú esta pantalla se llama «Asignación RR.HH» desde el 17/11/2026**, y
+«Programación» es ahora la otra —el plan diario, `/mantenimiento/planificacion`—.
+El resto de esta sección, el spec y el plan la siguen nombrando por la ruta.
 
 `/mantenimiento/programacion`: la semana del taller mecánico y del eléctrico —tres
 turnos por siete días—, los huecos que dejan las ausencias y quién puede
@@ -2003,6 +2485,206 @@ bug nuevo.
   `calculos_diarios` después del recálculo. Es anterior a este trabajo y es de
   RRHH, no de acá.
 
+### Y la otra mitad de programar: el mes de órdenes (17–18/11/2026)
+
+Programar el taller es decidir **el trabajo** y **la gente**, y cada cosa tiene
+su pantalla. Ninguna de las dos sabía nada del calendario de órdenes, así que
+para ubicar un trabajo había que tener la otra mitad en la cabeza. Desde el
+18/11/2026 **las dos llevan una pestaña «Mes»** con el mismo calendario:
+
+| En el menú | La ruta | Sus pestañas |
+|---|---|---|
+| **Programación** | `/mantenimiento/planificacion` | Planes · **Mes** |
+| **Asignación RR.HH** | `/mantenimiento/programacion` | Semana · **Mes** |
+
+(Los dos rótulos no coinciden con su ruta **a propósito** desde el 17/11/2026 —
+el porqué está en `lib/core/nav.ts`—, y eso es lo primero que confunde al leer
+esto. Por eso el componente de la pestaña,
+[`MesDeOrdenes.tsx`](../app/(app)/mantenimiento/ordenes/MesDeOrdenes.tsx), no
+vive en ninguna de las dos carpetas sino al lado del calendario.)
+
+El calendario es el mismo que se abre al cargar una OT —el de «Ver el mes»—,
+que desde este trabajo vive en
+[`CalendarioDeOT.tsx`](../app/(app)/mantenimiento/ordenes/CalendarioDeOT.tsx) y
+lo comparten las tres pantallas. `CalendarioDeFecha` quedó como lo que de
+verdad es de su uso: el `Modal` y su título.
+
+Lo que cambia es **qué se hace con un día**. En el alta de una OT se toca un día
+y esa fecha va al campo; acá se abre el día, se elige una orden y se la corre a
+otro. Es un `modo` y no dos props sueltas, para que no puedan estar los dos
+prendidos.
+
+Cinco cosas que no se deducen del código:
+
+- **Mover una OT no es un update: es `postergar`.** La misma ruta que el botón
+  de la orden, con todo lo que eso trae — la planilla primero, porque es donde
+  manda la fecha; `fecha_ejecucion_pendiente` para que la sincronización del
+  medio no la pise; justificación obligatoria; y auditoría con el par
+  viejo/nuevo. Es **el mismo `PostergarOTModal`** del listado de órdenes, con un
+  `destino` de más: son los dos únicos lugares que lo montan, y que sea uno solo
+  es lo que mantiene la justificación obligatoria en los dos caminos.
+- **El día en el que la grilla pinta una orden NO es el día desde el que esa
+  ruta cuenta.** La grilla usa `fechaParaElCalendario` —la pendiente si la hay—
+  y `postergar` recibe *cuántos días* y los suma siempre a `fecha_ejecucion`. En
+  una orden con pendiente las dos difieren, y contar contra lo que se ve en
+  pantalla la mandaría a un día que nadie eligió, **sin error y sin aviso**. Por
+  eso `diasParaLlegarA` pide `fecha_ejecucion` y la grilla la manda cruda junto
+  a la que pinta; está fijado con un test en `calendarioDeOT.test.ts`.
+- **Sólo hacia adelante y hasta 90 días.** No es una decisión de la pantalla:
+  `loQueFaltaParaPostergar` exige un entero positivo y de hasta
+  `MAXIMO_DE_DIAS`. Adelantar una orden no existe hoy en ninguna punta del
+  sistema, así que el calendario no lo ofrece en vez de ofrecerlo y fallar. El
+  caso real igual entra: la mayoría de las órdenes abiertas tiene la fecha
+  **vencida**, y correrlas a un día de esta semana es ir hacia adelante.
+- **La mayoría de las órdenes no se puede mover, y es lo esperado.** Medido el
+  17/11/2026 contra producción: de las **55 órdenes abiertas** (`ATRASADO`,
+  `POR_HACER`, `EN_PROCESO`), **17 son del sistema** y 38 entraron por el
+  formulario, donde la fecha vive en la pestaña que maneja Google Forms. En el
+  total histórico es peor —222 de 2.490—. Por eso una orden que no se puede
+  mover **dice por qué** en vez de quedarse sin botón: con 38 de 55 mudas, la
+  pantalla parecería rota justo en el caso más común. Lo mismo el día que no
+  puede recibirla: se apaga **y** explica.
+- **La lista de estados cerrados es la tercera con los mismos dos valores**
+  (`REALIZADO`, `SUSPENDIDA`), junto a `CERRADAS` de `alertas.ts` y
+  `CERRADAS_GUT` de `gut.ts`, y **tampoco se unifica**, por el mismo motivo que
+  aquellas dos no se unifican entre sí. Si aparece un estado nuevo hay que mirar
+  las tres.
+
+Lo que **no** se comprobó, y es lo mismo que arrastra toda la pantalla: ningún
+navegador la abrió con una sesión real. Build, `tsc` y los tests pasan; que el
+movimiento de una orden llegue a la planilla no lo probó nadie todavía.
+
+#### Lo que encontró la revisión, y se corrigió el 19/11/2026
+
+- **El mes lo ve cualquiera con el módulo; moverlo pide `canEdit`.** La pestaña
+  salía sin ninguna guarda, y `/mantenimiento/planificacion` la ven también los
+  **seis usuarios que tienen Mantenimiento en `lectura`** (cinco `encargado`
+  activos, medido el 18/11/2026): veían «Mover a otro día», escribían la
+  justificación y recién ahí la ruta contestaba 403. Ahora `MesDeOrdenes` pide
+  `puedeMover` —obligatoria y sin default, porque las dos pantallas reparten
+  permisos distintos— y sin él el calendario se ve entero y el botón no está.
+  Es la misma regla que «Postergar» en el listado. `/mantenimiento/programacion`
+  no tenía el problema: ahí sólo entra el admin.
+- **Una recarga que falla sobre un mes ya dibujado era invisible.** `error`
+  quedaba tapado por la foto vieja, así que si el refetch posterior a mover
+  fallaba se veía el cartel verde «la OT quedó para el 25/11» **y la grilla
+  pintándola el día de antes**, sin un solo aviso. Lo que sigue ahí es volver a
+  moverla, y postergar suma días sobre la fecha que ya cambió: la orden termina
+  en un día que nadie eligió, con otra escritura a la planilla y otra
+  justificación. Ahora `datos` y `fallo` llevan el número de pedido que los
+  escribió y manda el más nuevo, así que la grilla vieja sigue a la vista —sirve—
+  con el cartel encima diciendo que es de antes.
+- **La regla del estado vivía sólo en el cliente.** La ruta traía `estado` en su
+  `select` y no lo miraba. Ahora rechaza las `REALIZADO`
+  (`porQueElEstadoNoDejaPostergar`, en `lib/` y con tests, no adentro de la
+  ruta). **Sólo `REALIZADO`**, que es donde las dos puntas coinciden: el
+  calendario además se niega con `SUSPENDIDA` y el listado la deja postergar
+  —su botón sale con `pideJustificacion`, que es «todo lo que no está
+  realizado»—. Esa diferencia **queda**, con un test que la fija en vez de
+  taparla: hoy no tiene ni un caso (0 órdenes en `SUSPENDIDA`) y arbitrarla
+  desde el servidor sería elegir por el listado sin que nadie lo haya pedido.
+
+### Asignar operarios desde el mes (19/11/2026)
+
+El mes de «Asignación RR.HH» lleva, arriba de cada semana, la rotación del
+taller —quién está en qué turno, y quién falta algún día—, y desde el panel de
+un día se le **ponen y sacan operarios** a una orden. El diseño está en el
+[spec](superpowers/specs/2026-11-19-mantenimiento-asignar-operarios-desde-el-mes-design.md)
+y el plan en
+[docs/superpowers/plans/2026-11-19-mantenimiento-asignar-operarios-desde-el-mes.md](superpowers/plans/2026-11-19-mantenimiento-asignar-operarios-desde-el-mes.md).
+
+**No hizo falta ninguna migración.** `operario_1/2/3` ya existían, ya están en
+`EN_LOS_DOS_LADOS` de `repartirRegistroDeOT` y ya viajan a las columnas **P, Q y
+R** del master. Lo que cambió es *cuándo* se escriben: hasta ahora sólo al
+cerrar la orden, con «Registrar el trabajo».
+
+**Lo pedido era un conteo, y el conteo no servía.** El pedido fue «los operarios
+disponibles en cada semana del mes», y medido contra producción ese número sale
+**constante**: 4 mecánicos · 3 electricistas · 1 lubricador las **nueve** semanas
+de noviembre y diciembre, y tampoco varía de lunes a domingo —las dos ausencias
+y el único franco de esa gente son anteriores al 09/11, el día en que se cargó
+el padrón—. Una franja que repite el mismo número nueve semanas seguidas deja de
+mirarse, que es la lección que ya costó el resumen diario de avisos. Lo que sí
+cambia todas las semanas es la rotación, y es además lo que hace falta para
+decidir a quién ponerle una orden.
+
+Seis cosas que no se deducen del código:
+
+- **El vocabulario sale del catálogo `operarios`, con sus posiciones, y se
+  escribe tal cual.** Las tres columnas tienen cada una su propia lista —quién
+  puede ir primero no es quién puede ir tercero—, y eso no es una preferencia
+  del formulario: medido el 19/11/2026 sobre las últimas 1.000 OT, **1.223
+  menciones de 1.223 están en la columna que el catálogo les asigna, cero
+  fuera**. Una versión anterior del diseño inventaba un formato propio
+  —`Aguirre, Gabriel`— para desambiguar apellidos contra los 71 empleados; se
+  descartó porque el desplegable del cierre no habría ofrecido después lo que el
+  panel asignó, y dos vocabularios para las mismas tres celdas es como se pudre
+  uno.
+- **Para saber si alguien viene hay que saber quién es, y 7 de los 10 nombres
+  resuelven contra el padrón** (`resolverElCatalogo`, por `norm` + `includes`,
+  con exactamente una persona). Los otros tres se dicen en vez de adivinarse:
+  «Ambos» no es una persona; «Lopez» es **Raúl Argentino López**, que todavía no
+  está en `mant_personal_taller`; y «Lucas» cae en GALLASTEGUI y en MENDIZABAL,
+  los dos del taller. Los tres se ofrecen igual —si no, no se podría asignar a
+  López, que es el tercer nombre más cargado con 220 menciones— y la pantalla
+  dice por qué no sabe si vienen. **Los dos últimos se cierran con datos y no
+  con código**: cargar a López en el padrón, y desambiguar «Lucas» en el
+  catálogo. El día que eso pase la función los resuelve sola, y hay un test que
+  lo fija. Y mirado por el otro lado, que es lo que de verdad cuesta: **LUCAS
+  GALLASTEGUI es la única persona del padrón a la que ningún nombre del catálogo
+  alcanza sin ambigüedad**, así que hoy no se le puede asignar nada. (El número
+  decía «8 de los 10» hasta la revisión de la rama, y se contradecía solo: ocho
+  más otros tres dan once. El test siempre dijo siete.)
+- **Los nombres NO viajan por `/api/mantenimiento/calendario`**, y por eso hay
+  una ruta aparte, `/api/mantenimiento/taller-del-mes`, guardada con
+  `esAdminMantenimiento`. Esa primera la abre cualquiera que vea Mantenimiento
+  —la montan tres pantallas, el alta de una OT incluida— y manda sólo **cuántas**
+  personas hay por oficio. Sumarle los nombres se los habría entregado a los
+  catorce niveles del módulo de una sola vez y sin que se note. Por lo mismo
+  `franjaDeLaSemana` es una **prop de render** de `CalendarioDeOT` y no un
+  `boolean`: quien tiene los nombres los dibuja, y en el componente compartido no
+  entra ni la ruta que los trae ni el permiso que los guarda.
+- **La franja es el ciclo y el día es la verdad.** Una pisada
+  (`mant_programacion_pisadas`) mueve a alguien de turno **un día**, y la franja
+  habla de **una semana**: ubicar a alguien por su pisada diría de los siete días
+  algo que vale uno solo. Así que la franja sólo **cuenta** cuántos días tienen
+  gente movida, y el turno de un día concreto lo resuelve `turnoDelDia`, que es
+  lo que mira el panel al asignar. Eso también fija contra qué se comprueba:
+  `scripts/comparar-franja-con-la-semana.mts` contrasta la franja contra **el
+  ciclo** que calcula la pestaña «Semana», no contra su grilla final —comparar
+  contra la grilla haría «fallar» a la franja justo donde hace lo correcto—. Da
+  cero diferencias sobre cuatro semanas seguidas.
+- **A una orden cerrada no se le asigna, y a una de arrastre sí.** Esos campos
+  no son «a quién le toca» sino **quién lo hizo**, que es lo que pregunta
+  «Registrar el trabajo»: **643 de las últimas 1.000 OT** tienen al menos uno
+  cargado, y están ahí porque alguien cerró la orden. Lo único que decide si una
+  orden admite gente es el estado, así que una atrasada se asigna igual — y su
+  turno y su falta se calculan **contra el día que se está mirando** y nunca
+  contra el inicio de la orden. Una orden del 12 vista el 19 tiene que ofrecer a
+  quien viene el 19.
+- **Sacar un operario sólo pega si la escritura en la planilla anduvo.** Poner y
+  sacar son el mismo PATCH, pero no tienen la misma red: si Sheets falla, la OT
+  queda con `sheets_pendiente` y la cola se rearma **desde la fila**, donde una
+  celda vacía es indistinguible de una que nunca se llenó. Para un nombre puesto
+  alcanza; para un vaciado no, y la próxima sincronización trae de vuelta el
+  nombre viejo. Arreglarlo de verdad pide una columna que recuerde qué campos se
+  vaciaron —lo que ya hace `sheets_pendiente_campos` en los avisos—, o sea una
+  migración. Mientras tanto el modal dice **lo que contestó Google, sin
+  traducir**, y que hay que sacarlo también allá.
+
+Y dos más, chicas: **el orden lo da el oficio que pide la orden** cuando se sabe
+(`oficioDeLaEspecialidad`: MECANICO → mecánico, ELECTRICO → electricista,
+LUBRICACION → lubricador), y con `null` —CIVIL, INSTRUMENTACIÓN y OTRO— **no se
+sugiere a nadie**, porque inventarles un oficio sería enlazar al que se le
+parece; y **de una falta se dice sólo que no viene**, nunca el `tipo` de la
+ausencia, que la ruta ni siquiera manda.
+
+**Lo que no se comprobó**: ninguna de las dos pantallas se abrió en un navegador
+con una sesión real. `tsc`, los 7.600 tests, el build y los cuatro escaneos
+pasan, y la franja se contrastó contra producción con el script — pero poner un
+operario de verdad, y ver qué contesta la planilla al sacarlo, lo hace la
+primera persona que lo use.
+
 ## El cuaderno de Piparo: leer una foto y sacar las OT (01–02/11/2026)
 
 Piparo entrega su mes en un **cuaderno manuscrito** y no con partes preimpresos
@@ -2027,12 +2709,60 @@ migración).
 ### El modo lo decide `proveedores.modo_de_carga`
 
 El desplegable de contratista elige la pantalla: **PIPARO está en `cuaderno` y
-CANDIA en `parte_diario`**. Lo decide esa columna y no el nombre ni un id en una
-constante, así que el tercer contratista con cuaderno es un `update` y no un
-deploy. Lo que hay que saber: `ordenes_trabajo.contratista` es **texto** y no
-una FK, y el nombre del proveedor tiene que coincidir con él (medido: `PIPARO`
-exacto en el proveedor y en las 380 OT). El freno de los duplicados compara
-por ese texto, sin distinguir mayúsculas.
+CANDIA en `parte_diario`**. Lo decide esa columna y no el nombre ni un id en
+una constante, así que el tercer contratista con cuaderno es un `update` y no
+un deploy.
+
+**Y hay un tercer valor, `ninguno`, desde el 02/12/2026.** Lo tienen 330 de los
+332 proveedores y quiere decir que no entregan ningún papel: la pantalla filtra
+por esta columna y ya no por `es_contratista`. Son dos preguntas distintas
+—«hace trabajos para nosotros», que lo cumplen **56** y es lo que llena el
+desplegable de contratista de una OT, contra «entrega un papel», que lo cumplen
+**dos**— y hasta ese día la lista mostraba 56 nombres de los cuales 54 no tenían
+pantalla.
+
+**El default de la columna era la trampa.** Era `parte_diario`, así que un
+proveedor nuevo nacía pareciendo que entrega partes diarios —y eso fue
+exactamente lo que pasó al renombrar los contratistas: «OMAR PIPARO» se llevó
+el default y el sistema le abrió **la pantalla de Candia**, partes diarios con
+número y total, a quien entrega un cuaderno. No falla nada y no avisa nada:
+simplemente no se puede cargar, y `api/mantenimiento/cuaderno` se niega con un
+403 porque comprueba `modo_de_carga !== "cuaderno"`. El default pasa a
+`ninguno` en la `20261202092810`.
+
+**Y el nombre del proveedor tiene que ser el corto, aunque parezca descuido.**
+`ordenes_trabajo.contratista` es **texto** y no una FK —377 de las 380 primeras
+las tipeó una persona—, así que lo único que ata una OT con su contratista es
+que ese texto coincida con `proveedores.nombre`. El freno de los duplicados lo
+compara con `mismoContratista`, que es **igualdad** a propósito («PIPARO HNOS»
+no es PIPARO). Por eso los dos se llaman `PIPARO` y `CANDIA` a secas, y el
+nombre legal vive aparte, en `razon_social`: *PIPARO OMAR ANTONIO* y *CANDIA
+RUBEN HORACIO*.
+
+No es una precaución teórica: el 02/12/2026 alguien ordenó los proveedores y
+los dejó como «OMAR PIPARO» y «CANDIA RUBÉN HORACIO». Medido ese día, el freno
+pasó a alcanzar **0 de las 623 OT** —437 dicen `PIPARO` y 186 `CANDIA`—, o sea
+que el mecanismo que evitó duplicar octubre dejó de frenar **sin avisar nada**.
+Y había un segundo efecto más callado: la generación escribe el `contratista`
+de la planilla desde ese mismo nombre, así que las OT nuevas habrían dicho
+«OMAR PIPARO» mientras las 437 viejas dicen «PIPARO», y la columna del master
+habría quedado con dos nombres para el mismo señor.
+
+Se resolvió devolviéndoles el nombre corto, que no cuesta nada porque el legal
+ya estaba guardado en su propia columna. Comprobado después corriendo **el
+freno entero, no sólo la comparación**: para un grupo de octubre dice **91
+posibles duplicados** —las cargadas a mano, con las 48 del cuaderno
+correctamente excluidas— y para uno de noviembre dice **8**, que son OT de
+PIPARO que ya entraron por otro camino.
+
+**Lo que queda frágil, dicho.** La atadura sigue siendo un texto: **ninguna de
+las 623 OT tiene `proveedor_id`**, aunque la columna existe y tiene su FK. El
+arreglo de verdad es llenarla —son dos nombres que mapean uno a uno, así que no
+hay ambigüedad— y que el freno compare por id; mientras tanto, **renombrar un
+contratista vuelve a romperlo en silencio**. Lo que no se va a hacer es aflojar
+`mismoContratista` a «contiene»: es lo que su propio docstring descarta, y es la
+única defensa contra escribir órdenes repetidas en una planilla donde se borran
+a mano, fila por fila.
 
 ### Lo que se midió contra el papel real (02/11/2026)
 
@@ -2674,6 +3404,108 @@ de mentira creado y limpiado para eso: la cabecera se actualiza, los dos
 renglones viejos se borran y entran los dos nuevos, y con un renglón enlazado a
 una OT la guarda cuenta 1 y las dos rutas se niegan.
 
+## El costo de una máquina sale de Odoo (01/12/2026)
+
+`/mantenimiento/costos` dice cuánto costó mantener cada máquina, mes por mes, y
+la ficha de un equipo cambió su pata `materiales` para leer de lo mismo. El
+diseño está en
+[el spec](superpowers/specs/2026-12-01-mantenimiento-costo-por-equipo-design.md)
+y el plan en
+[su plan](superpowers/plans/2026-12-01-mantenimiento-costo-por-equipo.md).
+
+### Por qué la fuente es Odoo y no Compras
+
+El SdG tiene tres caminos propios para llegar de un gasto a una máquina y los
+tres están rotos. Medido el 30/11 y el 01/12/2026 sobre producción, ventana de
+doce meses:
+
+| Camino | Cobertura |
+|---|---|
+| Compras → máquina, por `compras_ubicaciones.equipo_id` | **197 de 2.078 RI = 9,5 %** |
+| Inventario → máquina, `inventario_movimientos.equipment_id` | 633 de 3.232 salidas = 19,6 % |
+| OT → repuestos → salida del pañol | `ordenes_trabajo_repuestos` tiene 42 filas, **0** con `articulo_id` |
+
+El cuello no es el código: de las 45 ubicaciones de Compras, **sólo 15 están
+atadas a un equipo**. En Odoo, en cambio, el **99,4 %** de las líneas de factura
+de proveedor lleva cuenta analítica, los planes analíticos **son** los sectores
+y las analíticas de adentro **son** las máquinas.
+
+### Se reemplaza la pata rota, no se suma
+
+El «Costo del equipo» de la ficha tiene tres patas y sólo una cambió:
+
+| Pata | De dónde sale | Cómo anda |
+|---|---|---|
+| `materiales` | **ahora Odoo**, antes los RI | antes 9,5 %; ahora 85 % de los repuestos |
+| `terceros` | `ordenes_servicio.equipment_id` | **anda bien**: 244 de 283 OS, $165,0 M |
+| `manoDeObra` | `ordenes_trabajo` × tarifa | propia del SdG, Odoo no la tiene |
+
+**Sumar las dos patas contaría el mismo repuesto dos veces**: un RI que termina
+en orden de compra termina siendo esa misma factura de Odoo. Por eso tampoco hay
+fallback al número viejo cuando Odoo no contesta — ahí la ficha dice que no se
+pudo leer, que no es lo mismo que decir cero.
+
+Lo que se le paga a un tercero cae en `5.3.1.01.080 Servicios Contratados`, que
+**no** es una de las seis cuentas elegidas, así que no hay solapamiento con
+`terceros`.
+
+### Siete cosas que no se deducen del código
+
+**1. Sólo el 15 % de lo facturado en esas seis cuentas llega a una máquina**
+($416,4 M de $2.732,3 M). Por eso la pantalla lleva un bloque de conciliación:
+sin él, quien conozca el total de Combustibles concluye que el número miente.
+
+**2. Fletes y Acarreos es una columna de ceros, a propósito.** $1.833,1 M
+facturados y $7,0 M imputados a una máquina: es flete de producto, no de
+máquina. Está entre las seis porque el usuario la eligió.
+
+**3. El combustible se imputa al sector y no al equipo** en el 83 % de los
+casos, así que su $/máquina va a parecer bajo contra lo que la máquina quema.
+Eso se arregla imputando distinto en Odoo, no desde el SdG.
+
+**4. Una nota de crédito viene con `price_subtotal` positivo.** 59 líneas y
+$22,4 M imputados a máquinas en doce meses; como la factura original también
+está, sumarlas en vez de restarlas infla el costo en **$44,8 M sobre $416 M,
+cerca del 10 %**. Eso estaba vivo en el $/h de Destape hasta el 01/12/2026.
+
+**5. Un código corto se traga a los largos.** `PO-A1` matchea las **46**
+analíticas de sus propias `PO-A1-NN`, y **diez códigos de equipo son
+prefijo-con-guión de otro**. `analiticaDelEquipo()` no enlaza mal —ante varias
+candidatas se niega—, así que el riesgo no es un número equivocado sino diez
+máquinas que no se pueden medir, y eso se dice en vez de mostrar $0. Si alguien
+remide esto y le dan **66 máquinas y $465,7 M** en vez de **116 y ~$416,4 M**, el
+emparejamiento volvió a una regla suelta: ahí cada planta se lleva el gasto de
+sus máquinas **y además** cada máquina se cuenta aparte.
+
+**6. «La que se llama exactamente como el código» no sirve de desempate, y se
+probó.** Es la regla que uno escribiría para los otros tres ambiguos —`C1`, `C2`
+y `C3`—, y da el resultado equivocado. Odoo tiene un `C1` a secas en el plan
+CANTERA y un `C1 - COMPRESOR 1` en COMPRESORES; el equipo `C1` del SdG se llama
+**«Compresor 1»**, así que la suya es la segunda. La regla elige la primera y le
+acredita al compresor **$1.470.010** de gasto de la cantera, cuando esa máquina
+tiene **$0** en las seis cuentas. Se escribió el 01/12/2026, se midió y se sacó
+el mismo día: es «enlazar al que se le parece» con otro nombre. Que las dos sean
+candidatas es la verdad —el mismo texto nombra dos cosas distintas— y
+desempatarlo pide un enlace explícito guardado, equipo → `analytic_account_id`,
+que es otra tarea. Si la cuenta de máquinas da **119**, volvió esta regla.
+
+**7. Odoo no cubre todos los años.** Su primera línea con analítica en esas seis
+cuentas es del **02/01/2025**; 2024 tiene cinco líneas por $18.975, que es ruido.
+Los años anteriores no muestran materiales en vez de mostrar cero. Rellenarlos
+con el número viejo habría puesto dos unidades —aquél era con IVA— y dos
+coberturas en la misma columna: dos años seguidos que se leen como comparables y
+difieren por un factor de nueve.
+
+### Cómo se comprueba
+
+```bash
+npx tsx scripts/comprobar-gasto-de-mantenimiento.mts
+```
+
+Imprime la conciliación, la grilla y los no medibles, y lleva **el número
+esperado escrito adentro**. Está así porque el modo de fallar de esto es
+silencioso: un emparejamiento aflojado da menos máquinas y más plata, y el
+resultado sigue pareciendo razonable.
 ## El MTTR: cuánto tarda en volver (11/11/2026)
 
 El indicador que el [spec del MTBF](superpowers/specs/2026-10-16-mantenimiento-mtbf-design.md)
@@ -3056,9 +3888,18 @@ El botón solo no alcanza **porque depende de que alguien se acuerde de
 apretarlo**.
 
 1. **El botón «Se cambiaron los martillos»**, en la ficha del equipo. Si la OT
-   viva es una hija, queda SUSPENDIDA y sale del ciclo. Si es la **madre**, no
+   viva es una hija, queda CANCELADA —con su motivo escrito, que la ruta inserta
+   **antes** de tocar el estado— y sale del ciclo. Si es la **madre**, no
    se toca y se explica: el trabajo existió, y cerrarla desde un botón sería el
    sistema registrando trabajo ajeno en las columnas M y K del master.
+
+   Escribía `SUSPENDIDA` hasta el 16/11/2026, cuando `CANCELADA` reemplazó a ese
+   estado en el vocabulario. No era un cambio de etiqueta: la palabra que este
+   botón dejaba en la columna M ya no la reconocía `estadoDeTexto`, así que la
+   sincronización siguiente la leía como `POR_HACER` y **revivía la orden que el
+   reinicio acababa de aparcar**. En `cicloDeOT.ts` pasó lo gemelo: la rama que
+   miraba `SUSPENDIDA` quedó muerta y una cancelada caía en «esperar», o sea que
+   el ciclo se quedaba esperando para siempre una orden que nadie iba a hacer.
 2. **El aviso que pregunta sin decidir** (`mant-ciclo-sospechoso-<equipo>`).
    Es la única parte de todo esto que mira el texto de una descripción, y mirarlo
    se puede porque **no decide**: un falso positivo cuesta una pregunta, uno que
@@ -3113,6 +3954,760 @@ ciclo.
 
 La carga a mano sigue existiendo en la ficha del equipo, para quien no quiera
 esperar al próximo cambio. Dejó de ser el camino principal y pasó a ser el atajo.
+
+### La primera corrida real (17/11/2026)
+
+**Anduvo, y de las cuatro máquinas salió el único caso que el diseño no cubría.**
+
+| Equipo | Qué pasó |
+|---|---|
+| PY-A1-05 Filler 1 | Arrancó solo con la OT 3095 «Cambio de martillos» (14/11) → **OT 3096**, rotación a 2ª cara para el 20/11 |
+| PY-B1-06 Filler 2 | Arrancó solo con la OT 3094 (15/11) → **OT 3097**, para el 21/11 |
+| PO-C1-04 Hidratación | Sin arrancar, **y está bien**: llegó a la 4ª cara el 14/11, así que lo que le toca es un cambio, que es justo lo que espera |
+| PY-C1-03 Planta 0-2 | Cargado a mano → **OT 3111**, en ATRASADO |
+
+Las tres llegaron a la planilla con `sheets_pendiente` en null.
+
+Dos cosas que esa corrida enseñó y que no se deducen del código:
+
+- **El cambio de Filler 2 venía escondido**: «Se desatora rompedora (Por corte
+  de energía) **y se realiza cambio de martillos**». `pareceUnCambio` lo agarró
+  por el patrón pegado al verbo. Es la confirmación de que el matcher no
+  necesita que la descripción hable sólo del cambio.
+- **Un equipo configurado a mitad de ciclo espera hasta el final de su ciclo**,
+  que es el precio de mirar sólo hacia adelante. PY-C1-03 había cambiado
+  martillos el 31/10 —antes de configurarse— y no rotó desde entonces: su
+  próximo cambio estaba a tres rotaciones, o sea un mes, y mientras tanto el
+  ciclo no generaba nada y nada lo marcaba. Se resolvió con la carga a mano
+  (`desde` 31/10, `vuelta_desde` 0), y la OT nació **en ATRASADO con fecha
+  10/11**, que es la verdad y no un fantasma: esa rotación había que hacerla.
+
+**Y la trampa de medir el estado a mano, que casi muerde.** El 13/11 el análisis
+ubicó a Hidratación en 2ª cara y se estuvo por cargarla así. Era falso: la
+rotación a 3ª del 12/11 ya estaba hecha y todavía no había llegado por el
+`IMPORTRANGE` del master, que tarda entre 3 y 53 h. Cargarla con ese dato habría
+pedido rotar a 3ª cara unos martillos ya rotados a 3ª — el anti-objetivo exacto.
+Dos reglas de ahí: **el ancla válida es la última rotación y nunca el último
+cambio**, y **antes de cargar un arranque a mano hay que mirar el historial
+completo del equipo**, no la foto que tenga el sistema ese día. El arranque
+automático no tiene el problema porque espera a que el dato se asiente.
+
+### Quién vigila que esto corra
+
+Desde el 17/11/2026, `ciclos` **anota su corrida** en `sincronizaciones` y está
+declarado en el `REGISTRO` de `lib/core/saludDeLasSincronizaciones.ts` con 24 h
+de tolerancia. Antes no hacía ninguna de las dos cosas, y eso dejaba la
+generación sin testigo: `recursosSinDeclarar` nombra lo que la vista trae, así
+que un recurso que nunca escribe una fila no llega a la vista y nadie lo nombra.
+El síntoma de una rotura habría sido que no nacen OT, en silencio — y una orden
+que no nace no se atrasa, de modo que `mant-atrasadas` tampoco la ve.
+
+Lo que hay que saber si se toca: **un ciclo que no se pudo crear cuenta como
+corrida fallida** (`porQueFallaron`), porque si los cuatro fallan al escribir la
+planilla el generador termina perfecto y no nace ninguna orden. Quedan afuera
+los estados que no son errores: `trabados`, `sinArrancar`, `sinEstadoTodavia` y
+`sinCalendario`.
+
+**Y ese testigo no vio nada el 24/11/2026**, que es lo que hay que saber de él:
+la corrida que generaba una OT de más cada diez minutos terminaba **bien**, con
+una orden creada y cero fallas. Vigila que el generador corra, no que lo que
+genera tenga sentido. Lo de abajo pasó con el monitor en verde.
+
+### La vuelta al principio: 426 OT en cuatro días (24/11/2026)
+
+El ciclo de **PO-C1-04 (Hidratación)** generó **426 órdenes de «Cambio de
+Martillos»** entre el 20 y el 24/11/2026, de la OT 3166 a la 3594, **una cada
+diez minutos**. Las 426 con la misma descripción, la misma fecha de ejecución
+—23/11— y las 425 últimas en ATRASADO.
+
+**La causa es el orden de `laUltimaEnRango`.** Ordenaba por `ciclo_vuelta`
+ascendente y tomaba la última, que es correcto mientras el ciclo avanza
+1 → 2 → 3 y deja de serlo **justo cuando vuelve a la madre**: la madre es la
+vuelta 0, así que recién creada ordenaba *primera* y no última. «La última»
+seguía siendo la hija 3 —cerrada el 20/11— y cada corrida volvía a decidir
+«crear la madre», sobre una madre que ya existía y que no veía.
+
+La vuelta 0 no es el principio de la lista: **es el final del ciclo**.
+
+**Y la otra mitad, que lo volvía permanente.** `elCorteQueSigue` exige que la
+última sea la madre para mover el corte. Como nunca podía serlo, **el corte
+tampoco se movía nunca**. El ciclo no podía ni ver la madre que acababa de
+crear ni cerrar la vuelta: las dos puntas del mecanismo rotas por el mismo
+orden. Hoy el lugar de la madre se calcula contra **la hija más alta que haya**
+y no contra `repeticiones` a secas, porque ese número se edita en el catálogo y
+bajarlo de 4 a 3 con una hija 4 todavía en rango reabriría el mismo agujero.
+
+**Por qué ningún test lo vio, que es la parte que conviene no repetir:** los
+once tests de `elCorteQueSigue` y los de `queSigueEnElCiclo` pasan **una sola
+OT**. Con una sola, la madre siempre es la última por falta de competencia. El
+defecto necesita la madre **y** una hija de vuelta mayor juntas en el rango, que
+es la situación real de cualquier ciclo que completó su vuelta. Un test que
+pasa un solo elemento no prueba un orden.
+
+**Y por qué le tocó a Hidratación primero:** era el único que había completado
+sus tres rotaciones. Los otros tres tenían el mismo defecto esperando —PY-A1-05
+estaba en vuelta 3 con la OT 3150 por hacer, o sea a un cierre de distancia—.
+
+**El defecto vecino que éste tapaba.** Con el orden arreglado, el corte pasa a
+moverse a la fecha de cierre de la madre; y una madre **cerrada el mismo día que
+nació** empata con el corte, queda dentro del rango nuevo, vuelve a ser la
+última, y como una madre cerrada devuelve `esperar`, el ciclo se congela para
+siempre. Se confirmó con un test antes de tocarlo. Hoy queda fuera del rango la
+madre que fijó el corte. Es el modo de falla silencioso del que ya habla este
+documento: una OT que no nace tampoco se atrasa, así que nada lo denuncia.
+
+**Qué se hizo con las 426.** Se conservó la **3166** —que es la orden legítima:
+el cambio de martillos que de verdad tocaba después de la tercera rotación— y
+se borraron las otras 425, de la base, de «Altas del sistema» y del calendario.
+Dos cosas de esa limpieza que valen para la próxima:
+
+- **No se borra por rango de filas.** Las 427 filas del bloque 272–698 incluían
+  dos órdenes legítimas de otros equipos que cayeron en el medio (las OT 3172 y
+  3176). Se borró por número de OT, en tramos contiguos y **de abajo hacia
+  arriba**, para que los índices de las de arriba siguieran valiendo.
+- **Primero la planilla y después la base.** Al revés, la sincronización
+  siguiente reimporta del master las OT recién borradas —y las trae sin
+  `ciclo_id`, o sea imposibles de volver a encontrar—. En el medio no pasa nada:
+  `borradoDeEspejo` se frena solo pasadas las 50 filas.
+
+- **Y la tercera, que salió mal y hay que saberla:** el borrado de los eventos
+  de calendario falló **376 de 376**, porque la llamada a `borrarEvento` iba
+  con dos argumentos y el tercero —`AvisoAInvitados`— **es obligatorio y sin
+  valor por omisión justamente para que nadie lo herede sin elegirlo**. Google
+  rechazó los 376 enteros, lo cual fue una suerte: con `all` habrían salido 376
+  cancelaciones por correo a cinco personas. Un evento de OT se borra con
+  `none`, igual que se crea.
+
+  Lo caro no fue el error sino lo que pasó mientras tanto: **las OT ya estaban
+  borradas, y `agenda_eventos.ot_id` es `on delete cascade`**, así que las 376
+  filas se fueron con ellas y con ellas los `google_event_id`. Los eventos
+  quedaron vivos en el calendario sin que nada del sistema los nombrara. Se
+  recuperaron buscándolos en Google por el título, que es `OT <número> ·
+  <equipo>` (`scripts/borrar-los-eventos-huerfanos.mts`). **El orden correcto
+  es el calendario primero y la base después**, al revés de lo que se hizo.
+
+  Y ahí el mismo cuidado de la planilla, por segunda vez: filtrar por el rango
+  3167–3594 se llevaba puestas las OT 3172, 3176 y 3177, que son legítimas. El
+  script no las lista a mano: pregunta **qué OT del rango siguen existiendo en
+  la base** y las saltea, porque las del loop ya no están. Una lista escrita a
+  mano se queda corta; una pregunta no.
+
+El script quedó en `scripts/limpiar-el-loop-de-po-c1-04.mts`, con modo plan por
+omisión, y `scripts/simular-po-c1-04.mts` dice qué haría la próxima corrida con
+un ciclo que está inactivo —que es lo que `que-haria-el-ciclo.mts` no puede
+contestar, porque sólo mira los activos—.
+
+### El guardrail: nunca dos órdenes abiertas para la misma vuelta
+
+El defecto de arriba era de orden y el orden está arreglado. Esto es la segunda
+línea, y lo único que la hace valer es que **no se apoya en nada de lo que
+falló**: no mira el orden, no mira `desde` y no mira `created_at_app`. Antes de
+crear, `crearLaSiguiente` pregunta una sola cosa sobre el dato —¿este ciclo ya
+tiene una OT **abierta** para esta vuelta?— y si la hay espera ésa. Un
+guardrail escrito en los mismos términos que la función que vigila se equivoca
+junto con ella.
+
+Tres cosas que no se deducen del código:
+
+- **Mira todas las OT del ciclo y no sólo las del rango del corte**, y ahí está
+  la mitad que importa. Una orden abierta de una vuelta anterior quiere decir
+  que ese trabajo no se hizo, y una vuelta nueva no empieza sobre trabajo
+  pendiente. No es hipotético: pasa cuando el corte se mueve hacia adelante
+  —al cerrarse la madre, o cargado a mano como se hizo con Planta 0-2— dejando
+  atrás una orden que nadie cerró. Sin el guardrail nacía una segunda orden
+  para el mismo trabajo, y es el test que se vio en rojo primero.
+- **Lo cerrado y lo cancelado no frenan.** La hija 1 de la vuelta pasada, ya
+  hecha, es exactamente lo normal cuando arranca la siguiente; si frenara, el
+  ciclo no daría nunca su segunda vuelta y volveríamos al modo de falla
+  silencioso. Está fijado con dos tests que **pasan desde el principio** —acotan
+  el código nuevo en vez de manejarlo—, así que se comprobaron mutando
+  `estaAbierta` a «todo frena»: fallan esos dos y nada más.
+- **No cubre lo que el monitor no ve.** Las 426 se crearon con `ok=true` y
+  `filas=1` en cada corrida, y eso sigue igual: la salud mira que el generador
+  corra, no que lo que genera tenga sentido. Lo que cambió es que ahora el
+  generador se niega.
+
+### Las madres de más: la hija que nació el día del corte (03/12/2026)
+
+Hidratación otra vez, y otra vez madres de más: la **3255**, la **3296** y la
+**3298**, las tres «Cambio de Martillos — las 3 rotaciones están hechas».
+**No es el defecto del 24/11**: el orden está bien y el guardrail hizo lo suyo,
+porque nació **una sola por vez**. Lo que nadie cortaba era el lazo — cada vez
+que alguien cerraba la madre de más, nacía la siguiente. Dicho por quien lo vio:
+«cuando cierro la de las 3 rotaciones están hechas y requiere cambio de
+martillo, se vuelve a abrir, la misma en una OT nueva».
+
+**La causa: el corte es un día y las OT nacen a una hora.** La hija 3 —la OT
+3231— nació el 02/12 a las 13:32 y de su cierre salió la madre 3255, nacida ese
+mismo 02/12 a las 16:43 y cerrada ese día. El corte se movió a 2026-12-02, que
+es correcto. Y ahí la madre queda excluida —su cierre empata con el corte, que
+es la regla que impide que congele el ciclo— pero **la hija 3 no**, porque el
+recorte era `created_at_app >= desde`, por día, y ella nació ese mismo 02/12.
+Sin la madre, la última en rango volvía a ser la hija 3; y después de la hija 3
+viene la madre.
+
+**El arreglo**: `laUltimaEnRango` ya no excluye a la madre del corte sola sino a
+**todo lo nacido hasta ella**, por instante — la vuelta que esa madre cerró
+incluye a sus hijas. De las madres que empatan con el corte se toma **la más
+nueva**: con la más vieja, la duplicada se queda en rango siendo una madre
+cerrada, que es el congelamiento del defecto vecino por la otra punta.
+
+Cuatro cosas que no se deducen del código:
+
+- **Lo que lo volvió visible fue cerrar la orden, no esperar.** Con el guardrail
+  puesto el ciclo crea una y espera, así que el lazo sólo avanza cuando una
+  persona cierra la de más. Por eso fueron tres en dos días y no 426 en cuatro
+  — y por eso el síntoma se describe como «se vuelve a abrir» y no como una
+  avalancha.
+- **El predictor sirvió de prueba, pero no preguntándole por hoy.**
+  `npx tsx scripts/que-haria-el-ciclo.mts` decía «espera a que se cierre la
+  3298» —correcto y mudo—; lo que delató el lazo fue preguntarle qué haría **si
+  esa orden se cerrara**, que devolvía `crear vuelta 0` con fecha 2026-12-04:
+  exactamente la 3298 que ya existía. Un ciclo con este defecto se ve sano
+  mientras nadie cierre nada.
+- **Esto arregla la decisión, no la pertenencia.** Una hija vieja que quedó
+  colgando de un ciclo que ya no es el suyo deja de mover la decisión, pero
+  sigue contando en cualquier cuenta por `ciclo_id`. Por eso
+  `lasQueSalenDelCiclo` —la del botón «Fue un cambio»— no queda de más.
+- **Las madres de más se limpian cancelándolas y sacándolas del ciclo.** Medido
+  con el simulador sobre los datos reales: cancelarlas y dejarlas colgando deja
+  el ciclo **trabado** («se destraba reiniciando el ciclo»), y cerrarlas
+  registraría dos cambios de martillos que no se hicieron. Cancelarlas **y**
+  poner su `ciclo_id` en null deja el ciclo diciendo lo único correcto: crear la
+  rotación 1 para el 05/12, tres días después del cambio de verdad, que es la
+  3255.
+
+#### Y la limpieza se hizo el 04/12/2026, que es donde esa receta se quedó corta
+
+La 3296 y la 3298 quedaron **canceladas, con el motivo escrito y fuera del
+ciclo**, y el ciclo pasó a decir `crear vuelta 1` para el 05/12. La 3255 quedó
+como está: ésa es el cambio de verdad. Cinco cosas que la receta de arriba no
+decía y que valen para la próxima:
+
+- **Una madre de más puede volver a medio registrar, y hasta ese día la
+  pantalla no la podía cancelar.** La 3296 estaba `EN_PROCESO` **con**
+  `fecha_cierre` —el estado «Parcial»—, porque quien la vio reaparecer le cargó
+  el mismo trabajo que a la 3255: 1 h, los mismos tres operarios y la misma
+  justificación. Y `CancelarOTModal` mandaba el estado y el motivo **sin**
+  `fecha_cierre` a propósito («cancelar nunca la pone, y la ruta rechaza si
+  viaja»), mientras la ruta mira el cierre **guardado**: contestaba «Una orden
+  cancelada no lleva fecha de cierre», y no había cartel que dijera por dónde
+  salir. **La segunda mitad de ese comentario era falsa**, y ahí estaba todo:
+  la ruta rechaza la fecha **guardada**, no la clave, porque su `elCierre` es el
+  que la orden *va a* tener —`body.fecha_cierre !== undefined` manda sobre lo
+  guardado—, así que mandar la clave en `null` es justamente lo que la destraba.
+  Fue un callejón de la pantalla y no de la regla, **y se cerró el mismo
+  04/12/2026**: qué claves lleva el pedido lo decide ahora
+  `elCuerpoDeLaCancelacion` (en `lib/mantenimiento/cancelacion.ts`, con tests),
+  que manda `fecha_cierre: null` **sólo si la pantalla vio un cierre**. Ese
+  «sólo si» no es prolijidad: la orden llega del listado, o sea con los campos
+  que tenía al dibujarlo, y así el error de esa foto vieja cae para el lado
+  seguro en las dos direcciones —un cierre que apareció después se rechaza, que
+  es correcto porque esta pantalla nunca lo mostró, y uno que se fue manda un
+  `null` sobre algo que ya es null—. Lo que cuesta, y por eso el modal lo dice
+  **antes** de que alguien apriete: mandar la clave prende `tocaElCierre` en la
+  ruta, que **reescribe la celda W** sin las observaciones. No se rearma, y no
+  es por pereza —`observaciones` no tiene columna en `ordenes_trabajo`, vive en
+  `mantenimientos_ejecuciones.observations`, una OT puede tener varias, y la W
+  lleva lo que mandó el **último PATCH**, que no es lo mismo que la última
+  ejecución—: reconstruirla sería escribir en la celda algo que quizá nunca
+  estuvo ahí. Medido ese día, el riesgo real hoy es nulo: **una sola** OT en
+  «Parcial» de 2.677 —la 3176, sin observaciones— y de las 26 órdenes con
+  observaciones cargadas, **cero** en ese estado.
+- **Vaciar el cierre se lleva su justificación y la celda W**, porque
+  `cierre_justificacion` existe sólo para explicar un cierre anterior al inicio:
+  sin cierre queda afirmando «Cerrada antes del inicio» sobre una orden que no
+  está cerrada. Lo deriva la ruta sola con `laJustificacionQueSeGuarda`.
+- **Las horas y los operarios quedan, y está bien.** Nada los suma en una
+  `PROGRAMADO`: `reparacionesDeLaVentana` descarta de entrada todo lo que no es
+  `CORRECTIVO`, así que el MTTR no los ve. Borrarlos habría sido pisar el dato
+  de otro sin que ninguna cuenta lo pidiera.
+- **El orden entre las dos importa: primero la que tiene el cierre.** Con sólo
+  la 3296 limpia, el ciclo sigue diciendo «esperar la 3298» y el cron de los
+  diez minutos no crea nada en el medio. Al revés —sacando primero la 3298— el
+  ciclo se pone a crear la rotación con la 3296 todavía adentro, y la limpieza
+  queda a mitad de camino con una OT nueva encima.
+- **El evento de la agenda queda vivo**, que es la punta ya anotada en «La
+  rotación que resultó ser un cambio»: `CANCELADA` no borra ninguno. Los dos de
+  la 3296 y la 3298 —el de la 3298, el mismo 04/12 a las 11:00— se sacaron a
+  mano ese día, y la receta es la del paso 7 de `fue-un-cambio` y no sólo
+  `borrarLosEventosDeLasOT`: esa función borra en Google y **no toca la fila**,
+  así que después hay que borrar la de `agenda_eventos`. Dejarla es peor que no
+  haber borrado nada — el barrido la lee, ve el evento cancelado y manda un push
+  de divergencia a las mismas cinco personas. **Que el borrado siga siendo a
+  mano es lo que queda abierto**, y no es cosa de este ciclo: cancelar una OT
+  por cualquier camino deja su evento vivo.
+
+## La rotación que resultó ser un cambio (26/11/2026)
+
+El ciclo pide rotar los martillos a la 3ª cara. En la máquina no se rota: se
+cambian enteros, porque estaban para cambiar. Esa OT **no se puede cerrar**
+—cerrarla diría que se hizo algo que no se hizo— y el ciclo la espera para
+siempre.
+
+Desde el 26/11/2026, en el detalle de esa orden en `/mantenimiento/ordenes`
+hay un botón **«Fue un cambio»**. Pide cuándo se cambiaron, las horas y los
+tres operarios, y en un solo POST
+(`app/api/mantenimiento/ordenes/[id]/fue-un-cambio`) crea la OT del cambio ya
+cerrada y dentro del ciclo, deja el motivo escrito en la rotación, la cancela
+y la saca del ciclo, mueve el corte a la fecha del cambio, exporta las dos
+filas con su cola y borra el evento de la rotación.
+
+El diseño está en
+[el spec](superpowers/specs/2026-11-26-mantenimiento-la-rotacion-que-fue-un-cambio-design.md)
+y el plan en
+[el plan](superpowers/plans/2026-11-26-mantenimiento-la-rotacion-que-fue-un-cambio.md).
+
+### Que esto sea el caso normal y no el raro está medido
+
+Entre cambio y cambio de martillos, contando cuántas rotaciones quedaron
+registradas en el medio, sobre **70 intervalos** en los cuatro equipos del
+ciclo (26/11/2026):
+
+| | |
+|---|---|
+| con **menos** de 3 rotaciones | **60** |
+| con exactamente 3 | 8 |
+| con más de 3 | 2 |
+
+Veintiuno tuvieron **cero**. La salvedad hay que decirla: eso cuenta
+rotaciones **registradas**, no hechas, y casi todos esos intervalos son
+anteriores al ciclo —de las 248 órdenes de martillos medidas el 12/11/2026,
+225 ni siquiera nacieron en el sistema—. Pero las dos lecturas llevan al mismo
+lugar: si se saltean, esto pasa seguido; si se rotan y no se escriben, la OT
+del ciclo queda abierta igual y el botón se usa igual.
+
+El día que se construyó, los cuatro ciclos tenían **una rotación abierta cada
+uno** —las OT 3150, 3190, 3197 y 3198—, así que el botón nació con cuatro
+casos. Y **nunca se había cancelado una OT en esos equipos: 0 de 456**, o sea
+que el botón de la ficha del equipo —el que resolvía media parte de esto— no
+se usó jamás en producción.
+
+### Por qué esta ruta mueve el corte, y no se lo deja al generador
+
+**Es lo único de este mecanismo que no se deduce leyendo el código, y
+simplificarlo produce el anti-objetivo —«generar OT sobre martillos que ya se
+cambiaron»— sin un solo error.**
+
+Lo natural sería no tocar el corte: una madre cerrada es lo que lo mueve, y
+`elCorteQueSigue` lo haría solo en la corrida siguiente. No alcanza, porque
+`laUltimaEnRango` recorta por **`created_at_app`** —cuándo se creó la fila— y
+no por la fecha del trabajo, y además excluye siempre a la madre cuyo cierre
+empata con el corte. Acá la madre **nace hoy con un cierre en el pasado**, que
+es justo la combinación que ese recorte no previó. Con `C` = fecha del cambio
+y `D0` = corte viejo salen dos finales malos:
+
+- **`C` igual a `D0`**: la madre queda excluida de entrada, el corte no se
+  mueve nunca, y la última en rango vuelve a ser la hija cerrada anterior — el
+  ciclo **recrea la rotación que se acaba de cancelar**.
+- **`C` anterior al `created_at_app` de una hija cerrada que siga en el
+  ciclo**: el corte sí se mueve a `C`, pero esa hija queda en rango y pasa a
+  ser la última — el ciclo crea la **vuelta siguiente**, ya atrasada. No es
+  hipotético: PY-C1-03 tenía corte 31/10 y su hija 1 nació alrededor del 01/11.
+
+Por eso la ruta deja `desde = C`, `vuelta_desde = 0` y **saca del ciclo
+(`ciclo_id: null`) toda otra orden suya nacida en el día del cambio o
+después** (`lasQueSalenDelCiclo`). Las anteriores conservan su `ciclo_id` y su
+`ciclo_vuelta`, que es lo que deja contestar después cuántas rotaciones
+produjo cada vuelta. No inventa una punta nueva: de las tres que pueden mover
+el corte —la madre al cerrarse, el botón de reinicio y la carga inicial— ésta
+es la misma que el reinicio.
+
+Los dos escenarios están fijados con tests en `cicloDeOT.test.ts`, y **pasan
+desde el primer momento** porque ejercitan funciones que ya existen: son el
+candado, no TDD mal hecho.
+
+**Y por eso el botón de la ficha del equipo puede mover el corte «a hoy» y
+éste no.** Allá la fecha es hoy, así que todo lo anterior queda afuera de una
+sola vez — es el argumento que su encabezado tiene escrito. Acá la fecha es
+pasada y ese argumento no vale.
+
+### El orden de los pasos, y por qué el alta va primero
+
+Los dos finales partidos no cuestan lo mismo:
+
+- **Alta sí, cancelación no**: existe la orden del cambio —correcto, el trabajo
+  se hizo— y la rotación queda abierta y en el ciclo. Queda una orden suelta
+  que alguien cancela a mano. Recuperable y ruidoso.
+- **Cancelación sí, alta no**: la rotación queda cancelada citando una OT que
+  no existe, del cambio no queda nada, y el ciclo —sin ninguna orden en rango—
+  vuelve a crear la rotación 1 contada desde el corte **viejo**. Mal y en
+  silencio.
+
+Y el motivo entra antes que el estado, como en el PATCH de órdenes: si la nota
+no entra, la rotación no se cancela. Acá importa el doble, porque una
+`CANCELADA` sin motivo es lo que `laCancelacionNoTieneMotivo` informa como
+divergencia del contraste: sonaría una alarma por una cancelación que el
+sistema hizo bien.
+
+### Qué pregunta el formulario, y qué no
+
+Lo aprieta **el que acomoda las órdenes**, no el que estuvo en la máquina —se
+preguntó—. De ahí:
+
+- **La fecha se pregunta, es obligatoria y arranca vacía, nunca en hoy.** Es el
+  mismo criterio que `RegistrarOTModal` desde el 16/11/2026, y acá importa más:
+  si el cambio fue el lunes y esto se acomoda el jueves, el ciclo arranca tres
+  días tarde y **todas** las rotaciones siguientes quedan corridas. Tiene tres
+  reglas: no vacía, no futura, y no anterior al corte —ésa última nombra el
+  piso, porque una fecha anterior haría que el ciclo volviera atrás—.
+- **Las horas van vacías si no se escriben**, nunca las `horas_estimadas` del
+  ciclo. En una orden abierta ese número es una estimación y por eso el
+  generador lo usa; ésta **nace cerrada**, y ahí las horas dicen cuánto duró el
+  trabajo — de ahí salen `horasHombreDe`, el costo por equipo y la columna O.
+- **No hay campo de contratista** y `quien` queda en INTERNO. Medido: de los 74
+  cambios de martillos cerrados en estos equipos, **74 son INTERNO y cero
+  tienen contratista**. Ofrecerlo dejaría una fila que se contradice:
+  `costoEquipo` da cero mano de obra propia en cuanto hay contratista, y
+  `loQueFaltaParaCerrar` con INTERNO pide operarios y no pide el contratista.
+- **El «por qué» se pregunta y es optativo** (26/11/2026, a pedido: el campo
+  faltaba). Lo escrito **se suma** al motivo que queda en la orden cancelada y
+  nunca lo reemplaza, porque la frase automática es la única que nombra la OT
+  del cambio y es de lo único de lo que se puede agarrar quien después busque el
+  trabajo que sí se hizo. Optativo porque esa misma frase ya dice cuándo se
+  cambiaron y en qué orden quedó: exigirlo sería pedir que alguien repita lo que
+  el sistema ya sabe. Y el tope del campo **no son los 1.000 de una nota**: las
+  dos partes terminan en la misma celda de la columna X, así que lo calcula
+  `loQueEntraDeMotivo` contra una frase de molde —857 caracteres hoy— y de ahí
+  salen el `maxLength` del campo y la validación de la ruta, para que el
+  formulario no deje escribir algo que el servidor después rechaza.
+- **No hay campo de observaciones.** No tienen columna en `ordenes_trabajo`
+  —`repartirRegistroDeOT` las deja fuera a propósito— y viven sólo en la celda
+  W de la planilla. La W de una orden recién creada no se puede escribir,
+  porque su fila llega por `IMPORTRANGE` minutos después, y
+  `elPendienteDelIntento` **no encola** un fallo de observaciones a propósito,
+  porque la cola rearma el registro desde la fila y de ahí no salen. El campo
+  habría perdido lo escrito **sin un solo error**.
+
+Las dos cosas se agregan después, reabriendo la orden con «Registrar el
+trabajo», cuando su fila ya existe.
+
+### El evento de la rotación se borra a mano, porque `CANCELADA` no borra nada
+
+`laOTEstaCerrada` hace que `planDelEvento` **deje de mover** el evento —«el
+evento pasado es el registro de lo que se planificó», dice su comentario—, que
+no es lo mismo que borrarlo. Lo único que borra eventos es
+`borrarLosEventosDeLasOT`, y hasta hoy su único llamador era el borrado de
+espejo (`antesDeBorrar`), que corre cuando la fila desaparece de la planilla.
+
+Sin ese paso, cada uso del botón dejaría un evento vivo en cinco calendarios
+citando gente a una rotación que no se va a hacer, con fecha futura. Va último
+porque hablar con Google es lo único acá que puede tardar o colgar la función,
+y para ese punto está todo guardado; si falla, esa función ya deja escrita la
+marca de borrado fallido y el motivo vuelve en la respuesta.
+
+**Y son dos borrados, no uno.** `borrarLosEventosDeLasOT` borra en Google y
+**no toca la fila de `agenda_eventos`**: su único llamador anterior era el
+borrado de espejo, donde la fila se va sola por el cascade de
+`ordenes_trabajo`. Acá la OT se **cancela**, así que la fila sobrevive — y con
+eso alcanza para que el sistema se denuncie a sí mismo: `revisarLaCasilla` la
+trae (tiene `google_event_id`, tiene `inicio_escrito`, no está divergida y su
+`fin` no pasó), lee de Google el evento cancelado, `queDivergio` contesta
+**«borrado»** y sale un push diciendo que alguien borró el evento, a las mismas
+cinco personas que estaban invitadas. Y «reescribir» lo **resucita** con un
+`PUT status: confirmed` en los cinco calendarios, deshaciendo el paso entero.
+Por eso la ruta borra también la fila, como ya hacía el `DELETE` de
+`agenda/eventos/[id]` — y **sólo si Google pudo**: si no, la fila se queda,
+porque es lo único que sabe dónde está el evento vivo.
+
+**Queda pendiente y no es parte de esto: la cancelación normal desde el PATCH
+de órdenes sigue dejando su evento vivo.** Mientras tanto los dos caminos de
+cancelar hacen cosas distintas con el calendario, que es una inconsistencia
+conocida y no un descuido.
+
+### Dos cosas más que no se deducen del código
+
+- **El ciclo y sus dos tareas se leen en consultas separadas, no con un
+  embed, y no es por la ambigüedad del par.** Es cierto que
+  `mant_ciclos_de_ot` → `mant_tareas_preventivas` tiene dos caminos —la madre y
+  la hija—, pero el repo ya lo embebe **nombrando la columna**
+  (`madre:tarea_madre_id(nombre, componente)`), y nombrarla elige el camino:
+  así lo hacen `generarEncadenadas.ts`, la Configuración, la ficha del equipo,
+  `ciclos/[id]/reiniciar` y `avisosDeUsuario`. No hay `300 PGRST201` posible, y
+  el par **no** está —ni tiene por qué estar— en
+  [lib/core/embedsAmbiguos.ts](../lib/core/embedsAmbiguos.ts), que es la lista
+  de los que hay que escribir con el FK explícito. El motivo real es el test:
+  `supabaseDeMentira` **no resuelve embeds**, y esta ruta tiene test de ruta
+  justamente porque lo que hay que probar es el orden de las escrituras — con
+  un embed esa lectura daría `null` en el test y el test estaría probando otra
+  cosa que la que corre en producción. El `GET` de `ciclos/[id]`, que le da al
+  modal el nombre real de la tarea madre y el piso de la fecha, hace lo mismo
+  para que las dos lecturas gemelas estén escritas igual. Esto estuvo escrito
+  al revés un día, en dos docstrings y acá: creerlo lleva a no embeber nunca
+  nada.
+- **El equipo y el sector salen de la propia OT de rotación**, no de releer
+  `equipos`: la rotación es del mismo equipo y ya trae `equipment_id`,
+  `equipo_raw`, `equipo_code`, `sector_id` y `sector_raw` puestos por el
+  generador.
+
+### Qué pasa si falla cada paso, que no es lo mismo en todos
+
+El orden de arriba dice cuál va antes; esto dice qué contesta la ruta cuando
+uno falla, que es otra pregunta. La regla es que **un paso cuyo fallo deja al
+ciclo pidiendo una rotación sobre martillos nuevos nunca contesta 201**:
+
+| Falla | Qué contesta |
+|---|---|
+| el alta en la planilla | 400, y no se tocó nada |
+| la nota del motivo | 500, con la OT del cambio ya creada y la rotación sin cancelar |
+| la cancelación | 500 |
+| **el corte del ciclo** | **500**, nombrando que el generador puede pedir una rotación de más |
+| **leer o soltar las órdenes del ciclo** | **500**, por lo mismo |
+| la planilla de cualquiera de las dos filas | 201 con `planilla_error`: queda encolado |
+| el borrado en Google | 201 con `calendario_error`: queda el aviso en la fila |
+| borrar la fila del evento | 201 con `calendario_error`, pidiendo sacarla desde `/agenda` |
+
+Los dos del medio en negrita son los que la primera versión no miraba. Un 201
+ahí es el anti-objetivo en silencio: con el corte sin mover y la rotación ya
+cancelada, la corrida siguiente mueve el corte sola —la madre nueva sí entra en
+rango, porque su cierre ya no empata con el corte viejo— y la de después
+encuentra a una hija vieja como última, y crea **la vuelta siguiente, que es la
+rotación recién cancelada**.
+
+Y la lectura de las órdenes del ciclo va con `traerTodo` y las suelta de a 200:
+PostgREST corta en 1.000 sin avisar y esto crece con cada vuelta —
+`generarEncadenadas` lee esta misma tabla con este mismo filtro y ya pagina por
+eso—. No es teórico: el 24/11/2026 Hidratación llegó a 427 órdenes en cuatro
+días.
+
+### Lo que sólo se puede comprobar en la primera corrida real
+
+- **Que el evento desaparezca de los cinco calendarios, y que no quede su
+  fila.** El borrado nunca se llamó desde una cancelación. La primera vez
+  conviene mirar un calendario de verdad y `/agenda`, no la respuesta de la
+  ruta.
+- **Que la corrida siguiente decida «crear la rotación 1»** y no otra cosa. Se
+  ve con `npx tsx scripts/que-haria-el-ciclo.mts`: tiene que decir rotación 1
+  contada desde la fecha del cambio.
+- La fila de la orden nueva llega al master minutos después, así que la
+  exportación **va a fallar casi siempre en su primer intento** y quedar
+  encolada. Es lo esperado y le pasa igual al generador; lo que hay que mirar
+  es que el reintento la complete.
+
+## Pegar un RI a un repuesto y cuánto de lo que viene es de cada OT (13/11/2026)
+
+Mantenimiento escribe el número de un RI sobre el repuesto de una OT, y puede
+elegir a qué artículo del pañol se refiere ese repuesto. Cada OT abierta que
+necesita un artículo lee **su parte** de lo que viene: cuántas de las que pidió
+están cubiertas y cuántas falta pedir. El diseño está en
+[el spec](superpowers/specs/2026-11-13-mantenimiento-linkear-ri-y-descripcion-design.md)
+y el plan en [su plan](superpowers/plans/2026-11-13-mantenimiento-linkear-ri-y-descripcion.md).
+La aritmética vive en `lib/mantenimiento/loQueViene.ts`, las rutas en
+`app/api/mantenimiento/repuestos/[id]/{ri,articulo}` y la pantalla en
+`RepuestosOTModal.tsx`. La migración es `20261116082907_ri_de_repuesto.sql` y **va antes del código**:
+sin la columna `articulo_id`, todo `select` que la nombra falla.
+
+### Lo que no se deduce del código
+
+**1. El reparto no se guarda: se calcula cada vez** con los RI pegados y las
+órdenes abiertas. Es la misma forma que «pregunta abierta» en este módulo —una
+sola definición, con tests— y evita el libro de reservas, que dejaría
+reservas viejas que nadie limpia cuando una orden se cierra o cambia de
+cantidad.
+
+**2. El link es global cuando hay artículo, y de ese renglón mientras no lo
+tiene.** Un RI pegado a un artículo vale para toda OT que lo pida; uno pegado a un
+repuesto sin artículo vale sólo para ese renglón **hasta que el renglón elige
+artículo**: ahí pasa a valer para el grupo, porque el renglón ya es de esa pieza
+(es lo pedido: pegar primero el número y elegir el artículo después). Desde ahí
+**cambiar o soltar el artículo se niegan los dos** mientras ese vínculo siga (punto
+8), porque arrastrarlo a otro grupo lo haría cubrir órdenes que no son suyas — y
+soltar, que por sí solo angosta el alcance y sería inofensivo, es la primera mitad
+de ese mismo viaje: soltar y volver a elegir dejan el vínculo en el grupo nuevo sin
+que nada lo mire. **Agrupar los sueltos por texto parecido se
+descartó a propósito**: «grillas» está escrito de cinco maneras en las órdenes
+(«Grillas de 2mm», «Grillas de 2 mm», «Grillas 4mm», «Grillas 4 mm», «grillas de 4mm»), y el RI de las de 2 mm aparecería en la
+orden que pide las de 4. Es la regla de la casa —*enlazar al que se le parece
+es peor que dejar en null*—. El costo, aceptado: si dos OT piden la misma
+grilla, alguien pega el número dos veces.
+
+**3. El stock del pañol no descuenta.** Una orden que necesita 80 con 61 en el
+estante igual toma 80 de lo que viene: pedir sólo el faltante deja el estante en
+cero apenas se hace el trabajo, y Compras repone después de usarlas.
+
+**4. Lo que viene es lo pedido menos lo recibido**, y un RI sin cantidad legible
+aporta cero. Medido el 13/11/2026: 1.653 de 2.304 RI tienen algo recibido
+(contarlo como «en camino» lo cuenta dos veces) y 90 de 2.304 no tienen cantidad.
+
+**5. La cuenta mira sólo los RI pegados a mano, nunca los que el cruce por
+nombre adivina.** Un falso positivo ahí haría que una orden lea «cubierta» por
+un pedido que no es suyo, que es el anti-objetivo de la función. Lo que el
+cruce encuentra se sigue mostrando aparte («Ya pedido»). Tampoco reclama una OT
+cerrada: 16 de las 20 OT con repuestos están realizadas.
+
+**6. El empate se rompe por número de OT, de menor a mayor.** No es un detalle
+mecánico: la única competencia real en producción es un empate triple —las
+órdenes 2896, 2897 y 2898 tienen las tres `fecha = 2026-10-26`—, y sin regla el
+orden lo decide PostgREST y la misma pantalla diría cosas distintas. Esas tres
+piden el mismo niple y la misma tapa, que desde el arreglo del cruce (punto
+siguiente) resuelven a los códigos 01221 y 01220. **Eso no vuelve global su
+link**: el destino sale del `articulo_id` guardado en el renglón, que sólo
+escribe una persona al elegir el artículo (`PUT /articulo`), y medido el
+16/11/2026 hay 0 de 26 renglones con uno. El arreglo hizo que el artículo se
+pueda **elegir**; el link es global para cada una de las tres cuando alguien lo
+elige en ella.
+
+**7. Arreglar el cruce con el pañol fue parte del trabajo.** La OT dice
+`Niple galvanizado ø 3 " x 300 mm` y el pañol `01221 NIPLE GALVANIZADO 3" X
+300MM`; `normalizar` dejaba pasar el `ø` y los espacios y el `includes` de
+`buscarEnInventario` fallaba. Medido con `scripts/medir-cruce-de-repuestos.mts
+--todas`: **de 7 a 13 de 26 reconocidos, sin perder ninguno**. Es la familia del
+bug de la pulgada del 12/11/2026, en el otro cruce.
+
+**8. Cambiar o soltar el artículo se niega con un 409 que nombra los números que
+bloquean.** Las dos clases de vínculo —los pegados **al artículo viejo** y los
+pegados **a este renglón**— frenan cambiar *y* soltar, por razones distintas. Negar
+es mejor que borrar porque la fila del link
+del artículo no sabe qué renglón la pegó: borrarla se llevaría links que pegó otra
+orden. Y el del renglón tiene que frenar el cambio porque la cuenta lee los
+vínculos de todos los renglones del artículo: sin el freno, pegar el 500 sin
+artículo, elegir A y cambiar a B hacía que el 500 pasara a cubrir todas las
+órdenes abiertas que piden B (reproducido por la revisión de la rama; hoy es
+inalcanzable porque la tabla tiene 0 filas, pero el trío 2896/2897/2898 es el
+grupo donde muerde). El costo si estuviera mal: quien se equivocó de artículo saca
+el RI y lo vuelve a pegar, en vez de que el sistema lo mueva solo. **Y frena también
+el soltar, que mirado solo parece inofensivo**: soltar angosta el alcance y el
+DELETE sigue alcanzando el vínculo por `repuesto_id`, pero soltar y volver a elegir
+**son ese mismo cambio en dos pasos** —con `viejo` en null no se mira nada— y los
+dos botones están uno al lado del otro. La primera versión de este freno frenaba
+sólo el cambio; la puerta de al lado la encontró la revisión de la misma ola de
+arreglos, y está fijada con un test. El 409 nombra los números porque un link cuyo
+RI Compras ya sacó de la planilla sigue bloqueando y no se ve en ningún otro
+lado (`nro_ri` no es una foreign key a propósito). **Quien afloje ese 409 tiene que
+tocar antes la lectura de `cuentaDeUnRepuesto`**, que es la que depende de él.
+
+**9. Sacar un RI que no está pegado a este renglón da 404 y no un «listo».** Puede
+estar pegado a *otro* renglón del mismo artículo —cuenta acá igual—, y entonces hay
+que sacarlo desde ese otro. Un borrado a medias se termina repitiéndolo: el 404
+sólo aparece cuando no había nada que borrar.
+
+**10. «Cuántas pide este renglón» tiene una sola lectura**, `primerNumero` y
+`cuantosPide` en `lib/mantenimiento/stock.ts`. Hubo una tercera, propia de la
+cuenta, que hacía `Number()` de toda la cadena: leía `"80 u."` como null mientras la
+de al lado leía 80, así que un renglón decía «No alcanza · 61 en stock» encima de
+«no se puede repartir» — y peor, esa orden no consumía nada del reparto y una más
+nueva se llevaba el envío entero. Medido el 17/11/2026: **1 de los 27 renglones
+diverge**, el que dice «23 Grillas de 2mm». El `0` se conserva como texto
+(`"0 bolsas"` → `"0"`) porque viaja al formulario de Compras, y el signo no se lee:
+`"-3"` da 3, que es lo que esa lectura ya hacía para el stock y hoy no alcanza a
+ningún renglón.
+
+**11. El comentario de `mant_ri_de_repuesto` en la base quedó viejo.** Dice que un
+vínculo con `repuesto_id` vale «para ese renglón de esa OT y nada más», que era
+cierto cuando se escribió y dejó de serlo con el punto 2. La migración
+`20261116082907` **ya está aplicada y una migración aplicada no se edita**: se
+corrige con un `comment on` en otra. Hasta que eso pase, manda lo que dice acá.
+
+## De qué salida del pañol salió un repuesto (23/11/2026)
+
+El renglón de repuesto de una OT puede decir **de qué salida del pañol salió la
+pieza**, y la ficha del RI de Compras lo lee junto con la orden para la que se
+pidió y la entrada al pañol. Es la mitad B de la trazabilidad; la mitad A (el RI
+recuerda de qué OT nació) está en [COMPRAS.md](COMPRAS.md), sección `## Para qué OT
+se pidió un RI`. [Spec](superpowers/specs/2026-11-23-compras-trazabilidad-del-repuesto-design.md)
+y [plan](superpowers/plans/2026-11-23-compras-trazabilidad-del-repuesto.md). La
+decisión vive en `lib/inventario/salidasDelRepuesto.ts`, la ruta en
+`app/api/mantenimiento/repuestos/[id]/movimiento`, la línea de la OT en
+`RepuestosOTModal.tsx` y la lectura de la ficha en
+`app/(app)/compras/requerimientos/[id]/page.tsx`. La migración es
+`20261123214811` y **va antes del código**.
+
+### Lo que no se deduce del código
+
+**1. Pedir no es usar, y por eso el vínculo es un dato aparte.** Que un RI recuerde
+su OT dice de dónde nació el pedido; lo que prueba que la pieza fue a esa orden
+es **una salida del pañol, y alguien tiene que decir cuál**. La ficha tiene los dos
+renglones —«Se pidió para» y «aplicado a»— y no los funde nunca.
+
+**2. El vínculo vive en el renglón de repuesto y no en el movimiento.**
+`ordenes_trabajo_repuestos.movimiento_id` apunta a la salida, y
+`inventario_movimientos` no cambia en nada. Por eso la sincronización de
+Inventario no se toca, el permiso es el de Mantenimiento —quien sabe en qué
+orden se usó la pieza— y el riesgo de que el kardex reuse una `sheets_fila` pasa
+de invisible a detectable: si el artículo del renglón y el de la salida no
+coinciden, la línea dice que el vínculo apunta a otra pieza en vez de «aplicado».
+**Un renglón apunta a una salida y una salida puede estar declarada por dos
+órdenes**: una entrega de 10 puede cubrir dos, y la ficha las nombra a las dos.
+La cantidad no se reparte (`ordenes_trabajo_repuestos.cantidad` es texto libre,
+hoy con cosas como «23 Grillas de 2mm»).
+
+**3. Esto sirve para el repuesto y no para el consumible.** Medido el 23/11/2026,
+la mediana de salidas posteriores a una entrada es **2** y el máximo **454**: un
+repuesto se compra, entra y sale una o dos veces; un consumible tiene cientos
+entre las que elegir y elegir no significa nada. Por eso la lista es acotada
+(90 días desde la entrada, 10 salidas) y **el mismo día cuenta**: la `fecha` es un
+`date` sin hora, y «llegó y se usó hoy» es la candidata más probable.
+
+**Y por eso el selector lleva un «Ver todas», que no es un adorno: sin él las dos
+pantallas no miran la misma ventana.** La ficha del RI arranca en la entrada de
+*ese* pedido y el selector de la OT en la **última** entrada del artículo, y
+medido el 23/11/2026 **400 de las 766 entradas con RI tienen una entrada posterior
+del mismo artículo** — así que toda salida de en medio aparecía en la ficha
+diciendo «sin justificar» y en la OT no se ofrecía: la pantalla mandaba a declarar
+algo donde declararlo era imposible. «Ver todas» pide `?todas=1`, que **mueve el
+ancla a la primera entrada y levanta el corte de días a la vez** (las dos cosas
+juntas, porque son el mismo recorte visto de dos lados). **El tope de diez no se
+levanta nunca**, y eso deja un agujero dicho a propósito: en un artículo con más
+de diez salidas nuevas, una vieja sigue sin alcanzarse. Es el consumible otra vez,
+que es justo lo que esto no traza.
+
+**Y de ahí sale lo que obliga a que «Ver todas» tenga vuelta, que se midió recién
+el 24/11/2026 y hasta entonces estaba sólo razonado.** El corte de días limita
+**hacia adelante** y el orden es «la más nueva primero», así que levantarlo deja
+entrar salidas *posteriores*, que ordenan **antes** y —con el tope de diez
+puesto— empujan afuera a las que la lista corta mostraba. O sea que «ver todas»
+no es «las mismas y algunas más»: puede ser **otras diez**. Medido con
+`npx tsx scripts/que-mostraria-la-trazabilidad.mts` sobre las 766 entradas con
+RI: de las **545** que ofrecen candidatas, «ver todas» pierde alguna de las que
+mostraba en **168**, y en **121 no queda ninguna** — el 22 %. Por eso al lado hay
+un **«Volver a las últimas»**: sin él, quien apretó buscando una más perdía de
+vista la que estaba mirando y no tenía cómo recuperarla. El botón no arregla el
+recorte —eso sigue siendo el agujero del párrafo de arriba— sino la trampa de un
+camino de ida.
+
+**4. Al desplegar, la ficha de cada RI con entradas va a listar hasta 10 salidas
+por entrada y todas van a decir «sin justificar», y es lo correcto.** La ficha
+parte del artículo de la **entrada** (`inventario_movimientos.articulo_id`) y no
+mira el renglón de la OT, así que lista aunque nadie haya declarado nada. Lo que
+sí está vacío es la **ayuda del modal de la OT**: sin artículo en el renglón no
+se ofrece ninguna salida —buscar por parecido de nombre sería enlazar al que se
+le parece—, y hoy **0 de 37** renglones tienen `articulo_id`. La precondición
+para que alguna salida diga «aplicado a» no es código: que Mantenimiento enlace
+el renglón con su artículo del pañol y declare la salida. «Sin justificar» no es
+un pendiente ni genera aviso: es el estado de toda salida no declarada.
+
+**5. El kardex llega tarde.** `inventario_movimientos` espeja la pestaña del
+kardex y el 23/11/2026 iba **73 filas detrás** de su planilla (5.063 contra
+5.136): una salida cargada en la planilla y todavía no importada no aparece entre
+las candidatas, sin error, y se resuelve sola con la próxima sincronización.
+
+**6. La ficha degrada sola mientras la migración no esté aplicada.** La lectura de
+qué renglones declararon una salida es una consulta aparte, a propósito: si
+nombrara `movimiento_id` dentro de las que hacen andar la ficha, la de todos los RI
+dejaría de cargar hasta que alguien corra el SQL. Si falla, la sección dice «no se
+pudo leer qué orden la declaró» —no «sin justificar», que sería una afirmación
+falsa— y deja un `console.error`.
+
+**7. Una trampa latente que hoy no muerde, medida el 24/11/2026 y por eso escrita
+en vez de arreglada.** El nombre del artículo que el modal de la OT muestra sale
+de un **embed** —`select("*, articulo:inventario_articulos(id, codigo,
+descripcion)")` en `app/api/mantenimiento/ordenes/[id]/repuestos/route.ts`, leído
+con **la sesión** y no con el cliente admin—, e `inventario_articulos` está
+cerrada con `tiene_acceso_inventario()`. O sea que a quien tenga Mantenimiento y
+**no** Inventario el embed le devuelve `articulo: null` **sin error**, y la
+pantalla diría «sin artículo» sobre un renglón que sí lo tiene — el mismo modo de
+fallo que obligó a `/mis-avisos` a leer el estado por una ruta aparte. Hoy no le
+pasa a nadie: de los 17 usuarios, 3 son `admin_sistema` —a los que RLS no frena—
+y **los 7 que tienen Mantenimiento tienen también Inventario**, así que los
+afectados son **0**. Por eso no se tocó: mudarlo al cliente admin es ensanchar
+una lectura para nadie. **Lo que hay que saber es cuándo deja de ser cierto**: el
+día que alguien reciba Mantenimiento sin Inventario —un grant perfectamente
+razonable— esa pantalla empieza a mentir en silencio para esa persona. Lo que
+**no** se rompe es el vínculo: el `articulo_id` que el modal usa para decidir sale
+de la **columna del renglón** y no del embed (ése fue un arreglo del 23/11), así
+que cambiar o soltar el artículo sigue chocando contra su 409. Miente la
+etiqueta, no la acción. Se vuelve a medir con la consulta de
+`usuario_modulos` cruzada contra `usuarios.rol`.
 
 ## Los datos: qué está y qué no
 
@@ -3196,3 +4791,651 @@ update mantenimientos_ejecuciones
 `datetime-local`— e `instanteDeArgentina()` —para mandarlo con huso `-03:00`—,
 las dos con tests. Y `eslint.config.mjs` tiene una regla que rechaza
 `new Date().toISOString().slice(0, 16)`, que es la forma exacta que causó esto.
+
+
+## Un aviso no termina cuando nace la OT (17/11/2026)
+
+Un aviso dice que una máquina anda mal. De un aviso sale una orden de trabajo,
+y hasta ahora las dos listas que muestran avisos —`/mis-avisos`, abierta a los
+catorce usuarios, y `/mantenimiento/avisos`— decían **«OT #2814» y nada más**.
+Eso contesta «¿alguien lo tomó?» y deja sin contestar la que importa:
+**¿se terminó de tratar?** `finalDelAviso()` devuelve `con-ot` igual para un
+aviso cuya orden se cerró hace tres semanas que para uno cuya orden está
+atrasada desde diciembre.
+
+**Anda desde el 17/11/2026, y el relleno nunca hizo falta.** Se aplicó la
+migración y **la primera sincronización enlazó sola los 182**: los 182 sellos
+de `ot_resuelta_en` tienen todos la misma marca de tiempo, 12:51 del 17/11
+UTC, que es la corrida `mantenimiento/avisos · ok=true · filas=239`. El script
+`scripts/rellenar-el-enlace-de-avisos.mts` se corrió en seco después y dio
+**0 para enlazar**: la resolución y el relleno deciden con la misma función
+—`loQueHayQueReenlazar`—, así que el que llegue primero deja al otro sin
+trabajo, y el que llega primero es siempre la sincronización, que corre cada
+diez minutos. El script queda igual: es el camino de vuelta si alguna vez hay
+que rehacerlo de una, y es idempotente.
+
+Medido el 18/11/2026 con las funciones de la pantalla sobre los datos de
+producción, que es lo que se ve al abrir la lista: de **244** avisos, 210
+dicen «Cerrada», **11 tienen el trabajo todavía abierto** —4 «Atrasada» en
+rojo, 4 «Por hacer» y 3 «En proceso» en ámbar—, 13 no tienen orden y 10
+muestran el texto crudo porque no es un número (`-`, `Revision`, `RI 1888`).
+Los 11 son el pedido original: hasta acá la lista decía «OT #2814» igual para
+una orden cerrada en julio que para la **A10 → OT #902**, que sigue abierta.
+
+El diseño está en
+[el spec](superpowers/specs/2026-11-16-avisos-el-estado-del-trabajo-design.md)
+y el plan en
+[su plan](superpowers/plans/2026-11-17-avisos-el-estado-del-trabajo.md). Lo
+medido el 17/11/2026 contra producción, que es de donde sale todo lo demás:
+
+| | |
+|---|---|
+| avisos en total | 238 |
+| con `work_order_id` | 39 |
+| con el número sólo como texto en `ot_asignada` | 182, y los 182 resuelven a una OT existente |
+| texto que no es un número | 10 |
+| sin nada | 7 |
+| de los 221 resolubles, **con la OT abierta** | **13** — el resto, 208, cerradas |
+| OT abiertas en todo el sistema | 55 de 2.489 |
+
+O sea que esto existe para encontrar **esos 13 entre 238**.
+
+### Lo que no se deduce del código
+
+**1. `ot_enlazada_en is null` no separa los avisos en dos sino en tres.** Es la
+trampa central, y la que obligó a corregir el diseño después de escrito:
+
+| El aviso | Cómo se reconoce | Quién lo enlazó | Lo toca la sincronización |
+|---|---|---|---|
+| 17 | `ot_enlazada_en` puesto | una persona, con «Ya tiene OT» | **no** |
+| 22 | los dos sellos en null y `work_order_id` puesto | el sistema, al generar la OT desde el aviso | **no** |
+| 182 | `ot_resuelta_en` puesto | la resolución automática, desde el número tipeado en la planilla | **sí**: se corrige y se vacía siguiendo la planilla |
+
+`ot_resuelta_en` es la columna que lo hace posible (migración
+`20261117090055`), y la escribe **sólo** la resolución automática —el relleno y
+la sincronización—, igual que `ot_enlazada_en` la escribe sólo la ruta de
+enlazar. Sin ella, vaciar la celda `OT ASIGNADA` de la planilla dejaría
+huérfana una de esas 22 órdenes: el aviso volvería a «pendiente» invitando a
+que alguien genere una segunda orden para el mismo problema, que es
+**exactamente lo que `loQueImpideDesenlazar` se niega a hacer**, con ese
+argumento escrito. La sincronización habría hecho callada lo que la ruta
+rechaza.
+
+Y hay un **cuarto estado**, que no es de los tres de arriba sino de después de
+la migración, que pasa `work_order_id` a `on delete set null`: el aviso cuya
+orden se borró. El argumento del `set null` es que **el aviso no se borra** —hoy
+borrar una OT borra el reporte de una persona—; **no** que «vuelva a decir sin
+orden», porque no toca `ot_asignada` y `finalDelAviso()` devuelve `con-ot`
+mientras esa columna tenga texto. Queda con `work_order_id` en null y
+`ot_resuelta_en` puesto, y **la resolución lo limpia**, que es la única
+excepción a «un número que no resuelve no se toca». Esa regla existe para no
+perder un enlace bueno por una sincronización a medias, y acá no hay enlace que
+perder —la columna ya está en null—: lo que queda es un sello que miente dos
+veces. A `loQueImpideDesenlazar`, que se niega a desenlazar mandando a corregir
+una celda que puede estar vacía; y al guard que protege a la orden nacida de un
+aviso (`work_order_id && !ot_resuelta_en`), que con el sello puesto deja de
+aplicarse justo sobre la orden que debería cuidar. Si la celda vuelve a nombrar
+una orden que existe, se reenlaza y el sello se reescribe solo.
+
+Lo que no se puede deducir mirando una de las dos puntas: **ese estado no lo
+produce nada más que el borrado de la orden.** Los dos UPDATE de
+`resolverElEnlace` escriben y borran `work_order_id` y `ot_resuelta_en` juntos,
+y `marcarElAviso` no toca el sello. Por eso un aviso con `ot_enlazada_en` **y**
+`ot_resuelta_en` a la vez es siempre un sello huérfano y nunca un enlace doble
+—la resolución no sella lo que enlazó una persona, su UPDATE lleva
+`.is("ot_enlazada_en", null)`—, y ahí manda lo que hizo la persona.
+
+**Vaciar tiene freno** (`resolverElEnlace.ts`): si habría que vaciar más de 50
+enlaces o del 10 % de los avisos leídos, lo que sea mayor —los mismos topes de
+`borradoDeEspejo.ts`—, no se vacía nada, el resultado trae `enlace_frenado` con
+el número y la corrida se anota como fallo. Existe por si una importación trae
+`OT ASIGNADA` en blanco, que mandaría los 182 a «Pendiente» sin avisar: es el
+mismo caso del 13/10/2026, cuando una planilla recalculando devolvió 2 filas de
+623. Se levanta con `?confirmar_borrado=1` y el cron no lo levanta nunca.
+Enlazar no se frena, porque completar un enlace no destruye nada.
+
+**2. «Cerrada» lo decide `estado` y jamás la presencia de una fecha.** De las
+2.489 OT, **220 están en `REALIZADO` sin `fecha_cierre`** —cerca de una de cada
+diez—, y ninguna de las 55 abiertas tiene fecha. La fecha, cuando está, es
+confiable; lo que no se puede es deducir el estado de su ausencia. Una pantalla
+que lo leyera al revés diría «abierta» sobre trabajo terminado. La regla vive en
+`estadoDelTrabajo()`, en
+[lib/mantenimiento/trabajoDelAviso.ts](../lib/mantenimiento/trabajoDelAviso.ts),
+con sus tests.
+
+**3. `/mis-avisos` lee el estado de la OT por una ruta con cliente admin, y no
+embebido.** `ordenes_trabajo` tiene el SELECT cerrado con `mant_puede_ver()`
+desde la migración `20260916110349`, y esa pantalla lee con el cliente del
+navegador: a los **6 de 14 usuarios sin el módulo** el embebido les devolvería
+null **en silencio**, y la pantalla diría «sin orden» sobre trabajo que existe.
+Por eso el estado viaja por `GET /api/mantenimiento/avisos/trabajo`, que lee con
+el cliente admin y pone el permiso ella —el mismo patrón que Disponibilidad con
+`ausencias`— y expone sólo `ot_number`, `estado` y `fecha_cierre`.
+`/mantenimiento/avisos` **sí** embebe, porque ahí sólo entra quien tiene el
+módulo.
+
+Vale anotar cómo se descubrió, porque el error es fácil de repetir: el embebido
+se había probado con la `SUPABASE_SERVICE_ROLE_KEY`, **que saltea RLS**, así que
+la prueba no valía para la pantalla que importaba.
+
+**4. Si la ruta falla, la pantalla no empeora.** `estadoDelTrabajo` recibe
+`undefined` —que quiere decir «no se pudo leer la orden» y no «no hay orden»— y
+devuelve el texto que ya se mostraba. Nunca «sin orden de trabajo» sobre trabajo
+que existe. Y con el filtro «Sin cerrar» puesto, una lista vacía sería una
+mentira: se dice que no se pudo saber, en vez de mostrarla.
+
+**5. Nada de esto se exporta.** La columna `OT ASIGNADA` sigue siendo la que
+escribe una persona y la que la sincronización lee; `work_order_id` y
+`ot_resuelta_en` son del sistema. El enlace se resuelve leyendo `ot_asignada`
+**de la tabla y no de la fila de la planilla**, que es lo que hace que respete
+sola a los avisos que el upsert saltea por tener la exportación pendiente.
+
+**6. El `UPDATE` de la sincronización va aparte y no dentro del upsert.**
+supabase-js arma el parámetro `columns` con la **unión de las claves de todo el
+lote** y le manda `null` a la fila que no la trae, así que meterlo adentro
+obligaría a partir las filas en cuatro grupos —ya hay dos por
+`repartirPorArea`—. Un fallo ahí **no cambia el `ok`** de la corrida, a
+diferencia de las áreas: el área decide en qué pantalla aparece un aviso y un
+fallo sostenido lo esconde, mientras que el enlace se recalcula entero en la
+próxima corrida y lo único que se pierde mientras tanto es decir si el trabajo
+terminó.
+
+**7. Y las dos pantallas dicen lo mismo del mismo aviso.** El texto y el color
+salen de `comoSeMuestraElTrabajo()`, al lado de `estadoDelTrabajo`. Lo que
+**no** se unifica, a propósito, son los casos sin enlace: `/mantenimiento/avisos`
+dice «Ya tiene OT» y `/mis-avisos` «Con orden de trabajo», porque le hablan a
+gente distinta.
+
+### Cómo se comprueba que no se congeló
+
+Dos cosas que ningún test ve:
+
+- Después del relleno (`npx tsx scripts/rellenar-el-enlace-de-avisos.mts
+  --aplicar`), **221 avisos de 238 con `work_order_id`**; los 17 restantes son
+  los 10 de texto que no es un número y los 7 sin nada.
+- Después de la primera sincronización, que un aviso nuevo del Forms con su
+  número en `OT ASIGNADA` entre con `work_order_id` puesto y `ot_resuelta_en`
+  sellado. Es la única prueba de que la resolución sigue viva, y es la misma que
+  en octubre confirmó que el área se completaba sola.
+
+## La reprogramación de una OT y el Análisis (19/11/2026)
+
+Correrle la fecha a una orden ya se podía: el botón **Postergar** escribe la
+fecha nueva en la planilla, la guarda en `ordenes_trabajo.fecha_ejecucion`, deja
+una nota y escribe una fila de `auditoria`. Lo que no dejaba era **un dato con
+el que se pueda analizar**: cuántas veces se corrió una OT, de qué fecha venía,
+cuáles son las que más se corren. Eso es lo que se agregó, junto con una
+pantalla de **Análisis de OT** (`/mantenimiento/analisis`) que contesta por
+semana las mismas preguntas que la hoja `Analisis de OT` de la planilla
+`1aCMQlLnigQnO32p-IxDGjsFLu-5hv8pnD8_-zTML8Jo`.
+
+El diseño está en
+[el spec](superpowers/specs/2026-11-19-mantenimiento-reprogramacion-y-analisis-de-ot-design.md)
+y el plan en
+[su plan](superpowers/plans/2026-11-19-mantenimiento-reprogramacion-y-analisis-de-ot.md).
+**Donde el spec y esta sección no coincidan, manda ésta**: hay cuatro
+decisiones que se dieron vuelta mientras se escribía el código y están dichas
+abajo una por una.
+
+### Lo primero, para quien despliegue
+
+**La migración `20261119113422_reprogramaciones_de_ot.sql` va antes del
+código, y al 02/12/2026 ya está aplicada** — comprobado contra producción
+preguntándole a la base y no a la memoria: `mant_reprogramaciones_ot` contesta
+(vacía) y `ordenes_trabajo.reprogramada_veces` vuelve en el `select`. Entre el
+19/11 y el 01/12 este párrafo dijo lo contrario, así que vale decir cómo se
+comprueba y no sólo qué se cree. **Por qué importaba:** no es la precaución de
+siempre, porque la ruta del análisis nombra `reprogramada_veces` en un
+`select()` literal, así que sin la columna **la pantalla nueva contesta 500
+entera**, y en el listado de OT el filtro «Ya reprogramadas» inyecta
+`reprogramada_veces.gt.0` en el `.or()` y rompe la consulta. Lo demás del listado quedó defensivo a propósito —`select("*")`,
+acceso por cast, y la consulta del historial que falla sin voltear la pantalla—,
+y la sincronización no puede fallar por esto: se comprobó camino por camino con
+la tabla ausente, y lo que hace es anotar el motivo en
+`reprogramaciones_sin_registrar` y seguir.
+
+**Y nada del mecanismo se ejercitó con datos reales.** `mant_reprogramaciones_ot`
+tiene **0 filas**, Postergar **nunca se usó** y **nadie abrió la pantalla en un
+navegador** —todo está detrás del login—. Lo que está verificado es la
+aritmética, con tests sobre un juego de órdenes congelado en el archivo de test.
+
+### Lo medido contra producción el 19/11/2026
+
+| | |
+|---|---|
+| OT en total | **2.531** |
+| `REALIZADO` | **2.467** (97,5 %) |
+| `CANCELADA` | **0** |
+| Abiertas | **64** |
+| Abiertas con la fecha de inicio ya vencida | **35** |
+| …de ésas, `app_created` (se postergan desde el sistema) | **11** |
+| …de ésas, entradas por el formulario (se cambian en la planilla) | **24** |
+| Órdenes con `estado` nulo o vacío | **0** |
+| Filas en `mantenimiento_divergencias` | **0** |
+| Filas en `mant_reprogramaciones_ot` | **0** |
+
+Ese **0 de estados vacíos** vale anotarlo porque cierra una duda que se levantó
+sola: `not.in` sobre un NULL no es verdadero, así que una orden sin estado
+quedaría fuera de «necesitan reprogramarse». El hueco existe y **hoy no alcanza
+a ninguna fila**.
+
+**Y una foto más del mismo día, porque la diferencia es la lección.** Al cerrar
+este documento —horas después de la tabla de arriba, el mismo 19/11/2026— el
+recuento dio **2.532 OT**, **2.471 en `REALIZADO`** y **264 `app_created`**: una
+orden entró y cuatro pasaron a `REALIZADO` entre las dos lecturas. Ninguna de
+las dos fotos está mal. Lo que muestra es que en este módulo **la fecha no
+alcanza cuando el número se usa en una cuenta**: dos mediciones del mismo día se
+suman mal, que es justo el error que esta sección tuvo escrito —ver abajo, en
+los 223— antes de que la revisión lo encontrara.
+
+### «Reprogramada» son las dos cosas juntas, y por eso es un filtro y no dos
+
+Se preguntó cuál de las dos cosas significa, y la respuesta fue **las dos**: la
+que ya se movió y la que hay que mover. Por eso en `filtrosOt.ts` es **un solo
+filtro con dos valores** —`hechas` y `necesitan`— y no dos filtros: dentro de un
+filtro los valores suman, así que elegir los dos da la unión. Dos filtros
+separados darían la intersección, que es la pregunta que nadie hizo.
+
+### El historial tiene dos orígenes, y el de la planilla deja afuera las cerradas
+
+Una fila de `mant_reprogramaciones_ot` por cada vez que la fecha de inicio se
+movió, con dos escritores:
+
+- **`origen = 'sistema'`** — la ruta `postergar`, con razón, justificación y
+  autor, escrita después de que la planilla aceptó la fecha.
+- **`origen = 'planilla'`** — la sincronización, en el mismo punto donde ya
+  corre el contraste: **antes del upsert**, que es el único momento en que los
+  dos lados todavía dicen cosas distintas. Llega **muda**: sin razón, sin
+  justificación y sin persona, porque la planilla no las guarda.
+
+Registrar las dos puntas fue lo pedido, y no es un detalle de completitud:
+medido el **19/11/2026**, sólo **264 de 2.532** órdenes son `app_created`, o sea
+las que tienen el botón. A las otras **2.268** la fecha se les corre tipeándola
+en el master, y un análisis de reprogramaciones que ve el **10 %** del universo
+no es el análisis. (Ninguna tiene `app_created` en null: 264 + 2.268 = 2.532, y
+la cuenta cierra porque los tres números salen de la misma lectura.)
+
+**Esa frase estuvo mal escrita y vale decir cómo**, porque es el error que la
+regla de la provenencia existe para evitar y estaba en el documento que la
+explica: decía «223 de 2.531 … las otras 2.268», sumando el `app_created` que
+midió el spec el 18/11 con el total del 19/11. 223 + 2.268 da **2.491**, que es
+el total de aquel día y no el de éste. El porcentaje seguía siendo cierto por
+casualidad; la cuenta no. **Dos números de días distintos no se restan.**
+
+Y lo que se ve comparando las dos fotos, dicho como lo que es —dos puntos, no
+una tendencia—: el spec midió **223 de 2.491** y **2.268** del formulario, y
+hoy son **264 de 2.532** y **2.268** del formulario. Las del formulario son
+exactamente las mismas, así que **las 41 órdenes que entraron en el medio
+nacieron todas en el sistema**.
+
+**Pero un cambio de fecha en la planilla sobre una OT ya cerrada no genera
+fila.** Lo decide `CERRADAS_PARA_REPROGRAMAR = ["REALIZADO", "CANCELADA"]` en
+`reprogramacionesDeLaPlanilla.ts`, y lo pidió el usuario con esas palabras:
+«sólo las abiertas». El argumento medido es la proporción: con el 97,5 % de la
+base cerrada, la edición más probable de esa columna no es correr un trabajo
+futuro sino **corregirle la carga a algo que ya se hizo**, y desde este lado las
+dos llegan iguales —una fecha distinta—. Dejarlas entrar llenaría la pestaña de
+Reprogramaciones de arreglos retroactivos hasta que nadie la mire.
+
+Lo que se pierde, dicho: **la OT que se postergó en la planilla y cerró antes de
+la corrida siguiente**. La sincronización ya no la ve abierta, así que ese
+movimiento no queda registrado en ninguna parte. Es el costo aceptado a cambio
+de que la pestaña diga la verdad.
+
+**Dos cosas más que el spec pedía y no quedaron así:**
+
+- **El estado cerrado es `CANCELADA`, no `SUSPENDIDA`.** El spec y el plan
+  decían `SUSPENDIDA`, que salió del vocabulario de OT el 16/11/2026 (migración
+  `20261116082742`; `esEstadoDeOT("SUSPENDIDA")` da `false`). Escrito así, el
+  filtro habría dejado entrar a toda OT cancelada **y no habría frenado nada**,
+  porque no hay órdenes en un estado que no existe. Lo delató el día que se
+  escribió el test que ata esta constante a `CERRADAS_GUT`, que es la tercera
+  copia de esos dos valores en el módulo y la razón por la que ese test existe.
+- **Que la planilla vacíe una fecha no crea fila.** El spec pedía registrarlo y
+  además que `fecha_nueva` fuera `not null`, y las dos cosas no conviven. Una
+  fecha borrada no es una reprogramación —no hay «a cuál fue»— y la orden además
+  se cae sola de «necesitan reprogramarse», que mira `fecha_ejecucion < hoy`.
+  Tampoco crea fila el caso inverso, que el sistema no tuviera fecha y la
+  planilla traiga una: ésa es la primera fecha de la orden, no un corrimiento.
+
+**Y un duplicado se evita contra la última fila de esa OT, no con un índice
+único.** La clave natural sería `(ot_id, fecha_anterior, fecha_nueva)` y esa
+combinación **se repite de verdad**: una OT que se mueve del 6/11 al 13/11 en
+marzo y otra vez en septiembre son dos reprogramaciones. Hace falta porque hay
+tres caminos por los que la misma transición se detecta de nuevo —dos corridas
+que se pisan, un upsert que falla después de escrito el historial, y el botón
+«Traer de la planilla» apretado encima del cron— y porque, a diferencia de
+`mantenimiento_divergencias`, acá **nada borra**: un duplicado infla el contador
+para siempre y en silencio.
+
+### «Abierta» es el estado, y el que no se usa es el valor `ATRASADO`
+
+Son dos cosas distintas y es la trampa del módulo. **El campo `estado` sí se
+usa** —dice si la orden sigue viva—; **su valor `ATRASADO` no se usa nunca**,
+porque lo calcula la planilla con un `ARRAYFORMULA` contra el `TODAY()` de su
+último recálculo y envejece solo: de 29 abiertas con fecha vencida (18/11/2026)
+sólo 17 lo decían. Todo lo de acá pregunta **abierta y `fecha_ejecucion < hoy`**.
+
+Y **«cerrada» lo decide el estado y jamás la presencia de una fecha**: medido el
+**19/11/2026**, **220 de 2.532** órdenes están en `REALIZADO` **sin
+`fecha_cierre`** —una de cada once, y 220 de las 2.471 cerradas—. Leerlo al
+revés diría «abierta» sobre trabajo terminado. Eso tiene una consecuencia
+concreta en el desglose del análisis, abajo. (El docstring de `analisisDeOt.ts`
+dice «220 de 2.489» con fecha **17/11/2026**: es el mismo 220 contra el total de
+ese día, no otra medición.)
+
+### El contador va por trigger, y el candado es el débil a propósito
+
+**`ordenes_trabajo.reprogramada_veces` es una columna que mantiene un trigger**,
+no un `count` en vivo. Existe porque el filtro del listado tiene que correr
+sobre las 2.531 filas **del lado de PostgREST**: con una lista de ids, un
+`.in()` largo arma una URL que PostgREST rechaza con un 400 mudo, y un embebido
+`!inner` no sabe expresar la unión de «ya se movió» con «necesita moverse», que
+es el otro valor del mismo filtro. El upsert de la sincronización no la pisa:
+PostgREST sólo escribe las columnas del payload y `paraLaBase()` no la incluye.
+
+Va **por trigger y no por código de la aplicación**, que es lo contrario de lo
+que hace `auditar()`, y la diferencia importa: un contador que escriben dos
+rutas es un valor en dos lugares que nada ata —la trampa del 27 del GUT, que
+allá se resolvió con un test y que acá ningún test puede atar, porque el otro
+lado del cable es Postgres—. Un trigger no se puede olvidar.
+
+**El trigger toma `for no key update` y no `for update`, y eso no es una
+preferencia.** El INSERT dispara primero el trigger de integridad de la foreign
+key de `ot_id`, que ya tomó `for key share` sobre la fila de la OT —los triggers
+after-row corren en orden de nombre y `RI_ConstraintTrigger_…` va antes—.
+`for update` choca con `for key share`: dos altas simultáneas para la misma OT
+quedarían cada una esperando el candado de la otra, o sea **el mismo deadlock
+(40P01) que el candado venía a evitar**, y un `postergar` abortado.
+`for no key update` no choca con key share pero sí con otro igual y con el
+UPDATE, que es la serialización que hace falta. No «reforzarlo».
+
+Y el candado hace falta: el trigger **recuenta** en vez de sumar uno —así un
+contador torcido se corrige solo con la fila siguiente—, pero recontar sin
+candado no alcanza con dos inserciones simultáneas sobre la misma OT. En READ
+COMMITTED el UPDATE de la segunda espera, y al retomar evalúa el subselect con
+la foto vieja: el contador quedaba en 1 con dos filas.
+
+### El freno de la sincronización descarta para siempre
+
+`TOPE_DE_FILAS_POR_CORRIDA = 10`: si una corrida tendría que escribir más de
+diez filas `planilla`, **no escribe ninguna** y lo dice en el resumen. Existe
+por lo mismo que el de `borradoDeEspejo`: una planilla recalculando devuelve
+`Cargando…` en unas celdas y vacías las demás, y una columna corrida un lugar
+—lo del 21/10/2026— hace que todas las fechas lleguen distintas a la vez. Las
+dos cosas son indistinguibles desde acá de un cambio masivo de verdad.
+
+**Pero no se parece a `borradoDeEspejo` en lo que más importa, y el spec lo cita
+como precedente sin esa salvedad.** Allá frenar corta antes de tocar nada: los
+datos quedan enteros y confirmar después borra lo mismo. **Acá lo que se
+descarta no vuelve.** El freno corre antes del upsert, y el upsert de esa misma
+corrida escribe `fecha_ejecucion` igual —`paraLaBase()` la incluye, y tiene que
+incluirla porque la planilla manda—: en la corrida siguiente los dos lados
+coinciden y no hay nada que registrar. Repetir la sincronización con la
+confirmación puesta encuentra **cero** filas.
+
+Es deliberado y no se arregla ahí. No importar esas fechas contradiría «la
+planilla manda» y podría congelar una fecha indefinidamente; guardar lo
+descartado en otro lado es alcance nuevo. El freno existe para la corrida en que
+la planilla devuelve basura, y ahí perder esas filas **es el resultado
+correcto**. Lo que no se podía era prometer una salida que no hay: el mensaje
+del freno dice que no vuelven y que, si el cambio era de verdad, hay que volver
+a mover las fechas.
+
+**Diez y no doscientos** —el tope de las divergencias—, porque aquél recorta y
+guarda el resto y éste tira todo: tiene que poder dispararse. Hay **64 órdenes
+abiertas** en toda la base, que es el universo entero de candidatas de una
+corrida, así que cualquier número de 64 para arriba sería decorativo y dejaría
+el freno apagado sin que se note.
+
+**Se levanta con su propia llave**, `sinFrenoDeReprogramaciones`, y **no con el
+`sinFreno` del borrado masivo**: si la compartieran, quien confirma un borrado
+estaría aceptando además, sin verlo, cuatrocientas reprogramaciones inventadas
+por una planilla que estaba recalculando. Una confirmación autoriza una cosa. La
+pasa `app/api/mantenimiento/ordenes/sync/route.ts` y **el cron no la pasa
+nunca**. Lo que todavía no hay, y es anterior a este trabajo: **ninguna pantalla
+tiene botón para mandar esa confirmación** —ni la del borrado—, así que las dos
+se repiten a mano.
+
+### Si el historial no se puede escribir, `postergar` contesta 200
+
+**No un error, y el spec decía lo contrario.** Para cuando corre ese insert, la
+fecha ya se escribió en la planilla y ya se guardó en la orden. Un 500 invita a
+reintentar, y reintentar **postergaría de nuevo** —otros siete días—, que es un
+daño peor que el que se evita. Lo que se pierde es el rastro, y eso viaja en
+`reprogramacion_error` con el mensaje crudo de Supabase, como `nota_error`. Se
+nota además porque el contador no sube.
+
+Esa advertencia **se muestra en los dos caminos** que llaman a la ruta —el
+`PostergarOTModal` y la ruta del calendario del plan, que la invoca en
+proceso—. Una advertencia que no se ve es peor que no tenerla, porque el sistema
+cree que avisó.
+
+### La pantalla de Análisis: lo que cambia respecto de la hoja
+
+Se mueve por semana, de lunes a domingo, con flechas. Seis métricas, un cuadro
+de tipo de mantenimiento cerrado con su diagnóstico en una línea, y seis
+pestañas.
+
+**Las listas del análisis no filtran por tipo, aunque la hoja sí lo hace.** Dos
+de los cuatro `FILTER` de la hoja piden además `tipo = PROGRAMADO` y un estado;
+acá se sacan los dos y las listas quedan siendo pura aritmética de fechas. El
+motivo es el mismo que arregla el «10 contra 2» de la hoja: **las pestañas son
+el desglose de los números de arriba, así que tienen que sumar lo que ellos
+dicen**. Con el filtro de tipo puesto, el desglose de las 10 no da 10 y la
+pantalla se contradice sola. Es la departida más grande respecto de la hoja y es
+deliberada. Por lo mismo, «OTs Programadas» se llama acá **«Con inicio en la
+semana»**: ese conteo de la hoja nunca filtró por tipo y el nombre hacía creer
+otra cosa.
+
+**El desglose de las que no cerraron tiene tres partes que suman exacto, y una
+cuarta cuenta que no es una parte.** Se reparte en orden: si la orden sigue
+abierta va a «siguen abiertas» mire lo que mire su fecha de cierre; si no, con
+cierre anterior al lunes va a «cerraron antes»; **todo lo demás es el resto** y
+cae en «cerraron después». Hacer de «después» el resto es lo que vuelve
+imposible que una orden se caiga del desglose. Ahí aterrizan también las
+`REALIZADO` sin fecha de cierre —en la semana 45, **1 de las 10**—, de las que
+lo único que consta es que no cerraron en su semana. Por eso el resultado
+**dice aparte cuántas son** y la pantalla lo aclara en el rótulo: un cuarto
+balde rompería el desglose de tres, y meterlas en silencio le haría afirmar al
+panel que el trabajo terminó tarde cuando lo cierto es que nadie sabe cuándo
+terminó.
+
+**La pestaña «Necesitan reprogramarse (hoy)» no se mueve con las flechas, y lo
+dice en su rótulo.** Una orden vencida lo está ahora, no en noviembre pasado, y
+un número quieto al lado de cuatro que cambian se lee como un error. La de
+Reprogramaciones sí es de la semana, y entra por **`creado_en`**: para una fila
+de origen `planilla` eso es **cuándo lo vio la sincronización, no cuándo alguien
+editó la celda**. La diferencia suele ser de minutos —corre cada diez— pero cae
+en la semana de al lado si el cambio se hizo un domingo a la noche.
+
+**Las que entraron por el formulario se listan igual y dicen por qué no tienen
+botón**: «Entró por el formulario — se cambia en la planilla». Al 19/11/2026 son
+24 de 35. Listarlas y explicar es honesto; esconderlas dejaría fuera de la vista
+a dos de cada tres órdenes vencidas.
+
+#### Los números del spec y los de hoy no coinciden, y ninguno está mal
+
+El spec anotó la semana 45 (02/11 al 08/11/2026) en **55 / 45 / 10 / 47 / 9** el
+18/11. Medida de nuevo el 19/11 —un día después— la misma semana dio
+**61 / 51 / 10 / 53 / 9**. **No es un error de ninguno de los dos**: la planilla
+sigue recibiendo cierres de semanas pasadas, así que los números de una semana
+vieja se mueven solos. Los del spec valen como muestra de la **forma** —las
+correctivas son 9 y las que no cerraron 10 en las dos mediciones— y no como el
+dato. Lo mismo pasa con las vencidas: 29 el 18/11 y 35 el 19/11, porque ese
+número sube solo con cada día que pasa.
+
+Por eso **ningún test de `analisisDeOt.ts` afirma un número leído de
+producción**: el fixture está congelado en el archivo de test, o nacería en
+rojo.
+
+### Los nombres de los autores se leen con el cliente admin, nunca embebidos
+
+La policy de `usuarios` es `id = auth.uid() or es_admin()`, así que un
+`creado_por:usuarios(...)` con la sesión devuelve **null para las filas de todo
+el mundo menos las propias, sin ningún error**. Es la misma trampa ya medida en
+la mensajería y en `/mis-avisos`, y las dos veces se descubrió tarde. Por eso la
+ruta del análisis devuelve `autores`, un mapa id→nombre leído aparte con el
+cliente admin. **No simplificar a un embebido.**
+
+### La razón que no tiene etiqueta, y por qué no es un dato perdido
+
+**`RAZON_DEL_PLAN` no es una fila de `mant_razones_de_postergacion` a
+propósito** (migración `20261104165733`), para que Configuración no la ofrezca
+como opción manual. La consecuencia: toda postergación que venga del calendario
+del plan guarda su `razon` y tiene **`razon_etiqueta` siempre en null**. El
+código queda guardado y alcanza; la etiqueta de reemplazo la pone cada pantalla,
+que es lo que la ruta de postergar ya había dejado escrito. La de Análisis —la
+única del sistema que muestra una razón— la sustituye por **«El plan del día»**.
+
+### Dos trampas mudas que encontró la revisión, y son la misma
+
+Las dos viven en la lectura del historial de la ruta del análisis y las dos se
+arreglaron con `traerTodo`:
+
+- **`select("ot_id")` sobre el historial trae una fila por MOVIMIENTO y no por
+  OT.** Una semana con más de 1.000 movimientos —la primera vez que la
+  sincronización vuelque un lote grande— perdería OT enteras sin error.
+- **Un lote de 200 ids puede devolver más de 1.000 filas.** 200 OT con cinco
+  movimientos de promedio ya son 1.000. Achicar el lote no cierra ese límite,
+  porque una sola OT puede tener muchos movimientos: cada lote se pagina por
+  dentro.
+
+Vale escribirlo porque ese lote queda **atrapado entre dos límites mudos**: un
+`.in()` largo contesta 400 sin explicar por qué —de ahí los 200— y el corte en
+1.000 tampoco dice nada. Si se toca el 200, hay que mirar los dos.
+
+**Y el orden del historial lleva desempate por `id`.** Dos movimientos anotados
+en la misma pasada comparten `creado_en` —`now()` es el mismo dentro de una
+transacción—, así que con `.order("creado_en")` solo el orden queda indefinido:
+en la lectura paginada de la sincronización eso saltea o repite una fila sobre
+el corte de 1.000, que es justo el duplicado que esa lectura existe para evitar,
+y en la pantalla **puede invertir la cadena de fechas**.
+
+### Lo que queda abierto
+
+- **No hay ningún candado contra dos corridas simultáneas en todo el sistema**
+  —ni `pg_advisory_lock` ni `for update skip locked`, verificado el
+  05/11/2026—. No es nuevo de esto, pero este mecanismo **escribe filas de
+  historial** y acá nada borra, así que le toca: dos corridas que lean el mismo
+  estado antes de que ninguna escriba pueden dejar la transición duplicada. La
+  ventana se angosta mucho y no se cierra, y no es acá donde se arregla.
+- **La OT postergada en la planilla que cierra antes de la corrida siguiente**
+  no queda registrada, por la regla de «sólo las abiertas» de más arriba.
+- **`postergar` suma los días sobre `fecha_ejecucion` y no sobre hoy.** Una OT
+  vencida hace dos meses, postergada 7 días, **sigue vencida** y vuelve a
+  aparecer en «Necesitan reprogramarse» apenas se recarga. **No lo introdujo
+  este trabajo** —es el comportamiento establecido del modal, con su
+  `MAXIMO_DE_DIAS = 90` por vez—, pero ésta es la primera lista del sistema
+  definida por «fecha vencida», así que es el primer lugar donde se va a leer
+  como «el botón no hizo nada».
+- **No hay tope de días acumulados, a propósito.** Tres corridas de siete días
+  no tocan nunca el máximo por vez, así que una OT se puede empujar
+  indefinidamente de a poco. Se decidió que el sistema **muestre y no frene**:
+  cualquier número acumulado sería inventado —hay cero reprogramaciones con las
+  que calibrarlo— y un freno empuja a corregir la fecha en la planilla, que es
+  donde el sistema deja de ver. Por lo mismo el cartel `Reprog. ×N` **no cambia
+  de color** por cantidad.
+- **Dos cosas chicas quedaron a decisión del usuario**: la pantalla **no tiene
+  botón para volver a la semana de hoy** —caminar cinco semanas atrás cuesta
+  cinco clics para volver— y **cada flecha relee las 2.531 OT enteras**, con la
+  petición en vuelo sin abortar (el cliente sí se protege de que una respuesta
+  vieja pise a la nueva).
+
+### Y una fila que faltaba en una tabla de CLAUDE.md
+
+Se encontró acá: los tres chips de «Necesitan reprogramarse» salían **gritados
+en mayúsculas**. `.badge` está declarada fuera de toda capa en
+`app/globals.css` y declara `font-size: 11px` **y `text-transform: uppercase`**,
+así que un `text-sm` al lado no hace nada y una oración puesta en un `.badge`
+sale como un rótulo. La fila está ahora en la tabla de la sección
+«Y `className="input w-20"` no mide 20» de CLAUDE.md, que hasta hoy listaba
+`.card` y los cuatro `.btn-*` y no ésta.
+
+## Cuándo una OT está atrasada, y quién se entera (19/11/2026)
+
+Hasta esta rama «atrasada» quería decir dos cosas según quién preguntara: el
+tablero y el listado contaban las que la planilla marcó `ATRASADO` a mano, y el
+calendario del mes no sabía nada. Ahora hay **una sola definición**, en
+[lib/mantenimiento/alertas.ts](../lib/mantenimiento/alertas.ts), que usan el
+calendario, el tablero, el filtro `?atrasada=1` del listado, la campana y los
+avisos nuevos. [spec](superpowers/specs/2026-11-19-ot-atrasadas-rojo-y-avisos-design.md)
+· [plan](superpowers/plans/2026-11-19-ot-atrasadas-rojo-y-avisos.md). Hace dos
+cosas: pinta de rojo en el calendario del mes las órdenes atrasadas, y manda dos
+push a quienes administran Mantenimiento —«se atrasó una orden» y «una orden
+arranca en dos días»—. Seis cosas que no se deducen del código:
+
+- **`proxima_fecha` está en null en las 2.531 filas** (medido el 19/11/2026; **todas las cifras de esta sección son una foto de ese día y no invariantes**: al cierre de la rama la tabla tenía 2.532 filas, `estado = ATRASADO` daba 19 y la definición nueva 32), y
+  por eso la `estaAtrasada` anterior contaba **21 donde las fechas dicen 34**: la
+  sincronización la lee de la planilla, pero nadie la llena, así que decidir con
+  ella reducía la función a `estado === "ATRASADO"`. La consulta del tablero ya
+  intentaba mirar la fecha con esa misma columna
+  (`.or(estado.eq.ATRASADO,proxima_fecha.lt.${hoy})` en
+  `app/(app)/mantenimiento/page.tsx`, línea 173 de `origin/main`), o sea que unificar fue terminar
+  lo que estaba escrito y no inventar un criterio. Se sigue sincronizando; sólo se
+  dejó de usar para decidir.
+- **«Atrasada» es que la ventana entera quedó atrás, no que el inicio haya
+  pasado.** Una orden que arrancó ayer y termina el 30 está en curso. Y como el
+  dato viaja por orden y no por día, mirar sólo el inicio pintaría de rojo celdas
+  de días futuros de una orden que todavía no venció. Una `fecha_fin` anterior al
+  inicio es un dato sucio y vale «dura un día»: no adelanta el vencimiento. No
+  cuentan ni las realizadas —aunque se hayan hecho tarde— ni las canceladas. Por
+  eso la campana cambió de id (`mant-atrasadas-por-fecha`): el número es otro, y
+  la regla de siempre es que un conteo distinto pide id nuevo, o el salto aparece
+  como novedad falsa. El viejo `mant-atrasadas` queda huérfano en
+  `notificaciones_descartes`, inofensivo. **Y la rama de la pendiente no tiene
+  datos reales detrás**: `fecha_ejecucion_pendiente` está en null en las 2.532
+  filas (19/11/2026), así que «la pendiente le gana a la de la planilla» está
+  sostenida sólo por tests unitarios.
+- **El rojo va de relleno y la especialidad se corre al borde**, y no al revés
+  como se eligió primero. El contraste del rojo de la ficha (`#b91c1c`) contra
+  los cinco rellenos, con la fórmula de luminancia relativa de WCAG y verificado
+  por dos revisores: púrpura 1,20:1, azul 1,25:1, gris 1,34:1, verde 1,96:1 y
+  ámbar 2,03:1. **El mínimo WCAG para lo que no es texto es 3:1**, así que una
+  franja roja encima del relleno no se distingue en ninguno, y el ámbar —el más
+  alto— es el que más importa: es el color de **20 de las 21 abiertas de
+  noviembre**. Con el rojo de relleno y el texto en blanco son 6,47:1. La primera
+  versión del spec decía de 1,00:1 a 1,52:1 y «el mismo tono de luz» contra el
+  gris; estaba mal medida y se corrigió, pero conviene saberlo porque es todo el
+  argumento de por qué la forma se dio vuelta.
+- **El cron corre de lunes a sábado a las 08:00 de Argentina** (`0 11 * * 1-6`
+  en `vercel.json`) y **no sale los domingos, lo que mueve los días que se
+  miran**. Cada corrida nombra lo que cruzó ayer y lo que arranca pasado mañana,
+  pero el **lunes** recoge también sábado y domingo hacia atrás, y el **sábado**
+  adelanta lunes y martes hacia adelante: el aviso del martes le tocaría al
+  domingo, que no corre. **«Se atrasó» cruza el fin de la ventana y no el
+  inicio**, porque `estaAtrasada` vence por el fin: cruzar el inicio no nombraba
+  nunca una orden de varios días (la 3137, del 17 al 18/11, cruzó el 19/11 y no
+  salía). Sacar uno de los dos corrimientos deja un día sin avisar
+  y nada lo dice; un test prueba que cada día del mes lo miran las dos puntas
+  exactamente una vez. Y el título del sábado cuenta algo que el del resto no:
+  `textoDeLasQueArrancan` dice «arrancan en dos días», pero el sábado nombra
+  también las del **martes, que están a tres**, así que cuando la corrida mira
+  más de un día el título dice **«en los próximos días»**.
+  Un cartel que afirma dos cuando son tres enseña a no leer el siguiente.
+- **Medido contra las 2.531 OT el 19/11/2026**, lo que nombraría cada corrida: un
+  jueves, 6 atrasadas y 5 próximas; un sábado, 6 y 3; un lunes, 6 y 0. Los tres
+  conjuntos de atrasadas son **disjuntos** —dieciocho órdenes distintas—, lo
+  que prueba que el 6 repetido no era un mismo conjunto pegado. Son tres corridas
+  puntuales: **no se midió una tasa diaria**, y no se midió cuántas se cierran
+  dentro de su ventana (el spec, que sí midió los cruces por día, dice entre 1 y 7
+  y casi siempre 1 o 2).
+- **Le llega a dos personas**, medido el 19/11/2026: de los cinco que administran
+  el módulo, sólo los dos `admin_sistema` tienen las notificaciones prendidas, y
+  el push va por aparato. Y **si el cron se muere nadie se entera**: como los
+  otros tres crons de push (`avisos-diarios`, `avisos-al-instante` y
+  `remises-notificaciones`), no escribe en `sincronizaciones` y no está
+  en el `REGISTRO` de
+  [lib/core/saludDeLasSincronizaciones.ts](../lib/core/saludDeLasSincronizaciones.ts),
+  así que el aviso de salud no lo vigila. **Tampoco tiene idempotencia**: a
+  diferencia de `avisos-diarios` y `avisos-al-instante`, donde `avisos_fotos` y
+  `avisos_vistos` hacen que una segunda corrida calle, acá una doble corrida
+  —el segundo despliegue que escribe en esta base— manda los dos pushes
+  duplicados. El precedente real es `remises-notificaciones`. El aviso de divergencia de la Agenda
+  no es un caso aparte: lo manda el cron `agenda`, que sí registra su corrida.
+
+De las atrasadas, **la mayoría no se puede reprogramar desde el SdG**: `postergar`
+sólo mueve las que creó el sistema (`app_created`) y las otras entraron por el
+formulario (24 de 34, medido el 19/11/2026). El aviso las nombra igual —saber que
+vencieron sirve— y quien las corra de fecha lo hace en la planilla. No se
+filtran: callar sobre el 70 % para que el botón siempre esté sería peor.

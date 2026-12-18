@@ -9,6 +9,8 @@
  * Spec: docs/superpowers/specs/2026-09-11-despacho-recepcion-de-carbonilla-design.md
  */
 
+import { fechaEnArgentina } from "@/lib/core/fechas";
+
 /**
  * El precio que lleva la línea.
  *
@@ -39,15 +41,52 @@ export interface DatosDeLaOrdenDeRecepcion {
   toneladas: number;
   /** La fecha de la recepción, `YYYY-MM-DD`. */
   fecha: string;
+  /**
+   * Cuándo entró el camión a la balanza (`cargado_en`), para que la orden
+   * lleve la hora real. Sin esto cae al mediodía, que es como salía antes del
+   * 01/12/2026 — ver `momentoDeLaOrden`.
+   */
+  cargadoEn?: string | null;
   /** Qué se recibió, como se ve en la línea. */
   descripcion: string;
   /** El "documento origen" de Odoo: el puente entre los dos sistemas, para una persona. */
   origen: string;
 }
 
-/** Odoo quiere `YYYY-MM-DD HH:MM:SS` en UTC. La recepción es de un día, no de un instante. */
+/** Odoo quiere `YYYY-MM-DD HH:MM:SS` en UTC. */
 function fechaParaOdoo(fecha: string): string {
   return `${fecha} 12:00:00`;
+}
+
+/**
+ * La hora que lleva la orden: la del pesaje, no un mediodía inventado.
+ *
+ * **Hasta el 01/12/2026 acá iba un `12:00:00` fijo** y el argumento escrito era
+ * que «la recepción es de un día, no de un instante». El efecto se vio en el
+ * papel: la P02620 salió diciendo *Fecha de solicitud 09:00:00* mientras el
+ * camión se pesaba a las 08:07. Y no es como se hace al lado — de las ocho
+ * órdenes anteriores, **las ocho** llevan el minuto real en que alguien las
+ * cargó; la única con hora redonda era la del SdG.
+ *
+ * El instante que sí existe es `cargado_en`: cuándo entró el camión a la
+ * balanza.
+ *
+ * **La fecha manda sobre el instante, y por eso esto no es un `toISOString()`
+ * suelto.** Una recepción se puede cargar con fecha de otro día; ahí usar el
+ * instante mandaría la orden al día equivocado, que es peor que una hora
+ * redonda —la fecha es contra lo que se concilia la planilla—. Entonces el
+ * instante se usa sólo si cae en esa misma fecha, **mirada desde Argentina**:
+ * un camión de las 22:30 ya es del día siguiente en UTC, y comparar en UTC le
+ * haría perder la hora real a todos los camiones de la noche.
+ */
+export function momentoDeLaOrden(fecha: string, cargadoEn: string | null): string {
+  if (!cargadoEn) return fechaParaOdoo(fecha);
+
+  const instante = new Date(cargadoEn);
+  if (Number.isNaN(instante.getTime())) return fechaParaOdoo(fecha);
+  if (fechaEnArgentina(instante) !== fecha) return fechaParaOdoo(fecha);
+
+  return instante.toISOString().slice(0, 19).replace("T", " ");
 }
 
 /**
@@ -69,9 +108,9 @@ export function valoresDeLaOrdenDeRecepcion(
     // hace que un total del mes no se pueda sumar sin mirar fila por fila.
     product_uom: d.uomId,
     price_unit: PRECIO_SIMBOLICO,
-    // Odoo exige `date_planned` en toda línea: la del día de la recepción, que
+    // Odoo exige `date_planned` en toda línea: el momento del pesaje, que
     // ya ocurrió. No hay ninguna fecha futura que prometer.
-    date_planned: fechaParaOdoo(d.fecha),
+    date_planned: momentoDeLaOrden(d.fecha, d.cargadoEn ?? null),
     taxes_id: [[6, 0, d.impuestoId === null ? [] : [d.impuestoId]]],
   };
 
@@ -79,7 +118,7 @@ export function valoresDeLaOrdenDeRecepcion(
     partner_id: d.odooPartnerId,
     company_id: d.odooCompanyId,
     picking_type_id: d.pickingTypeId,
-    date_order: fechaParaOdoo(d.fecha),
+    date_order: momentoDeLaOrden(d.fecha, d.cargadoEn ?? null),
     ...(d.monedaId === null ? {} : { currency_id: d.monedaId }),
     origin: d.origen,
     order_line: [[0, 0, linea]],

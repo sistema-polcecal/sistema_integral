@@ -2,6 +2,9 @@
 
 import { useEffect, useState } from "react";
 import Select from "@/components/Select";
+import { Modal, PieDeModal } from "@/components/Modal";
+import { useBorrador } from "@/lib/core/useBorrador";
+import { claveDelBorrador } from "@/lib/core/borradorDeFormulario";
 import { estadoSegunElCierre } from "@/lib/mantenimiento/cierreDeOT";
 import { loQueFaltaParaCrear, loQueSeContradice } from "@/lib/mantenimiento/altaDeOT";
 import {
@@ -20,6 +23,9 @@ import FallaDeLaOT, { FALLA_VACIA, type LaFalla } from "@/components/FallaDeLaOT
 import type { LineaDeRepuesto } from "@/lib/mantenimiento/repuestosDeLaOT";
 import { CartelDelResultado } from "@/app/cargar/envio";
 import { mandarOEncolar, type Resultado } from "@/lib/core/mandarOEncolar";
+import {
+  sembradoDesdeElAviso, extrasDelAviso, loQueElAvisoNoTrae, type AvisoParaLaOT,
+} from "@/lib/mantenimiento/otDesdeAviso";
 import CalendarioDeFecha from "./CalendarioDeFecha";
 
 /**
@@ -45,9 +51,10 @@ import CalendarioDeFecha from "./CalendarioDeFecha";
 const PRIORIDADES = PRIORIDADES_DE_OT;
 /**
  * Los estados **sí** son una lista propia, y es a propósito: es un
- * subconjunto de `ESTADOS_DE_OT` —le falta SUSPENDIDA— porque una OT no nace
- * suspendida, y lleva etiquetas de pantalla que el vocabulario no tiene.
- * Ofrecer menos no abre el agujero de arriba; ofrecer de más, sí.
+ * subconjunto de `ESTADOS_DE_OT` —le falta CANCELADA— porque una OT no nace
+ * cancelada (el POST la rechaza), y lleva etiquetas de pantalla que el
+ * vocabulario no tiene. Ofrecer menos no abre el agujero de arriba; ofrecer
+ * de más, sí.
  */
 const ESTADOS_OT = [
   { value: "POR_HACER",  label: "Por hacer" },
@@ -78,20 +85,46 @@ const VOCABULARIO: Vocabulario = {
   prioridades: PRIORIDADES,
 };
 
-export default function NuevaOTModal({ sectores, equipos, onClose, onCreated }: {
+export default function NuevaOTModal({ sectores, equipos, aviso, onClose, onCreated }: {
   sectores: any[];
   equipos: any[];
+  /**
+   * El aviso del que nace la orden, si nace de uno. Sin él el modal es el de
+   * siempre. **Vive en la prop y no en el estado del formulario**: «Traer» una
+   * OT vieja pisa `form` entero, y si el enlace estuviera ahí reciclar un
+   * número desenlazaría el aviso sin decir nada —la orden nacería huérfana y el
+   * aviso volvería a la lista de pendientes, invitando a generar una segunda—.
+   */
+  aviso?: AvisoParaLaOT | null;
   onClose: () => void;
-  /** Se creó. `aviso` es lo que no salió del todo, para que se muestre. */
-  onCreated: (aviso?: string | null) => void;
+  /** Se creó. `advertencia` es lo que no salió del todo, para que se muestre. */
+  onCreated: (advertencia: string | null, numero?: string) => void;
 }) {
   const [saving, setSaving] = useState(false);
-  // Sólo se pregunta si la orden nace cerrada: en una que recién se pide, la
-  // falla todavía no pasó.
-  const [falla, setFalla] = useState<LaFalla>(FALLA_VACIA);
   const [error, setError]   = useState("");
   /** Cómo salió el envío. El `error` de arriba es sólo lo que se valida acá adentro. */
   const [resultado, setResultado] = useState<Resultado | null>(null);
+
+  /**
+   * Esta carga **ya está en la cola del teléfono**, así que este formulario no
+   * la puede volver a mandar.
+   *
+   * No es prolijidad: `mandarOEncolar` genera una clave nueva en cada llamada y
+   * la ruta no mira si el aviso ya tiene `work_order_id`, así que apretar de
+   * nuevo **crea una segunda OT con el mismo `aviso_id`** —dos órdenes para el
+   * mismo problema y el aviso apuntando a la última—. Y con el modal tal como
+   * quedaba, el botón habilitado al lado de un cartel ámbar es justamente una
+   * invitación a apretarlo.
+   *
+   * **No se tira el borrador ni se cierra el modal**, a propósito: el cuerpo ya
+   * viajó a la cola, y si el reenvío termina rechazado la corrección se hace en
+   * `/cargar`, que es donde está esa carga. Tirarlo acá agregaría un camino de
+   * pérdida en vez de cerrar uno.
+   *
+   * Un rechazo **sí** deja el botón: ahí no quedó nada encolado y lo que
+   * corresponde es corregir el campo que la ruta nombró y volver a mandar.
+   */
+  const yaQuedoEnLaCola = resultado?.estado === "encolada";
 
   /* ── Reutilizar una OT vieja ──────────────────────────────────────────
    * Se cargan trabajos ya hechos en tanda, varios del mismo día y con la
@@ -101,7 +134,6 @@ export default function NuevaOTModal({ sectores, equipos, onClose, onCreated }: 
   const [numeroViejo, setNumeroViejo] = useState("");
   const [trayendo, setTrayendo] = useState(false);
   const [errorAlTraer, setErrorAlTraer] = useState("");
-  const [vieneDe, setVieneDe] = useState<string | null>(null);
 
   async function traerLaVieja() {
     const numero = numeroDeOT(numeroViejo);
@@ -115,11 +147,15 @@ export default function NuevaOTModal({ sectores, equipos, onClose, onCreated }: 
       if (!res.ok) { setErrorAlTraer(body.error ?? "No se pudo traer esa OT."); return; }
 
       const { campos, lineas, noEntraron } = copiarDeLaOT(body.data, VOCABULARIO);
-      setForm(prev => ({ ...prev, ...campos }));
-      // Un renglón vacío y no una lista vacía: el formulario tiene que quedar
-      // listo para escribir, igual que recién abierto.
-      setRepuestos(lineas.length > 0 ? lineas : [{ cantidad: "", nombre: "" }]);
-      setVieneDe(avisoDeReutilizada(numero, noEntraron));
+      cambiar({
+        campos: { ...form, ...campos },
+        // Un renglón vacío y no una lista vacía: el formulario tiene que quedar
+        // listo para escribir, igual que recién abierto.
+        lineas: lineas.length > 0 ? lineas : [{ cantidad: "", nombre: "" }],
+        // Viaja con el borrador: restaurar los campos copiados sin la barra
+        // dejaría en pantalla una orden que nadie escribió y nada que lo diga.
+        vieneDe: avisoDeReutilizada(numero, noEntraron),
+      });
     } catch {
       setErrorAlTraer("No se pudo traer esa OT.");
     } finally {
@@ -152,54 +188,84 @@ export default function NuevaOTModal({ sectores, equipos, onClose, onCreated }: 
     return () => { vigente = false; };
   }, []);
 
-  /*
-   * Los repuestos van aparte de `form` y no adentro: `form` se derrama entero
-   * al cuerpo del POST con `...form`, y una lista no es un campo de texto.
-   * Arranca con un renglón vacío para que el formulario se vea como antes —un
-   * campo listo para escribir— y no como una lista que hay que estrenar.
-   */
-  const [repuestos, setRepuestos] = useState<LineaDeRepuesto[]>([{ cantidad: "", nombre: "" }]);
-
   /** El calendario que se abre desde la fecha de inicio para ver qué tiene cada día. */
   const [verCalendario, setVerCalendario] = useState(false);
 
-  const [form, setForm] = useState({
-    equipment_id:   "",
-    sector_id:      "",
-    especialidad:   "",
-    tipo:           "CORRECTIVO",
-    quien:          "INTERNO",
-    descripcion:    "",
-    fecha:          hoyEnArgentina(),
-    fecha_ejecucion: "",
-    fecha_fin:      "",
-    fecha_cierre:   "",
-    cierre_justificacion: "",
-    estado:         "POR_HACER",
-    contratista:    "",
-    horas:          "",
-    operario_1:     "",
-    operario_2:     "",
-    operario_3:     "",
-    prioridad:      "🟡 Media",
-    // Las tres notas GUT arrancan VACÍAS, y no a la manera de `prioridad`
-    // (que arranca en Media y no tiene opción vacía): tres desplegables en 3
-    // fabricarían un 27 que nadie contestó, impreso como si fuera una medición.
-    gut_gravedad:   "",
-    gut_urgencia:   "",
-    gut_tendencia:  "",
-    requiere_parada_sector: false,
-  });
+  /*
+   * El formulario entero, recordado mientras la app esté abierta.
+   *
+   * Va en cuatro pedazos y no en uno plano por una razón de forma: `campos` se
+   * derrama entero al cuerpo del POST con `...form`, así que los repuestos —una
+   * lista—, la falla y la barra de «reutilizada» tienen que quedar afuera de ese
+   * derrame. Son los mismos tres que ya vivían en estados aparte.
+   *
+   * Los cuatro pedazos se guardan **enteros** y no campo por campo, y acá es
+   * correcto porque esto es un alta: no hay registro del servidor debajo al que
+   * se le pueda pisar un campo que otro corrigió mientras tanto. Donde sí lo hay
+   * —registrar el trabajo, el GUT— los campos van planos, justamente para eso.
+   *
+   * Sin aviso la clave no lleva origen y es la de siempre. Con aviso lleva el
+   * aviso y su id: un borrador no puede cruzar de un origen a otro, porque el
+   * `aviso_id` sale de la prop y un borrador ajeno restaurado mandaría los
+   * datos de un aviso con el enlace de otro. Lo que copia una OT vieja es el
+   * botón «Traer», que es otra cosa —pasa adentro del mismo formulario— y queda
+   * anotado en `vieneDe`.
+   */
+  const { valores, cambiar, tocado, tirar } = useBorrador(
+    // El origen es el aviso: con la clave fija, un borrador dejado en «Nueva OT»
+    // o en otro aviso le ganaría al sembrado, y se mandaría con la descripción y
+    // el equipo de uno pero con el `aviso_id` de éste —que sale de la prop—.
+    // Eso enlaza trabajo equivocado al aviso y no se nota nunca.
+    claveDelBorrador("mantenimiento-nueva-ot", aviso ? { tipo: "aviso", id: aviso.id } : null),
+    {
+      campos: {
+        equipment_id:   "",
+        sector_id:      "",
+        especialidad:   "",
+        tipo:           "CORRECTIVO",
+        quien:          "INTERNO",
+        descripcion:    "",
+        fecha:          hoyEnArgentina(),
+        fecha_ejecucion: "",
+        fecha_fin:      "",
+        fecha_cierre:   "",
+        cierre_justificacion: "",
+        estado:         "POR_HACER",
+        contratista:    "",
+        horas:          "",
+        operario_1:     "",
+        operario_2:     "",
+        operario_3:     "",
+        prioridad:      "🟡 Media",
+        // Las tres notas GUT arrancan VACÍAS, y no a la manera de `prioridad`
+        // (que arranca en Media y no tiene opción vacía): tres desplegables en 3
+        // fabricarían un 27 que nadie contestó, impreso como si fuera una medición.
+        gut_gravedad:   "",
+        gut_urgencia:   "",
+        gut_tendencia:  "",
+        requiere_parada_sector: false,
+        // Después de los valores por defecto y nunca antes: el sembrado trae
+        // sólo las diez claves que el aviso sabe, y lo demás se queda como está.
+        ...(aviso ? sembradoDesdeElAviso(aviso, hoyEnArgentina()) : {}),
+      },
+      // Arranca con un renglón vacío para que el formulario se vea como antes
+      // —un campo listo para escribir— y no como una lista que hay que estrenar.
+      lineas: [{ cantidad: "", nombre: "" }] as LineaDeRepuesto[],
+      // Sólo se pregunta si la orden nace cerrada: en una que recién se pide, la
+      // falla todavía no pasó.
+      falla: FALLA_VACIA as LaFalla,
+      vieneDe: null as string | null,
+    },
+  );
+  const { campos: form, lineas: repuestos, falla, vieneDe } = valores;
 
-  function f(key: string, value: string | boolean) {
-    setForm(p => {
-      const next: any = { ...p, [key]: value };
-      if (key === "equipment_id" && value) {
-        const eq = equipos.find((e: any) => e.id === value);
-        if (eq) next.sector_id = eq.sector_id ?? "";
-      }
-      return next;
-    });
+  function f(key: keyof typeof form, value: string | boolean) {
+    const next = { ...form, [key]: value };
+    if (key === "equipment_id" && value) {
+      const eq = equipos.find((e: any) => e.id === value);
+      if (eq) next.sector_id = eq.sector_id ?? "";
+    }
+    cambiar({ campos: next });
   }
 
   /** Si esta orden nace cerrada. Lo decide la fecha, no el desplegable. */
@@ -248,6 +314,9 @@ export default function NuevaOTModal({ sectores, equipos, onClose, onCreated }: 
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    // Y acá también, no sólo en el `disabled` del botón: dentro de un `<form>`
+    // un Enter en cualquier campo de texto lo manda sin pasar por el botón.
+    if (yaQuedoEnLaCola) return;
     // Todo lo que falta, de una sola vez: los obligatorios de siempre y, si
     // viene con fecha de cierre, también las horas y quién la hizo. Un solo
     // mensaje — que un campo sea obligatorio siempre o sólo al cerrar es una
@@ -292,6 +361,8 @@ export default function NuevaOTModal({ sectores, equipos, onClose, onCreated }: 
         sector_raw:  sec?.nombre ?? null,
         equipment_id: form.equipment_id || null,
         sector_id:   form.sector_id || null,
+        // Recién acá, y no en el estado: ver la prop `aviso`.
+        ...(aviso ? extrasDelAviso(aviso) : {}),
     });
     setSaving(false);
 
@@ -312,22 +383,33 @@ export default function NuevaOTModal({ sectores, equipos, onClose, onCreated }: 
     // `repuestos_error` por su cuenta y redactaba lo de la planilla aparte, así
     // que la misma OT contaba una cosa cargada con la app abierta y otra
     // cuando salía de la cola.
-    onCreated(salida.advertencia);
+    // Recién con la orden adentro no hay nada que recordar. Lo que quedó
+    // esperando o se rechazó salió por el `return` de arriba, con el modal
+    // abierto y lo cargado en su lugar.
+    tirar();
+    onCreated(salida.advertencia, salida.numero);
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 overflow-y-auto">
-      <div className="w-full max-w-2xl rounded-2xl bg-white shadow-xl my-8">
-        <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
-          <h2 className="text-base font-bold text-slate-900">Nueva Orden de Trabajo</h2>
-          <button onClick={onClose} className="p-1 rounded-lg text-slate-400 hover:bg-slate-100 transition-colors">
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-            </svg>
-          </button>
-        </div>
-
-        <form onSubmit={submit} className="p-6 space-y-5">
+    <>
+      {/* El fondo, la X y Escape salen conservando: lo cargado queda y aparece
+          igual al volver a abrir. Sólo «Cancelar» tira. El formulario es un
+          `<form>` de verdad, y el pie va adentro: el botón «Crear OT» es su
+          submit. */}
+      <Modal titulo="Nueva Orden de Trabajo" alSalir={onClose} tocado={tocado} ancho="ancho">
+        <form onSubmit={submit} className="space-y-5">
+          {aviso && (
+            <>
+              <p className="text-sm text-slate-600">
+                Del aviso {aviso.oa_number ?? "sin número"}. Viene con lo que el aviso dice; todo se puede corregir antes de crearla, y el aviso no se toca.
+              </p>
+              {loQueElAvisoNoTrae(aviso).length > 0 && (
+                <p className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                  El aviso llegó sin {loQueElAvisoNoTrae(aviso).join(" y ")}: lo de abajo no viene de nadie, lo estás eligiendo vos.
+                </p>
+              )}
+            </>
+          )}
           {/* Arriba de todo y no escondido entre los campos: es lo primero que
               se hace cuando se carga una tanda de órdenes del mismo día. */}
           <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 space-y-2">
@@ -417,7 +499,7 @@ export default function NuevaOTModal({ sectores, equipos, onClose, onCreated }: 
                 componente con la búsqueda apagada — ver su encabezado. */}
             <RepuestosDeLaOT
               lineas={repuestos}
-              onCambiar={setRepuestos}
+              onCambiar={(lineas) => cambiar({ lineas })}
               deshabilitado={saving}
               buscarEnInventario
             />
@@ -428,7 +510,7 @@ export default function NuevaOTModal({ sectores, equipos, onClose, onCreated }: 
               de cierre quedaba sola en un segundo renglón. En el teléfono va
               una por renglón, como todo el resto. */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <F label="Fecha creación">
+            <F label="Fecha de creación">
               <input type="date" value={form.fecha} onChange={e => f("fecha", e.target.value)} className="input" />
             </F>
             <F label="Fecha de inicio" required>
@@ -469,7 +551,7 @@ export default function NuevaOTModal({ sectores, equipos, onClose, onCreated }: 
             <F label="Fecha de fin (estimada)" required>
               <input type="date" value={form.fecha_fin} min={form.fecha_ejecucion || undefined} onChange={e => f("fecha_fin", e.target.value)} className="input" />
             </F>
-            <F label="Fecha cierre">
+            <F label="Fecha de cierre">
               <input type="date" value={form.fecha_cierre} onChange={e => f("fecha_cierre", e.target.value)} className="input" />
             </F>
           </div>
@@ -518,7 +600,7 @@ export default function NuevaOTModal({ sectores, equipos, onClose, onCreated }: 
               aparecer, y en un teléfono una sección que se abre más arriba
               empuja hacia abajo el campo que se está completando. */}
           {cierraAlCrearse && (
-            <FallaDeLaOT falla={falla} onCambiar={setFalla} deshabilitado={saving} />
+            <FallaDeLaOT falla={falla} onCambiar={(falla) => cambiar({ falla })} deshabilitado={saving} />
           )}
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -638,19 +720,27 @@ export default function NuevaOTModal({ sectores, equipos, onClose, onCreated }: 
           <CartelDelResultado tipo="orden" resultado={resultado} />
           {error && <p className="text-sm text-red-600">{error}</p>}
 
-          <div className="flex gap-2 pt-1 border-t border-slate-100">
-            <button type="submit" disabled={saving}
-              className="btn-primary disabled:opacity-50">
-              {saving ? "Guardando..." : "Crear OT"}
+          <PieDeModal className="flex gap-2">
+            {/* El texto cambia con el botón y no sólo el `disabled`: un «Crear
+                OT» gris no dice por qué está gris, y acá el porqué es
+                exactamente lo que hay que entender —la carga ya salió—. El
+                cartel de arriba cuenta el resto. */}
+            <button type="submit" disabled={saving || yaQuedoEnLaCola}
+              className="btn-primary">
+              {saving ? "Guardando..." : yaQuedoEnLaCola ? "Ya quedó para mandarse" : "Crear OT"}
             </button>
-            <button type="button" onClick={onClose}
+            {/* El único que tira. */}
+            <button type="button" onClick={() => { tirar(); onClose(); }}
               className="rounded-lg border border-slate-300 px-5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors">
               Cancelar
             </button>
-          </div>
+          </PieDeModal>
         </form>
-      </div>
+      </Modal>
 
+      {/* Hermano del modal y no hijo: así sus eventos no suben por el `<form>`
+          (un clic del calendario no puede disparar el `onSubmit`), y se monta
+          después, que es lo que lo pone arriba en la pila de Escape. */}
       {verCalendario && (
         <CalendarioDeFecha
           valor={form.fecha_ejecucion}
@@ -658,7 +748,7 @@ export default function NuevaOTModal({ sectores, equipos, onClose, onCreated }: 
           onCerrar={() => setVerCalendario(false)}
         />
       )}
-    </div>
+    </>
   );
 }
 

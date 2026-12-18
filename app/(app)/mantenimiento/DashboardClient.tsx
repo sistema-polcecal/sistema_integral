@@ -6,12 +6,17 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import InfoTip from "@/components/InfoTip";
 import KpiCard from "@/components/KpiCard";
-import type { VentanaDeReparacion } from "@/lib/mantenimiento/dashboard";
-import { diasDeAtraso } from "@/lib/mantenimiento/alertas";
+import type { VentanaDeReparacion, OtQueExigeParar } from "@/lib/mantenimiento/dashboard";
+import { diasDeAtraso, resumirLaSemana } from "@/lib/mantenimiento/alertas";
 import Select from "@/components/Select";
+import { Modal, PieDeModal } from "@/components/Modal";
 import { useCargar } from "@/lib/core/useCargar";
 import type { FilaMtbf, Mtbf } from "@/lib/mantenimiento/mtbf";
 import { DIAS_DE_CALENDARIO, diasCorridos, fechaCorta } from "@/lib/mantenimiento/mtbfVista";
+import {
+  useIndicadoresPorSector, FiabilidadPorSector, EvolucionPorSector, ParadasDeSector,
+} from "./IndicadoresPorSector";
+import AtrasadasDeLaSemana, { type ResumenDeLaSemana } from "./AtrasadasDeLaSemana";
 
 /**
  * Los gráficos, aparte: `recharts` son ~350 KB y su JS bloqueaba el primer
@@ -44,6 +49,20 @@ const PLANT_STATUS_META: Record<string, { label: string; color: string; bg: stri
   EN_REPARACION: { label: "En reparación", color: "var(--status-st)",  bg: "#FFFBEB", border: "#FDE68A" },
 };
 
+/**
+ * Cómo se pinta un sector que tiene una OT pendiente que exige pararlo.
+ *
+ * Pisa el color de su estado, incluido el verde de "Activa": que el sector
+ * esté produciendo es justamente lo que vuelve urgente el pedido, así que una
+ * tarjeta verde es lo contrario de lo que hay que mirar. El borde es un rojo
+ * más fuerte que el de `PARADA` a propósito — un sector ya parado está en
+ * regla y éste tiene un pedido sin atender.
+ */
+const ALERTA_PARAR = { bg: "#FEF2F2", border: "#FCA5A5" };
+
+/** Cuántas OT entran en la tarjeta antes de mandar al listado. */
+const CUANTAS_OT_DE_PARADA = 3;
+
 const PLANT_STATUS_OPTIONS = [
   { value: "ACTIVA",        label: "Activa" },
   { value: "PARADA",        label: "Parada" },
@@ -64,7 +83,7 @@ const OT_ESTADO_META: Record<string, { label: string; color: string }> = {
   EN_PROCESO: { label: "En proceso", color: "var(--status-mant)" },
   ATRASADO:   { label: "Atrasado",   color: "var(--status-rep)" },
   REALIZADO:  { label: "Realizado",  color: "var(--primary)" },
-  SUSPENDIDA: { label: "Suspendida", color: "var(--accent)" },
+  CANCELADA:  { label: "Cancelada",  color: "#475569" },
 };
 
 const TIPO_COLORS: Record<string, string> = {
@@ -82,6 +101,65 @@ function nombresDeSectores(sectores: any[], ids: string[]): string {
   return nombres.length <= 3
     ? nombres.join(", ")
     : `${nombres.slice(0, 3).join(", ")} y ${nombres.length - 3} más`;
+}
+
+/**
+ * Qué OT exigen parar este sector.
+ *
+ * Va dentro de la tarjeta del sector y no en un recuadro aparte: la decisión
+ * de frenar una planta se toma mirando el sector, y el número solo —"2 OT
+ * exigen parar"— obliga a abrir el listado y filtrar a mano para saber si son
+ * media hora de trabajo o dos días.
+ *
+ * El número de OT enlaza a la orden por `?q=`, que la ruta resuelve por
+ * `ot_number` exacto cuando lo que se busca son dígitos.
+ */
+function OtsQueExigenParar({ ots, sectorId }: {
+  ots: OtQueExigeParar[];
+  sectorId: string;
+}) {
+  const demas = ots.length - CUANTAS_OT_DE_PARADA;
+
+  return (
+    <div className="mt-2 rounded-lg border border-red-200 bg-white/70 px-2.5 py-2">
+      <p className="text-xs font-semibold text-red-800">
+        {ots.length} OT exige{ots.length === 1 ? "" : "n"} parar el sector
+      </p>
+      <ul className="mt-1 space-y-0.5">
+        {ots.slice(0, CUANTAS_OT_DE_PARADA).map((o) => {
+          // Sin descripción queda el equipo, que es como se la nombra en
+          // planta. La planilla no obliga ninguno de los dos.
+          const que = o.descripcion ?? o.equipo_raw ?? "—";
+          return (
+            <li key={o.ot_number} className="flex items-baseline gap-1.5 text-xs">
+              <Link
+                href={`/mantenimiento/ordenes?q=${o.ot_number}`}
+                className="shrink-0 font-mono text-red-500 hover:underline"
+              >
+                #{o.ot_number}
+              </Link>
+              <span className="min-w-0 flex-1 truncate text-red-900" title={que}>
+                {que}
+              </span>
+              {o.atrasada && (
+                <span className="shrink-0 text-[10px] font-bold uppercase text-red-600">
+                  atrasada
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {demas > 0 && (
+        <Link
+          href={`/mantenimiento/ordenes?estado=ATRASADO,EN_PROCESO,POR_HACER&sector=${sectorId}`}
+          className="mt-1 inline-block text-xs font-semibold text-red-700 hover:underline"
+        >
+          y {demas} más →
+        </Link>
+      )}
+    </div>
+  );
 }
 
 /**
@@ -119,7 +197,7 @@ function OrdenesAtrasadas({ resumen, hoy }: {
           <InfoTip className="ml-2" text="Cuenta las órdenes que figuran como Atrasado y las que tienen una fecha prevista ya pasada. Una Realizada o una Suspendida no cuenta nunca, aunque se haya hecho tarde. «Sin fecha» es una que figura Atrasado sin fecha prevista, así que no se sabe hace cuánto está atrasada." />
         </h2>
         <Link
-          href="/mantenimiento/ordenes?estado=ATRASADO"
+          href="/mantenimiento/ordenes?atrasada=1"
           className="text-xs font-semibold text-red-700 hover:underline"
         >
           Verlas todas →
@@ -143,8 +221,9 @@ function OrdenesAtrasadas({ resumen, hoy }: {
               <span className="min-w-0 flex-1 truncate text-red-900">
                 {o.descripcion ?? o.equipo_raw ?? "—"}
               </span>
-              {/* Sin fecha de vencimiento no se sabe hace cuánto: la marcaron
-                  a mano en la planilla y no dice desde cuándo. */}
+              {/* «Sin fecha» es raro desde que el atraso se cuenta contra el
+                  inicio efectivo: pasa sólo con la que marcó la planilla sin
+                  ninguna fecha de ejecución ni pendiente. */}
               <span className="shrink-0 text-xs text-red-600">
                 {dias === null ? "sin fecha" : `${dias} día${dias === 1 ? "" : "s"}`}
               </span>
@@ -394,7 +473,7 @@ function empresaDe(s: any): string {
 export default function DashboardClient({
   usuario, equipos, upcoming, overdue,
   empresas, sectores, sectoresStatusLog, recentExecutions, otStats, tipoTally, quienTally,
-  otPorMes, otMes, mesActual, ventanas, semanaQueViene, sectoresParados, atrasadas, hoy,
+  otPorMes, otMes, mesActual, ventanas, semanaQueViene, paradas, atrasadas, laSemana, hoy,
   avisosSinOT, osPendientes, canEdit, esAdmin,
 }: {
   usuario: any;
@@ -417,10 +496,13 @@ export default function DashboardClient({
     atrasadas: any[];
     porSector: { sector: string; cuantas: number }[];
   };
+  /** Las atrasadas que vencían en los últimos siete días, de la misma lista. */
+  laSemana: ResumenDeLaSemana;
   hoy: string;
   ventanas: VentanaDeReparacion[];
   semanaQueViene: string;
-  sectoresParados: string[];
+  /** Por sector, las OT pendientes que obligan a pararlo. Sin entrada = ninguna. */
+  paradas: Record<string, OtQueExigeParar[]>;
   avisosSinOT: number;
   osPendientes: number;
   canEdit: boolean;
@@ -430,12 +512,64 @@ export default function DashboardClient({
   const [plantFilter, setPlantFilter] = useState("TODAS");
   const [sectorFilter, setSectorFilter] = useState("TODOS");
 
+  // Se pide **una sola vez** y el estado baja a los tres bloques: tres
+  // pedidos de lo mismo serían tres lecturas de 2.500 filas para dibujar lo
+  // mismo. Llega después del primer pintado, como el MTBF.
+  const porSector = useIndicadoresPorSector();
+  const filtroDeSector = useMemo(
+    () => ({ empresa: plantFilter, sector: sectorFilter }),
+    [plantFilter, sectorFilter]
+  );
+
+  /**
+   * Las atrasadas de la semana, recortadas con el mismo filtro que los tres
+   * bloques de arriba.
+   *
+   * Se recalcula acá y no en el servidor porque el filtro es estado del
+   * cliente. No cuesta una lectura más: `atrasadas.atrasadas` ya viene entera
+   * —es la misma lista de la que el servidor sacó `laSemana`— y
+   * `resumirLaSemana` es pura, así que se la vuelve a llamar sobre el recorte.
+   * Eso es lo que mantiene coherente el encabezado: **`deTodas` se recuenta
+   * sobre el mismo filtro**, y si no, elegir POLYSAN dejaría diciendo «3 de 19»
+   * con un 19 de las dos empresas.
+   *
+   * **Se cruza por `sector_id` contra el catálogo y nunca por `sector_raw`**:
+   * ese texto lo escribe la planilla y no se puede atar a una empresa. La
+   * consecuencia, asumida: una atrasada **sin** `sector_id` no entra en ningún
+   * filtro —no se la puede atribuir a ninguna empresa— y sólo se la ve con el
+   * tablero sin filtrar, que es donde aparece como «Sin sector».
+   */
+  const laSemanaDelFiltro = useMemo(() => {
+    if (plantFilter === "TODAS" && sectorFilter === "TODOS") return laSemana;
+
+    const delFiltro = new Set(
+      sectores
+        .filter((s: any) => (sectorFilter !== "TODOS"
+          ? s.nombre === sectorFilter
+          : empresaDe(s) === plantFilter))
+        .map((s: any) => s.id as string)
+    );
+
+    return resumirLaSemana(
+      atrasadas.atrasadas.filter((o: any) => o.sector_id && delFiltro.has(o.sector_id)),
+      hoy
+    );
+  }, [laSemana, atrasadas, sectores, plantFilter, sectorFilter, hoy]);
+
   const [statusModal, setStatusModal] = useState<{ sector: any } | null>(null);
   const [newStatus, setNewStatus] = useState("");
   const [reason, setReason] = useState("");
   const [statusSaving, setStatusSaving] = useState(false);
   const [statusError, setStatusError] = useState("");
   const [showLog, setShowLog] = useState(false);
+
+  // Las claves de `paradas` son justamente los sectores a parar: un sector sin
+  // ninguna OT que lo exija no tiene entrada.
+  const sectoresParados = useMemo(() => Object.keys(paradas), [paradas]);
+  const cuantasExigenParar = useMemo(
+    () => Object.values(paradas).reduce((a, ots) => a + ots.length, 0),
+    [paradas]
+  );
 
   const hayTransversales = useMemo(() => sectores.some((s: any) => !s.empresas), [sectores]);
   const plantChips = ["TODAS", ...empresas.map((p: any) => p.nombre), ...(hayTransversales ? ["TRANSVERSAL"] : [])];
@@ -595,253 +729,336 @@ export default function DashboardClient({
           <Acceso href="/mantenimiento/ordenes" label="Órdenes de trabajo" />
           <Acceso href="/mantenimiento/ordenes-servicio" label="Órdenes de servicio" />
           <Acceso href="/mantenimiento/partes-contratista" label="Partes de contratista" />
-          <Acceso href="/mantenimiento/planificacion" label="Planificación" />
+          <Acceso href="/mantenimiento/planificacion" label="Programación" />
           <Acceso href="/mantenimiento/produccion" label="Producción" />
           <Acceso href="/mantenimiento/historial" label="Historial" />
+          <Acceso href="/mantenimiento/sectores/historial" label="Historial de sectores" />
           {esAdmin && <Acceso href="/mantenimiento/configuracion" label="Configuración" />}
         </div>
       </div>
 
-      {(() => {
-        const aParar = new Set(sectoresParados);
-        const visibleSectors = plantFilter === "TODAS"
-          ? sectores
-          : sectores.filter((s: any) => empresaDe(s) === plantFilter);
-        return (
-          <>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {visibleSectors.map((sector: any) => {
-                const meta = PLANT_STATUS_META[sector.status ?? "ACTIVA"] ?? PLANT_STATUS_META.ACTIVA;
-                const lastChange = sectoresStatusLog.find((l: any) => l.sector_id === sector.id);
-                return (
-                  <div key={sector.id} className="rounded-xl border p-4 flex items-start justify-between gap-3"
-                    style={{ background: meta.bg, borderColor: meta.border }}>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="w-2 h-2 rounded-full shrink-0" style={{ background: meta.color }} />
-                        <span className="font-semibold text-slate-900 text-sm">
-                          {sector.nombre}
-                        </span>
-                        <span className="text-xs font-semibold px-2 py-0.5 rounded-full border"
-                          style={{ color: meta.color, borderColor: meta.border, background: "white" }}>
-                          {meta.label}
-                        </span>
-                        {/* Hay una OT pendiente que necesita el sector parado. */}
-                        {aParar.has(sector.id) && (
-                          <span
-                            className="text-[10px] font-bold px-1.5 py-0.5 rounded-full border border-red-200 bg-red-50 text-red-600"
-                            title="Hay una OT pendiente que requiere parar este sector"
-                          >Parar</span>
-                        )}
-                      </div>
-                      {plantFilter === "TODAS" && (
-                        <p className="text-xs text-slate-400 mt-0.5">{empresaDe(sector) === "TRANSVERSAL" ? "Transversal" : empresaDe(sector)}</p>
-                      )}
-                      {lastChange && (
-                        <p className="text-xs text-slate-500 mt-1.5 leading-snug">
-                          <span className="font-medium">{nombreCompleto(lastChange.changed_by_user)}</span>
-                          {" · "}{new Date(lastChange.changed_at).toLocaleDateString("es-AR", { day:"2-digit", month:"2-digit" })}
-                          {lastChange.reason && <> · <span className="italic">“{lastChange.reason}”</span></>}
-                        </p>
-                      )}
-                    </div>
-                    {canEdit && (
-                      <button onClick={() => openStatusModal(sector)}
-                        className="shrink-0 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors">
-                        Cambiar estado
-                      </button>
-                    )}
+      <section>
+        {/* Cómo está la planta ahora. Los repartos —la torta de estados, la
+            criticidad, tipo y ejecución del trabajo— son parte de esto y no de
+            la evolución: contestan la misma pregunta que un número grande, sólo
+            que abiertos por categoría. */}
+        <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-3">Indicadores</h2>
+        <div className="space-y-5">
+
+          <FiabilidadPorSector
+            datos={porSector.datos}
+            filtro={filtroDeSector}
+            recargar={porSector.recargar}
+          />
+
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <KpiCard label="Total equipos"    value={total}           color="var(--text-primary)" />
+            <KpiCard label="Operativos"       value={operativos}      color="var(--status-op)" sub={`${pctOperativo}% del total`} />
+            <KpiCard label="Vencidos"         value={overdue.length}  color={overdue.length > 0 ? "var(--status-rep)" : "var(--status-op)"} />
+            <KpiCard label="Próximos 7 días"  value={upcoming.length} color="var(--accent)" />
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <KpiCard label="Avisos sin OT"      value={avisosSinOT}  color={avisosSinOT > 0 ? "var(--accent)" : "var(--status-op)"} />
+            <KpiCard label="OS sin terminar"    value={osPendientes} color="var(--status-mant)" />
+            <KpiCard
+              label="Sectores a parar"
+              value={sectoresParados.length}
+              color={sectoresParados.length > 0 ? "var(--status-rep)" : "var(--status-op)"}
+              sub={
+                sectoresParados.length > 0
+                  ? `${nombresDeSectores(sectores, sectoresParados)} · ${cuantasExigenParar} OT`
+                  : undefined
+              }
+            />
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="card p-5">
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="text-sm font-semibold text-slate-700">Estado de equipos</h2>
+                {filterLabel && <span className="text-xs text-slate-400 bg-slate-100 px-2 py-0.5 rounded-full">{filterLabel}</span>}
+              </div>
+              {statusData.length === 0 ? (
+                <div className="h-48 flex items-center justify-center text-sm text-slate-400">Sin datos</div>
+              ) : (
+                <div className="flex items-center gap-4">
+                  <div className="w-44 h-44 shrink-0">
+                    <EstadoDeEquipos datos={statusData} />
                   </div>
+                  <div className="space-y-2 flex-1 min-w-0">
+                    {statusData.map((d) => (
+                      <div key={d.key} className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: d.color }} />
+                          <span className="text-xs text-slate-600 truncate">{d.name}</span>
+                        </div>
+                        <span className="text-xs font-semibold text-slate-900 shrink-0">{d.value}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="card p-5">
+              <h2 className="text-sm font-semibold text-slate-700 mb-4">
+                {sectorFilter !== "TODOS" ? `Criticidad — ${sectorFilter}` : plantFilter !== "TODAS" ? `Criticidad por sector — ${plantFilter}` : "Criticidad por empresa"}
+              </h2>
+              <Criticidad datos={criticalityData} claves={criticalityKeys} colores={criticalityColors} />
+            </div>
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
+              <h2 className="text-sm font-semibold text-slate-700">
+                Órdenes de trabajo por estado
+              </h2>
+              <div className="flex items-center gap-2 text-xs">
+                <span className="text-slate-400">Total: <span className="font-semibold text-slate-700">{otTotal}</span></span>
+                <span className="text-slate-200">·</span>
+                <span className="text-amber-600 font-semibold">{otPendientes} pendientes</span>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
+              {otStats.map((s) => {
+                const meta = OT_ESTADO_META[s.estado] ?? { label: s.estado, color: "var(--text-muted)" };
+                const pct = otTotal > 0 ? Math.round((s.count / otTotal) * 100) : 0;
+                return (
+                  <Link
+                    key={s.estado}
+                    href={`/mantenimiento/ordenes?estado=${s.estado}`}
+                    className="card p-4 relative overflow-hidden block transition hover:-translate-y-0.5"
+                  >
+                    <div className="absolute top-0 left-0 right-0 h-1" style={{ background: meta.color }} />
+                    <div className="flex items-center gap-2 mb-2">
+                      <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: meta.color }} />
+                      <span className="text-xs font-medium text-slate-500 truncate">{meta.label}</span>
+                    </div>
+                    <div className="text-3xl font-bold text-slate-900">{s.count}</div>
+                    <div className="text-xs text-slate-400 mt-0.5">{pct}% del total</div>
+                  </Link>
                 );
               })}
             </div>
-
-            {sectoresStatusLog.length > 0 && (
-              <div>
-                <button onClick={() => setShowLog((v) => !v)}
-                  className="text-xs text-slate-400 hover:text-slate-700 flex items-center gap-1 transition-colors">
-                  <svg className={`w-3 h-3 transition-transform ${showLog ? "rotate-90" : ""}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
-                  </svg>
-                  {showLog ? "Ocultar" : "Ver"} historial de cambios de sector
-                </button>
-                {showLog && (
-                  <div className="mt-2 card overflow-hidden">
-                    {sectoresStatusLog.map((log: any, i: number) => {
-                      const meta = PLANT_STATUS_META[log.new_status] ?? PLANT_STATUS_META.ACTIVA;
-                      return (
-                        <div key={log.id} className={`px-4 py-3 text-sm ${i < sectoresStatusLog.length - 1 ? "border-b border-slate-100" : ""}`}>
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="font-medium text-slate-800">{log.sector?.nombre}</span>
-                            <span className="text-xs text-slate-400">{empresaDe(log.sector)}</span>
-                            <span className="text-slate-400">→</span>
-                            <span className="font-semibold text-xs px-2 py-0.5 rounded-full" style={{ color: meta.color, background: meta.bg }}>
-                              {meta.label}
-                            </span>
-                            <span className="text-xs text-slate-400 ml-auto">
-                              {nombreCompleto(log.changed_by_user)} · {new Date(log.changed_at).toLocaleDateString("es-AR", { day:"2-digit", month:"2-digit", year:"numeric", hour:"2-digit", minute:"2-digit" })}
-                            </span>
-                          </div>
-                          {log.reason && <p className="text-xs text-slate-500 mt-0.5 italic">“{log.reason}”</p>}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
-          </>
-        );
-      })()}
-
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <KpiCard label="Total equipos"    value={total}           color="var(--text-primary)" />
-        <KpiCard label="Operativos"       value={operativos}      color="var(--status-op)" sub={`${pctOperativo}% del total`} />
-        <KpiCard label="Vencidos"         value={overdue.length}  color={overdue.length > 0 ? "var(--status-rep)" : "var(--status-op)"} />
-        <KpiCard label="Próximos 7 días"  value={upcoming.length} color="var(--accent)" />
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-        <KpiCard label="Avisos sin OT"      value={avisosSinOT}  color={avisosSinOT > 0 ? "var(--accent)" : "var(--status-op)"} />
-        <KpiCard label="OS sin terminar"    value={osPendientes} color="var(--status-mant)" />
-        <KpiCard
-          label="Sectores a parar"
-          value={sectoresParados.length}
-          color={sectoresParados.length > 0 ? "var(--status-rep)" : "var(--status-op)"}
-          sub={sectoresParados.length > 0 ? nombresDeSectores(sectores, sectoresParados) : undefined}
-        />
-      </div>
-
-      <OrdenesAtrasadas resumen={atrasadas} hoy={hoy} />
-
-      <VentanasDeReparacion ventanas={ventanas} semana={semanaQueViene} />
-
-      <PeoresPorMtbf />
-
-      <OrdenesPorMes datos={otPorMes} delMes={otMes} mes={mesActual} />
-
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="card p-5">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="text-sm font-semibold text-slate-700">Estado de equipos</h2>
-            {filterLabel && <span className="text-xs text-slate-400 bg-slate-100 px-2 py-0.5 rounded-full">{filterLabel}</span>}
           </div>
-          {statusData.length === 0 ? (
-            <div className="h-48 flex items-center justify-center text-sm text-slate-400">Sin datos</div>
-          ) : (
-            <div className="flex items-center gap-4">
-              <div className="w-44 h-44 shrink-0">
-                <EstadoDeEquipos datos={statusData} />
-              </div>
-              <div className="space-y-2 flex-1 min-w-0">
-                {statusData.map((d) => (
-                  <div key={d.key} className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: d.color }} />
-                      <span className="text-xs text-slate-600 truncate">{d.name}</span>
-                    </div>
-                    <span className="text-xs font-semibold text-slate-900 shrink-0">{d.value}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
 
-        <div className="card p-5">
-          <h2 className="text-sm font-semibold text-slate-700 mb-4">
-            {sectorFilter !== "TODOS" ? `Criticidad — ${sectorFilter}` : plantFilter !== "TODAS" ? `Criticidad por sector — ${plantFilter}` : "Criticidad por empresa"}
-          </h2>
-          <Criticidad datos={criticalityData} claves={criticalityKeys} colores={criticalityColors} />
-        </div>
-      </div>
-
-      <div>
-        <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
-          <h2 className="text-sm font-semibold text-slate-700">
-            Órdenes de trabajo por estado
-          </h2>
-          <div className="flex items-center gap-2 text-xs">
-            <span className="text-slate-400">Total: <span className="font-semibold text-slate-700">{otTotal}</span></span>
-            <span className="text-slate-200">·</span>
-            <span className="text-amber-600 font-semibold">{otPendientes} pendientes</span>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <IndicatorGroup title="Tipo de trabajo" tally={tipoTally} colors={TIPO_COLORS} />
+            <IndicatorGroup title="Ejecución del trabajo" tally={quienTally} colors={QUIEN_COLORS} />
           </div>
         </div>
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
-          {otStats.map((s) => {
-            const meta = OT_ESTADO_META[s.estado] ?? { label: s.estado, color: "var(--text-muted)" };
-            const pct = otTotal > 0 ? Math.round((s.count / otTotal) * 100) : 0;
-            return (
-              <Link
-                key={s.estado}
-                href={`/mantenimiento/ordenes?estado=${s.estado}`}
-                className="card p-4 relative overflow-hidden block transition hover:-translate-y-0.5 hover:shadow-lg"
-              >
-                <div className="absolute top-0 left-0 right-0 h-1" style={{ background: meta.color }} />
-                <div className="flex items-center gap-2 mb-2">
-                  <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: meta.color }} />
-                  <span className="text-xs font-medium text-slate-500 truncate">{meta.label}</span>
-                </div>
-                <div className="text-3xl font-bold text-slate-900">{s.count}</div>
-                <div className="text-xs text-slate-400 mt-0.5">{pct}% del total</div>
-              </Link>
-            );
-          })}
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <IndicatorGroup title="Tipo de trabajo" tally={tipoTally} colors={TIPO_COLORS} />
-        <IndicatorGroup title="Ejecución del trabajo" tally={quienTally} colors={QUIEN_COLORS} />
-      </div>
-
-      {executionTrend.length > 0 && (
-        <div className="card p-5">
-          <h2 className="text-sm font-semibold text-slate-700 mb-4">
-            Ejecuciones por semana (últimas 8 semanas)
-          </h2>
-          <EjecucionesPorSemana datos={executionTrend} />
-        </div>
-      )}
-
-      {overdue.length > 0 && (
-        <section>
-          <div className="flex items-center gap-2 mb-3">
-            <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
-            <h2 className="text-xs font-semibold text-red-600 uppercase tracking-wider">
-              Vencidos — {overdue.length}
-            </h2>
-          </div>
-          <div className="rounded-xl border border-red-100 overflow-hidden bg-white">
-            {overdue.map((s: any, i: number) => <ScheduleRow key={s.id} schedule={s} overdue last={i === overdue.length - 1} />)}
-          </div>
-        </section>
-      )}
-
-      <section>
-        <div className="flex items-center gap-2 mb-3">
-          <h2 className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-            Próximos 7 días — {upcoming.length}
-          </h2>
-        </div>
-        {upcoming.length > 0 ? (
-          <div className="card overflow-hidden">
-            {upcoming.map((s: any, i: number) => <ScheduleRow key={s.id} schedule={s} last={i === upcoming.length - 1} />)}
-          </div>
-        ) : (
-          <div className="empty-state">
-            Sin mantenimientos programados esta semana.
-          </div>
-        )}
       </section>
 
-      {statusModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl space-y-4">
-            <h2 className="text-base font-bold text-slate-900">
-              Cambiar estado — {statusModal.sector.nombre}
-            </h2>
+      <section>
+        {/* Cómo viene cambiando. Las ejecuciones son por semana y el MTBF es una
+            media móvil, no un mes: entran igual porque lo que agrupa acá es qué
+            pregunta contesta el gráfico —«¿mejora o empeora?»— y no cada cuánto
+            se mide. */}
+        <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-3">Evolución mensual</h2>
+        <div className="space-y-5">
 
+          <EvolucionPorSector datos={porSector.datos} filtro={filtroDeSector} recargar={porSector.recargar} />
+
+          <ParadasDeSector datos={porSector.datos} filtro={filtroDeSector} recargar={porSector.recargar} />
+
+          <OrdenesPorMes datos={otPorMes} delMes={otMes} mes={mesActual} />
+
+          {executionTrend.length > 0 && (
+            <div className="card p-5">
+              <h2 className="text-sm font-semibold text-slate-700 mb-4">
+                Ejecuciones por semana (últimas 8 semanas)
+              </h2>
+              <EjecucionesPorSemana datos={executionTrend} />
+            </div>
+          )}
+
+          <PeoresPorMtbf />
+        </div>
+      </section>
+
+      <section>
+        {/* Lo que hay que hacer, en orden de urgencia: primero lo vencido, después
+            el estado de los sectores —que es donde se para una planta— y al final
+            lo que viene. Las tarjetas de sector están acá y no arriba porque
+            tienen un botón que cambia algo: no son un indicador. */}
+        <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-3">Gestión operativa</h2>
+        <div className="space-y-5">
+
+          <AtrasadasDeLaSemana resumen={laSemanaDelFiltro} hoy={hoy} />
+
+          <OrdenesAtrasadas resumen={atrasadas} hoy={hoy} />
+
+          {overdue.length > 0 && (
+            <section>
+              <div className="flex items-center gap-2 mb-3">
+                <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
+                <h2 className="text-xs font-semibold text-red-600 uppercase tracking-wider">
+                  Vencidos — {overdue.length}
+                </h2>
+              </div>
+              <div className="rounded-xl border border-red-100 overflow-hidden bg-white">
+                {overdue.map((s: any, i: number) => <ScheduleRow key={s.id} schedule={s} overdue last={i === overdue.length - 1} />)}
+              </div>
+            </section>
+          )}
+
+          {(() => {
+            const visibleSectors = plantFilter === "TODAS"
+              ? sectores
+              : sectores.filter((s: any) => empresaDe(s) === plantFilter);
+            return (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {visibleSectors.map((sector: any) => {
+                    const meta = PLANT_STATUS_META[sector.status ?? "ACTIVA"] ?? PLANT_STATUS_META.ACTIVA;
+                    const lastChange = sectoresStatusLog.find((l: any) => l.sector_id === sector.id);
+                    // Las OT que piden pararlo mandan sobre el color del estado.
+                    const exigenParar = paradas[sector.id] ?? [];
+                    const pinta = exigenParar.length > 0 ? ALERTA_PARAR : meta;
+                    return (
+                      <div key={sector.id} className="rounded-xl border p-4 flex items-start justify-between gap-3"
+                        style={{ background: pinta.bg, borderColor: pinta.border }}>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="w-2 h-2 rounded-full shrink-0" style={{ background: meta.color }} />
+                            <span className="font-semibold text-slate-900 text-sm">
+                              {sector.nombre}
+                            </span>
+                            <span className="text-xs font-semibold px-2 py-0.5 rounded-full border"
+                              style={{ color: meta.color, borderColor: meta.border, background: "white" }}>
+                              {meta.label}
+                            </span>
+                            {/* Hay OT pendientes que necesitan el sector parado.
+                                Cuáles son se listan abajo, en la tarjeta. */}
+                            {exigenParar.length > 0 && (
+                              <span
+                                className="text-[10px] font-bold px-1.5 py-0.5 rounded-full border border-red-300 bg-red-100 text-red-700"
+                                title={`${exigenParar.length} OT pendiente${exigenParar.length === 1 ? "" : "s"} que requiere${exigenParar.length === 1 ? "" : "n"} parar este sector`}
+                              >Parar</span>
+                            )}
+                          </div>
+                          {plantFilter === "TODAS" && (
+                            <p className="text-xs text-slate-400 mt-0.5">{empresaDe(sector) === "TRANSVERSAL" ? "Transversal" : empresaDe(sector)}</p>
+                          )}
+                          {exigenParar.length > 0 && (
+                            <OtsQueExigenParar ots={exigenParar} sectorId={sector.id} />
+                          )}
+                          {lastChange && (
+                            <p className="text-xs text-slate-500 mt-1.5 leading-snug">
+                              <span className="font-medium">{nombreCompleto(lastChange.changed_by_user)}</span>
+                              {" · "}{new Date(lastChange.changed_at).toLocaleDateString("es-AR", { day:"2-digit", month:"2-digit" })}
+                              {lastChange.reason && <> · <span className="italic">“{lastChange.reason}”</span></>}
+                            </p>
+                          )}
+                        </div>
+                        {canEdit && (
+                          <button onClick={() => openStatusModal(sector)}
+                            className="shrink-0 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors">
+                            Cambiar estado
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {sectoresStatusLog.length > 0 && (
+                  <div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <button onClick={() => setShowLog((v) => !v)}
+                        className="text-xs text-slate-400 hover:text-slate-700 flex items-center gap-1 transition-colors">
+                        <svg className={`w-3 h-3 transition-transform ${showLog ? "rotate-90" : ""}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                        </svg>
+                        {showLog ? "Ocultar" : "Ver"} historial de cambios de sector
+                      </button>
+                      {/* Esto son los últimos 20 de los sectores de planta. El
+                          archivo completo —con filtros, duración de cada parada y
+                          los sectores que ya no están— vive en su propia pantalla. */}
+                      <Link
+                        href="/mantenimiento/sectores/historial"
+                        className="text-xs font-semibold text-[var(--primary)] hover:underline"
+                      >
+                        Ver el historial completo →
+                      </Link>
+                    </div>
+                    {showLog && (
+                      <div className="mt-2 card overflow-hidden">
+                        {sectoresStatusLog.map((log: any, i: number) => {
+                          const meta = PLANT_STATUS_META[log.new_status] ?? PLANT_STATUS_META.ACTIVA;
+                          return (
+                            <div key={log.id} className={`px-4 py-3 text-sm ${i < sectoresStatusLog.length - 1 ? "border-b border-slate-100" : ""}`}>
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="font-medium text-slate-800">{log.sector?.nombre}</span>
+                                <span className="text-xs text-slate-400">{empresaDe(log.sector)}</span>
+                                <span className="text-slate-400">→</span>
+                                <span className="font-semibold text-xs px-2 py-0.5 rounded-full" style={{ color: meta.color, background: meta.bg }}>
+                                  {meta.label}
+                                </span>
+                                <span className="text-xs text-slate-400 ml-auto">
+                                  {nombreCompleto(log.changed_by_user)} · {new Date(log.changed_at).toLocaleDateString("es-AR", { day:"2-digit", month:"2-digit", year:"numeric", hour:"2-digit", minute:"2-digit" })}
+                                </span>
+                              </div>
+                              {log.reason && <p className="text-xs text-slate-500 mt-0.5 italic">“{log.reason}”</p>}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </>
+            );
+          })()}
+
+          <section>
+            <div className="flex items-center gap-2 mb-3">
+              <h2 className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                Próximos 7 días — {upcoming.length}
+              </h2>
+            </div>
+            {upcoming.length > 0 ? (
+              <div className="card overflow-hidden">
+                {upcoming.map((s: any, i: number) => <ScheduleRow key={s.id} schedule={s} last={i === upcoming.length - 1} />)}
+              </div>
+            ) : (
+              <div className="empty-state">
+                Sin mantenimientos programados esta semana.
+              </div>
+            )}
+          </section>
+
+          <VentanasDeReparacion ventanas={ventanas} semana={semanaQueViene} />
+        </div>
+      </section>
+
+
+      {statusModal && (
+        // ── SIN BORRADOR, Y NO POR DESCUIDO ───────────────────────────────
+        // El fondo, la X y Escape salen conservando porque no hay nada que
+        // tirar: este formulario **no pasa por `useBorrador`** y pierde lo
+        // cargado al salir, como antes.
+        //
+        // El motivo es la forma de esta pantalla y no una preferencia. El estado
+        // del formulario vive en el componente de la página —que no se
+        // desmonta—, su único camino de apertura (`openStatusModal`) lo
+        // **reescribe entero** desde el estado actual del sector, así que lo
+        // tipeado antes no sobrevive de todas formas, y la clave del borrador
+        // tendría que llevar el registro que se está editando, que recién se sabe
+        // al abrirlo. Un borrador con clave fija
+        // haría lo peor de los dos mundos: lo escrito para un registro
+        // reapareciendo sobre otro, que es justo lo que `claveDelBorrador`
+        // existe para impedir.
+        //
+        // Para migrarlo hay que sacar el cuerpo del modal a su propio
+        // componente, que se monte por registro. Es un cambio de forma y va
+        // aparte.
+        <Modal
+          titulo={`Cambiar estado — ${statusModal.sector.nombre}`}
+          alSalir={() => setStatusModal(null)}
+        >
+          <div className="space-y-4">
             <div className="space-y-1">
               <label className="block text-xs font-medium text-slate-600">Nuevo estado</label>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -887,7 +1104,7 @@ export default function DashboardClient({
 
             {statusError && <p className="text-sm text-red-600">{statusError}</p>}
 
-            <div className="flex gap-2 pt-1">
+            <PieDeModal className="flex gap-2">
               <button
                 onClick={saveStatus}
                 disabled={statusSaving || newStatus === statusModal.sector.status}
@@ -899,9 +1116,9 @@ export default function DashboardClient({
                 className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors">
                 Cancelar
               </button>
-            </div>
+            </PieDeModal>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   );
@@ -913,7 +1130,7 @@ function Acceso({ href, label }: { href: string; label: string }) {
   return (
     <Link
       href={href}
-      className="card flex items-center justify-between px-4 py-3 text-sm font-medium text-slate-700 transition hover:-translate-y-0.5 hover:shadow-lg"
+      className="card flex items-center justify-between px-4 py-3 text-sm font-medium text-slate-700 transition hover:-translate-y-0.5"
     >
       {label}
       <span className="text-slate-400">→</span>

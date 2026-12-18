@@ -80,7 +80,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 /**
- * Las cuatro primitivas que escriben en una planilla de Google.
+ * Las primitivas que escriben en una planilla de Google (`agregarFilas`, el bloque de Compras, se sumó el 26/11/2026).
  *
  * Son las de `lib/core/sheets.ts` más `agregarFila` de `lib/compras/drive.ts`,
  * que es el escritor propio de Compras. Si algún día aparece una quinta, hay
@@ -89,7 +89,14 @@ import { fileURLToPath, pathToFileURL } from "node:url";
  * No están `crearPestana`, `formatearColumnas`, `protegerPestana` ni
  * `borrarPestana`: no escriben un dato que un importador pueda volver a leer.
  */
-const PRIMITIVAS = ["escribirCeldas", "agregarFila", "escribirBloque", "reemplazarPestana"];
+const PRIMITIVAS = [
+  "escribirCeldas", "agregarFila", "agregarFilas", "escribirBloque", "reemplazarPestana",
+  // `escribirFila` se sumó el 30/11/2026, con la corrección de un presupuesto
+  // ya cargado: es la gemela de `agregarFila` para reescribir una fila que ya
+  // existe, y sin ella acá un archivo podría escribir en una planilla sin que
+  // este script lo viera — que es justo lo que no tiene que poder pasar.
+  "escribirFila",
+];
 
 /**
  * Qué protege a cada archivo que escribe una planilla.
@@ -136,6 +143,17 @@ export const REGISTRO = {
       "El alta de una OT escribe la hoja de respuestas primero y relee lo escrito. " +
       "Si no puede, no se crea la orden: una OT sin fila no existe.",
   },
+  "lib/mantenimiento/altaDeOS.ts": {
+    estrategia: "aborta",
+    porque:
+      "La gemela de formulario.ts para las OS: escribe «Altas del sistema» antes de " +
+      "que la OS exista en la base, relee la fila destino para no pisar un alta que " +
+      "entró mientras tanto, y relee lo escrito para distinguir «quedó con su número» " +
+      "de «quedó con el de otro». Si algo falla no se creó nada ni se consumió un " +
+      "número, y devuelve el error sin traducir en vez de lanzar. Hoy no la llama " +
+      "nadie más que su propio test, así que esto declara el contrato del módulo: " +
+      "el día que se cablee el alta de OS hay que releer esta entrada contra la ruta.",
+  },
   "app/api/mantenimiento/avisos/route.ts": {
     estrategia: "aborta",
     porque:
@@ -148,6 +166,20 @@ export const REGISTRO = {
       "Los tres caminos —alta, elegir, borrar— escriben la planilla primero y " +
       "devuelven 502 si falla. La sincronización borraría una cotización que " +
       "la planilla no tiene.",
+  },
+  "app/api/compras/consultas/route.ts": {
+    estrategia: "pantalla",
+    porque:
+      "Escribe la misma columna X que la ruta de notas y por el mismo motivo: la " +
+      "respuesta de Compras ES la justificación vigente de por qué la OT sigue " +
+      "abierta. Vale el porqué de aquélla —`filaDeOrden` no lee esa columna, así " +
+      "que ninguna sincronización la puede pisar, y la conversación vive en " +
+      "`ordenes_trabajo_notas`—, y acá hay una razón más: quien contesta está en " +
+      "Compras y **no tiene Mantenimiento** (medido el 30/10/2026: el encargado " +
+      "tiene compras, inventario, facturación y remises), así que un pendiente " +
+      "anotado en la OT no lo vería ni lo podría drenar. Si Google falla, el " +
+      "motivo vuelve en `planilla_error` y la pantalla lo muestra: la respuesta " +
+      "ya quedó guardada y es lo que importa.",
   },
   "app/api/mantenimiento/ordenes/[id]/notas/route.ts": {
     estrategia: "pantalla",
@@ -201,12 +233,32 @@ export const REGISTRO = {
   "app/api/mantenimiento/ciclos/[id]/reiniciar/route.ts": {
     estrategia: "cola",
     porque:
-      "Suspende la OT que el ciclo estaba esperando cuando la pieza se cambió fuera " +
+      "Cancela la OT que el ciclo estaba esperando cuando la pieza se cambió fuera " +
       "de turno, así que cambia un estado que se exporta. Escribe la M y la " +
       "observación previa, y lo que no salga queda en `sheets_pendiente` por " +
       "`elPendienteDelIntento`. Sin eso la sincronización siguiente leería la celda " +
       "vieja y devolvería la orden a POR_HACER — una orden que manda a rotar una " +
-      "pieza nueva, que es justo lo que este botón existe para evitar.",
+      "pieza nueva, que es justo lo que este botón existe para evitar. " +
+      "Escribía SUSPENDIDA hasta el 17/11/2026, y ahí la cola no alcanzaba: la " +
+      "palabra salía bien a la M pero `estadoDeTexto` había dejado de " +
+      "reconocerla, así que la vuelta la leía como POR_HACER aunque la " +
+      "exportación hubiera funcionado. Exportar no sirve si el otro lado no " +
+      "sabe leer lo que se escribió.",
+  },
+  "app/api/mantenimiento/ordenes/[id]/fue-un-cambio/route.ts": {
+    estrategia: "cola",
+    porque:
+      "Escribe **dos** filas del master, y cada una tiene su cola. La orden nueva " +
+      "del cambio nace cerrada, así que lleva estado, cierre, horas y los tres " +
+      "operarios; la rotación que reemplaza queda CANCELADA y lleva la M más la " +
+      "observación previa con el motivo. Las dos anotan `sheets_pendiente` con " +
+      "`elPendienteDelIntento`. La de la orden nueva **falla casi siempre en el " +
+      "primer intento** y es lo esperado: su fila llega al master por " +
+      "`IMPORTRANGE` minutos después de crearse, igual que en el alta y en " +
+      "`generarEncadenadas`. Sin la cola, la sincronización siguiente leería las " +
+      "celdas vacías y devolvería las dos órdenes a POR_HACER: reviviría la " +
+      "rotación sobre martillos que ya se cambiaron, que es el anti-objetivo que " +
+      "este botón existe para cerrar.",
   },
   "lib/mantenimiento/planillaDelAviso.ts": {
     estrategia: "delega",
@@ -256,6 +308,42 @@ export const REGISTRO = {
       "una persona aprieta vincular—. El master sí va por la cola, con " +
       "`exportarRequerimiento`.",
   },
+  "app/api/compras/cotizaciones/[id]/route.ts": {
+    estrategia: "pantalla",
+    porque:
+      "Corregir un presupuesto ya cargado reescribe su fila en el libro de comparativa " +
+      "del artículo, que nadie relee solo, y `compras_cotizaciones` no tiene columna de " +
+      "pendiente —el `sheets_pendiente` que existe es del pedido y pertenece al master—. " +
+      "El cambio queda guardado y el fallo vuelve en `aviso_drive` con lo que dijo Google, " +
+      "sin traducir: declarar `cola` sería prometer una cola que no existe. Lo que lo hace " +
+      "sostenible es que **volver a apretar Corregir reescribe la misma fila**, porque " +
+      "`dondeReescribir` la ubica por el id de `ID SISTEMA` y no por el número guardado.",
+  },
+  "app/api/compras/requerimientos/[id]/comparativa/subir/route.ts": {
+    estrategia: "pantalla",
+    porque:
+      "Es el botón que sube a la planilla lo que quedó sólo en el sistema, y escribe " +
+      "en el mismo libro de comparativa por artículo que la carga: no hay espejo que " +
+      "un cron relea ni columna de pendiente en `compras_cotizaciones`, así que un " +
+      "fallo de Google vuelve en el cuerpo, sin traducir. Declarar `cola` sería " +
+      "prometer una cola que no existe. Lo que esta ruta sí tiene, y la carga no, es " +
+      "que **reintentar es el camino previsto**: cruza los ids contra `ID SISTEMA` " +
+      "antes de escribir, así que apretar de nuevo no duplica — y el botón sigue " +
+      "ahí mientras quede algo sin subir.",
+  },
+  "app/api/compras/presupuestos/route.ts": {
+    estrategia: "pantalla",
+    porque:
+      "Es la carga de una respuesta que cubre varios pedidos, y tiene dos mitades. " +
+      "Las filas de comparativa van a un libro por artículo que nadie relee solo, " +
+      "y `compras_cotizaciones` no tiene columna de pendiente —el `sheets_pendiente` " +
+      "que existe es del pedido y pertenece al master—, así que un fallo de Drive " +
+      "queda guardado y vuelve en `aviso_drive` con lo que dijo Google, sin " +
+      "anotarse en ninguna parte: declarar `cola` sería prometer una cola que no " +
+      "existe. La otra mitad sí va por la cola: el avance a EN_COMPARATIVA se " +
+      "exporta al master con `exportarRequerimiento`, en una sola pasada dentro " +
+      "de `after()` para no gastar la cuota de lectura una vez por renglón.",
+  },
 
   // ── Los espejos que devuelven el resultado ───────────────────────────────
   "lib/inventario/espejo.ts": {
@@ -271,6 +359,35 @@ export const REGISTRO = {
     porque:
       "`exportarMovimiento` anota y limpia ella misma, y por eso la ruta no se " +
       "puede olvidar: es el único camino para escribir un movimiento de carbonilla.",
+  },
+  "lib/calidad/alimentacion/planilla/escribir.ts": {
+    estrategia: "delega",
+    porque:
+      "`redibujarLaPlanilla` no lanza: devuelve el motivo con el texto de Google sin " +
+      "traducir, y distingue «no se escribió nada» de «quedó a medias». **Anota la " +
+      "ruta**, en `calidad_alimentacion_ensayos.sheets_pendiente`, y por eso esto es " +
+      "`delega` y no `cola` — se escribió `cola` primero y estaba mal: `cola` quiere " +
+      "decir que el módulo anota él mismo, que es la premisa por la que el script no " +
+      "propaga desde un `cola`, así que la ruta que lo llame nunca sería contada como " +
+      "escritora ni se le preguntaría qué la protege. Es el mismo caso que " +
+      "`lib/calidad/envases/espejo.ts`. Reintentar sí alcanza, porque **el dibujo es " +
+      "completo** —los dos bloques, sus resúmenes y la tablita, nunca un delta, y " +
+      "escritos de derecha a izquierda para que una corrida cortada se pueda volver " +
+      "a leer—. Lo que no se cura reintentando es la negativa del freno: la planilla " +
+      "tiene un ensayo que el sistema no. La ruta la anota igual en `sheets_pendiente` " +
+      "(desde el 04/12/2026), para que el ensayo que quedó fuera de la planilla no sea " +
+      "invisible tras recargar; la marca no promete que reintentar la apague.",
+  },
+  "lib/calidad/alimentacion/redibujar.ts": {
+    estrategia: "delega",
+    porque:
+      "Es la única puerta de las rutas a `redibujarLaPlanilla`, y existe para que " +
+      "**quién levanta el freno se decida en un solo lugar**: sólo se confirma el " +
+      "encogimiento cuando lo único que sobra en la planilla es la fecha que esa misma " +
+      "operación sacó (el borrado de un ensayo, o el cambio de su fecha), y el reintento " +
+      "no pasa ninguna, así que nunca lo levanta. Devuelve el resultado y no anota nada: " +
+      "lo anotan las tres rutas con `anotarLaPlanilla`. Importa a `escribir.ts` con el " +
+      "alias `@/` y no con `./`, porque este script sólo resuelve imports absolutos.",
   },
   "lib/cantera/espejo.ts": {
     estrategia: "delega",
@@ -313,7 +430,15 @@ export const REGISTRO = {
     porque:
       "El alta y el PATCH anotan el pendiente e insisten con `after()`. El PATCH " +
       "lo hace desde el 26/10/2026: antes devolvía el motivo a la pantalla y la " +
-      "sincronización le pisaba el registro del trabajo.",
+      "sincronización le pisaba el registro del trabajo. Al cancelar escribe dos " +
+      "celdas y **sólo una va a la cola**: la M —el estado— la rehace " +
+      "`loQueHayQueExportar` desde la fila, y la X —la última justificación— no, " +
+      "porque la observación previa no tiene columna en `ordenes_trabajo`. La X la " +
+      "reintenta el `after()`, que lleva las mismas celdas; si tampoco sale, el " +
+      "drenaje repone la M y deja la X, y la salida es volver a guardar la " +
+      "justificación desde la orden. Es la limitación que ya estaba medida en el " +
+      "encabezado de `ordenes/[id]/notas/route.ts` y no empeora: la X no la lee " +
+      "`filaDeOrden`, así que ninguna sincronización la pisa.",
   },
   "app/api/mantenimiento/partes-contratista/generar/route.ts": {
     estrategia: "cola",
@@ -351,6 +476,41 @@ export const REGISTRO = {
   "app/api/calidad/envases/movimientos/route.ts": {
     estrategia: "cola",
     porque: "Anota o limpia en el mismo update; nunca queda a medias.",
+  },
+  "app/api/calidad/alimentacion/ensayos/route.ts": {
+    estrategia: "cola",
+    porque:
+      "Cargar guarda el ensayo y sus doce retenidos y **después** escribe la planilla: un " +
+      "fallo no voltea lo guardado, anota `sheets_pendiente` en ese ensayo (`anotarLaPlanilla`) " +
+      "y devuelve el texto de Google sin traducir. La negativa del freno —la planilla tiene " +
+      "un ensayo que el sistema no— **también se anota** (desde el 04/12/2026): el ensayo " +
+      "está en el sistema y no en la planilla que lee gerencia, y sin la marca no dejaba " +
+      "huella al recargar. Se contesta además con las fechas y `reintentable: false`: la " +
+      "marca no promete que reintentar la apague, la destraba una persona.",
+  },
+  "app/api/calidad/alimentacion/ensayos/[id]/route.ts": {
+    estrategia: "cola",
+    porque:
+      "Corregir marca `sheets_pendiente` en el ensayo si la planilla no se deja, y también " +
+      "si el encabezado se guardó y los retenidos no: ahí **devuelve el encabezado y los " +
+      "doce pesos a como estaban** (no puede quedar un ensayo mezclado en la base) y no escribe nada; sólo si ni " +
+      "eso se puede queda marcado, sin redibujar para no publicarlo. Borrar no tiene fila donde dejar la marca —el " +
+      "ensayo ya no existe—: marca los que le quedan al molino y, si no queda ninguno o no " +
+      "se pudieron leer, **todos**, para que nunca quede la planilla atrasada sin una marca " +
+      "que lo diga; si no queda ningún ensayo en el sistema, la respuesta lo dice. Es el " +
+      "único camino que levanta el freno, y **sólo** para la fecha que acaba de sacar " +
+      "(`puedenSacarse`, en una sola lectura de la planilla): una fecha que está únicamente " +
+      "en la planilla se respeta y se nombra. Audita con `borrar` **antes** de borrar. La " +
+      "negativa del freno por una fecha ajena **también se anota**, igual que el molino " +
+      "vaciado: la planilla quedó mostrando algo que el sistema ya no tiene, y reintentar " +
+      "no lo cura sino que lo resuelve una persona.",
+  },
+  "app/api/calidad/alimentacion/planilla/route.ts": {
+    estrategia: "cola",
+    porque:
+      "Es el botón de reintento: vuelve a redibujar con todos los ensayos y apaga " +
+      "`sheets_pendiente` si sale bien. **Nunca levanta el freno** —no le pasa ninguna " +
+      "fecha sacada—: si la planilla tiene un ensayo de más se vuelve a negar con 409.",
   },
   "app/api/cantera/voladuras/[codigo]/route.ts": {
     estrategia: "cola",

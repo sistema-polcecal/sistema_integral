@@ -77,12 +77,12 @@ describe("los montos en la planilla van en pesos", () => {
   it("en pesos no se toca nada", () => {
     expect(enPesos("ARS", 1200)).toBe(1);
     expect(enPesos(null, 1200)).toBe(1);
-    expect(montoParaLaPlanilla(290, 1)).toBe("290");
+    expect(montoParaLaPlanilla(290, 1)).toBe(290);
   });
 
   it("en dolares se convierte con la cotizacion", () => {
     expect(enPesos("USD", 1200)).toBe(1200);
-    expect(montoParaLaPlanilla(290, 1200)).toBe("348000");
+    expect(montoParaLaPlanilla(290, 1200)).toBe(348000);
   });
 
   it("sin cotizacion no se escribe: mejor vacio que el numero equivocado", () => {
@@ -96,6 +96,24 @@ describe("los montos en la planilla van en pesos", () => {
   });
 
   it("redondea a centavos", () => {
-    expect(montoParaLaPlanilla(10.005, 1)).toBe("10.01");
+    expect(montoParaLaPlanilla(10.005, 1)).toBe(10.01);
+  });
+
+  /**
+   * La planilla CORREAS esta en locale es_ES, donde el punto separa miles. Un
+   * "14477.68" de texto no es un numero valido ahi: Google lo guarda como
+   * texto y la formula del total devuelve #VALUE!. Paso con las tres filas que
+   * habia escrito el sistema, medidas el 30/11/2026. Un numero en el JSON no
+   * se interpreta, asi que la defensa es el TIPO y no el formato.
+   */
+  it("devuelve un numero y nunca su texto: con punto, es_ES lo lee como texto", () => {
+    expect(typeof montoParaLaPlanilla(14477.68, 1)).toBe("number");
+    expect(typeof montoParaLaPlanilla(22.63, 1)).toBe("number");
+    expect(montoParaLaPlanilla(14477.68, 1)).toBe(14477.68);
+  });
+
+  it("vacio sigue siendo la cadena vacia, que es lo que deja la celda sin tocar", () => {
+    expect(montoParaLaPlanilla(null, 1)).toBe("");
+    expect(typeof montoParaLaPlanilla(null, 1)).toBe("string");
   });
 });

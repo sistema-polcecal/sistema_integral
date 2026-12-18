@@ -82,14 +82,17 @@ funcionando y se puede importar a mano.
 | `GOOGLE_SHEETS_CARBONILLA_ID` | La planilla de recepción de carbonilla: `1N5y09kgCMAs5U4uj_D4EcSH-xlJIcZdnlQMX7nlUVVc`. Espejo de una sola vía, como la de Despacho: sin la variable la recepción se cierra igual —la orden de compra se crea en Odoo— pero queda con `sheets_pendiente` | El tramo entre `/d/` y `/edit` de la URL |
 | `GOOGLE_SHEETS_STOCK_CARBONILLA_ID` | La planilla de **stock** de carbonilla, que no es la de recepción: `1m9DwAcPZ5OpEv5edk97ZtmeHNcOG2d4riVDk_XM4EKI`. Desde el 13/10/2026 es espejo de **dos vías y manda ella**: sin la variable la lectura diaria no corre y **el stock se queda quieto sin que se note**, porque el libro sigue mostrando lo último que leyó. Al 14/10/2026 está en **los tres entornos**: Production y Preview se cargaron esa mañana, después de que una corrida fallara a las 08:21 con *"Falta GOOGLE_SHEETS_STOCK_CARBONILLA_ID"*, y Development ese mediodía. Ojo con el orden: una variable nueva **la toma el próximo deploy, no el que está corriendo**, así que entre cargarla y redesplegar la corrida sigue fallando igual — eso es lo que hizo que la de las 08:21 fallara con la variable ya cargada. La cuenta de servicio necesita **EDITOR sobre el documento y además estar entre los editores de la protección `ACTUALIZACIÓN DE STOCK`**, que cubre la pestaña entera y pisa el permiso del documento | El tramo entre `/d/` y `/edit` de la URL |
 | ~~`CALIDAD_DESDE`~~ | **Ya no se usa, y nunca llegó a estar en Vercel.** Existía para que el cron de carbonilla no pisara el histórico importado; figuró un mes en "lo que falta de una persona" y resultó que nadie la cargó, lo que explica también por qué nada se rompió cuando se borró del código. Comprobado el 14/10/2026 con `vercel env ls`: de las 45 variables del proyecto ninguna se llama así. Sólo estaba en `.env.local`, de donde se sacó ese mismo día | — |
+| `GOOGLE_SHEETS_ALIMENTACION_ID` | La planilla `Granulometrías alimentación F1 y F2`, de donde salen los seis números que gerencia mira —piedra, binder y arena de cada molino—: `1T2e4oWDKBUPwx46YGKhjFAIfB_1aknS79v9vWGFLZyk`. Su pestaña **no es configurable** y es `Granulometrías alimentación`: el libro tiene una sola hoja de datos y el módulo está escrito contra su forma. Desde el 03/12/2026 **manda el sistema**: el SdG redibuja los dos bloques enteros, sus resúmenes y la tablita de los seis, como en Producción y Despacho | La cuenta de servicio necesita **Editor**. Sin la variable no se redibuja nada y el error **nombra la variable**: sin esa comprobación el pedido saldría igual, con el id vacío en la URL, y Google contestaría un 404 que no dice qué falta. El ensayo se guarda igual y queda con `sheets_pendiente` |
 | `GOOGLE_SHEETS_CANTERA_ID` | La planilla de cantera (control de perforaciones, voladuras y bochones): `1npg2BczhDN4MF49-fNG6kceSn4BINpUkF1ftFebVn9k`. Espejo de una sola vía, como Producción y Despacho: manda el SdG, y sin esta variable cargar o editar una voladura o un bochón se guarda igual pero queda con `sheets_pendiente` | El tramo entre `/d/` y `/edit` de la URL |
 | `GOOGLE_SHEETS_CANTERA_TAB_PERF` | Pestaña de perforaciones | Por defecto `PERFORACIÓN` |
 | `GOOGLE_SHEETS_CANTERA_TAB_VOL` | Pestaña de voladuras | Por defecto `VOLADURAS` |
 | `GOOGLE_SHEETS_CANTERA_TAB_BOCH` | Pestaña de bochones | Por defecto `BOCHONES` |
+| `GOOGLE_SHEETS_CANTERA_TAB_CONS` | Pestaña de consumos (de donde el informe de la planilla saca los gramos y el costo de cada voladura) | Por defecto `CONSUMOS` |
 | `GOOGLE_SHEETS_TRITURACION_ID` | La planilla de las 3 plantas de trituración (pestañas `PLANTA 1`/`PLANTA 2`/`PLANTA 3`): `1QU1iDgcsTSwTe_RMzUs9DOJwfDV0H6ylR7ublMwcMdI`. Espejo de una sola vía: manda el SdG, y sin esta variable un parte se guarda igual pero queda con `sheets_pendiente`. **La cuenta de servicio necesita EDITOR**, no sólo lectora — se compartió como lectora el 18/09/2026 para relevar, hay que subirle el permiso antes de que el espejo pueda escribir | El tramo entre `/d/` y `/edit` de la URL |
 | `GOOGLE_SHEETS_RESPALDO_ID` | El libro de **respaldo legible**, que tiene que ser uno **nuevo y vacío** creado a mano. Lo escribe el cron `respaldo-sheets` todas las noches a las 00:00 de Argentina, con una pestaña por módulo **que no tiene planilla**: RRHH (padrón, asistencia y marcaciones), Remises, los ensayos de Calidad y el buzón de Facturación. Los módulos donde **manda la planilla** no entran, y no es un olvido: ésos ya tienen este respaldo por construcción, y escribirles encima el estado del sistema sería darle de comer al importador su propia salida — desde el 18/10/2026 su sincronización **borra** lo que la planilla dejó de tener. Ver [RESPALDO.md](RESPALDO.md) | La cuenta de servicio necesita **Editor**. **No puede ser ninguna de las planillas de arriba**: cada pestaña se borra entera y se reescribe. Sin la variable el cron devuelve 500 con el nombre de la variable en el mensaje — a propósito: un respaldo que se omite en silencio es peor que no tenerlo |
 | `GOOGLE_SERVICE_ACCOUNT_JSON` | Credencial para leer y escribir la planilla | Ver abajo: conviene reutilizar la que ya existe |
 | `GOOGLE_DRIVE_COMPARATIVAS_FOLDER_ID` | Carpeta de Drive con las planillas de comparativa | El tramo después de `/folders/` en la URL de la carpeta |
+| `GOOGLE_DRIVE_INFORMES_CANTERA_FOLDER_ID` | Carpeta donde el botón «Generar en Google Docs» de Cantera → Informes deja el documento. La cuenta de servicio **no puede crear archivos** en la «Mi unidad» de una persona (no tiene cuota de Drive: «Service Accounts do not have storage quota»), pero **sí puede reemplazar el contenido** de un Doc que ya existe si es EDITORA de la carpeta. Por eso, con la carpeta en «Mi unidad», hay que **crear a mano un Google Doc vacío llamado `INFORME CANTERA - MES AÑO`** (ej. `INFORME CANTERA - OCTUBRE 2026`) antes de generar ese mes; el botón lo completa y, si se vuelve a generar, lo vuelve a sobrescribir (lo anterior queda en el historial de versiones). Si la carpeta está en una **unidad compartida** y la cuenta de servicio es Colaborador o superior, el botón lo crea solo. Sin esta variable el botón avisa que falta configurarla | El tramo después de `/folders/` en la URL de la carpeta |
 | `GOOGLE_DRIVE_SYH_FOTOS_FOLDER_ID` | La carpeta de Drive donde el cron `syh-respaldo-de-fotos` (04:30 UTC, la 01:30 de Argentina) deja **una copia de las fotos de Seguridad e Higiene**. Es respaldo y no la fuente: la app lee siempre del bucket `syh-fotos` y a nadie se le muestra un link de Drive. **TIENE QUE ESTAR EN UNA UNIDAD COMPARTIDA, no en «Mi unidad» de alguien**: una cuenta de servicio no tiene cuota de Drive, y subir a «Mi unidad» falla con *"Service Accounts do not have storage quota"* aunque la carpeta esté compartida como editor (es la misma trampa del backup de la base, ver `scripts/backup/subir-a-drive.mts`). **La cuenta de servicio necesita ser Colaborador o Administrador de contenido** de esa unidad: sube y no borra nunca. Sin la variable el cron contesta 200 diciendo qué falta, lo anota como fallido en `sincronizaciones` (`seguridad_higiene` / `respaldo_fotos`) y no rompe nada: `respaldada_en_drive_el` queda en null, que es un estado válido. Hasta 40 fotos por corrida, las más viejas primero. **Hay que crear la carpeta a mano** | El id de la carpeta: el tramo después de `/folders/` en la URL |
 | `GOOGLE_DRIVE_PCROBOT_FOLDER_ID` | La unidad compartida de Drive `PC Robot`, donde una tarea programada sube todos los días a las 09:30 un zip por molino (`Filler 1 2026-10-29.zip`, `Filler 2 ...`). Lo lee el cron `produccion-molinos-sync` (13:00 UTC, las 10 de Argentina) y el botón de importar: `0AH83x2YPTJdbUk9PVA`. **La cuenta de servicio sólo necesita ser Lector** y el SdG nunca escribe ahí. Al ser una unidad compartida, toda llamada a Drive va con `supportsAllDrives=true`; sin eso Drive contesta 404 sin explicar por qué. Sin la variable la importación falla con su nombre en el mensaje, y queda anotada en `sincronizaciones` | El id de la unidad: el tramo después de `/folders/` en la URL |
 
@@ -175,6 +178,34 @@ instrucciones de instalación están en el encabezado del propio archivo, y
 también la propiedad `DOMINIOS`, que es la que impide que una url filtrada se
 convierta en un relay para mandar correo desde la empresa.
 
+## El correo de novedades de RR.HH.
+
+| Variable | Qué es | De dónde sale |
+|---|---|---|
+| `SDG_CORREO_RRHH_URL` | La url de **un segundo** Apps Script, idéntico al de arriba pero publicado desde `gestiondepersonas@polcecal.com` | La da Google al implementar ese script |
+| `SDG_CORREO_RRHH_SECRET` | Lo mismo que el otro secreto, para esta otra implementación | Lo inventás vos, y el mismo valor va en las propiedades de **ese** script |
+
+**Es un segundo script y no un parámetro del primero**, y el motivo no es
+caprichoso: una aplicación web de Apps Script **se ejecuta como su dueño**, así
+que el remitente lo decide qué cuenta la publicó. El script no acepta un `from`
+en el pedido a propósito, para que una url filtrada no pueda falsear el
+remitente. Si lo que se quiere es que el correo salga de RR.HH., la cuenta de
+RR.HH. tiene que publicar su propia implementación.
+
+Es el mismo archivo ([docs/sdg-correo-apps-script.gs](sdg-correo-apps-script.gs)),
+pegado tal cual en un proyecto nuevo **desde la sesión de
+`gestiondepersonas@polcecal.com`**, con su propio `SECRETO` y el mismo
+`DOMINIOS`.
+
+**Sin estas dos, el cron de novedades no manda nada y lo dice** —devuelve 503
+con el motivo— en vez de caer a la casilla del sistema: el remitente es parte
+del mensaje, porque dice a dónde contestar, y mandarlo desde la cuenta
+equivocada es peor que no mandarlo.
+
+Lo otro que hace falta para que ese correo exista es la migración
+`20261116084955_rrhh_correo_de_novedades.sql`, que la aplica una persona en el
+editor SQL de Supabase.
+
 ## Odoo (Contabilidad, Tesorería y la orden de compra)
 
 Si faltan, las rutas de Odoo contestan **503 diciendo cuáles faltan** y el resto
@@ -187,6 +218,7 @@ de la app sigue igual. El detalle de la integración está en
 | `ODOO_DB` | Nombre de la base. **No es el subdominio** | Es Odoo.sh: tiene la forma `<partner>-<proyecto>-<rama>-<build>`. Se saca de la sesión del navegador — el `fetch` a `get_session_info` que está en ODOO-INTEGRACION.md |
 | `ODOO_USER` | El email del usuario de integración | El que se creó en Odoo para esto |
 | `ODOO_API_KEY` | Su API key, **no su contraseña** | Odoo → perfil del usuario → Seguridad de la cuenta → API Keys |
+| `ODOO_COMPRADOR_LOGIN` | **Opcional.** El login del usuario de Odoo que figura como responsable de las órdenes de compra — el «Buyer» del papel | Sin ella, la orden queda a nombre de la cuenta de integración y el papel dice «Buyer: Compras», que es como salió siempre. Es un **login**, no un nombre: se busca exacto. Si el login no está en esa base, la orden se crea igual y la pantalla lo avisa |
 
 Dos cosas que muerden:
 
@@ -343,6 +375,7 @@ GOOGLE_SHEETS_SEGUIMIENTO_ID=1TS3JYzTF2M_XTlaqaACphSdSXc5K5rh6b6UsAXBSYx8
 GOOGLE_SHEETS_RESPALDO_ID=
 GOOGLE_SERVICE_ACCOUNT_JSON=
 GOOGLE_DRIVE_COMPARATIVAS_FOLDER_ID=
+GOOGLE_DRIVE_INFORMES_CANTERA_FOLDER_ID=
 GOOGLE_DRIVE_PCROBOT_FOLDER_ID=
 GOOGLE_DRIVE_SYH_FOTOS_FOLDER_ID=
 NEXT_PUBLIC_WEBPUSH_VAPID_PUBLIC_KEY=
@@ -350,6 +383,8 @@ WEBPUSH_VAPID_PRIVATE_KEY=
 WEBPUSH_CONTACT_EMAIL=
 SDG_CORREO_URL=
 SDG_CORREO_SECRET=
+SDG_CORREO_RRHH_URL=
+SDG_CORREO_RRHH_SECRET=
 ```
 
 `GOOGLE_SERVICE_ACCOUNT_JSON` es la única incómoda: el JSON va **entero y en una

@@ -3,9 +3,11 @@ import { redirect } from "next/navigation";
 import { nivelMantenimientoDe } from "@/lib/mantenimiento/auth";
 import { lunesDe } from "@/lib/mantenimiento/produccion";
 import {
-  ultimosMeses, sectoresAParar, ventanasDeReparacion, nombreDelMes,
+  ultimosMeses, paradasExigidas, ventanasDeReparacion, nombreDelMes,
 } from "@/lib/mantenimiento/dashboard";
-import { resumirAtrasadas, hoyISO } from "@/lib/mantenimiento/alertas";
+import {
+  resumirAtrasadas, resumirLaSemana, hoyISO, condicionDeAtrasada, CERRADAS,
+} from "@/lib/mantenimiento/alertas";
 import { sumarDias } from "@/lib/core/fechas";
 import DashboardClient from "./DashboardClient";
 import { sectoresDePlanta, empresaDelSector } from "@/lib/mantenimiento/sectores";
@@ -69,7 +71,7 @@ export default async function MantenimientoDashboardPage() {
   ]);
 
   // ── Conteo de OTs por estado (count queries, sin traer todas las filas) ──────
-  const OT_ESTADOS = ["POR_HACER", "EN_PROCESO", "ATRASADO", "REALIZADO", "SUSPENDIDA"];
+  const OT_ESTADOS = ["POR_HACER", "EN_PROCESO", "ATRASADO", "REALIZADO", "CANCELADA"];
   const otCounts = await Promise.all(
     OT_ESTADOS.map((e) =>
       supabase.from("ordenes_trabajo").select("id", { count: "exact", head: true }).eq("estado", e)
@@ -133,9 +135,14 @@ export default async function MantenimientoDashboardPage() {
   const [{ data: planes }, { data: otPendientes }, { count: avisosSinOT }, { count: osPendientes }] =
     await Promise.all([
       supabase.from("produccion_semanal").select("sector_id, days").eq("week_start", semanaQueViene),
+      // Las cuatro columnas de más son para poder decir en el tablero *cuáles*
+      // son las OT que exigen parar un sector, y no sólo cuántas. Son 50 filas
+      // pendientes con sector al 16/11/2026 —muy lejos del corte de 1.000 de
+      // PostgREST—, así que traer la descripción no cambia nada; el día que
+      // esto crezca, va `traerTodo()`.
       supabase
         .from("ordenes_trabajo")
-        .select("sector_id, requiere_parada_sector")
+        .select("sector_id, requiere_parada_sector, ot_number, estado, descripcion, equipo_raw, fecha_ejecucion, fecha_ejecucion_pendiente, fecha_fin")
         .in("estado", ["POR_HACER", "EN_PROCESO", "ATRASADO"])
         .not("sector_id", "is", null),
       supabase
@@ -159,17 +166,27 @@ export default async function MantenimientoDashboardPage() {
 
   const ventanas = ventanasDeReparacion(conEmpresa, planes ?? [], pendientes);
 
-  // Las que podrían estar atrasadas: la marca de la planilla o una fecha
-  // vencida. El filtro fino lo hace `resumirAtrasadas`, que sabe que una
-  // realizada tarde ya no está atrasada.
+  // Las atrasadas: la marca de la planilla o una fecha vencida, con la misma
+  // definición que `estaAtrasada` (`condicionDeAtrasada`). `resumirAtrasadas`
+  // vuelve a filtrar por si las dos se separaran.
+  //
+  // `sector_id` y `equipment_id` son lo único que suman «las de esta semana»:
+  // el primero para recortar por empresa cruzando ids en vez de texto —el
+  // `sector_raw` de la planilla no se puede cruzar con el catálogo— y el
+  // segundo para enlazar cada equipo a su listado.
   const { data: candidatas } = await supabase
     .from("ordenes_trabajo")
-    .select("ot_number, estado, proxima_fecha, sector_raw, descripcion, equipo_raw, quien, gut_gravedad, gut_urgencia, gut_tendencia")
-    .or(`estado.eq.ATRASADO,proxima_fecha.lt.${hoy}`)
+    .select("ot_number, estado, fecha_ejecucion, fecha_ejecucion_pendiente, fecha_fin, sector_id, sector_raw, equipment_id, descripcion, equipo_raw, quien, gut_gravedad, gut_urgencia, gut_tendencia")
+    .not("estado", "in", `(${CERRADAS.join(",")})`)
+    .or(condicionDeAtrasada(hoy))
     .limit(500);
 
+  // Las dos cuentas salen de **la misma lista**: el «8 de 19» tiene que
+  // contarse contra la misma foto que el panel de abajo, y dos lecturas
+  // distintas darían dos números que no cierran entre sí.
   const atrasadas = resumirAtrasadas(candidatas ?? [], hoy);
-  const sectoresParados = [...sectoresAParar(pendientes)];
+  const laSemana = resumirLaSemana(candidatas ?? [], hoy);
+  const paradas = paradasExigidas(pendientes, hoy);
 
   const nivel = await nivelMantenimientoDe(supabase, user.id);
   const canEdit = nivel === "edicion" || nivel === "admin";
@@ -188,13 +205,14 @@ export default async function MantenimientoDashboardPage() {
       tipoTally={tipoTally}
       quienTally={quienTally}
       atrasadas={atrasadas}
+      laSemana={laSemana}
       hoy={hoy}
       otPorMes={otPorMes}
       otMes={otMes}
       mesActual={mesActual}
       ventanas={ventanas}
       semanaQueViene={semanaQueViene}
-      sectoresParados={sectoresParados}
+      paradas={paradas}
       avisosSinOT={avisosSinOT ?? 0}
       osPendientes={osPendientes ?? 0}
       canEdit={canEdit}

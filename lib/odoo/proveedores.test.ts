@@ -5,9 +5,13 @@ import {
   elegirPartnerDelEmisor,
   filasParaGuardar,
   normalizarCuit,
+  contarLoEscrito,
+  contarMotivos,
+  losQueSiguenSinEnlace,
+  repartirElCruce,
   type PartnerCandidato,
 } from "./proveedores";
-import type { PartnerDeOdoo, ProveedorSdG } from "./proveedores";
+import type { PartnerDeOdoo, ProveedorSdG, ProveedorSinEnlazar } from "./proveedores";
 
 /**
  * Los CUITs de los fixtures son reales, sacados de los dos padrones el
@@ -397,3 +401,146 @@ describe("cuál partner de Odoo es el emisor de la factura", () => {
     expect(r.motivo).toContain("contactos de otro");
   });
 });
+
+describe("el cruce no pisa lo que decidió una persona", () => {
+  const fila = (p: string, e: string, partner: number) => ({
+    proveedor_id: p,
+    empresa_id: e,
+    odoo_partner_id: partner,
+    cuit: "30708699574",
+  });
+  const existente = (p: string, e: string, partner: number, aMano = true) => ({
+    proveedor_id: p,
+    empresa_id: e,
+    odoo_partner_id: partner,
+    enlazado_a_mano: aMano,
+  });
+
+  it("saca la clave hecha a mano y la cuenta", () => {
+    const r = repartirElCruce([fila("A", "e1", 10), fila("B", "e1", 20)], [existente("A", "e1", 99)]);
+    expect(r.aEscribir.map((f) => f.proveedor_id)).toEqual(["B"]);
+    expect(r.respetadasAMano).toBe(1);
+    expect(r.chocaronConOtro).toEqual([]);
+  });
+
+  it("lo hecho a mano en una empresa no frena a la otra", () => {
+    const r = repartirElCruce([fila("A", "e1", 10), fila("A", "e2", 11)], [existente("A", "e1", 99)]);
+    expect(r.aEscribir).toEqual([fila("A", "e2", 11)]);
+  });
+
+  it("si el partner ya es de otro a mano, no lo escribe y lo nombra", () => {
+    const r = repartirElCruce([fila("B", "e1", 10)], [existente("A", "e1", 10)], (id) =>
+      id === "B" ? "Proveedor B" : undefined
+    );
+    expect(r.aEscribir).toEqual([]);
+    expect(r.chocaronConOtro).toEqual([{ proveedor: "Proveedor B", partnerId: 10 }]);
+  });
+
+  it("si el partner ya es de otro por el cruce, también choca", () => {
+    const r = repartirElCruce([fila("B", "e1", 10)], [existente("A", "e1", 10, false)]);
+    expect(r.aEscribir).toEqual([]);
+    expect(r.chocaronConOtro).toHaveLength(1);
+  });
+
+  it("un enlace automático de la misma clave se reescribe", () => {
+    const r = repartirElCruce([fila("A", "e1", 10)], [existente("A", "e1", 5, false)]);
+    expect(r.aEscribir).toHaveLength(1);
+    expect(r.respetadasAMano).toBe(0);
+  });
+
+  it("el mismo partner en otra empresa no es un choque", () => {
+    const r = repartirElCruce([fila("B", "e2", 10)], [existente("A", "e1", 10)]);
+    expect(r.aEscribir).toHaveLength(1);
+  });
+
+  it("«en las dos empresas» cuenta pares escritos y no lo propuesto", () => {
+    // A tenía las dos empresas propuestas; una está hecha a mano.
+    const r = repartirElCruce([fila("A", "e1", 10), fila("A", "e2", 11)], [existente("A", "e1", 99)]);
+    expect(contarLoEscrito(r.aEscribir)).toEqual({ enlaces: 1, proveedores: 1, enLasDosEmpresas: 0 });
+    expect(contarLoEscrito([fila("A", "e1", 1), fila("A", "e2", 2), fila("B", "e1", 3)])).toEqual({
+      enlaces: 3,
+      proveedores: 2,
+      enLasDosEmpresas: 1,
+    });
+  });
+
+  it("las partes suman el total: propuestos = a escribir + respetados + chocan", () => {
+    const propuestas = [
+      fila("A", "e1", 10), // respetada (A e1 a mano)
+      fila("A", "e2", 11), // se escribe
+      fila("B", "e1", 20), // choca: 20 es de C en e1
+      fila("B", "e2", 21), // se escribe
+      fila("D", "e1", 30), // se escribe
+    ];
+    const existentes = [existente("A", "e1", 99), existente("C", "e1", 20, false)];
+    const r = repartirElCruce(propuestas, existentes);
+    expect(r.aEscribir.length + r.respetadasAMano + r.chocaronConOtro.length).toBe(propuestas.length);
+    expect(r.respetadasAMano).toBe(1);
+    expect(r.chocaronConOtro).toHaveLength(1);
+    // Y la previa y el guardado, que llaman a lo mismo, dicen lo mismo.
+    const guardado = repartirElCruce(propuestas, existentes);
+    expect(contarLoEscrito(guardado.aEscribir)).toEqual(contarLoEscrito(r.aEscribir));
+    expect(contarLoEscrito(r.aEscribir)).toEqual({ enlaces: 3, proveedores: 3, enLasDosEmpresas: 0 });
+  });
+
+  it("sin nada previo deja pasar todo", () => {
+    const filas = [fila("A", "e1", 10), fila("B", "e1", 20)];
+    expect(repartirElCruce(filas, []).aEscribir).toEqual(filas);
+  });
+});
+
+/*
+ * «Sigue sin enlace» no es lo mismo que «el CUIT no lo resolvió», y la
+ * diferencia nace con el enlace a mano: el caso central de esa pantalla —el
+ * proveedor cuyo CUIT no está en Odoo, o que no tiene— no empareja nunca, así
+ * que sin este descarte el número que la pantalla llama «siguen sin enlace» no
+ * baja aunque alguien los enlace a todos.
+ */
+describe("los que de verdad siguen sin enlace", () => {
+  const suelto = (id: string, motivo: ProveedorSinEnlazar["motivo"]): ProveedorSinEnlazar => ({
+    proveedorId: id,
+    nombre: id,
+    cuit: motivo === "sin cuit" ? null : "30708699574",
+    motivo,
+  });
+
+  it("descuenta al que ya tiene fila aunque su CUIT no empareje", () => {
+    const r = losQueSiguenSinEnlace(
+      [suelto("A", "no esta en odoo"), suelto("B", "sin cuit")],
+      [{ proveedor_id: "A" }]
+    );
+    expect(r.map((s) => s.proveedorId)).toEqual(["B"]);
+  });
+
+  it("una fila en una sola empresa ya alcanza: la unidad es el proveedor", () => {
+    expect(losQueSiguenSinEnlace([suelto("A", "sin cuit")], [{ proveedor_id: "A" }])).toEqual([]);
+  });
+
+  it("sin filas previas no descuenta a nadie", () => {
+    const sueltos = [suelto("A", "cuit invalido"), suelto("B", "sin cuit")];
+    expect(losQueSiguenSinEnlace(sueltos, [])).toEqual(sueltos);
+  });
+
+  it("los motivos se cuentan sobre lo que queda, no sobre el cruce entero", () => {
+    const sueltos = [suelto("A", "no esta en odoo"), suelto("B", "sin cuit"), suelto("C", "sin cuit")];
+    expect(contarMotivos(sueltos)).toEqual({ "sin cuit": 2, "cuit invalido": 0, "no esta en odoo": 1 });
+    expect(contarMotivos(losQueSiguenSinEnlace(sueltos, [{ proveedor_id: "B" }])))
+      .toEqual({ "sin cuit": 1, "cuit invalido": 0, "no esta en odoo": 1 });
+  });
+
+  it("no toca la identidad del reparto: lo propuesto nunca está acá", () => {
+    // Para que el cruce lo proponga tuvo que emparejar su CUIT, y entonces no
+    // está en `sinEnlazar`. Se fija para que agregar un motivo nuevo lo recuerde.
+    const propuestas = [
+      { proveedor_id: "A", empresa_id: "e1", odoo_partner_id: 10, cuit: "30708699574" },
+    ];
+    const existentes = [
+      { proveedor_id: "A", empresa_id: "e1", odoo_partner_id: 10, enlazado_a_mano: true },
+    ];
+    const r = repartirElCruce(propuestas, existentes);
+    expect(r.aEscribir.length + r.respetadasAMano + r.chocaronConOtro.length).toBe(propuestas.length);
+    expect(losQueSiguenSinEnlace([suelto("B", "sin cuit")], existentes).map((s) => s.proveedorId))
+      .toEqual(["B"]);
+  });
+});
+

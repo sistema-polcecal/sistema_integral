@@ -1,15 +1,22 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 // `altaDeReposicion` vive en el lib y no acá porque la arma también el stock,
 // que desde el 5/10/2026 puede pedir un faltante sin pasar por esta pantalla.
+// `ordenarParaReponer` también: el criterio y su rótulo son la misma decisión.
 import {
-  DIAS_DE_CONSUMO, altaDeReposicion, QUE_ES_UN_PEDIDO_EN_CURSO, type Candidato, type ConPedido,
+  DIAS_DE_CONSUMO, altaDeReposicion, ordenarParaReponer, filtrarParaReponer,
+  ORDENES_DE_REPOSICION, ORDEN_POR_DEFECTO, QUE_ES_UN_PEDIDO_EN_CURSO,
+  type Candidato, type ConPedido, type Desestimado, type OrdenDeReposicion,
 } from "@/lib/inventario/reponer";
+import { textoDeLaDesestimacion } from "@/lib/inventario/desestimar";
+import { fecha } from "@/lib/compras/constants";
 import InfoTip from "@/components/InfoTip";
 import { COMPRA_LABELS } from "@/lib/compras/constants";
+import Select from "@/components/Select";
+import { Modal, PieDeModal } from "@/components/Modal";
 import NuevoRequerimientoModal, {
   type ValoresIniciales,
 } from "@/app/(app)/compras/requerimientos/NuevoRequerimientoModal";
@@ -17,26 +24,88 @@ import NuevoRequerimientoModal, {
 type Opcion = { id: string; nombre: string };
 
 /**
- * Qué reponer, en dos grupos.
+ * Qué reponer, en tres grupos.
  *
- * La separación es el punto. Arriba lo que hay que pedir; abajo lo que ya tiene
- * un pedido, diciendo cuál y de cuándo. Ocultar lo segundo dejaría a quien busca
- * algo que sabe que falta sin saber si el sistema no lo vio o si ya está pedido,
- * y son dos problemas con dos arreglos distintos.
+ * La separación es el punto. Arriba lo que hay que pedir; después lo que ya
+ * tiene un pedido, diciendo cuál y de cuándo; y al final lo que alguien
+ * desestimó. Ocultar los dos últimos dejaría a quien busca algo que sabe que
+ * falta sin saber si el sistema no lo vio, si ya está pedido o si alguien dijo
+ * que no, que son tres problemas con tres arreglos distintos.
  */
 export default function ReponerClient({
-  paraPedir, yaPedidos, areas, empresas, ubicaciones,
+  paraPedir, yaPedidos, desestimados, puedeDesestimar, areas, empresas, ubicaciones,
 }: {
   paraPedir: Candidato[];
   yaPedidos: ConPedido[];
+  desestimados: Desestimado[];
+  /** Mismo nivel que registrar un movimiento. La ruta lo vuelve a comprobar. */
+  puedeDesestimar: boolean;
   areas: Opcion[];
   empresas: Opcion[];
   ubicaciones: Opcion[];
 }) {
   const router = useRouter();
   const [pidiendo, setPidiendo] = useState<ValoresIniciales | null>(null);
+  const [desestimando, setDesestimando] = useState<Candidato | null>(null);
+  const [error, setError] = useState("");
   const [pedido, setPedido] = useState("");
+  const [orden, setOrden] = useState<OrdenDeReposicion>(ORDEN_POR_DEFECTO);
+  const [busqueda, setBusqueda] = useState("");
+  const buscando = busqueda.trim() !== "";
 
+  // Un solo buscador y un solo orden para los dos grupos, a propósito. Son la
+  // misma lista partida por "¿ya está pedido?", y dos controles invitarían a
+  // dejarlos en criterios distintos: buscar un artículo pediría mirar dos
+  // listas ordenadas de dos maneras.
+  //
+  // Primero filtrar y después ordenar, que es el orden barato: ordenar 92
+  // filas para después tirar 90 es trabajo que no se ve pero se hace en cada
+  // tecla.
+  const pedirVisibles = useMemo(
+    () => ordenarParaReponer(filtrarParaReponer(paraPedir, busqueda), orden),
+    [paraPedir, busqueda, orden]
+  );
+  const pedidosVisibles = useMemo(
+    () => ordenarParaReponer(filtrarParaReponer(yaPedidos, busqueda), orden),
+    [yaPedidos, busqueda, orden]
+  );
+  const desestimadosVisibles = useMemo(
+    () => ordenarParaReponer(filtrarParaReponer(desestimados, busqueda), orden),
+    [desestimados, busqueda, orden]
+  );
+
+  /**
+   * Volver a considerar un faltante desestimado.
+   *
+   * Y desestimar está en el modal de abajo, que es el que pide el motivo. Las
+   * dos recargan desde el servidor en vez de tocar el estado local: quién lo
+   * desestimó, cuándo y contra qué movimiento se mide los decide la ruta, y
+   * adivinarlos acá sería tener dos versiones de lo mismo en pantalla.
+   */
+  async function volverAConsiderar(articuloId: string) {
+    setError("");
+    const r = await fetch(
+      `/api/inventario/faltantes-desestimados?articulo_id=${encodeURIComponent(articuloId)}`,
+      { method: "DELETE" }
+    );
+    if (!r.ok) {
+      setError((await r.json().catch(() => null))?.error ?? "No se pudo volver a considerarlo.");
+      return;
+    }
+    router.refresh();
+  }
+
+  // Qué decir cuando arriba no hay nada, que no es siempre lo mismo. «No hay
+  // nada para reponer» con filas debajo es mentira, y «nada coincide» mientras
+  // el grupo de abajo muestra lo que se buscó, también.
+  const nadaParaPedir =
+    pedidosVisibles.length > 0
+      ? buscando
+        ? "Lo que coincide ya está pedido. Mirá abajo cuál es cada pedido."
+        : "Lo que falta ya está pedido. Mirá abajo cuál es cada pedido."
+      : buscando
+        ? `Nada coincide con «${busqueda.trim()}».`
+        : "No hay nada para reponer.";
 
   return (
     // `max-w-4xl` como `ListaClient`, la pantalla vecina con el mismo ritmo de
@@ -55,6 +124,35 @@ export default function ReponerClient({
         </p>
       </div>
 
+      {/* Sólo si hay algo que filtrar: un buscador sobre una lista vacía es un
+          control que promete que la pantalla podría decir otra cosa. */}
+      {paraPedir.length + yaPedidos.length + desestimados.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          {/* `w-full` abajo de `sm` y `flex-1` arriba: a 343px el buscador y el
+              selector no entran en la misma línea, y partir el ancho deja dos
+              controles que no se pueden usar en vez de uno que sí. */}
+          <input
+            value={busqueda}
+            onChange={(e) => setBusqueda(e.target.value)}
+            placeholder="Buscar por descripción o código"
+            aria-label="Buscar en la lista"
+            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm sm:w-auto sm:flex-1"
+          />
+          <Select
+            // No lleva rótulo aparte porque cada opción ya dice «Ordenar
+            // por…», como en el listado de proveedores.
+            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm sm:w-auto"
+            aria-label="Ordenar la lista"
+            value={orden}
+            onChange={(e) => setOrden(e.target.value as OrdenDeReposicion)}
+          >
+            {ORDENES_DE_REPOSICION.map((o) => (
+              <option key={o.valor} value={o.valor}>{o.etiqueta}</option>
+            ))}
+          </Select>
+        </div>
+      )}
+
       {/* Arriba y no al final de la lista: son 17 filas o más, y quien aprieta
           Pedir en una del medio, parado en el pañol y con el celular en la mano,
           no ve lo que pasa debajo de la última. Sin esto la fila se va y no
@@ -66,29 +164,48 @@ export default function ReponerClient({
         </p>
       )}
 
+      {error && (
+        <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">
+          {error}
+        </p>
+      )}
+
       <section className="space-y-2">
         <h2 className="section-title flex items-center gap-2">
-          <span>Para pedir <span className="font-normal text-slate-400">· {paraPedir.length}</span></span>
+          <span>Para pedir <Cuenta visibles={pedirVisibles.length} total={paraPedir.length} /></span>
           <InfoTip className="normal-case tracking-normal" text={`Va primero lo que más salidas tuvo en los últimos ${DIAS_DE_CONSUMO} días. «Pedir» abre el formulario de Compras con la cantidad ya puesta en el stock de seguridad, no en lo que falta, porque se compra por lote; no se crea nada hasta que apretás «Crear requerimiento». Si el pedido se cargó sin el código del artículo, esta lista no lo ve y lo sigue ofreciendo.`} />
         </h2>
 
-        {paraPedir.length === 0 ? (
+        {pedirVisibles.length === 0 ? (
           <p className="rounded-xl border border-slate-200 bg-white px-4 py-6 text-center text-sm text-slate-500">
-            {/* Dos vacíos distintos. «No hay nada para reponer» con 17 artículos
-                faltando debajo es mentira: lo que falta existe, sólo que ya
-                tiene pedido. */}
-            {yaPedidos.length > 0
-              ? "Lo que falta ya está pedido. Mirá abajo cuál es cada pedido."
-              : "No hay nada para reponer."}
+            {/* Tres vacíos distintos, y el porqué está arriba, donde se arma el
+                texto: «No hay nada para reponer» con 17 artículos faltando
+                debajo es mentira. */}
+            {nadaParaPedir}
           </p>
         ) : (
           <ul className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white">
-            {paraPedir.map((c) => (
+            {pedirVisibles.map((c) => (
               // Sin `flex-wrap`: acá el botón no compite con nada que valga la
               // pena bajar de línea. `Detalle` tiene base 0 y se queda con lo que
               // sobra al lado del botón (~230px a 375px de ancho).
               <li key={c.articulo.id} className="flex items-center gap-3 px-4 py-3">
-                <Detalle c={c} />
+                {/* «Desestimar» va **debajo** del detalle y no al lado de
+                    «Pedir». A 343px los dos botones juntos se comen 160px y
+                    dejan la descripción en una palabra; y además no son dos
+                    acciones del mismo peso: una abre el pedido y la otra saca
+                    la fila de la lista. Chico y gris es lo que corresponde. */}
+                <div className="min-w-0 flex-1">
+                  <Detalle c={c} />
+                  {puedeDesestimar && (
+                    <button
+                      onClick={() => { setError(""); setDesestimando(c); }}
+                      className="mt-1 text-xs text-slate-500 underline hover:text-slate-900"
+                    >
+                      Desestimar
+                    </button>
+                  )}
+                </div>
                 {/* `min-h-10` (40px) y no el `py-1.5` de un botón de tabla: se
                     aprieta con el pulgar, de pie, a veces con guantes. */}
                 <button
@@ -103,10 +220,13 @@ export default function ReponerClient({
         )}
       </section>
 
-      {yaPedidos.length > 0 && (
+      {/* Con una búsqueda puesta, el grupo entero desaparece si nada coincide:
+          una sección con su título, su aclaración y ninguna fila se lee como
+          un error. Lo que no coincide ya lo dice el vacío de arriba. */}
+      {pedidosVisibles.length > 0 && (
         <section className="space-y-2">
           <h2 className="section-title flex items-center gap-2">
-            <span>Ya pedidos <span className="font-normal text-slate-400">· {yaPedidos.length}</span></span>
+            <span>Ya pedidos <Cuenta visibles={pedidosVisibles.length} total={yaPedidos.length} /></span>
             <InfoTip className="normal-case tracking-normal" text={QUE_ES_UN_PEDIDO_EN_CURSO} />
           </h2>
           <p className="text-xs text-slate-500">
@@ -115,7 +235,7 @@ export default function ReponerClient({
           </p>
 
           <ul className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white">
-            {yaPedidos.map((c) => {
+            {pedidosVisibles.map((c) => {
               // Una sola vez: era la misma búsqueda dos veces en la misma línea,
               // una para el color y otra para el texto.
               const compra = COMPRA_LABELS[c.ri.estado_compra as keyof typeof COMPRA_LABELS];
@@ -151,6 +271,55 @@ export default function ReponerClient({
         </section>
       )}
 
+      {/* Igual que «Ya pedidos»: con una búsqueda puesta, si nada coincide la
+          sección entera desaparece en vez de mostrar un título sin filas. */}
+      {desestimadosVisibles.length > 0 && (
+        <section className="space-y-2">
+          <h2 className="section-title">
+            Desestimados <Cuenta visibles={desestimadosVisibles.length} total={desestimados.length} />
+          </h2>
+          <p className="text-xs text-slate-500">
+            Alguien decidió no reponerlos. Vuelven solos a «Para pedir» en cuanto
+            el artículo tenga un movimiento de un día posterior al último que
+            había cuando se desestimó.
+          </p>
+
+          <ul className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white">
+            {desestimadosVisibles.map((c) => (
+              // Apilado, por lo mismo que «Ya pedidos»: el texto de quién lo
+              // desestimó y por qué es largo y al lado dejaría la descripción
+              // cortada en una letra.
+              <li key={c.articulo.id} className="flex flex-col gap-1 px-4 py-3">
+                <Detalle c={c} />
+                <span className="text-xs text-slate-500">
+                  {textoDeLaDesestimacion(c.desestimacion, fecha)}
+                </span>
+                {puedeDesestimar && (
+                  <button
+                    onClick={() => volverAConsiderar(c.articulo.id)}
+                    className="self-start text-xs font-medium text-[var(--primary)] underline hover:opacity-80"
+                  >
+                    Volver a considerarlo
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {desestimando && (
+        <DesestimarModal
+          candidato={desestimando}
+          onClose={() => setDesestimando(null)}
+          onError={(m) => { setDesestimando(null); setError(m); }}
+          onHecho={() => {
+            setDesestimando(null);
+            router.refresh();
+          }}
+        />
+      )}
+
       {/* El formulario de Compras, tal cual: uno solo para los dos lados, así un
           campo que se agregue allá aparece acá sin que nadie se acuerde. Se
           abre, no se envía — el paso de aprobación que hoy da una persona
@@ -180,7 +349,124 @@ export default function ReponerClient({
   );
 }
 
-/** Lo que se ve de un artículo, igual en los dos grupos. */
+/**
+ * El número al lado del título.
+ *
+ * Con una búsqueda puesta dice «3 de 75» y no «3». Es la misma trampa que el
+ * filtro de órdenes de servicio deja anotada: un filtro puesto se vuelve
+ * invisible al scrollear, y entonces una lista corta se lee como una lista
+ * vacía en vez de como una lista filtrada.
+ */
+function Cuenta({ visibles, total }: { visibles: number; total: number }) {
+  return (
+    <span className="font-normal text-slate-400">
+      · {visibles}
+      {visibles !== total && ` de ${total}`}
+    </span>
+  );
+}
+
+/**
+ * Desestimar un faltante, con el motivo.
+ *
+ * **El motivo es opcional**, y el modal existe igual. Obligarlo es la forma más
+ * rápida de llenar la tabla de «x»; sacar el modal y desestimar de un click es
+ * la forma más rápida de que alguien saque una fila sin querer. Un paso que se
+ * puede contestar con Enter y que de paso dice qué va a pasar después es el
+ * punto medio.
+ *
+ * ## Va con el `Modal` compartido, y no dibujado a mano
+ *
+ * Nació a mano y por eso se veía mal: **`.card` no declara `padding`** —sólo
+ * fondo, borde, radio y sombra—, así que las tarjetas del sistema lo traen al
+ * lado (`card p-5` en 49 lugares, `card p-4` en 37) y ésta no lo traía. El
+ * título, el texto y los dos botones quedaban pegados contra el borde, con el
+ * pie tocando el filo de abajo. No es un descuido aislado: es la misma familia
+ * de trampas que `className="input w-20"` —una clase sin capa que no declara
+ * lo que uno supone—, y ahí el que falta es el relleno.
+ *
+ * Ponerle `p-5` tapaba eso solo. Usar el componente arregla además lo que un
+ * modal a mano **no tiene y nadie extraña hasta que lo necesita**: Escape, el
+ * toque en el fondo, la X, el portal a `body` —un `fixed` adentro de un
+ * ancestro con `transform` deja de medirse contra la pantalla—, el foco
+ * anunciado con `role="dialog"` y el pie pegado abajo. De los 57 modales del
+ * sistema, 53 ya salen de ahí.
+ *
+ * **No le pasa `tocado`.** Ese camino pregunta antes de salir con un cartel que
+ * dice «si volvés a abrirlo, lo vas a encontrar como lo dejaste», y acá sería
+ * mentira: el motivo vive en un `useState` y se pierde al cerrar. Lo que se
+ * pierde es una frase opcional; un cartel que promete lo que no cumple enseña
+ * a apretar sin leer el próximo, que es el que va a importar.
+ */
+function DesestimarModal({
+  candidato, onClose, onHecho, onError,
+}: {
+  candidato: Candidato;
+  onClose: () => void;
+  onHecho: () => void;
+  onError: (mensaje: string) => void;
+}) {
+  const [motivo, setMotivo] = useState("");
+  const [guardando, setGuardando] = useState(false);
+
+  async function guardar(e: React.FormEvent) {
+    // Es un `<form>` para que Enter conteste, que es lo que promete el
+    // encabezado de arriba. En el motivo Enter hace un renglón nuevo, como en
+    // cualquier campo de varias líneas; desde el resto del modal manda.
+    e.preventDefault();
+    if (guardando) return;
+
+    setGuardando(true);
+    const r = await fetch("/api/inventario/faltantes-desestimados", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ articulo_id: candidato.articulo.id, motivo: motivo.trim() || null }),
+    }).catch(() => null);
+
+    if (!r?.ok) {
+      onError((await r?.json().catch(() => null))?.error ?? "No se pudo desestimar.");
+      return;
+    }
+    onHecho();
+  }
+
+  return (
+    <Modal titulo="No reponer este artículo" alSalir={onClose} ancho="medio">
+      <form onSubmit={guardar} className="space-y-3">
+        <p className="text-sm text-slate-600">
+          <span className="font-medium">{candidato.articulo.descripcion}</span>{" "}
+          <span className="font-mono text-xs text-slate-500">{candidato.articulo.codigo}</span>
+        </p>
+        <p className="text-xs text-slate-500">
+          Sale de «Para pedir» y pasa a «Desestimados». Vuelve solo en cuanto el
+          artículo tenga un movimiento nuevo.
+        </p>
+
+        <label className="block text-sm">
+          <span className="text-slate-700">Motivo (opcional)</span>
+          <textarea
+            rows={2}
+            value={motivo}
+            onChange={(e) => setMotivo(e.target.value)}
+            placeholder="Se discontinuó, el mínimo está mal cargado, se reemplazó por otro…"
+            className="mt-1 w-full resize-y rounded-lg border border-slate-300 px-3 py-2 text-sm"
+          />
+        </label>
+
+        <PieDeModal>
+          <button type="button" onClick={onClose} className="btn-secondary" disabled={guardando}>
+            Cancelar
+          </button>
+          <button type="submit" className="btn-primary" disabled={guardando}>
+            {guardando ? "Guardando…" : "Desestimar"}
+          </button>
+        </PieDeModal>
+      </form>
+    </Modal>
+  );
+}
+
+/** Lo que se ve de un artículo, igual en los tres grupos. */
 function Detalle({ c }: { c: Candidato }) {
   return (
     <div className="min-w-0 flex-1">

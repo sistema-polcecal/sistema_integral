@@ -125,11 +125,31 @@ export const NAV: NavItem[] = [
       { label: "Tablero", href: "/mantenimiento", modulo: "mantenimiento" },
       { label: "Equipos", href: "/mantenimiento/equipos", modulo: "mantenimiento" },
       { label: "MTBF", href: "/mantenimiento/mtbf", modulo: "mantenimiento" },
+      // Al lado de MTBF porque son el par: cada cuánto falla una máquina y
+      // cuánto cuesta. Las dos se miran por equipo y se leen juntas.
+      { label: "Costos", href: "/mantenimiento/costos", modulo: "mantenimiento" },
       { label: "Avisos", href: "/mantenimiento/avisos", modulo: "mantenimiento" },
       { label: "Órdenes de trabajo", href: "/mantenimiento/ordenes", modulo: "mantenimiento" },
       // Debajo de las órdenes porque sale de ellas: el catálogo se propone con
       // lo que esas órdenes dicen que ya se viene haciendo.
       { label: "Tareas preventivas", href: "/mantenimiento/tareas-preventivas", modulo: "mantenimiento" },
+      /*
+       * «Mantenimientos programados» VUELVE AL MENÚ EL 25/11/2026.
+       *
+       * Esa pantalla configura el motor `periodicas`, que es la otra mitad de
+       * lo que crea órdenes solo, y **nada en la aplicación la enlazaba**: se
+       * llegaba tipeando la URL. Una pantalla a la que sólo se llega tipeando
+       * la URL es una que no existe, y los números lo dicen — medido el
+       * 24/11/2026: **1** programado en toda la base y **cero** OT nacidas de
+       * uno en toda la historia.
+       *
+       * Va debajo de «Tareas preventivas» porque es lo que sigue: el catálogo
+       * dice qué tareas tiene un equipo y esto dice cada cuánto se generan
+       * solas. La sección «Lo que crea órdenes solo» de la Configuración
+       * también la enlaza, pero esa pantalla es de administradores y ésta la
+       * ve cualquiera con el módulo.
+       */
+      { label: "Mantenimientos programados", href: "/mantenimiento/mantenimientos", modulo: "mantenimiento" },
       /*
        * ACÁ VIVÍA «Cargar sin señal», Y SE SACÓ EL 02/11/2026.
        *
@@ -153,10 +173,28 @@ export const NAV: NavItem[] = [
       // lado: allá se le pide un trabajo a un tercero, acá se carga el papel
       // con el que un tercero dice qué hizo cada día.
       { label: "Partes de contratista", href: "/mantenimiento/partes-contratista", modulo: "mantenimiento" },
-      { label: "Planificación", href: "/mantenimiento/planificacion", modulo: "mantenimiento" },
+      /*
+       * LOS DOS RÓTULOS DE ABAJO NO COINCIDEN CON SU RUTA, Y ES A PROPÓSITO.
+       *
+       * Se pidió el 17/11/2026: en la planta «programar» es decidir el trabajo
+       * del día —que es lo que vive en `/planificacion`—, y la semana de turnos
+       * del taller es repartir gente, no trabajo. Así que los nombres se
+       * cruzaron y **las urls no se tocaron**: cambiarlas rompería los enlaces
+       * que ya circulan por correo, los `href` de media docena de pantallas y
+       * no le cambiaría el nombre a ninguna tabla (`planificacion_diaria`,
+       * `mant_programacion_referencia`), que siguen diciendo lo de antes.
+       *
+       * O sea: «Programación» es `/mantenimiento/planificacion` y «Asignación
+       * RR.HH» es `/mantenimiento/programacion`. Cuando un texto de pantalla
+       * nombre una de las dos, el nombre que vale es el de acá y no el de la
+       * ruta — que es justamente lo que hace fácil escribir el nombre viejo sin
+       * darse cuenta.
+       */
+      { label: "Programación", href: "/mantenimiento/planificacion", modulo: "mantenimiento" },
       // La ve sólo el admin de Mantenimiento, que es el encargado del taller: la
       // semana de turnos y quién falta. No es una pantalla de consulta general.
-      { label: "Programación", href: "/mantenimiento/programacion", modulo: "mantenimiento", soloAdmin: true },
+      { label: "Asignación RR.HH", href: "/mantenimiento/programacion", modulo: "mantenimiento", soloAdmin: true },
+      { label: "Análisis", href: "/mantenimiento/analisis", modulo: "mantenimiento" },
       { label: "Producción", href: "/mantenimiento/produccion", modulo: "mantenimiento" },
       { label: "Historial", href: "/mantenimiento/historial", modulo: "mantenimiento" },
       {
@@ -208,6 +246,28 @@ export const NAV: NavItem[] = [
       },
       { label: "Aprobaciones", href: "/compras/aprobaciones", modulo: "compras", soloAprobadorDeAlgo: true },
       { label: "Para aprobar", href: "/compras/para-aprobar", modulo: "compras", soloAprobadorCompras: true },
+      /*
+       * Lo que Mantenimiento preguntó por un repuesto, y dónde se contesta.
+       *
+       * Al lado de las otras dos bandejas de trabajo, que es lo que es. **No lleva
+       * ningún `solo…`**, y no es un olvido: contestar pide acceso a Compras y nada
+       * más —lo dice `puedeResponderConsulta`—, a propósito, para que una licencia
+       * del encargado no deje las preguntas sin contestar. `compras_consultados`
+       * decide a quién se le **avisa**, no quién puede entrar; gatear el ítem por
+       * esa lista escondería la pantalla justo al que la tiene que cubrir.
+       *
+       * Y va en el menú aunque el push lleve derecho acá: una pantalla a la que sólo
+       * se llega desde una notificación es una pantalla que no existe el día que la
+       * notificación no sale —fuera de 7:00 a 21:00 no sale—.
+       */
+      { label: "Consultas de repuestos", href: "/compras/consultas", modulo: "compras" },
+      /*
+       * Acá empieza lo que se consulta, después de las bandejas de trabajo.
+       * Comparativas es la primera de las tres porque es la que se abre para
+       * decidir algo —qué salió este repuesto la vez pasada— y no para
+       * mantener un dato.
+       */
+      { label: "Comparativas", href: "/compras/comparativas", modulo: "compras" },
       { label: "Proveedores", href: "/compras/proveedores", modulo: "compras" },
       { label: "Ubicaciones", href: "/compras/ubicaciones", modulo: "compras" },
       { label: "Configuración", href: "/compras/configuracion", modulo: "compras", soloAdmin: true },
@@ -314,9 +374,12 @@ export const NAV: NavItem[] = [
         label: "Ensayos",
         href: "/calidad/ensayos",
         modulo: "calidad",
-        // El tercer frente, y el único sin planilla: acá el SdG es el único
-        // lugar. Conviene saberlo antes de tocar una ruta, porque los otros dos
-        // espejan a Sheets y para lados contrarios.
+        // El tercer frente. Las muestras no tienen planilla —ahí el SdG es el
+        // único lugar—, pero «Alimentación F1 y F2» **sí escribe una**: la que
+        // lee gerencia, que el sistema redibuja entera y nunca vuelve a leer
+        // para cargar (manda el sistema, como Producción). Conviene saberlo antes
+        // de tocar una ruta: no es el único frente sin planilla, y los otros dos
+        // espejan a Sheets para lados contrarios.
         //
         // Las muestras primero: es la pantalla que se abre para ver si algo se
         // fue de límite. Los productos y los límites son configuración y se
@@ -326,6 +389,7 @@ export const NAV: NavItem[] = [
         children: [
           { label: "Las muestras", href: "/calidad/ensayos", modulo: "calidad" },
           { label: "Cargar muestra", href: "/calidad/ensayos/nueva", modulo: "calidad" },
+          { label: "Alimentación F1 y F2", href: "/calidad/ensayos/alimentacion", modulo: "calidad" },
           { label: "Indicadores", href: "/calidad/ensayos/indicadores", modulo: "calidad" },
           { label: "Curva granulométrica", href: "/calidad/ensayos/curva", modulo: "calidad" },
           { label: "Reporte del día", href: "/calidad/ensayos/reporte", modulo: "calidad" },
@@ -467,6 +531,22 @@ export const NAV: NavItem[] = [
   // notificaciones— y un tercer significado es el tipo de confusión que ya
   // costó caro acá.
   { label: "Disponibilidad", href: "/disponibilidad" },
+  // Sin `modulo`, pero no por el motivo de los de arriba: acá la llave no es
+  // «ninguno» sino **dos**. Entra cualquier nivel de `rrhh` **o** de
+  // `produccion` —la regla vive en `lib/rrhh/turnosDeLaSemana/permisos.ts`— y
+  // un ítem sólo sabe nombrar un módulo. Con `modulo: "rrhh"` quedarían afuera
+  // del menú las cinco personas de Producción que el permiso habilita, que son
+  // justo las que pidieron la pantalla; con `modulo: "produccion"`, la oficina
+  // de RR.HH.
+  //
+  // El costo, dicho: **lo ve todo el mundo**, y a quien no tenga ninguno de los
+  // dos la página lo manda al inicio (`redirect("/")` en
+  // `app/(app)/turnos-semanales/page.tsx`). Se eligió eso antes que no
+  // mostrárselo a quien sí puede entrar. Si algún día molesta, lo que falta es
+  // un `modulos?: Modulo[]` —«alguno de éstos»— en `NavItem` y su línea en
+  // `puedeVerItem`; no se hizo ahora porque este es el único ítem que lo
+  // necesita.
+  { label: "Turnos de la semana", href: "/turnos-semanales" },
   // Los usuarios y las empresas son de todo el SdG, no de un módulo: se
   // administran acá y no repetidos dentro de cada uno. Estaban colgados de RRHH
   // y de Mantenimiento, que es donde alguien los fue necesitando primero.
