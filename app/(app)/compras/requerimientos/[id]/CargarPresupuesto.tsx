@@ -75,7 +75,9 @@ export default function CargarPresupuesto({
   // Nada arranca tildado: el conjunto parte vacío.
   const [tildados, setTildados] = useState<Set<number>>(new Set());
   const [precios, setPrecios] = useState<Record<number, string>>({});
+  const [cantidades, setCantidades] = useState<Record<number, string>>({});
   const [corregidos, setCorregidos] = useState<Set<number>>(new Set());
+  const [cantidadCorregida, setCantidadCorregida] = useState<Set<number>>(new Set());
   const [guardados, setGuardados] = useState<Set<number>>(new Set());
   const [guardando, setGuardando] = useState(false);
   const [avisos, setAvisos] = useState<string[]>([]);
@@ -83,16 +85,34 @@ export default function CargarPresupuesto({
   const renglones = lectura?.renglones ?? [];
   const sugerido = lectura ? sugerirRenglon(requerimiento.descripcion, renglones) : null;
 
+  const positivo = (texto: string): number | null => {
+    const l = leerCampo(texto);
+    return l.estado === "numero" && l.valor > 0 ? l.valor : null;
+  };
+
   /** El precio que va a viajar, o null si el renglón no se puede guardar así. */
   function precioDe(i: number): number | null {
     const r = renglones[i];
     // Un renglón dudoso necesita que alguien haya tocado el precio.
     if (r.dudoso && !corregidos.has(i)) return null;
-    const lectura = leerCampo(precios[i] ?? "");
-    return lectura.estado === "numero" && lectura.valor > 0 ? lectura.valor : null;
+    return positivo(precios[i] ?? "");
   }
 
-  const sePuedeTildar = (i: number) => !guardados.has(i) && precioDe(i) !== null;
+  /**
+   * La cantidad que va a viajar. En un renglón dudoso se retipea, igual que el
+   * precio: multiplica al precio, así que una mal leída cambia el total por un
+   * orden de magnitud. En uno que se leyó bien viaja la leída (que puede ser
+   * null: el papel a veces no la dice).
+   */
+  function cantidadDe(i: number): number | null {
+    const r = renglones[i];
+    if (!r.dudoso) return r.cantidad;
+    if (!cantidadCorregida.has(i)) return null;
+    return positivo(cantidades[i] ?? "");
+  }
+
+  const cantidadOk = (i: number) => !renglones[i].dudoso || cantidadDe(i) !== null;
+  const sePuedeTildar = (i: number) => !guardados.has(i) && precioDe(i) !== null && cantidadOk(i);
   const aGuardar = [...tildados].filter((i) => sePuedeTildar(i)).sort((a, b) => a - b);
 
   const monedasAGuardar = [...new Set(aGuardar.map((i) => monedaDe(renglones[i])))].filter((m) => m !== "ARS");
@@ -123,6 +143,8 @@ export default function CargarPresupuesto({
       setProveedorId(leida.proveedor_sugerido ?? "");
       setTildados(new Set());
       setCorregidos(new Set());
+      setCantidades(Object.fromEntries(leida.renglones.map((_, i) => [i, ""])));
+      setCantidadCorregida(new Set());
       setGuardados(new Set());
       setAvisos([]);
       // El precio arranca con lo que se leyó, salvo en lo dudoso: ahí el número
@@ -156,9 +178,28 @@ export default function CargarPresupuesto({
     });
   }
 
+  /** Si el renglón deja de poder tildarse, se saca su casilla: arreglarlo después no la vuelve a marcar sola. */
+  function soltarSiNoSePuede(i: number, sePuede: boolean) {
+    if (sePuede) return;
+    setTildados((previos) => {
+      if (!previos.has(i)) return previos;
+      const siguientes = new Set(previos);
+      siguientes.delete(i);
+      return siguientes;
+    });
+  }
+
   function corregirPrecio(i: number, valor: string) {
     setPrecios((p) => ({ ...p, [i]: valor }));
     setCorregidos((c) => new Set(c).add(i));
+    soltarSiNoSePuede(i, positivo(valor) !== null && cantidadOk(i));
+  }
+
+  function corregirCantidad(i: number, valor: string) {
+    setCantidades((c) => ({ ...c, [i]: valor }));
+    setCantidadCorregida((c) => new Set(c).add(i));
+    const precioBien = precioDe(i) !== null;
+    soltarSiNoSePuede(i, precioBien && positivo(valor) !== null);
   }
 
   async function guardar() {
@@ -178,7 +219,7 @@ export default function CargarPresupuesto({
         body: JSON.stringify({
           proveedor_id: proveedorId,
           marca: r.marca,
-          cantidad: r.cantidad,
+          cantidad: cantidadDe(i),
           precio_unitario: precioDe(i),
           descuento: r.descuento,
           iva: r.iva,
@@ -338,9 +379,9 @@ export default function CargarPresupuesto({
         <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>
       )}
 
-      {lectura && lectura.problemas.length > 0 && (
+      {(lectura?.problemas?.length ?? 0) > 0 && (
         <ul className="space-y-1 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-          {lectura.problemas.map((p, k) => <li key={k}>{p}</li>)}
+          {(lectura?.problemas ?? []).map((p, k) => <li key={k}>{p}</li>)}
         </ul>
       )}
 
@@ -417,15 +458,27 @@ export default function CargarPresupuesto({
                           <p className="text-xs" style={{ color: "#b45309" }}>
                             No se entendió
                             {r.loQueDecia.length > 0 && <> — el papel dice: «{r.loQueDecia.join(" · ")}»</>}.
-                            {sinLeer && " Escribí el precio para poder tildarlo."}
+                            {sinLeer && " Escribí el precio y la cantidad para poder tildarlo."}
                           </p>
                         )}
                       </div>
 
-                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
                         <div>
                           <p className="text-xs text-slate-500">Cantidad</p>
-                          <p className="text-sm text-slate-800">{r.cantidad ?? "—"}</p>
+                          {r.dudoso ? (
+                            <input
+                              className="input"
+                              inputMode="decimal"
+                              value={cantidades[i] ?? ""}
+                              disabled={guardado || guardando}
+                              onChange={(e) => corregirCantidad(i, e.target.value)}
+                              placeholder="revisar"
+                              aria-label={`Cantidad de «${r.descripcion}»`}
+                            />
+                          ) : (
+                            <p className="text-sm text-slate-800">{r.cantidad ?? "—"}</p>
+                          )}
                         </div>
                         <div className="col-span-2 sm:col-span-2">
                           <p className="text-xs text-slate-500">Precio unitario ({moneda})</p>
@@ -454,6 +507,10 @@ export default function CargarPresupuesto({
                         <div>
                           <p className="text-xs text-slate-500">IVA</p>
                           <p className="text-sm text-slate-800">{Math.round(r.iva * 10000) / 100} %</p>
+                        </div>
+                        <div>
+                          <p className="text-xs text-slate-500">Descuento</p>
+                          <p className="text-sm text-slate-800">{Math.round(r.descuento * 10000) / 100} %</p>
                         </div>
                       </div>
                     </div>
