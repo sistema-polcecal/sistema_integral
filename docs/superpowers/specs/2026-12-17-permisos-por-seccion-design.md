@@ -180,3 +180,13 @@ Avisarle es una tarea del administrador, no del sistema.
 - Que los avisos de Inventario (campana y push) no le lleguen a un limitado.
 - Leer la definición vigente de cada función y policy en la última migración
   que la tocó, no en la 046.
+
+## Antes de la segunda sección
+
+Dos lugares que hoy no pueden fallar porque sólo Inventario tiene `SECCIONES`,
+y que sí fallarían con la segunda:
+
+- `lib/mantenimiento/auth.ts:93` (`usuariosConAccesoMantenimiento`) contaría un
+  permiso limitado como acceso al módulo entero.
+- En `lib/core/nav.ts`, un grupo limitado se salta sus propias banderas
+  `soloAdmin*`/`soloAprobador*`.

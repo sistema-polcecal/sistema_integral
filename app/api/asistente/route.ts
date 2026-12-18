@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { streamText, tool, stepCountIs, convertToModelMessages, type UIMessage } from "ai";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
-import { modulosVisibles, puedeUsarAsistente } from "@/lib/core/access";
+import { modulosConAccesoCompleto, puedeUsarAsistente } from "@/lib/core/access";
 import { cuerpoJson } from "@/lib/core/cuerpo";
 import type { Modulo, Rol, UsuarioModulo } from "@/lib/core/types";
 import { catalogoPara } from "@/lib/asistente/catalogo";
@@ -70,7 +70,7 @@ export async function POST(request: Request) {
     .select("id, usuario_id, modulo, nivel, secciones")
     .eq("usuario_id", user.id);
 
-  const modulos: Modulo[] = modulosVisibles(rol, (grants ?? []) as UsuarioModulo[]);
+  const modulos: Modulo[] = modulosConAccesoCompleto(rol, (grants ?? []) as UsuarioModulo[]);
 
   // Lo que se guarda en la bitácora al terminar. Se va llenando en las tools.
   let ultimoSql: string | null = null;

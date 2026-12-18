@@ -93,6 +93,9 @@ export function problemaDeLosGrants(grants: unknown[]): string | null {
     if (s.length === 0) {
       return `El permiso de ${modulo} está limitado a ninguna sección: elegí al menos una o dale el módulo entero.`;
     }
+    if (new Set(s as string[]).size !== s.length) {
+      return `Las secciones de ${modulo} tienen una clave repetida.`;
+    }
     const validas = (SECCIONES[modulo as Modulo] ?? []).map((x) => x.clave);
     const desconocida = (s as string[]).find((x) => !validas.includes(x));
     if (desconocida !== undefined) {

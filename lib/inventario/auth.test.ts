@@ -31,19 +31,19 @@ const grant = (nivel: string, secciones: string[] | null, modulo = "inventario")
 
 describe("accesoInventarioDe", () => {
   it("el limitado a Stock no tiene el módulo pero ve Stock", async () => {
-    const s = clienteCon("usuario", [grant("lectura", ["stock"])]);
+    const s = clienteCon("operario", [grant("lectura", ["stock"])]);
     expect(await accesoInventarioDe(s, "u")).toEqual({ nivel: null, puedeVerStock: true });
     expect(await nivelInventarioDe(s, "u")).toBeNull();
     expect(await puedeVerStockInventario(s, "u")).toBe(true);
   });
 
   it("quien tiene el módulo entero conserva su nivel y ve Stock", async () => {
-    const s = clienteCon("usuario", [grant("edicion", null)]);
+    const s = clienteCon("operario", [grant("edicion", null)]);
     expect(await accesoInventarioDe(s, "u")).toEqual({ nivel: "edicion", puedeVerStock: true });
   });
 
   it("sin grant de Inventario no ve nada", async () => {
-    const s = clienteCon("usuario", [grant("admin", null, "compras")]);
+    const s = clienteCon("operario", [grant("admin", null, "compras")]);
     expect(await accesoInventarioDe(s, "u")).toEqual({ nivel: null, puedeVerStock: false });
   });
 

@@ -78,7 +78,11 @@ describe("problemaDeLosGrants", () => {
   });
 
   it("rechaza secciones que no son un arreglo de textos", () => {
-    expect(problemaDeLosGrants([{ ...stock, secciones: "stock" }])).not.toBeNull();
+    expect(problemaDeLosGrants([{ ...stock, secciones: "stock" }])).toMatch(/lista de claves/);
+  });
+
+  it("rechaza una clave repetida", () => {
+    expect(problemaDeLosGrants([{ ...stock, secciones: ["stock", "stock"] }])).toMatch(/inventario.*repetida/);
   });
 
   it("rechaza un módulo repetido", () => {

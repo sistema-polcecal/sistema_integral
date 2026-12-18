@@ -26,6 +26,10 @@ describe("permisos limitados a secciones", () => {
     expect(nivelEnModulo("operario", [grant("inventario")], "inventario")).toBe("lectura");
   });
 
+  it("puedeVerSeccion: secciones vacías cuenta como el módulo entero", () => {
+    expect(puedeVerSeccion("operario", [{ ...limitado, secciones: [] }], "inventario", "movimientos")).toBe(true);
+  });
+
   it("puedeVerSeccion: limitado a stock ve stock y no movimientos", () => {
     expect(puedeVerSeccion("operario", [limitado], "inventario", "stock")).toBe(true);
     expect(puedeVerSeccion("operario", [limitado], "inventario", "movimientos")).toBe(false);

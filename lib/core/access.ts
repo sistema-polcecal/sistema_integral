@@ -55,7 +55,8 @@ export function puedeVerSeccion(
   if (rol === "admin_sistema") return true;
   const grant = grants.find((g) => g.modulo === modulo);
   if (!grant) return false;
-  return !grant.secciones || grant.secciones.includes(seccion);
+  if (!grant.secciones?.length) return true;
+  return grant.secciones.includes(seccion);
 }
 
 /** Módulos donde el permiso está limitado a secciones, con cuáles. */
