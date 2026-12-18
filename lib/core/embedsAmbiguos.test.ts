@@ -87,13 +87,27 @@ describe("el árbol no tiene embeds ambiguos", () => {
   }
 
   /*
-   * El tope va escrito y no es el de vitest. Esto lee **todo** `app/` y `lib/`
-   * —1.800 y pico de archivos— y corre un regex por cada uno: solo tarda ~1 s,
-   * pero adentro de la suite compite con otros 470 archivos y el 26/11/2026 se
-   * pasó de los 5 s por omisión (5.107 ms) sin que nada estuviera roto. El
-   * árbol crece todas las semanas, así que ese tope se iba a cruzar igual; lo
-   * que esto compra no es evitar un rojo sino que un rojo de este archivo
-   * vuelva a significar «hay un embed ambiguo» y nada más.
+   * El tope va escrito y no es el de vitest: no es que esto tarde, es que **no se
+   * puede medir en 5 segundos**. Lo encontraron dos ramas por separado, y las dos
+   * mediciones valen porque dicen lo mismo desde distinto lado.
+   *
+   * Este test no calcula nada: lee el disco —`readdirSync` + `statSync` +
+   * `readFileSync` sobre `app/` y `lib/` enteros, 1.800 y pico de archivos— y corre
+   * un regex por cada uno, así que lo que tarda depende de cuántos workers de vitest
+   * estén leyendo al mismo tiempo y no de su propia lógica. Solo, tarda entre 718 ms
+   * (medido el 04/12/2026, dos corridas seguidas sin nada más compitiendo) y ~1 s;
+   * adentro de la suite compite con otros 470 archivos y el 26/11/2026 se pasó de los
+   * 5 s por omisión —5.107 ms— sin que nada estuviera roto.
+   *
+   * Lo caro de dejarlo así no es el rojo sino lo que el rojo enseña: un fallo que no
+   * es un defecto entrena a no mirar la salida, que es el mismo motivo por el que el
+   * lint todavía no está en el CI. Y acá es peor que en el lint, porque un timeout no
+   * dice qué falló: dice que no llegó. Lo que el tope compra no es evitar un rojo sino
+   * que un rojo de este archivo vuelva a significar «hay un embed ambiguo» y nada más.
+   *
+   * El árbol crece todas las semanas, así que los 5 s se iban a cruzar igual. Si
+   * alguna vez tarda de verdad los 60, lo que cambió es el tamaño del árbol y
+   * entonces sí hay algo que mirar.
    */
   it("ni en app/ ni en lib/", () => {
     const malos: string[] = [];

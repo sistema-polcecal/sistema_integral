@@ -153,12 +153,36 @@ libro. El pendiente lo dice y no inventa una fila.
 
 La estructura, medida y no supuesta:
 
-- La columna A son **30 seriales literales**, no fórmulas: `A5` vale `46327`,
-  que es el 01/11/2026. Se tipean al renovar el mes.
-- `TOTAL MES`, en la **fila 36**, es `=SUM(B5:B34)` — treinta filas fijas. Un
-  mes de 31 días necesita la fila de más **y** corregir ese `SUM`: agregar sólo
-  la fila deja el total mintiendo por un día, en silencio.
-- La fila 35 está vacía, entre el último día y el total.
+- La columna A son **seriales literales**, no fórmulas: en noviembre `A5` valía
+  `46327`, que es el 01/11/2026. Se tipean al renovar el mes.
+- `TOTAL MES` vive en la **fila 36**, siempre, llegue el mes al día 30 o al 31.
+- Un mes de 30 días ocupa las filas 5 a 34 y deja la **35 vacía**, entre el
+  último día y el total. Uno de 31 usa esa 35.
+
+### Lo que pasó al renovarse, medido el 17/12/2026
+
+Se renovó, y conviene tenerlo escrito porque **las tres consecuencias se vieron
+las tres**:
+
+- **Los 32 días del 31/10 al 30/11 perdieron su fila**, con 93 partes cargados
+  y el espejo todavía apagado. No se recuperan: quedan en el SdG, que es donde
+  importan, y en la planilla no van a estar nunca. Era exactamente el plazo que
+  esta sección anunciaba.
+- **La fila de más se agregó y el `SUM` no**: la columna A llega al 31/12 en la
+  fila 35 y `TOTAL MES` sigue diciendo `=SUM(B5:B34)`. El total de diciembre no
+  cuenta el día 31. Es en la planilla y lo arregla quien la edita; el sistema no
+  lo ve ni lo puede corregir.
+- **Y el espejo tenía su propio 34**: `ULTIMA_FILA` leía `A5:A34`, así que el
+  día 31 le quedaba invisible aunque su fila existiera. Arreglado ese día —vale
+  35, que es el máximo real—, y lo que lo volvía caro no era el off-by-one sino
+  el diagnóstico: el pendiente decía «la pestaña no tiene una sola fila para el
+  2026-12-31» y mandaba a mirar la planilla, donde la fila estaba bien. Lo
+  encontró el ensayo, que lee hasta la 40 justamente para ver lo que el espejo
+  no mira.
+
+Leer hasta la 35 en un mes corto no cuesta nada: esa celda está vacía y una
+celda vacía no empata nunca con una fecha. El test «una celda vacia no corre la
+cuenta» de `planilla.test.ts` es el que lo sostiene.
 
 Y el caso que ya apareció: **el parte de arranque no entra, y no tiene por
 qué.** El `12_20` del 31/10/2026 existe para que el `4_12` del 01/11 tenga
@@ -318,11 +342,25 @@ Del **usuario**:
    de despacho: ver «El ensayo que hay que correr antes de encender el espejo».
    Lo de ampliarla a 31 filas ya no se decide una vez sino **cada mes largo**,
    porque el libro se renueva: la fila de más y el `=SUM(B5:B34)` del total.
-6. **Darle nivel `edicion` a quien transcribe.** Al 15/09/2026 hay ocho
+6. ~~**Darle nivel `edicion` a quien transcribe.** Al 15/09/2026 hay ocho
    usuarios con acceso al módulo: siete con `lectura` y uno con `admin`.
    **Ninguno con `edicion`**, así que hoy nadie de calidad puede guardar un
    parte — la pantalla se ve y el botón no escribe. Se da desde
-   Administración → Usuarios.
+   Administración → Usuarios.~~ **Hecho**: al 17/12/2026 son once usuarios,
+   ocho con `lectura`, **dos con `edicion`** y uno con `admin`.
+7. **Cargar los despachos de los partes que ya están.** Medido el 17/12/2026:
+   hay **93 partes** del 31/10 al 16/12, todos los días y los dos turnos, los
+   93 con sus 17 renglones de depósito y **ninguno de despacho** —
+   `produccion_despachos` tiene 0 filas en toda la base. Como la producción se
+   despeja, sin el despacho queda la baja de stock pelada y **sale negativa**:
+   el 02/12 el SdG dice −1.205 bolsas de Cal Güemes donde la planilla, cargada
+   a mano, dice 1.483. **Esto no lo arregla encender el espejo: lo empeora** —
+   el ensayo de ese día contó **147 celdas** buenas de diciembre que se
+   pisarían con esos números. Es el primer pendiente de todos, y es de calidad.
+8. **Corregir el `TOTAL MES` del libro de diciembre.** Al renovarse se agregó
+   la fila 35 para el día 31 y el total quedó en `=SUM(B5:B34)`: no cuenta ese
+   día. Es en la planilla, en las tres pestañas de resumen, y el sistema no
+   puede verlo — ver «Lo que pasó al renovarse».
 
 ## Las tres migraciones del módulo están corridas
 

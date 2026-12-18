@@ -57,6 +57,18 @@ beforeEach(() => {
   });
 });
 
+describe("cuando nace una OT con ventana", () => {
+  it("el evento nace con su ventana y no hay nada que avisar", async () => {
+    const b = base({ ordenes_trabajo: [orden({ fecha_fin: "2026-11-10" })] });
+
+    const r = await alNacerLaOT(b.cliente, LA_OT, AHORA);
+
+    expect(r).toBeNull();
+    expect(b.tablas.agenda_eventos).toHaveLength(1);
+    expect(b.tablas.agenda_eventos[0]).toMatchObject({ ot_id: LA_OT, repite_hasta: "2026-11-10" });
+  });
+});
+
 describe("cuando nace una OT", () => {
   it("una con fecha futura queda con evento, y no hay nada que avisar", async () => {
     const b = base();
