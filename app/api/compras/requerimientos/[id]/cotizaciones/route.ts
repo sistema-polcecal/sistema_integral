@@ -20,6 +20,11 @@ const CAMPOS = [
   // El día en que contestó el proveedor. Opcional: si no viene, la planilla
   // recibe el de hoy, pero en la base queda en null —no se inventa un dato.
   "fecha_respuesta",
+  // El archivo de `compras_presupuestos_archivos` del que salió este presupuesto
+  // (PDF, foto o texto pegado), para poder contestar «¿qué decía?» meses
+  // después. Lo manda la carga desde el pedido; las demás cargas no lo traen y
+  // queda en null. Sin esta línea el valor se descartaba en silencio.
+  "archivo_id",
 ] as const;
 
 /** Estados en los que la comparativa ya es el respaldo de una decisión tomada. */
