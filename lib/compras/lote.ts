@@ -174,7 +174,13 @@ export function repartirLote(
   return { entran, afuera };
 }
 
-/** ¿Alguna de las tres acciones sirve para esta fila? Es lo que decide su casilla. */
+/**
+ * ¿Alguna acción de lote sirve para esta fila? Es lo que decide su casilla.
+ *
+ * Sin número a propósito: la cuenta sale de `ACCIONES_DE_LOTE`, que es lo que
+ * esta función recorre. Decía «las tres» y quedó en dos el día que salió
+ * `avanzar`.
+ */
 export function admiteAlgunaAccionDeLote(fila: FilaDeLote): boolean {
   return ACCIONES_DE_LOTE.some((a) => motivoQueNoEntra(a, fila) === null);
 }
