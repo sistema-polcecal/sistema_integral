@@ -4,7 +4,7 @@
 > Lo escrito a mano —para qué sirve cada módulo, cómo está armada una ruta y
 > las trampas— está en [API.md](API.md). Acá sólo hay lo que sale del código.
 
-Al 2026-12-17: **342 rutas** y **530 handlers** en 25 carpetas.
+Al 2026-12-20: **344 rutas** y **534 handlers** en 25 carpetas.
 
 ## Cómo leer la columna «guarda»
 
@@ -42,7 +42,7 @@ de PostgREST en 1000 filas; `zod` es que valida el cuerpo con el helper.
 | secreto del cron | 21 |
 | secreto propio | 3 |
 | token contra la base | 1 |
-| permiso de módulo | 228 |
+| permiso de módulo | 230 |
 | sesión | 34 |
 | el proxy | 55 |
 | **ABIERTA** | 0 |
@@ -128,7 +128,7 @@ de PostgREST en 1000 filas; `zod` es que valida el cuerpo con el helper.
 | `/api/cantera/voladuras` | POST | permiso de módulo · `puedeEditarCantera` | `cantera_voladuras` | — |
 | `/api/cantera/yacimientos` | GET, POST, PATCH | permiso de módulo · `tieneAccesoCantera` | `cantera_yacimientos` | — |
 
-## compras (38)
+## compras (40)
 
 | Ruta | Métodos | Guarda | Tablas | Marcas |
 |---|---|---|---|---|
@@ -141,6 +141,7 @@ de PostgREST en 1000 filas; `zod` es que valida el cuerpo con el helper.
 | `/api/compras/consultas` | GET, POST | permiso de módulo · `tieneAccesoCompras` | `ordenes_trabajo`, `ordenes_trabajo_notas`, `ordenes_trabajo_repuestos` | admin · paginado |
 | `/api/compras/cotizaciones/[id]/elegir` | POST | permiso de módulo · `puedeAprobarLaCompra` | `compras_cotizaciones`, `compras_historial`, `compras_requerimientos`, `usuarios` | admin |
 | `/api/compras/cotizaciones/[id]` | PATCH, DELETE | permiso de módulo · `puedeEditarCompras` | `compras_cotizaciones` | admin |
+| `/api/compras/informes/[mes]` | GET, PATCH, POST | permiso de módulo · `puedeEditarCompras` | `compras_informes_mensuales` | — |
 | `/api/compras/mi-area` | GET | sesión | `usuario_areas_compras` | — |
 | `/api/compras/mis-pedidos/reporte` | GET | sesión | `compras_requerimientos`, `mensajes`, `usuario_areas_compras` | — |
 | `/api/compras/odoo/pendientes` | GET, POST | permiso de módulo · `tieneAccesoCompras` | `compras_odoo_ordenes`, `compras_requerimientos` | admin · 60s |
@@ -153,7 +154,8 @@ de PostgREST en 1000 filas; `zod` es que valida el cuerpo con el helper.
 | `/api/compras/proveedores/fusionar` | POST | permiso de módulo · `es_admin_check` | `proveedores`, `usuarios` | admin · audita · 120s |
 | `/api/compras/proveedores/importar` | POST | permiso de módulo · `esAdminCompras` | `proveedores` | admin · 300s |
 | `/api/compras/proveedores` | POST | permiso de módulo · `puedeEditarCompras` | `proveedores` | admin |
-| `/api/compras/requerimientos/[id]/comparativa` | POST | permiso de módulo · `puedeEditarCompras` | `compras_cotizaciones`, `compras_requerimientos`, `proveedores` | admin |
+| `/api/compras/requerimientos/[id]/comparativa/confirmar` | POST | permiso de módulo · `puedeEditarCompras` | `compras_requerimientos` | admin |
+| `/api/compras/requerimientos/[id]/comparativa` | POST | permiso de módulo · `puedeEditarCompras` | `compras_comparativa_correcciones`, `compras_cotizaciones`, `compras_requerimientos`, `proveedores` | admin |
 | `/api/compras/requerimientos/[id]/comparativa/subir` | POST | permiso de módulo · `puedeEditarCompras` | `compras_cotizaciones`, `compras_requerimientos` | admin · 120s |
 | `/api/compras/requerimientos/[id]/cotizaciones` | POST | permiso de módulo · `puedeEditarCompras` | `compras_cotizaciones`, `compras_requerimientos` | admin · planilla |
 | `/api/compras/requerimientos/[id]/odoo/estado` | GET, POST | permiso de módulo · `tieneAccesoCompras` | `compras_odoo_ordenes`, `compras_requerimientos` | admin · 60s |
@@ -527,7 +529,7 @@ tabla puede tocar seis a través de un módulo compartido.
 | `/api/administracion/sectores` | `lib/core/cuerpo`, `lib/core/paginado`, `lib/core/route-utils`, `lib/core/sectores`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/administracion/usuarios/[id]/areas` | `lib/core/cuerpo`, `lib/core/route-utils`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/administracion/usuarios/[id]/link-acceso` | `lib/core/auth-links`, `lib/core/route-utils`, `lib/supabase/admin`, `lib/supabase/server` |
-| `/api/administracion/usuarios/[id]/modulos` | `lib/core/access`, `lib/core/auditoria`, `lib/core/cuerpo`, `lib/core/route-utils`, `lib/supabase/admin`, `lib/supabase/server` |
+| `/api/administracion/usuarios/[id]/modulos` | `lib/core/auditoria`, `lib/core/cambioDePermisos`, `lib/core/cuerpo`, `lib/core/route-utils`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/administracion/usuarios/[id]` | `lib/core/buzonDelWorkspace`, `lib/core/cuerpo`, `lib/core/route-utils`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/administracion/usuarios` | `lib/agenda/casillasSinBuzon`, `lib/core/auth-links`, `lib/core/buzonDelWorkspace`, `lib/core/cuerpo`, `lib/core/route-utils`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/agenda/eventos/[id]/destrabar` | `lib/agenda/cargar`, `lib/agenda/escribirEnGoogle`, `lib/agenda/pedido`, `lib/agenda/sesion`, `lib/core/validar`, `lib/supabase/server` |
@@ -579,8 +581,9 @@ tabla puede tocar seis a través de un módulo compartido.
 | `/api/compras/comparativas/vincular` | `lib/compras/auth`, `lib/compras/comparativa`, `lib/compras/drive`, `lib/compras/ecoDelSistema`, `lib/compras/sheets`, `lib/compras/vincular`, `lib/core/paginado`, `lib/core/proveedores`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/compras/consultados` | `lib/compras/auth`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/compras/consultas` | `lib/compras/auth`, `lib/compras/consultas`, `lib/core/avisoAUnaPersona`, `lib/core/avisoAlInstante`, `lib/core/paginado`, `lib/mantenimiento/consultaDeRepuesto`, `lib/mantenimiento/notas`, `lib/mantenimiento/planillaDeOT`, `lib/supabase/admin`, `lib/supabase/server` |
-| `/api/compras/cotizaciones/[id]/elegir` | `lib/compras/aprobarCompra`, `lib/compras/auth`, `lib/compras/comparativa`, `lib/compras/dolar`, `lib/compras/drive`, `lib/compras/sheets`, `lib/supabase/admin`, `lib/supabase/server` |
-| `/api/compras/cotizaciones/[id]` | `lib/compras/auth`, `lib/compras/comparativa`, `lib/compras/congelada`, `lib/compras/dolar`, `lib/compras/drive`, `lib/compras/edicionDeCotizacion`, `lib/core/fechas`, `lib/supabase/admin`, `lib/supabase/server` |
+| `/api/compras/cotizaciones/[id]/elegir` | `lib/compras/aprobarCompra`, `lib/compras/auth`, `lib/compras/comparativa`, `lib/compras/dolar`, `lib/compras/drive`, `lib/compras/escrituraEnElLibro`, `lib/compras/sheets`, `lib/supabase/admin`, `lib/supabase/server` |
+| `/api/compras/cotizaciones/[id]` | `lib/compras/auth`, `lib/compras/comparativa`, `lib/compras/congelada`, `lib/compras/dolar`, `lib/compras/drive`, `lib/compras/edicionDeCotizacion`, `lib/compras/escrituraEnElLibro`, `lib/core/fechas`, `lib/supabase/admin`, `lib/supabase/server` |
+| `/api/compras/informes/[mes]` | `lib/compras/auth`, `lib/compras/informeDelMes`, `lib/supabase/server` |
 | `/api/compras/mi-area` | `lib/supabase/server` |
 | `/api/compras/mis-pedidos/reporte` | `lib/compras/filtroDeMisPedidos`, `lib/compras/reporteDeTrabados`, `lib/compras/semaforo`, `lib/core/paginado`, `lib/core/xlsxExport`, `lib/supabase/server` |
 | `/api/compras/odoo/pendientes` | `lib/compras/auth`, `lib/compras/pendientesDeOdoo`, `lib/core/paginado`, `lib/odoo/client`, `lib/odoo/pushOrden`, `lib/supabase/admin`, `lib/supabase/server` |
@@ -593,13 +596,14 @@ tabla puede tocar seis a través de un módulo compartido.
 | `/api/compras/proveedores/fusionar` | `lib/core/auditoria`, `lib/core/fusionDeProveedores`, `lib/core/route-utils`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/compras/proveedores/importar` | `lib/compras/auth`, `lib/compras/importarProveedores`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/compras/proveedores` | `lib/compras/altaDeProveedor`, `lib/compras/auth`, `lib/supabase/admin`, `lib/supabase/server` |
+| `/api/compras/requerimientos/[id]/comparativa/confirmar` | `lib/compras/auth`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/compras/requerimientos/[id]/comparativa` | `lib/compras/auth`, `lib/compras/comparativa`, `lib/compras/congelada`, `lib/compras/drive`, `lib/compras/ecoDelSistema`, `lib/compras/sheets`, `lib/core/proveedores`, `lib/supabase/admin`, `lib/supabase/server` |
-| `/api/compras/requerimientos/[id]/comparativa/subir` | `lib/compras/auth`, `lib/compras/comparativa`, `lib/compras/congelada`, `lib/compras/dolar`, `lib/compras/drive`, `lib/compras/ecoDelSistema`, `lib/compras/subirALaPlanilla`, `lib/core/fechas`, `lib/supabase/admin`, `lib/supabase/server` |
-| `/api/compras/requerimientos/[id]/cotizaciones` | `lib/compras/auth`, `lib/compras/comparativa`, `lib/compras/congelada`, `lib/compras/dolar`, `lib/compras/drive`, `lib/compras/sheets`, `lib/core/fechas`, `lib/supabase/admin`, `lib/supabase/server` |
+| `/api/compras/requerimientos/[id]/comparativa/subir` | `lib/compras/auth`, `lib/compras/comparativa`, `lib/compras/congelada`, `lib/compras/dolar`, `lib/compras/drive`, `lib/compras/ecoDelSistema`, `lib/compras/escrituraEnElLibro`, `lib/compras/subirALaPlanilla`, `lib/core/fechas`, `lib/supabase/admin`, `lib/supabase/server` |
+| `/api/compras/requerimientos/[id]/cotizaciones` | `lib/compras/auth`, `lib/compras/comparativa`, `lib/compras/congelada`, `lib/compras/dolar`, `lib/compras/drive`, `lib/compras/escrituraEnElLibro`, `lib/compras/sheets`, `lib/core/fechas`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/compras/requerimientos/[id]/odoo/estado` | `lib/compras/auth`, `lib/compras/divergenciaDeOrden`, `lib/odoo/client`, `lib/odoo/estadoDeOrden`, `lib/odoo/ordenEnOdoo`, `lib/odoo/pdfDeOrden`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/compras/requerimientos/[id]/odoo/pdf` | `lib/compras/auth`, `lib/core/descarga`, `lib/odoo/client`, `lib/odoo/pdfDeOrden`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/compras/requerimientos/[id]/odoo` | `lib/compras/auth`, `lib/odoo/client`, `lib/odoo/pushOrden`, `lib/supabase/admin`, `lib/supabase/server` |
-| `/api/compras/requerimientos/[id]` | `lib/compras/aprobarCompra`, `lib/compras/auth`, `lib/compras/comparativa`, `lib/compras/constants`, `lib/compras/denegacion`, `lib/compras/devolucion`, `lib/compras/registrarElPedido`, `lib/compras/seguimientoSheets`, `lib/compras/sheets`, `lib/compras/types`, `lib/core/auditoria`, `lib/core/fechas`, `lib/odoo/client`, `lib/odoo/pushOrden`, `lib/supabase/admin`, `lib/supabase/server` |
+| `/api/compras/requerimientos/[id]` | `lib/compras/aprobarCompra`, `lib/compras/auth`, `lib/compras/comparativa`, `lib/compras/constants`, `lib/compras/denegacion`, `lib/compras/devolucion`, `lib/compras/enlazarSugerida`, `lib/compras/historiaDeComparativas`, `lib/compras/registrarElPedido`, `lib/compras/seguimientoSheets`, `lib/compras/sheets`, `lib/compras/types`, `lib/core/auditoria`, `lib/core/fechas`, `lib/odoo/client`, `lib/odoo/pushOrden`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/compras/requerimientos/pasar-a-comparativa` | `lib/compras/auth`, `lib/compras/pasarAComparativa`, `lib/compras/seguimientoSheets`, `lib/compras/sheets`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/compras/requerimientos/reutilizar` | `lib/supabase/server` |
 | `/api/compras/requerimientos` | `lib/compras/ajustes`, `lib/compras/auth`, `lib/compras/avisoDeAprobacion`, `lib/compras/constants`, `lib/compras/formulario`, `lib/compras/montoAlto`, `lib/compras/serieDeRi`, `lib/core/paginado`, `lib/supabase/admin`, `lib/supabase/server` |
@@ -656,7 +660,7 @@ tabla puede tocar seis a través de un módulo compartido.
 | `/api/home/resumen/descartar` | `lib/supabase/server` |
 | `/api/home/resumen` | `lib/cantera/consultas`, `lib/cantera/tablero`, `lib/cantera/types`, `lib/core/access`, `lib/core/fechas`, `lib/core/paginado`, `lib/core/types`, `lib/home/consultas`, `lib/home/ritmo`, `lib/home/tarjetaRrhh`, `lib/mantenimiento/alertas`, `lib/supabase/server` |
 | `/api/inventario/articulos/[id]` | `lib/inventario/auth`, `lib/supabase/admin`, `lib/supabase/server` |
-| `/api/inventario/articulos` | `lib/core/fechas`, `lib/inventario/reponer`, `lib/supabase/server` |
+| `/api/inventario/articulos` | `lib/core/fechas`, `lib/inventario/auth`, `lib/inventario/reponer`, `lib/supabase/server` |
 | `/api/inventario/faltantes-desestimados` | `lib/core/auditoria`, `lib/inventario/auth`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/inventario/lista/[id]` | `lib/inventario/auth`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/inventario/lista` | `lib/inventario/auth`, `lib/inventario/catalogos`, `lib/supabase/admin`, `lib/supabase/server` |

@@ -239,3 +239,72 @@ export async function informeDelMes(
     calculado_el: new Date().toISOString(),
   };
 }
+
+/* ───────────── El informe con lo que escribió una persona ───────────── */
+
+/**
+ * El informe completo tal como lo ve la pantalla: los números más los textos.
+ *
+ * Lo usan la ruta y la pantalla, que es por qué vive acá y no en la ruta:
+ * duplicar «de dónde salen los números y de dónde los textos» en dos lugares
+ * es exactamente lo que después dice cosas distintas según por dónde se mire.
+ */
+export interface InformeParaPantalla {
+  mes: string;
+  emitido: boolean;
+  revision: number;
+  emitido_el: string | null;
+  informe: InformeDelMes;
+  /** Verdadero mientras el mes no se emitió: el número se recalculó recién. */
+  provisorio: boolean;
+  recomendaciones: string;
+  nuevos_proveedores: string;
+  observaciones_por_area: Record<string, string>;
+  revisiones: { revision: number; emitido_el: string | null }[];
+}
+
+export async function informeParaPantalla(
+  supabase: SupabaseClient,
+  mes: string
+): Promise<InformeParaPantalla> {
+  const { data } = await supabase
+    .from("compras_informes_mensuales")
+    .select("revision, calculo, recomendaciones, nuevos_proveedores, observaciones_por_area, emitido_el")
+    .eq("mes", `${mes}-01`)
+    .order("revision", { ascending: false });
+
+  const filas = (data ?? []) as unknown as {
+    revision: number;
+    calculo: InformeDelMes | null;
+    recomendaciones: string | null;
+    nuevos_proveedores: string | null;
+    observaciones_por_area: Record<string, string> | null;
+    emitido_el: string | null;
+  }[];
+
+  const emitida = filas.find((f) => f.revision > 0) ?? null;
+  const borrador = filas.find((f) => f.revision === 0) ?? null;
+
+  /*
+   * Los textos salen del borrador si lo hay, y los números de la emisión. Es
+   * la asimetría que hace al informe estable sin volverlo inmutable: lo que
+   * alguien está escribiendo para la próxima revisión se ve enseguida, y los
+   * números de la revisión publicada no se mueven.
+   */
+  const textos = borrador ?? emitida;
+
+  return {
+    mes,
+    emitido: !!emitida,
+    revision: emitida?.revision ?? 0,
+    emitido_el: emitida?.emitido_el ?? null,
+    informe: emitida?.calculo ?? (await informeDelMes(supabase, mes)),
+    provisorio: !emitida,
+    recomendaciones: textos?.recomendaciones ?? "",
+    nuevos_proveedores: textos?.nuevos_proveedores ?? "",
+    observaciones_por_area: textos?.observaciones_por_area ?? {},
+    revisiones: filas
+      .filter((f) => f.revision > 0)
+      .map((f) => ({ revision: f.revision, emitido_el: f.emitido_el })),
+  };
+}

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { puedeEditarCompras } from "@/lib/compras/auth";
-import { informeDelMes, type InformeDelMes } from "@/lib/compras/informeDelMes";
+import { informeDelMes, informeParaPantalla } from "@/lib/compras/informeDelMes";
 
 /**
  * El informe mensual de Compras de un mes.
@@ -35,24 +35,6 @@ import { informeDelMes, type InformeDelMes } from "@/lib/compras/informeDelMes";
 
 const MES = /^\d{4}-(0[1-9]|1[0-2])$/;
 
-interface Guardado {
-  id: string;
-  revision: number;
-  calculo: InformeDelMes | null;
-  recomendaciones: string | null;
-  nuevos_proveedores: string | null;
-  observaciones_por_area: Record<string, string>;
-  carbonilla_por_proveedor: unknown[];
-  envases_precios: unknown[];
-  facturas: Record<string, unknown>;
-  emitido_el: string | null;
-  emitido_por: string | null;
-}
-
-const COLUMNAS =
-  "id, revision, calculo, recomendaciones, nuevos_proveedores, observaciones_por_area, " +
-  "carbonilla_por_proveedor, envases_precios, facturas, emitido_el, emitido_por";
-
 export async function GET(_request: Request, { params }: { params: Promise<{ mes: string }> }) {
   const { mes } = await params;
   if (!MES.test(mes)) {
@@ -63,47 +45,11 @@ export async function GET(_request: Request, { params }: { params: Promise<{ mes
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
 
-  const { data: filas, error } = await supabase
-    .from("compras_informes_mensuales")
-    .select(COLUMNAS)
-    .eq("mes", `${mes}-01`)
-    .order("revision", { ascending: false });
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-
-  const guardadas = (filas ?? []) as unknown as Guardado[];
-  // La vigente es la de revisión más alta; el borrador es siempre la 0.
-  const emitida = guardadas.find((f) => f.revision > 0) ?? null;
-  const borrador = guardadas.find((f) => f.revision === 0) ?? null;
-
-  /*
-   * El texto se toma del borrador si lo hay, y si no de la emisión. Es al
-   * revés de lo que parece: lo que escribió una persona para la próxima
-   * revisión vale más que lo que quedó congelado en la anterior, porque es lo
-   * que va a salir cuando se re-emita. Los números van al revés —manda lo
-   * congelado— y ésa es justamente la asimetría que hace al informe estable
-   * sin volverlo inmutable.
-   */
-  const textos = borrador ?? emitida;
-
-  return NextResponse.json({
-    mes,
-    emitido: !!emitida,
-    revision: emitida?.revision ?? 0,
-    emitido_el: emitida?.emitido_el ?? null,
-    informe: emitida?.calculo ?? (await informeDelMes(supabase, mes)),
-    // En un borrador el número de arriba se recalculó recién; decirlo es lo
-    // que permite a la pantalla avisar que es provisorio.
-    provisorio: !emitida,
-    recomendaciones: textos?.recomendaciones ?? "",
-    nuevos_proveedores: textos?.nuevos_proveedores ?? "",
-    observaciones_por_area: textos?.observaciones_por_area ?? {},
-    carbonilla_por_proveedor: textos?.carbonilla_por_proveedor ?? [],
-    envases_precios: textos?.envases_precios ?? [],
-    facturas: textos?.facturas ?? {},
-    revisiones: guardadas
-      .filter((f) => f.revision > 0)
-      .map((f) => ({ revision: f.revision, emitido_el: f.emitido_el })),
-  });
+  // Lo arma `informeParaPantalla`, que es la MISMA función que usa la pantalla:
+  // de dónde salen los números y de dónde los textos se decide en un solo
+  // lugar, porque dos copias de esa regla terminan diciendo cosas distintas
+  // según por dónde se mire el mismo informe.
+  return NextResponse.json(await informeParaPantalla(supabase, mes));
 }
 
 async function guardia() {
