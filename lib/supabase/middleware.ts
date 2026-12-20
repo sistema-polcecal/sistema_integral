@@ -1,9 +1,14 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { normalizarUrlSupabase, claveAnonima } from "./url";
+import { encabezadosConRuta, respuestaDelPorton } from "./porton";
+import { decidirPorton, moduloDeRuta } from "@/lib/core/access";
+import type { Rol, UsuarioModulo } from "@/lib/core/types";
 
 export async function updateSession(request: NextRequest) {
-  let supabaseResponse = NextResponse.next({ request });
+  // Los encabezados que siguen hacia la app llevan `x-sdg-ruta` (la leen las
+  // guardas con `rutaDelPedido()`), pisado siempre con la ruta de verdad.
+  let supabaseResponse = NextResponse.next({ request: { headers: encabezadosConRuta(request) } });
 
   const supabase = createServerClient(
     normalizarUrlSupabase(process.env.NEXT_PUBLIC_SUPABASE_URL),
@@ -15,7 +20,8 @@ export async function updateSession(request: NextRequest) {
         },
         setAll(cookiesToSet) {
           cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
-          supabaseResponse = NextResponse.next({ request });
+          // Se rearman después de escribir las cookies: así viaja la renovada.
+          supabaseResponse = NextResponse.next({ request: { headers: encabezadosConRuta(request) } });
           cookiesToSet.forEach(({ name, value, options }) =>
             supabaseResponse.cookies.set(name, value, options)
           );
@@ -72,5 +78,55 @@ export async function updateSession(request: NextRequest) {
     return NextResponse.redirect(url);
   }
 
+  // El portón de las secciones: un permiso limitado a algunas secciones de un
+  // módulo no sale de ellas. Es la única defensa de las pantallas que no tienen
+  // guarda propia, así que un error de la base al leer el permiso **no abre**:
+  // una página vuelve al inicio y una API contesta 503. Que no haya grant (sin
+  // error) sí pasa: ahí deciden las otras guardas.
+  const modulo = moduloDeRuta(path);
+  if (user && modulo && !isPublicPath) {
+    const fallo = () =>
+      conCookies(
+        path.startsWith("/api/")
+          ? NextResponse.json({ error: "No se pudo comprobar el permiso" }, { status: 503 })
+          : NextResponse.redirect(new URL("/", request.url)),
+        supabaseResponse
+      );
+
+    const { data: grant, error } = await supabase
+      .from("usuario_modulos")
+      .select("modulo, nivel, secciones")
+      .eq("usuario_id", user.id)
+      .eq("modulo", modulo)
+      .maybeSingle();
+    if (error) return fallo();
+
+    let rol: Rol | null = null;
+    if (grant?.secciones?.length) {
+      const { data: u, error: errorRol } = await supabase
+        .from("usuarios")
+        .select("rol")
+        .eq("id", user.id)
+        .maybeSingle();
+      if (errorRol) return fallo();
+      rol = (u?.rol as Rol | undefined) ?? null;
+    }
+
+    const respuesta = respuestaDelPorton(
+      request,
+      decidirPorton(rol, (grant as UsuarioModulo | null) ?? null, path)
+    );
+    if (respuesta) return conCookies(respuesta, supabaseResponse);
+  }
+
   return supabaseResponse;
+}
+
+/**
+ * Copia a `destino` las cookies que `setAll` dejó en la respuesta de Supabase:
+ * si el portón contesta otra cosa y no las lleva, la sesión renovada se pierde.
+ */
+function conCookies(destino: NextResponse, origen: NextResponse): NextResponse {
+  origen.cookies.getAll().forEach((c) => destino.cookies.set(c));
+  return destino;
 }
