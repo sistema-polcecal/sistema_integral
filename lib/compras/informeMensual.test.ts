@@ -5,6 +5,7 @@ import {
   porSector,
   porEmpresa,
   paretoDeProveedores,
+  proveedoresHastaEl80,
   type RiParaInforme,
 } from "./informeMensual";
 
@@ -221,5 +222,35 @@ describe("paretoDeProveedores", () => {
       ri({ proveedor: "A", costo_iva: 100 }),
     ]);
     expect(filas.map((f) => f.nombre)).toEqual(["A"]);
+  });
+});
+
+describe("proveedoresHastaEl80", () => {
+  const fila = (acumulado: number | null) => ({ nombre: "x", ri: 1, gasto: 1, porcentaje: null, acumulado });
+
+  it("cuenta hasta el primero que llega al 80%", () => {
+    expect(proveedoresHastaEl80([fila(40), fila(70), fila(85), fila(95)])).toBe(3);
+  });
+
+  it("el que da exactamente 80 cuenta", () => {
+    expect(proveedoresHastaEl80([fila(50), fila(80)])).toBe(2);
+  });
+
+  /*
+   * Es el caso que apareció midiendo noviembre de 2026: el décimo proveedor
+   * llega a 77,3% y ninguno al 80%. Devolver 10 —la cantidad que hay— se lee
+   * como «10 proveedores juntan el 80%», que es lo contrario de lo que pasa.
+   * Null obliga a quien escribe la prosa a decir otra frase.
+   */
+  it("si ninguno llega al 80% devuelve null y no la cantidad que hay", () => {
+    expect(proveedoresHastaEl80([fila(40), fila(60), fila(77.3)])).toBeNull();
+  });
+
+  it("sin proveedores devuelve null", () => {
+    expect(proveedoresHastaEl80([])).toBeNull();
+  });
+
+  it("un acumulado que no se pudo calcular no cuenta como llegar", () => {
+    expect(proveedoresHastaEl80([fila(null), fila(null)])).toBeNull();
   });
 });

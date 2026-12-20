@@ -47,74 +47,27 @@ for (const line of readFileSync(ruta, "utf-8").split("\n")) {
   if (m && !process.env[m[1]]) process.env[m[1]] = m[2].trim();
 }
 
-const { createAdminClient } = await import("../lib/supabase/admin.ts");
-const { traerTodo } = await import("../lib/core/paginado.ts");
-const { resumenDelMes, porArea, porSector, porEmpresa, paretoDeProveedores } =
-  await import("../lib/compras/informeMensual.ts");
-type RiParaInforme = Parameters<typeof resumenDelMes>[0][number];
+const { createAdminClient } = await import('../lib/supabase/admin.ts');
+const { informeDelMes } = await import('../lib/compras/informeDelMes.ts');
 
-const MES = process.argv[2] ?? "2026-11";
-const desde = `${MES}-01`;
-const hasta = (() => {
-  const [a, m] = MES.split("-").map(Number);
-  return m === 12 ? `${a + 1}-01-01` : `${a}-${String(m + 1).padStart(2, "0")}-01`;
-})();
-
+const MES = process.argv[2] ?? '2026-11';
 const admin = createAdminClient();
 
 /*
- * Los dos embeds van con su FK explícita. `compras_requerimientos` tiene dos
- * caminos a `proveedores` (los invitados a cotizar) y dos a `empresas` (una
- * orden de Odoo por empresa en un RI de AMBAS): sin el FK, PostgREST contesta
- * 300 PGRST201 y la consulta falla entera. Están los dos en
- * `lib/core/embedsAmbiguos.ts`.
+ * Llama a `informeDelMes()`, la MISMA función que usa la ruta, en vez de
+ * rearmar la consulta acá. Un comprobador con su propia copia de la lectura
+ * comprueba que me entiendo a mí mismo: ya pasó con el ensayo del relleno, que
+ * buscaba las columnas a mano y se salteó tres pestañas enteras.
  */
-interface Fila {
-  nro_ri: number;
-  fecha: string;
-  estado_compra: RiParaInforme["estado_compra"];
-  estado_aprobacion: RiParaInforme["estado_aprobacion"];
-  costo_iva: number | null;
-  costo_envio: number | null;
-  paga_ambas: boolean;
-  compras_areas: { nombre: string } | null;
-  compras_ubicaciones: { nombre: string } | null;
-  empresas: { nombre: string } | null;
-  proveedores: { nombre: string } | null;
-}
-
-const filas = (await traerTodo<Fila>((d, h) =>
-  admin
-    .from("compras_requerimientos")
-    .select(
-      "nro_ri, fecha, estado_compra, estado_aprobacion, costo_iva, costo_envio, paga_ambas, " +
-        "compras_areas(nombre), compras_ubicaciones(nombre), " +
-        "empresas!empresa_id(nombre), proveedores!compras_requerimientos_proveedor_id_fkey(nombre)"
-    )
-    .gte("fecha", desde)
-    .lt("fecha", hasta)
-    .range(d, h)
-)) as unknown as Fila[];
-
-const ris: RiParaInforme[] = filas.map((f) => ({
-  nro_ri: f.nro_ri,
-  fecha: f.fecha,
-  estado_compra: f.estado_compra,
-  estado_aprobacion: f.estado_aprobacion,
-  costo_iva: f.costo_iva,
-  costo_envio: f.costo_envio,
-  area: f.compras_areas?.nombre ?? null,
-  ubicacion: f.compras_ubicaciones?.nombre ?? null,
-  empresa: f.empresas?.nombre ?? null,
-  paga_ambas: f.paga_ambas,
-  proveedor: f.proveedores?.nombre ?? null,
-}));
+const informe = await informeDelMes(admin, MES);
+const r = informe.resumen;
+const { por_area: porAreaFilas, por_sector: porSectorFilas, por_empresa: porEmpresaFilas,
+        pareto_proveedores: paretoFilas } = informe;
 
 const pesos = (n: number) =>
   "$" + n.toLocaleString("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const pct = (n: number | null) => (n === null ? "—" : n.toFixed(1) + "%");
 
-const r = resumenDelMes(ris);
 
 console.log(`\n══ Informe de ${MES} ══\n`);
 console.log(`RI del mes:            ${r.ri_totales}`);
@@ -123,10 +76,25 @@ console.log(`  pendientes de cierre:${String(r.pendientes_de_cierre).padStart(4)
 console.log(`  tasa de aprobación:  ${pct(r.tasa_de_aprobacion === null ? null : r.tasa_de_aprobacion * 100)}`);
 console.log(`Gasto + IVA:           ${pesos(r.gasto_total)}`);
 console.log(`Gasto de envío:        ${pesos(r.gasto_envio)}`);
+console.log(
+  `\nContra ${informe.comparado_con}: gasto ${pesos(informe.variacion_gasto.anterior)} ` +
+    `(${pct(informe.variacion_gasto.porcentaje)}) · ` +
+    `RI ${informe.variacion_ri.anterior} (${pct(informe.variacion_ri.porcentaje)})`
+);
+console.log(
+  informe.proveedores_hasta_el_80 === null
+    ? "Ni los diez primeros proveedores juntan el 80% del gasto: estuvo repartido."
+    : `El 80% del gasto se concentró en ${informe.proveedores_hasta_el_80} proveedores.`
+);
+console.log(
+  `Carbonilla: ${informe.carbonilla.toneladas.toLocaleString("es-AR")} t en ` +
+    `${informe.carbonilla.camiones} camiones · ` +
+    `Envases: ${informe.envases.unidades.toLocaleString("es-AR")} u`
+);
 console.log("\nPor estado:");
 for (const [e, n] of Object.entries(r.por_estado)) if (n) console.log(`  ${e.padEnd(16)} ${n}`);
 
-const tabla = (titulo: string, filas: ReturnType<typeof porArea>, tope = 8) => {
+const tabla = (titulo: string, filas: typeof porAreaFilas, tope = 8) => {
   console.log(`\n── ${titulo} ──`);
   for (const f of filas.slice(0, tope))
     console.log(
@@ -135,10 +103,10 @@ const tabla = (titulo: string, filas: ReturnType<typeof porArea>, tope = 8) => {
     );
 };
 
-tabla("Por área", porArea(ris));
-tabla("Por sector", porSector(ris));
-tabla("Por empresa", porEmpresa(ris));
-tabla("Pareto de proveedores", paretoDeProveedores(ris), 10);
+tabla("Por área", porAreaFilas);
+tabla("Por sector", porSectorFilas);
+tabla("Por empresa", porEmpresaFilas);
+tabla("Pareto de proveedores", paretoFilas, 10);
 
 /* ── Los controles ───────────────────────────────────────────────────────── */
 
