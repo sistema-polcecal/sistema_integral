@@ -10,8 +10,26 @@ import { ENCABEZADO_RUTA } from "@/lib/core/rutaDelPedido";
  */
 export function encabezadosConRuta(request: NextRequest): Headers {
   const headers = new Headers(request.headers);
-  headers.set(ENCABEZADO_RUTA, request.nextUrl.pathname);
+  const ruta = request.nextUrl.pathname;
+  headers.set(ENCABEZADO_RUTA, rutaNormalizada(ruta) ?? ruta);
   return headers;
+}
+
+/**
+ * La ruta con la que decide el portón: decodificada y con las barras repetidas
+ * juntadas. `nextUrl.pathname` conserva el percent-encoding, así que
+ * `/%69nventario/movimientos` no se reconocía como Inventario y el portón no
+ * corría, mientras Next sí la resolvía a la pantalla. `null` si el encoding está
+ * roto: quien llama tiene que cerrar, no dejar pasar.
+ */
+export function rutaNormalizada(pathname: string): string | null {
+  let ruta: string;
+  try {
+    ruta = decodeURIComponent(pathname);
+  } catch {
+    return null;
+  }
+  return ruta.replace(/\/{2,}/g, "/");
 }
 
 /**

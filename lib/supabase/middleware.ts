@@ -1,7 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { normalizarUrlSupabase, claveAnonima } from "./url";
-import { encabezadosConRuta, respuestaDelPorton } from "./porton";
+import { encabezadosConRuta, respuestaDelPorton, rutaNormalizada } from "./porton";
 import { decidirPorton, moduloDeRuta } from "@/lib/core/access";
 import type { Rol, UsuarioModulo } from "@/lib/core/types";
 
@@ -83,15 +83,23 @@ export async function updateSession(request: NextRequest) {
   // guarda propia, así que un error de la base al leer el permiso **no abre**:
   // una página vuelve al inicio y una API contesta 503. Que no haya grant (sin
   // error) sí pasa: ahí deciden las otras guardas.
-  const modulo = moduloDeRuta(path);
-  if (user && modulo && !isPublicPath) {
-    const fallo = () =>
-      conCookies(
-        path.startsWith("/api/")
-          ? NextResponse.json({ error: "No se pudo comprobar el permiso" }, { status: 503 })
-          : NextResponse.redirect(new URL("/", request.url)),
-        supabaseResponse
-      );
+  //
+  // Se decide sobre la ruta normalizada (decodificada, sin barras repetidas) y
+  // no sobre `path`: `/%69nventario/movimientos` no se reconocía como módulo y
+  // salteaba el portón. Una ruta que no se puede decodificar también cierra.
+  // `x-sdg-ruta` lleva esta misma ruta, así que `rutaDelPedido()` coincide.
+  const ruta = rutaNormalizada(path);
+  const fallo = () =>
+    conCookies(
+      path.startsWith("/api/") || ruta?.startsWith("/api/")
+        ? NextResponse.json({ error: "No se pudo comprobar el permiso" }, { status: 503 })
+        : NextResponse.redirect(new URL("/", request.url)),
+      supabaseResponse
+    );
+  if (user && !isPublicPath && ruta === null) return fallo();
+
+  const modulo = ruta === null ? null : moduloDeRuta(ruta);
+  if (user && ruta !== null && modulo && !isPublicPath) {
 
     const { data: grant, error } = await supabase
       .from("usuario_modulos")
@@ -114,7 +122,7 @@ export async function updateSession(request: NextRequest) {
 
     const respuesta = respuestaDelPorton(
       request,
-      decidirPorton(rol, (grant as UsuarioModulo | null) ?? null, path)
+      decidirPorton(rol, (grant as UsuarioModulo | null) ?? null, ruta)
     );
     if (respuesta) return conCookies(respuesta, supabaseResponse);
   }
