@@ -37,6 +37,8 @@ export interface NavItem {
    * figure en la lista; una hoja sin `seccion` queda afuera.
    */
   seccion?: string;
+  /** La hoja no se ofrece como sección; un permiso limitado no la ve. */
+  sinSeccion?: true;
   children?: NavItem[];
 }
 
@@ -296,15 +298,15 @@ export const NAV: NavItem[] = [
       // mismo que después pide. No lleva `soloAdmin`: pedir un material lo puede
       // hacer cualquier usuario activo, que es como lo dejó la 018 a propósito,
       // y quien nota que algo se acabó es el que está parado en el pañol.
-      { label: "Para reponer", href: "/inventario/reponer", modulo: "inventario" },
-      { label: "Cargar movimiento", href: "/inventario/movimientos/nuevo", modulo: "inventario" },
-      { label: "Movimientos", href: "/inventario/movimientos", modulo: "inventario" },
-      { label: "Artículos", href: "/inventario/articulos", modulo: "inventario", soloAdmin: true },
+      { label: "Para reponer", href: "/inventario/reponer", modulo: "inventario", sinSeccion: true },
+      { label: "Cargar movimiento", href: "/inventario/movimientos/nuevo", modulo: "inventario", sinSeccion: true },
+      { label: "Movimientos", href: "/inventario/movimientos", modulo: "inventario", sinSeccion: true },
+      { label: "Artículos", href: "/inventario/articulos", modulo: "inventario", soloAdmin: true, sinSeccion: true },
       // La lista del pañol no es soloAdmin: quien nota que falta un nombre es
       // quien está cargando el movimiento, y hacerlo esperar termina en que lo
       // carga con otro nombre parecido.
-      { label: "La lista del pañol", href: "/inventario/lista", modulo: "inventario" },
-      { label: "Reservas de Taller Vial", href: "/inventario/reservas-taller-vial", modulo: "inventario" },
+      { label: "La lista del pañol", href: "/inventario/lista", modulo: "inventario", sinSeccion: true },
+      { label: "Reservas de Taller Vial", href: "/inventario/reservas-taller-vial", modulo: "inventario", sinSeccion: true },
     ],
   },
   {
