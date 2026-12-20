@@ -31,6 +31,12 @@ export interface NavItem {
   // Restringe a admin_sistema/admin global, sin importar el módulo (ej.
   // Usuarios: gestiona permisos de todos los módulos, no es RRHH-específico).
   soloAdminGlobal?: boolean;
+  /**
+   * La sección a la que pertenece la hoja. Si el permiso de lectura del usuario
+   * se limitó a algunas secciones del módulo, sólo ve las hojas cuya sección
+   * figure en la lista; una hoja sin `seccion` queda afuera.
+   */
+  seccion?: string;
   children?: NavItem[];
 }
 
@@ -194,6 +200,7 @@ export const NAV: NavItem[] = [
       // La ve sólo el admin de Mantenimiento, que es el encargado del taller: la
       // semana de turnos y quién falta. No es una pantalla de consulta general.
       { label: "Asignación RR.HH", href: "/mantenimiento/programacion", modulo: "mantenimiento", soloAdmin: true },
+      { label: "Análisis", href: "/mantenimiento/analisis", modulo: "mantenimiento" },
       { label: "Producción", href: "/mantenimiento/produccion", modulo: "mantenimiento" },
       { label: "Historial", href: "/mantenimiento/historial", modulo: "mantenimiento" },
       {
@@ -283,7 +290,7 @@ export const NAV: NavItem[] = [
     // la barra lateral entra directo, en vez de sólo desplegar.
     children: [
       { label: "Tablero", href: "/inventario", modulo: "inventario" },
-      { label: "Stock", href: "/inventario/stock", modulo: "inventario" },
+      { label: "Stock", href: "/inventario/stock", modulo: "inventario", seccion: "stock" },
       // Después del stock y no al final: es la lista corta que sale del stock
       // —los que faltan **y** se usan— y quien entra a mirar si hay algo es el
       // mismo que después pide. No lleva `soloAdmin`: pedir un material lo puede
@@ -373,9 +380,12 @@ export const NAV: NavItem[] = [
         label: "Ensayos",
         href: "/calidad/ensayos",
         modulo: "calidad",
-        // El tercer frente, y el único sin planilla: acá el SdG es el único
-        // lugar. Conviene saberlo antes de tocar una ruta, porque los otros dos
-        // espejan a Sheets y para lados contrarios.
+        // El tercer frente. Las muestras no tienen planilla —ahí el SdG es el
+        // único lugar—, pero «Alimentación F1 y F2» **sí escribe una**: la que
+        // lee gerencia, que el sistema redibuja entera y nunca vuelve a leer
+        // para cargar (manda el sistema, como Producción). Conviene saberlo antes
+        // de tocar una ruta: no es el único frente sin planilla, y los otros dos
+        // espejan a Sheets para lados contrarios.
         //
         // Las muestras primero: es la pantalla que se abre para ver si algo se
         // fue de límite. Los productos y los límites son configuración y se
@@ -385,6 +395,7 @@ export const NAV: NavItem[] = [
         children: [
           { label: "Las muestras", href: "/calidad/ensayos", modulo: "calidad" },
           { label: "Cargar muestra", href: "/calidad/ensayos/nueva", modulo: "calidad" },
+          { label: "Alimentación F1 y F2", href: "/calidad/ensayos/alimentacion", modulo: "calidad" },
           { label: "Indicadores", href: "/calidad/ensayos/indicadores", modulo: "calidad" },
           { label: "Curva granulométrica", href: "/calidad/ensayos/curva", modulo: "calidad" },
           { label: "Reporte del día", href: "/calidad/ensayos/reporte", modulo: "calidad" },
@@ -564,6 +575,11 @@ export interface ContextoNav {
   esAprobadorCompras: boolean;
   /** Está en `os_aprobadores`: puede aprobar o denegar una orden de servicio. */
   esAprobadorOS: boolean;
+  /**
+   * Módulos donde la lectura está limitada a algunas secciones (ver
+   * `seccionesLimitadas()`). Sin entrada, el módulo se ve entero.
+   */
+  secciones?: Partial<Record<Modulo, string[]>>;
 }
 
 /**
@@ -578,6 +594,14 @@ export interface ContextoNav {
  */
 export function puedeVerItem(item: NavItem, ctx: ContextoNav): boolean {
   if (item.modulo && !ctx.modulos.has(item.modulo)) return false;
+  // Un permiso de lectura limitado a secciones: la hoja pasa sólo si su sección
+  // está en la lista. Un grupo pasa si le queda algún hijo visible, para que no
+  // aparezca vacío.
+  const limitadas = item.modulo ? ctx.secciones?.[item.modulo] : undefined;
+  if (limitadas) {
+    if (item.children) return item.children.some((c) => puedeVerItem(c, ctx));
+    if (!item.seccion || !limitadas.includes(item.seccion)) return false;
+  }
   if (item.soloAdminGlobal) return ctx.esAdminGlobal;
   if (item.soloAprobadorDeAlgo) return ctx.esAprobadorCompras || ctx.esAprobadorOS;
   if (item.soloAprobadorCompras) return ctx.esAprobadorCompras;

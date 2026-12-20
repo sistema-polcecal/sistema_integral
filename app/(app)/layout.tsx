@@ -9,7 +9,7 @@ import { ConfirmProvider } from "@/components/ConfirmProvider";
 import { BarraInstalar } from "@/components/BarraInstalar";
 import { CargasEsperando } from "@/components/CargasEsperando";
 import { RegistrarServiceWorker } from "@/components/RegistrarServiceWorker";
-import { modulosVisibles, nivelEnModulo, puedeUsarAsistente, MODULOS_ORDEN } from "@/lib/core/access";
+import { modulosVisibles, nivelEnModulo, seccionesLimitadas, puedeUsarAsistente, MODULOS_ORDEN } from "@/lib/core/access";
 import { puedeAprobarCompras, puedeAprobarOS } from "@/lib/compras/auth";
 import type { Rol, UsuarioModulo } from "@/lib/core/types";
 
@@ -58,7 +58,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   const { data: grants } = await supabase
     .from("usuario_modulos")
-    .select("id, usuario_id, modulo, nivel")
+    .select("id, usuario_id, modulo, nivel, secciones")
     .eq("usuario_id", user.id);
 
   const rol = usuario.rol as Rol;
@@ -158,6 +158,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             rol={rol}
             esAprobadorCompras={esAprobadorCompras}
             esAprobadorOS={esAprobadorOS}
+            secciones={seccionesLimitadas(rol, grantsList)}
             esEmpleadoRemises={!!usuario.empleado_id}
           />
           {/* En un teléfono cada píxel de ancho cuenta: 24 de padding por lado

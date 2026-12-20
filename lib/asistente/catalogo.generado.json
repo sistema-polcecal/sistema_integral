@@ -37,6 +37,33 @@
         "nuleable": false
       }
     ],
+    "agenda_casillas_sin_buzon": [
+      {
+        "columna": "usuario_id",
+        "tipo": "uuid",
+        "nuleable": false
+      },
+      {
+        "columna": "casilla",
+        "tipo": "text",
+        "nuleable": false
+      },
+      {
+        "columna": "detectado_el",
+        "tipo": "timestamptz",
+        "nuleable": false
+      },
+      {
+        "columna": "visto_el",
+        "tipo": "timestamptz",
+        "nuleable": false
+      },
+      {
+        "columna": "detalle",
+        "tipo": "text",
+        "nuleable": false
+      }
+    ],
     "agenda_divergencias_vistas": [
       {
         "columna": "evento_id",
@@ -149,6 +176,11 @@
         "columna": "created_at",
         "tipo": "timestamptz",
         "nuleable": false
+      },
+      {
+        "columna": "repite_hasta",
+        "tipo": "date",
+        "nuleable": true
       }
     ],
     "agenda_invitados": [
@@ -516,6 +548,11 @@
         "columna": "ot_resuelta_en",
         "tipo": "timestamptz",
         "nuleable": true
+      },
+      {
+        "columna": "fecha_del_problema",
+        "tipo": "date",
+        "nuleable": true
       }
     ],
     "avisos_fotos": [
@@ -647,6 +684,75 @@
         "columna": "updated_at",
         "tipo": "timestamptz",
         "nuleable": false
+      }
+    ],
+    "calidad_alimentacion_ensayos": [
+      {
+        "columna": "id",
+        "tipo": "uuid",
+        "nuleable": false
+      },
+      {
+        "columna": "molino",
+        "tipo": "text",
+        "nuleable": false
+      },
+      {
+        "columna": "fecha",
+        "tipo": "date",
+        "nuleable": false
+      },
+      {
+        "columna": "muestra_inicial_g",
+        "tipo": "numeric",
+        "nuleable": false
+      },
+      {
+        "columna": "observaciones",
+        "tipo": "text",
+        "nuleable": true
+      },
+      {
+        "columna": "sheets_pendiente",
+        "tipo": "bool",
+        "nuleable": false
+      },
+      {
+        "columna": "cargado_por",
+        "tipo": "uuid",
+        "nuleable": true
+      },
+      {
+        "columna": "cargado_en",
+        "tipo": "timestamptz",
+        "nuleable": false
+      },
+      {
+        "columna": "actualizado_por",
+        "tipo": "uuid",
+        "nuleable": true
+      },
+      {
+        "columna": "actualizado_en",
+        "tipo": "timestamptz",
+        "nuleable": true
+      }
+    ],
+    "calidad_alimentacion_retenidos": [
+      {
+        "columna": "ensayo_id",
+        "tipo": "uuid",
+        "nuleable": false
+      },
+      {
+        "columna": "abertura_mm",
+        "tipo": "numeric",
+        "nuleable": false
+      },
+      {
+        "columna": "retenido_g",
+        "tipo": "numeric",
+        "nuleable": true
       }
     ],
     "calidad_carbonilleros": [
@@ -870,6 +976,11 @@
         "columna": "actualizado_en",
         "tipo": "timestamptz",
         "nuleable": true
+      },
+      {
+        "columna": "materia_prima",
+        "tipo": "text",
+        "nuleable": true
       }
     ],
     "calidad_ensayos_productos": [
@@ -901,6 +1012,11 @@
       {
         "columna": "activo",
         "tipo": "bool",
+        "nuleable": false
+      },
+      {
+        "columna": "materias_primas",
+        "tipo": "text[]",
         "nuleable": false
       }
     ],
@@ -1199,6 +1315,73 @@
         "columna": "sheets_fila",
         "tipo": "int4",
         "nuleable": true
+      }
+    ],
+    "calidad_historico_determinaciones": [
+      {
+        "columna": "id",
+        "tipo": "uuid",
+        "nuleable": false
+      },
+      {
+        "columna": "fecha",
+        "tipo": "date",
+        "nuleable": false
+      },
+      {
+        "columna": "hoja",
+        "tipo": "text",
+        "nuleable": false
+      },
+      {
+        "columna": "origen_raw",
+        "tipo": "text",
+        "nuleable": false
+      },
+      {
+        "columna": "producto_id",
+        "tipo": "uuid",
+        "nuleable": true
+      },
+      {
+        "columna": "determinacion",
+        "tipo": "text",
+        "nuleable": false
+      },
+      {
+        "columna": "malla",
+        "tipo": "int4",
+        "nuleable": true
+      },
+      {
+        "columna": "valor",
+        "tipo": "numeric",
+        "nuleable": false
+      },
+      {
+        "columna": "escala",
+        "tipo": "text",
+        "nuleable": false
+      },
+      {
+        "columna": "unidad",
+        "tipo": "text",
+        "nuleable": true
+      },
+      {
+        "columna": "revisar",
+        "tipo": "text",
+        "nuleable": true
+      },
+      {
+        "columna": "fila_excel",
+        "tipo": "int4",
+        "nuleable": false
+      },
+      {
+        "columna": "created_at",
+        "tipo": "timestamptz",
+        "nuleable": false
       }
     ],
     "calidad_movimientos": [
@@ -2669,6 +2852,11 @@
         "columna": "elegida_en_planilla",
         "tipo": "bool",
         "nuleable": false
+      },
+      {
+        "columna": "fecha_respuesta",
+        "tipo": "date",
+        "nuleable": true
       }
     ],
     "compras_historial": [
@@ -3601,6 +3789,16 @@
       },
       {
         "columna": "actualizado_en",
+        "tipo": "timestamptz",
+        "nuleable": true
+      },
+      {
+        "columna": "stock_error",
+        "tipo": "text",
+        "nuleable": true
+      },
+      {
+        "columna": "stock_error_en",
         "tipo": "timestamptz",
         "nuleable": true
       }
@@ -4909,6 +5107,38 @@
       },
       {
         "columna": "updated_at",
+        "tipo": "timestamptz",
+        "nuleable": false
+      }
+    ],
+    "inventario_faltantes_desestimados": [
+      {
+        "columna": "articulo_id",
+        "tipo": "uuid",
+        "nuleable": false
+      },
+      {
+        "columna": "ultimo_movimiento",
+        "tipo": "date",
+        "nuleable": true
+      },
+      {
+        "columna": "motivo",
+        "tipo": "text",
+        "nuleable": true
+      },
+      {
+        "columna": "desestimado_por",
+        "tipo": "uuid",
+        "nuleable": true
+      },
+      {
+        "columna": "desestimado_por_nombre",
+        "tipo": "text",
+        "nuleable": true
+      },
+      {
+        "columna": "desestimado_en",
         "tipo": "timestamptz",
         "nuleable": false
       }
@@ -7558,6 +7788,48 @@
         "columna": "razon_social",
         "tipo": "text",
         "nuleable": true
+      },
+      {
+        "columna": "empresa_id",
+        "tipo": "uuid",
+        "nuleable": true
+      },
+      {
+        "columna": "trabaja_con_ambas",
+        "tipo": "bool",
+        "nuleable": false
+      }
+    ],
+    "proveedores_no_son_el_mismo": [
+      {
+        "columna": "id",
+        "tipo": "uuid",
+        "nuleable": false
+      },
+      {
+        "columna": "proveedor_a",
+        "tipo": "uuid",
+        "nuleable": false
+      },
+      {
+        "columna": "proveedor_b",
+        "tipo": "uuid",
+        "nuleable": false
+      },
+      {
+        "columna": "motivo",
+        "tipo": "text",
+        "nuleable": true
+      },
+      {
+        "columna": "creado_por",
+        "tipo": "uuid",
+        "nuleable": true
+      },
+      {
+        "columna": "creado_el",
+        "tipo": "timestamptz",
+        "nuleable": false
       }
     ],
     "proveedores_odoo": [
@@ -7594,6 +7866,11 @@
       {
         "columna": "updated_at",
         "tipo": "timestamptz",
+        "nuleable": false
+      },
+      {
+        "columna": "enlazado_a_mano",
+        "tipo": "bool",
         "nuleable": false
       }
     ],
@@ -8016,6 +8293,53 @@
       },
       {
         "columna": "expires_at",
+        "tipo": "timestamptz",
+        "nuleable": false
+      }
+    ],
+    "rrhh_turnos_semana": [
+      {
+        "columna": "id",
+        "tipo": "uuid",
+        "nuleable": false
+      },
+      {
+        "columna": "lunes",
+        "tipo": "date",
+        "nuleable": false
+      },
+      {
+        "columna": "empleado_id",
+        "tipo": "uuid",
+        "nuleable": false
+      },
+      {
+        "columna": "jornada_id",
+        "tipo": "uuid",
+        "nuleable": false
+      },
+      {
+        "columna": "sector_id",
+        "tipo": "uuid",
+        "nuleable": true
+      },
+      {
+        "columna": "observaciones",
+        "tipo": "text",
+        "nuleable": true
+      },
+      {
+        "columna": "cargado_por_id",
+        "tipo": "uuid",
+        "nuleable": false
+      },
+      {
+        "columna": "created_at",
+        "tipo": "timestamptz",
+        "nuleable": false
+      },
+      {
+        "columna": "updated_at",
         "tipo": "timestamptz",
         "nuleable": false
       }

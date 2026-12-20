@@ -255,6 +255,8 @@ export interface Aviso {
   id: string;
   oa_number: string | null;
   fecha: string | null;
+  /** Cuándo empezó a fallar la máquina; `fecha` es cuándo se avisó. */
+  fecha_del_problema: string | null;
   sector_raw: string | null;
   sector_id: string | null;
   equipo_raw: string | null;

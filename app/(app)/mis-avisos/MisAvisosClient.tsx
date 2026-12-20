@@ -12,6 +12,7 @@ import { ESTADO_CANCELADA } from "@/lib/mantenimiento/cancelacion";
 import type { Aviso } from "@/lib/mantenimiento/types";
 import NuevoAvisoModal from "@/app/(app)/mantenimiento/avisos/NuevoAvisoModal";
 import Select from "@/components/Select";
+import InfoTip from "@/components/InfoTip";
 
 type Opcion = { id: string; nombre: string };
 
@@ -19,6 +20,10 @@ type Opcion = { id: string; nombre: string };
 type OrdenDelAviso = OtDelAviso & { id: string };
 
 const POR_PAGINA = 50;
+
+/** Lo dice el `(i)` del encabezado de la tabla y el de la línea sobre las tarjetas del teléfono: un solo texto. */
+const TEXTO_EN_QUE_TERMINO =
+  "«Con orden de trabajo» le gana a «No va a hacerse»: cuenta como con orden un aviso que tenga una vinculada o algo escrito en OT asignada, y si no es un número se muestra lo que dice la planilla (por ejemplo «-» o «Revision»). Sólo un número se presenta como OT #N, y es un enlace si tenés Mantenimiento. «Pendiente» es un aviso sin orden y sin descarte.";
 
 /**
  * Los avisos de mi área, y los de todos.
@@ -231,7 +236,8 @@ export default function MisAvisosClient({
           <p className="text-sm text-slate-500">
             {alcance === "mios"
               ? `Lo que avisó ${nombreDeMisAreas || "tu área"} y en qué terminó.`
-              : "Todos los avisos, de todas las áreas. Buscá acá antes de avisar."}
+              : "Todos los avisos, de todas las áreas. Buscá acá antes de avisar."}{" "}
+            <InfoTip text="«Mi área» son los avisos de las áreas que te asignaron en Administración → Usuarios, aunque los haya cargado otra persona. El área de un aviso es la que se eligió al cargarlo; en los que vinieron de la planilla sale de quien avisó, y sólo si ese nombre coincide con una sola persona que tenga una sola área. Los que no se pudieron resolver figuran «— sin área» y se ven en «Todos». Cualquiera con sesión puede mirar todos, tenga o no Mantenimiento." />
           </p>
         </div>
         <button
@@ -265,6 +271,7 @@ export default function MisAvisosClient({
           placeholder="Buscar por equipo, descripción, N° de aviso…"
           className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm sm:max-w-sm"
         />
+        <InfoTip text="Busca en el N° de aviso, la descripción, el equipo y el sector tal como se escribieron, y en quién avisó. Busca dentro de «Mi área» o de «Todos», según lo que tengas elegido." />
 
         <Select
           value={urgencia}
@@ -347,6 +354,10 @@ export default function MisAvisosClient({
             y grande, que es el dato con el que se reconoce si el aviso es el
             suyo, y en qué terminó va abajo, aparte. */}
         <div className="space-y-2 md:hidden">
+          <p className="flex items-center gap-1.5 text-xs text-slate-500">
+            En cada tarjeta, abajo: en qué terminó
+            <InfoTip text={TEXTO_EN_QUE_TERMINO} />
+          </p>
           {avisos.map((a) => (
             <article key={a.id} className="rounded-xl border border-slate-200 bg-white p-3">
               <div className="mb-1 flex flex-wrap items-baseline gap-x-2 gap-y-1">
@@ -372,6 +383,9 @@ export default function MisAvisosClient({
 
               <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-slate-500">
                 <span>{fecha(a.fecha)}</span>
+                {a.fecha_del_problema && a.fecha_del_problema !== a.fecha && (
+                  <span>· falla desde {fecha(a.fecha_del_problema)}</span>
+                )}
                 <span>· <Area nombre={nombreDeArea(a.area_id)} /></span>
                 {a.quien_aviso && <span>· avisó {a.quien_aviso}</span>}
                 {a.urgencia && <span>· {a.urgencia}</span>}
@@ -398,7 +412,10 @@ export default function MisAvisosClient({
                   {/* "Sugerida": la eligió quien avisó, no es la prioridad con
                       la que Mantenimiento va a trabajar. Ver NuevoAvisoModal. */}
                   <th className="px-3 py-2 text-left">Urgencia sugerida</th>
-                  <th className="px-3 py-2 text-left">En qué terminó</th>
+                  <th className="px-3 py-2 text-left">
+                    En qué terminó
+                    <InfoTip className="ml-1 normal-case" text={TEXTO_EN_QUE_TERMINO} />
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -420,7 +437,12 @@ export default function MisAvisosClient({
                         </span>
                       )}
                     </td>
-                    <td className="whitespace-nowrap px-3 py-2 text-slate-600">{fecha(a.fecha)}</td>
+                    <td className="whitespace-nowrap px-3 py-2 text-slate-600">
+                      {fecha(a.fecha)}
+                      {a.fecha_del_problema && a.fecha_del_problema !== a.fecha && (
+                        <div className="text-[11px] text-slate-500">falla desde {fecha(a.fecha_del_problema)}</div>
+                      )}
+                    </td>
                     <td className="max-w-sm px-3 py-2 text-slate-900">{a.descripcion ?? "—"}</td>
                     <td className="px-3 py-2">
                       <div>{a.equipos?.name ?? a.equipo_raw ?? "—"}</div>
@@ -650,3 +672,12 @@ function Vacio({
     </div>
   );
 }
+
+/*
+ * La fecha del problema se muestra sólo si existe y es distinta de la del
+ * aviso. Casi todos la tienen vacía —331 al 17/12/2026, porque la columna de
+ * la planilla se llena recién con el formulario nuevo— y una columna de
+ * blancos es ruido que se deja de mirar; y si coincide con `fecha`, repetirla
+ * no dice nada. A propósito no hay columna nueva en la tabla ni cambia el
+ * orden o los filtros: siguen saliendo de `fecha`.
+ */

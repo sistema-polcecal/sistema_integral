@@ -6,6 +6,11 @@
  * por un código metido en un texto libre.
  */
 
+/** Un error de fórmula de Sheets: "#REF!", "#N/A"... Una sola definición para
+ *  `texto()` y para quien necesite distinguir un error de una celda vacía. */
+export const esErrorDeFormula = (s: string): boolean =>
+  /^#(REF|N\/A|VALUE|NAME|DIV\/0|NULL|NUM)/i.test(s);
+
 /**
  * El texto de una celda, o null.
  *
@@ -16,7 +21,7 @@
 export const texto = (v: unknown): string | null => {
   const s = String(v ?? "").trim();
   if (s === "") return null;
-  return /^#(REF|N\/A|VALUE|NAME|DIV\/0|NULL|NUM)/i.test(s) ? null : s;
+  return esErrorDeFormula(s) ? null : s;
 };
 
 // La regla de qué fecha devuelve una planilla vive en el núcleo desde que la

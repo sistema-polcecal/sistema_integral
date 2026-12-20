@@ -21,6 +21,7 @@ import {
 } from "@/lib/despacho/papelDeLaOrden";
 import type { FilaDeRecepcion, ProveedorParaElAlta } from "./page";
 import Select from "@/components/Select";
+import InfoTip from "@/components/InfoTip";
 
 /**
  * Los dos papeles de una recepción, y de dónde sale cada uno.
@@ -286,7 +287,10 @@ export default function RecepcionesClient({
     <div className="mx-auto max-w-5xl space-y-4 md:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-slate-900">Recepción de material</h1>
+          <div className="flex items-baseline gap-2">
+            <h1 className="text-xl font-bold text-slate-900">Recepción de material</h1>
+            <InfoTip text="El estado se despeja de lo cargado, no se guarda: Esperando el bruto es sin peso bruto; Descargando, con bruto y sin tara; Lista para cerrar, con los dos pesos; Cerrada, que ya tiene su orden de compra en Odoo, aunque falte validar la recepción. El neto es bruto menos tara en toneladas, con dos decimales; si la tara es igual o mayor que el bruto no hay neto y se avisa en rojo." />
+          </div>
           <p className="text-sm text-slate-500">
             El camión en la balanza: bruto, descarga, tara. Al cerrar se crea la
             orden de compra en Odoo y se escribe la planilla.
@@ -536,6 +540,13 @@ export default function RecepcionesClient({
                       >
                         {ocupado === recepcion.id ? "Guardando…" : ETIQUETA_DEL_BOTON[paso]}
                       </button>
+                      {/*
+                        El «no hay botón para reintentar» se acota al fallo de Odoo a
+                        propósito: el de carbonilla sí tiene el suyo (`reintentarStock`),
+                        que llegó después de escribirse este texto. Un (i) que diga que no
+                        hay botón al lado de un botón es peor que no tener el (i).
+                      */}
+                      {paso === "lista" && <InfoTip text="Cerrar y crear la orden no se deshace desde el sistema. Crea en Odoo la orden de compra con el neto pesado, la confirma (ahí recibe su número) y valida la recepción del remito, que mueve stock de verdad. Además, si el proveedor es un carbonillero de Calidad, anota el camión en el stock de carbonilla, y escribe la fila en la planilla de Despacho. Si Odoo no deja confirmar la orden o validar el remito, la recepción figura igual como «Cerrada» y avisa lo que falló, y para ese fallo no hay botón de reintento acá: el aviso no se equivoca en que la orden quedó a medias, y vos no te equivocás en que no ves cómo seguir. El que sí se reintenta desde esta pantalla es el del stock de carbonilla, con su propio botón. Queda registrado quién cerró, la orden y las toneladas." />}
                       <button
                         onClick={() => cancelar(recepcion.id, proveedor, recepcion.peso_bruto_kg)}
                         disabled={ocupado === recepcion.id}

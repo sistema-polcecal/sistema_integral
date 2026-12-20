@@ -22,7 +22,7 @@ export async function nivelTallerVialDe(
   // secuencia: esto se corre en cada carga de página del módulo.
   const [{ data: usuario }, { data: grants }] = await Promise.all([
     supabase.from("usuarios").select("rol").eq("id", userId).single(),
-    supabase.from("usuario_modulos").select("id, usuario_id, modulo, nivel").eq("usuario_id", userId),
+    supabase.from("usuario_modulos").select("id, usuario_id, modulo, nivel, secciones").eq("usuario_id", userId),
   ]);
   if (!usuario) return null;
 

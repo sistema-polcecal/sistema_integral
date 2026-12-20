@@ -6,7 +6,10 @@ import { areaPorDefecto } from "@/lib/compras/areaDelUsuario";
 import { leerValores, agregarFila } from "@/lib/core/sheets";
 import { cargarEnlaces, resolver } from "@/lib/mantenimiento/enlaces";
 import { codigoDeEquipo } from "@/lib/mantenimiento/planilla";
-import { proximoNumeroDeAviso, filaParaLaPlanilla, fechaDeLaCarga } from "@/lib/mantenimiento/avisos";
+import {
+  proximoNumeroDeAviso, filaParaLaPlanilla, fechaDeLaCarga,
+  fechaDelProblemaDeLaCarga, porQueNoEsLaPlanillaQueEsperamos,
+} from "@/lib/mantenimiento/avisos";
 import {
   reservarClave, anotarLaClave, respuestaDeLaReserva, soltarLaClave,
 } from "@/lib/mantenimiento/claveDeCarga";
@@ -118,6 +121,22 @@ export async function POST(request: Request) {
       enDuda: false,
     });
     return NextResponse.json({ error: laFecha.motivo }, { status: 400 });
+  }
+
+  // La fecha del problema es opcional y **ausente es null, nunca hoy**: «no se
+  // sabe desde cuándo» no es «desde hoy». Y a diferencia de la de arriba no hay
+  // piso hacia atrás —la elige una persona—; sólo se rechaza lo ilegible y lo
+  // futuro, con el mismo trato: un 400 que no se corrige en silencio, antes de
+  // reservar la clave.
+  const laFechaDelProblema = fechaDelProblemaDeLaCarga(b?.fecha_del_problema, hoyEnArgentina());
+  if (laFechaDelProblema.estado === "no-sirve") {
+    avisarDeLaCarga(request, user.id, {
+      ...deEstaCarga,
+      status: 400,
+      error: laFechaDelProblema.motivo,
+      enDuda: false,
+    });
+    return NextResponse.json({ error: laFechaDelProblema.motivo }, { status: 400 });
   }
 
   const admin = createAdminClient();
@@ -240,6 +259,21 @@ export async function POST(request: Request) {
   let numeros: string[];
   try {
     const filas = await leerValores(planilla, PESTANA());
+
+    // Hoy esta ruta escribe por posición y a ciegas sobre la planilla de
+    // producción: con una columna corrida la fecha del problema iría encima de
+    // `Observaciones` y nada chillaría. La fila de encabezados ya está en la
+    // mano, así que comprobarla no cuesta una lectura más. Acá tampoco se
+    // escribió nada, así que se suelta la clave como en el `catch` de abajo.
+    const desajuste = porQueNoEsLaPlanillaQueEsperamos(filas[0] ?? []);
+    if (desajuste) {
+      if (clave) await soltarLaClave(admin, clave, user.id);
+      return NextResponse.json(
+        { error: `No se escribió nada en la planilla: ${desajuste}` },
+        { status: 502 }
+      );
+    }
+
     numeros = filas.slice(1).map((f) => String(f[0] ?? ""));
   } catch (e) {
     // Acá no se escribió nada —`leerValores` sólo lee—, así que la clave
@@ -262,6 +296,10 @@ export async function POST(request: Request) {
     // medianoche mientras habla con Google se sigue fechando igual que se
     // fechaba, y eso tiene que ser literal.
     fecha: laFecha.estado === "sirve" ? laFecha.fecha : hoyEnArgentina(),
+    // Al revés que `fecha`: sin valor es null y no hoy. Entra acá y no en el
+    // insert para que viaje a la planilla (columna M) y a la base juntos.
+    fecha_del_problema:
+      laFechaDelProblema.estado === "sirve" ? laFechaDelProblema.fecha : null,
     sector_raw: sectorRaw,
     equipo_raw: equipoRaw,
     descripcion,

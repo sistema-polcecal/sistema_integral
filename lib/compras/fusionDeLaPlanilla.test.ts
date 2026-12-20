@@ -31,6 +31,7 @@ const DEL_SISTEMA: LoQueYaHabia = {
   solicitante_nombre: "Admin SdG",
   compra_asignada_a: null,
   comparativa_drive_id: null,
+  comparativa_origen: null,
   empresa_id: null,
   paga_ambas: true,
   origen: "app",
@@ -261,5 +262,50 @@ describe("el equipo declarado", () => {
     const r = fusionarConLoQueYaHabia(NADA, undefined, HOY);
     expect(r.equipo_raw).toBeNull();
     expect(r.equipo_id).toBeNull();
+  });
+});
+
+describe("de dónde salió el enlace de comparativa", () => {
+  it("si la celda trae un link, el origen es la planilla", () => {
+    const f = fusionarConLoQueYaHabia(
+      { ...NADA, comparativa_drive_id: "de-la-celda" },
+      { ...DEL_SISTEMA, comparativa_drive_id: null, comparativa_origen: null },
+      HOY
+    );
+    expect(f.comparativa_drive_id).toBe("de-la-celda");
+    expect(f.comparativa_origen).toBe("planilla");
+  });
+
+  it("la celda le gana a una suposición, y se lleva el origen", () => {
+    // Si el origen no siguiera al drive_id, el enlace nuevo quedaría marcado
+    // "sugerida" para siempre: la ficha mentiría, la escritura al libro
+    // quedaría trabada sin motivo, y ese par descripción→libro quedaría fuera
+    // del aprendizaje.
+    const f = fusionarConLoQueYaHabia(
+      { ...NADA, comparativa_drive_id: "de-la-celda" },
+      { ...DEL_SISTEMA, comparativa_drive_id: "sugerido", comparativa_origen: "sugerida" },
+      HOY
+    );
+    expect(f.comparativa_drive_id).toBe("de-la-celda");
+    expect(f.comparativa_origen).toBe("planilla");
+  });
+
+  it("si la celda no dice nada, el origen no se toca", () => {
+    const f = fusionarConLoQueYaHabia(
+      { ...NADA, comparativa_drive_id: null },
+      { ...DEL_SISTEMA, comparativa_drive_id: "elegido-a-mano", comparativa_origen: "persona" },
+      HOY
+    );
+    expect(f.comparativa_drive_id).toBe("elegido-a-mano");
+    expect(f.comparativa_origen).toBe("persona");
+  });
+
+  it("una suposición sobrevive a una corrida que no trae link", () => {
+    const f = fusionarConLoQueYaHabia(
+      { ...NADA, comparativa_drive_id: null },
+      { ...DEL_SISTEMA, comparativa_drive_id: "sugerido", comparativa_origen: "sugerida" },
+      HOY
+    );
+    expect(f.comparativa_origen).toBe("sugerida");
   });
 });

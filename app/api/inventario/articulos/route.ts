@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { hoyEnArgentina } from "@/lib/core/fechas";
+import { accesoInventarioDe } from "@/lib/inventario/auth";
 import {
   pedidosAbiertosPorCodigo, riAbiertoDe, riConEntrada,
   type RequerimientoConCodigo, type EntradaDeRequerimiento,
@@ -27,12 +28,23 @@ export async function GET(request: Request) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
 
+  // La puerta es la sección Stock y no el módulo: la abre también un permiso de
+  // lectura limitado a Stock. Antes no comprobaba nada y confiaba en RLS, que
+  // devolvía la lista vacía; ahora quien no ve Stock recibe un 403 que se lee.
+  const { nivel, puedeVerStock } = await accesoInventarioDe(supabase, user.id);
+  if (!puedeVerStock) {
+    return NextResponse.json({ error: "Sin acceso al stock de Inventario" }, { status: 403 });
+  }
+
   const params = new URL(request.url).searchParams;
   const q = (params.get("q") ?? "").trim();
   const soloFaltantes = params.get("faltantes") === "1";
-  const conPedidos = params.get("pedidos") === "1";
+  // La marca de «ya pedido» lee Compras y el kardex, que el limitado a Stock no
+  // tiene: para él el parámetro se ignora y la búsqueda sale sin la marca, en
+  // vez de fallar o de devolver un `errorPedidos` por RLS.
+  const conPedidos = params.get("pedidos") === "1" && nivel !== null;
 
-  // RLS filtra por acceso al módulo: si no lo tiene, la lista viene vacía.
+  // RLS filtra por acceso: `inventario_articulos` la lee quien ve Stock.
   let consulta = supabase
     .from("inventario_articulos")
     .select("id, codigo, descripcion, ubicacion, stock_actual, stock_seguridad, faltante, stock_sincronizado_en")

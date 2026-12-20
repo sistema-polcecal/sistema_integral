@@ -1159,6 +1159,92 @@ suelta la otra, los conteos de la entrega **no cruzan** con los otros siete, y
 el botón del reporte desaparece con un tramo puesto: ese `.xlsx` es de lo
 trabado en Compras.
 
+## El informe mensual (19/12/2026)
+
+`/compras/informes` lista los últimos doce meses y `/compras/informes/<año>-<mes>`
+es el informe de uno: los indicadores, el gasto por área, por sector, por
+empresa, el Pareto de proveedores, lo que entró de carbonilla y de envases, y
+los tres bloques de texto que escribe una persona. Se baja en PDF con el
+encabezado del informe de calidad. Reemplaza la planilla **ANÁLISIS MENSUAL
+GESTIÓN DE COMPRAS** y el documento que se armaba encima de ella a mano.
+
+**Lo primero, para quien lo retome: ninguna pantalla se abrió todavía en un
+navegador.** Está detrás del login, que es lo que
+[CLAUDE.md](../CLAUDE.md) describe para casi todo el sistema. Lo que sí se
+verificó, y vale decirlo con precisión porque es lo que separa lo comprobado de
+lo supuesto: `npx next build` compila las tres rutas, `tsc` pasa, los 10.652
+tests pasan, y lo que el server component ejecuta —`informeParaPantalla()`— se
+corrió contra la base de producción, incluido un mes vacío. **Sin verificar
+quedan el aspecto de la pantalla y el PDF**, que es lo que hay que mirar
+primero al abrirla.
+
+Se comprueba con `npx tsx scripts/comprobar-informe-de-compras.mts [AAAA-MM]`,
+que corre **las mismas funciones** que la pantalla, no una copia.
+
+### Las cinco cosas que no se deducen del código
+
+**1. Un informe emitido se congela, y eso es el motivo de la tabla.** Medido el
+18/12/2026: noviembre de 2026 da **$69.439.868** calculado hoy, y el PDF que se
+publicó dice **$62.184.593**. No hay ningún error — se emitió antes de que seis
+pedidos más se cerraran. Un informe con número de revisión no puede decir cosas
+distintas según el día en que se abra, así que al emitirlo el cálculo entero se
+guarda en `compras_informes_mensuales.calculo` y a partir de ahí eso es lo que
+se muestra y lo que sale en el PDF. Volver a emitirlo **sube la revisión y no
+pisa la anterior**: `Rev. 00` deja de escribirse a mano.
+
+**2. Los números vienen de lo congelado y los textos del borrador, al revés uno
+del otro.** Es deliberado y es lo que hace al informe estable sin volverlo
+inmutable: lo que alguien está escribiendo para la próxima revisión se ve
+enseguida, mientras los números de la revisión publicada no se mueven. La
+asimetría vive en un solo lugar, `informeParaPantalla()`, que usan la pantalla y
+la ruta — **duplicar esa regla en los dos es lo que después dice cosas
+distintas según por dónde se mire el mismo informe**.
+
+**3. Lo que distingue un borrador de una emisión es que `calculo` esté en null,
+y no una columna `estado`.** Los dos checks de la tabla atan `revision = 0` con
+`calculo is null` y con `emitido_el is null` por las dos puntas, así que un
+borrador con números congelados o una emisión sin ellos no entran. El número de
+revisión sale de contar las que hay: dos personas emitiendo a la vez chocan
+contra el `unique (mes, revision)` y la segunda recibe un 409 — mejor un error
+que dos revisiones con el mismo número.
+
+**4. «El 80% del gasto se concentró en N proveedores» puede no tener N, y
+devolver «10» ahí dice lo contrario de lo que pasa.** En noviembre de 2026 el
+décimo proveedor llega a **77,3%** y **ninguno alcanza el 80%**: el gasto estuvo
+*más* repartido, no menos. `proveedoresHastaEl80()` devuelve `null` en ese caso
+y la pantalla escribe la otra frase. Es puro y lleva cinco tests, uno de ellos
+exactamente por este caso.
+
+**5. Los meses de la lista salen del calendario y no de la tabla.** Un mes sin
+emitir no tiene fila, así que una lista armada desde la tabla dejaría afuera
+justo el mes que hay que emitir.
+
+### Tres diferencias contra el informe hecho a mano
+
+Ninguna es un error del sistema ni de quien lo hacía; son definiciones que al
+escribirlas en código hubo que elegir, y están en el docstring de
+`informeMensual.ts`:
+
+- **El envío de noviembre no son $8.573 sino $43.572,74.** El informe a mano vio
+  un solo RI (el 2250, $8.572,73); hay tres más —2342, 2343 y 2344— con
+  $11.666,67 cada uno, que es un flete de $35.000 repartido. Verificados uno por
+  uno contra las pestañas de área: ninguno difiere.
+- **La comparación se rotula sola.** El informe a mano decía «vs. Septiembre»
+  mientras comparaba contra octubre. Acá el mes anterior se calcula y se nombra,
+  así que no se pueden separar.
+- **Un pedido ya `RECIBIDO` sigue contando como gestionado.** Es una decisión
+  propia: lo contrario haría bajar el número del mes a medida que los pedidos se
+  cierran, que es lo opuesto de lo que significa.
+
+### El relleno que hizo posible todo esto (17/12/2026)
+
+El informe no habría dado ningún número confiable sin el cambio del 17/12/2026
+en la sincronización, que está en
+[COMPRAS-SINCRONIZACION.md](COMPRAS-SINCRONIZACION.md): de los 154 RI de
+noviembre, **41 tenían el costo en la planilla y nada en la base** —$33.024.213,
+el 51% del gasto del mes— y los 41 tenían `editado_en_app`. Antes de eso, este
+informe habría dicho la mitad.
+
 ## Integración con el resto del SdG
 
 - **Proveedores viven en el núcleo**, no dentro de Compras. Mantenimiento ya

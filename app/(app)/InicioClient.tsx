@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import InfoTip from "@/components/InfoTip";
 import type { Modulo } from "@/lib/core/types";
 import type { Ritmo } from "@/lib/home/ritmo";
 import { armarTarjetaRrhh, type ResumenRrhh } from "@/lib/home/tarjetaRrhh";
@@ -71,7 +72,10 @@ export default function InicioClient({
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-slate-900">Hola, {nombreUsuario || "de nuevo"}</h1>
-        <p className="text-slate-600">Esto es lo que está pasando hoy en cada módulo.</p>
+        <p className="text-slate-600">
+          Esto es lo que está pasando hoy en cada módulo.{" "}
+          <InfoTip text="Hay una tarjeta por cada módulo al que tenés acceso, salvo Seguridad e Higiene y Ventas, que no tienen. Cada una lleva en grande lo que pide hacer algo —no lo que está bien—, y los números se completan cuando llegan. La línea ámbar «Hace N días que no se carga» sale cuando el módulo llega a su propio umbral: el hueco más largo que tuvo en 180 días más uno, entre 3 y 30; en Calidad cuenta la peor de carbonilla y envases. Esta pantalla muestra lo que hay hoy, y la campana sólo avisa ese atraso al doble del umbral, o si nunca se cargó; el resumen de las 8:30 cuenta lo que se movió desde el anterior, y los lunes los totales." />
+        </p>
       </div>
 
       {sinModulos && (
@@ -178,6 +182,10 @@ export default function InicioClient({
             ritmo={resumen?.ritmo.inventario}
             hero={resumen?.inventario ? { label: "Artículos bajo el mínimo", valor: resumen.inventario.faltantes } : null}
             secundarias={resumen?.inventario ? [{ label: "Movimientos hoy", valor: resumen.inventario.movimientosHoy }] : null}
+            // El resumen ya llegó y no trae Inventario: es un permiso limitado
+            // a Stock, al que la ruta no le cuenta movimientos. Sin esto la
+            // tarjeta quedaba con el esqueleto latiendo para siempre.
+            sinNumeros={resumen !== null && resumen.inventario === null}
           />
         )}
 
@@ -345,6 +353,7 @@ function ModuloCard({
   hero,
   secundarias,
   ritmo,
+  sinNumeros = false,
 }: {
   titulo: string;
   href: string;
@@ -359,6 +368,13 @@ function ModuloCard({
    */
   secundarias: { label: string; valor: string | number }[] | null;
   ritmo?: Ritmo;
+  /**
+   * El módulo se ve pero sus números no se calculan para quien mira —un
+   * permiso limitado a una sección—. Es el tercer estado que `null` no puede
+   * decir: no "todavía no llegó" sino "no va a llegar". La tarjeta queda sin
+   * números y sin esqueleto, y el enlace sigue andando.
+   */
+  sinNumeros?: boolean;
 }) {
   return (
     <Link
@@ -375,7 +391,7 @@ function ModuloCard({
       </div>
 
       <div className="px-5 pb-3">
-        {hero === null ? (
+        {sinNumeros ? null : hero === null ? (
           <div className="h-10 w-24 animate-pulse rounded bg-slate-100" />
         ) : (
           <>
@@ -389,7 +405,7 @@ function ModuloCard({
 
       <LineaDeRitmo ritmo={ritmo} />
 
-      {secundarias === null ? (
+      {sinNumeros ? null : secundarias === null ? (
         <div className="mt-auto flex divide-x border-t" style={{ borderColor: "var(--border)" }}>
           {[0, 1].map((i) => (
             <div key={i} className="flex-1 px-5 py-3">

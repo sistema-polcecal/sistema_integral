@@ -4,8 +4,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 /**
  * Una base en memoria con la forma del cliente de Supabase que usan las
  * funciones de la Agenda, **sólo para los tests**. Evalúa los filtros de verdad
- * (`eq`, `is`, `not … is null`, `gte`, `lt`, `in`, `ilike`), así que un test que
- * se equivoca de filtro falla en vez de pasar contra un doble que no mira nada.
+ * (`eq`, `is`, `not … is null`, `gte`, `lt`, `in`, `ilike`, y `or` —sólo de
+ * ramas `columna.gte.valor`—), así que un test que se equivoca de filtro falla
+ * en vez de pasar contra un doble que no mira nada. La Agenda escribe además
+ * ramas `not.is.null` (el `or` de `traerEventos`): nada que use este ayudante
+ * las ejercita hoy, y el día que una lo haga **revienta**, que es lo correcto.
  *
  * No es un motor de SQL: soporta lo que esas funciones llaman y nada más. Si una
  * función nueva usa otro operador, esto tira en vez de devolver cualquier cosa.
@@ -119,6 +122,18 @@ export function baseEnMemoria(tablas: Record<string, Fila[]>, opciones: Opciones
         },
         gte: (c: string, v: unknown) => (filtros.push((f) => instante(f[c]) >= instante(v)), q),
         lt: (c: string, v: unknown) => (filtros.push((f) => instante(f[c]) < instante(v)), q),
+        // Sólo ramas `columna.gte.valor`, que es lo único que llega por acá: cualquier
+        // otra —las `not.is.null` del `or` de `traerEventos`, por ejemplo— revienta
+        // en vez de filtrar mal y callar.
+        or: (condicion: string) => {
+          const ramas = condicion.split(",").map((r) => {
+            const m = /^([a-z_]+)\.gte\.(.+)$/.exec(r);
+            if (!m) throw new Error(`baseEnMemoria: or(${r}) no está soportado`);
+            return (f: Fila) => instante(f[m[1]]) >= instante(m[2]);
+          });
+          filtros.push((f) => ramas.some((r) => r(f)));
+          return q;
+        },
         in: (c: string, v: unknown[]) => (filtros.push((f) => v.some((x) => mismo(f[c], x))), q),
         // Sin `%` ni `_`, `ilike` es una igualdad que no mira mayúsculas: es
         // como la usa la búsqueda de la casilla del área.

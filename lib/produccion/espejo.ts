@@ -29,7 +29,24 @@ const TAB_ROTURA = () => process.env.GOOGLE_SHEETS_PRODUCCION_TAB_ROT ?? "Resume
 /** Los encabezados están en la fila 4 y las fechas arrancan en la 5. */
 const FILA_ENCABEZADOS = 4;
 const PRIMERA_FILA = 5;
-const ULTIMA_FILA = 34;
+/**
+ * La última fila que puede tener una fecha, contando **31 días y no 30**: el
+ * libro es de un mes, y un mes largo usa la 35 para el día 31. `TOTAL MES` vive
+ * abajo, en la 36, y queda afuera de este rango a propósito.
+ *
+ * Decía 34, y por eso el día 31 de un mes largo no se habría exportado nunca:
+ * el espejo no leía esa fila, `filaDeLaFecha` no encontraba la fecha, y el día
+ * terminaba con un pendiente diciendo que la planilla no tiene una fila para
+ * él. Lo que lo vuelve caro es que el diagnóstico apunta a la planilla —donde
+ * la fila sí está— y no acá. Se encontró el 17/12/2026 con el ensayo de
+ * `scripts/revisar-planilla-de-produccion.mts`, que lee hasta la 40
+ * justamente para poder ver lo que el espejo no mira.
+ *
+ * Leer de más en un mes corto no rompe nada: ahí la 35 está vacía, y una celda
+ * vacía no empata nunca con una fecha. Eso lo fija el test "una celda vacia no
+ * corre la cuenta" de `planilla.test.ts`.
+ */
+const ULTIMA_FILA = 35;
 
 /**
  * El marcador del segundo bloque de `Resumen Rotura` vive en la **fila 3**, no
@@ -89,16 +106,18 @@ export async function espejarDia(dia: DiaAEspejar): Promise<ResultadoEspejo> {
         );
 
         const fila = filaDeLaFecha(columnaA, dia.fecha, PRIMERA_FILA);
-        // No se adivina la fila: los resúmenes llegan hasta el día 30, así que
-        // cualquier 31 cae acá, y escribir "la que parece" pisa otro día. Este
+        // No se adivina la fila: el libro es de un mes, así que una fecha de
+        // otro mes no está, y escribir "la que parece" pisa otro día. Este
         // `continue` deja afuera sólo esta pestaña: las otras dos siguen su
         // camino y se escriben si están bien (ver el comentario grande al final
         // de la función sobre por qué no se cancela todo).
         if (fila === null) {
           // "una sola fila" y no "una fila": `filaDeLaFecha` devuelve null tanto
-          // cuando la fecha no está —los resúmenes llegan al día 30— como cuando
-          // aparece dos veces. Los dos se arreglan mirando la planilla, y el
-          // mensaje tiene que servir para los dos.
+          // cuando la fecha no está como cuando aparece dos veces. Los dos se
+          // arreglan mirando la planilla, y el mensaje tiene que servir para
+          // los dos. Lo primero es lo que le pasó a noviembre de 2026 entero
+          // cuando el libro se renovó a diciembre: 32 días sin fila, con la
+          // fecha bien y la planilla bien.
           problemas.push(`La pestaña "${pestana}" no tiene una sola fila para el ${dia.fecha}`);
           continue;
         }

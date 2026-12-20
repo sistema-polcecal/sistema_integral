@@ -7,6 +7,7 @@ import { Modal, PieDeModal } from "@/components/Modal";
 import { useBorrador } from "@/lib/core/useBorrador";
 import { claveDelBorrador } from "@/lib/core/borradorDeFormulario";
 import { CartelDelResultado } from "@/app/cargar/envio";
+import { hoyEnArgentina } from "@/lib/core/fechas";
 import { mandarOEncolar, type Resultado } from "@/lib/core/mandarOEncolar";
 
 /**
@@ -67,7 +68,7 @@ export default function NuevoAvisoModal({
   const [resultado, setResultado] = useState<Resultado | null>(null);
 
   /*
-   * Los ocho campos del aviso, recordados mientras la app esté abierta.
+   * Los nueve campos del aviso, recordados mientras la app esté abierta.
    *
    * **La clave distingue el alta en blanco de la prellenada desde el
    * asistente**, y por eso lleva el prellenado adentro: no hay registro de
@@ -90,6 +91,7 @@ export default function NuevoAvisoModal({
       quien_aviso: quienAviso ?? "",
       area_id: areaInicial ?? "",
       observaciones: "",
+      fecha_del_problema: "",
     },
   );
 
@@ -310,6 +312,37 @@ export default function NuevoAvisoModal({
               placeholder="Tu nombre"
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
             />
+          </label>
+
+          {/*
+            Cuándo empezó a fallar, que no es cuándo se avisa.
+
+            El `max` en hoy no es cosmético: `mandarOEncolar` marca
+            `fechaDelReloj: true` cada vez que nadie tipeó el campo `fecha`, y
+            este formulario no tiene ninguno, así que siempre lo marca. Con una
+            fecha futura la ruta contesta 400 y el cartel de
+            `app/cargar/envio.tsx` le diría «corregí la hora del aparato» a
+            alguien cuyo problema es este campo, que puede arreglar él mismo.
+            El `max` tapa el camino habitual —el calendario no deja elegir un
+            día posterior a hoy—, pero **no es una garantía**: esto no es un
+            `<form>` ni llama a `checkValidity()` —el envío sale de un botón
+            suelto—, y `max` no impide tipear una fecha a mano. Una fecha futura
+            escrita a mano llega igual a la ruta y vuelve con ese 400 y ese
+            consejo equivocado. El arreglo de verdad sería que el cartel
+            distinguiera los dos motivos; el `max` sólo hace raro el caso.
+          */}
+          <label className="block space-y-1">
+            <span className="block text-xs font-medium text-slate-600">Desde cuándo falla (opcional)</span>
+            <input
+              type="date"
+              value={campos.fecha_del_problema}
+              max={hoyEnArgentina()}
+              onChange={(e) => set("fecha_del_problema", e.target.value)}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            />
+            <span className="block text-xs text-slate-500">
+              El día que empezó el problema, no hoy ni el día del aviso. Si no lo sabés, dejalo vacío.
+            </span>
           </label>
         </div>
 

@@ -25,7 +25,7 @@ describe("en que fila del resumen va una fecha", () => {
     expect(filaDeLaFecha(columnaA, "2026-09-02", 5)).toBe(6);
   });
 
-  /** Los resúmenes llegan hasta el día 30: un 31 no tiene fila y no se adivina. */
+  /** El libro es de un mes: una fecha de otro mes no tiene fila y no se adivina. */
   it("una fecha que no esta devuelve null", () => {
     expect(filaDeLaFecha(columnaA, "2026-09-30", 5)).toBeNull();
   });

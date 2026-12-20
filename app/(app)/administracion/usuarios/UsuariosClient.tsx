@@ -2,10 +2,11 @@
 
 import { useRef, useState } from "react";
 import { useConfirm } from "@/components/ConfirmProvider";
-import { MODULOS_ORDEN } from "@/lib/core/access";
+import { MODULOS_ORDEN, SECCIONES } from "@/lib/core/access";
 import type { Modulo } from "@/lib/core/types";
 import Select from "@/components/Select";
 import { Modal, PieDeModal } from "@/components/Modal";
+import InfoTip from "@/components/InfoTip";
 
 type Rol = "admin_sistema" | "encargado" | "operario";
 type Nivel = "lectura" | "edicion" | "admin";
@@ -14,6 +15,23 @@ interface UsuarioModulo {
   id: string;
   modulo: Modulo;
   nivel: Nivel;
+  /** null = el módulo entero. Si trae algo, el permiso es de lectura y sólo a esas secciones. */
+  secciones: string[] | null;
+}
+
+/**
+ * Lo que el modal edita por módulo. `secciones` viaja siempre, también cuando
+ * nadie la tocó: la ruta reemplaza el set entero y un permiso limitado que se
+ * reenvía sin ella vuelve al módulo entero sin que nada avise.
+ */
+interface GrantEnEdicion {
+  nivel: Nivel | "";
+  secciones: string[] | null;
+}
+
+/** «Stock», o la clave tal cual si el catálogo ya no la tiene. */
+function etiquetaDeSeccion(modulo: Modulo, clave: string): string {
+  return SECCIONES[modulo]?.find((s) => s.clave === clave)?.label ?? clave;
 }
 
 /** Las áreas de Compras del usuario, como las devuelve la relación. */
@@ -159,6 +177,8 @@ export default function UsuariosClient({
                       {u.usuario_modulos.map((m) => (
                         <span key={m.id} className="badge badge-mant">
                           {MODULO_LABEL[m.modulo]}: {NIVEL_LABEL[m.nivel]}
+                          {m.secciones && m.secciones.length > 0 &&
+                            ` (${m.secciones.map((s) => etiquetaDeSeccion(m.modulo, s)).join(", ")})`}
                         </span>
                       ))}
                     </span>
@@ -371,11 +391,37 @@ function EditarUsuarioModal({
     activo: usuario.activo,
     puede_usar_asistente: usuario.puede_usar_asistente,
   });
-  const [grants, setGrants] = useState<Record<Modulo, Nivel | "">>(() => {
-    const base = Object.fromEntries(MODULOS.map((m) => [m, ""])) as Record<Modulo, Nivel | "">;
-    for (const m of usuario.usuario_modulos) base[m.modulo] = m.nivel;
+  const [grants, setGrants] = useState<Record<Modulo, GrantEnEdicion>>(() => {
+    const base = Object.fromEntries(
+      MODULOS.map((m) => [m, { nivel: "", secciones: null }])
+    ) as Record<Modulo, GrantEnEdicion>;
+    for (const m of usuario.usuario_modulos) {
+      base[m.modulo] = {
+        nivel: m.nivel,
+        secciones: m.secciones && m.secciones.length > 0 ? [...m.secciones] : null,
+      };
+    }
     return base;
   });
+
+  function cambiarNivel(m: Modulo, nivel: Nivel | "") {
+    // Las secciones sólo existen con Lectura (el `check` de la base): al pasar
+    // a otro nivel se borran, y volver a Lectura arranca en el módulo entero.
+    setGrants((prev) => ({
+      ...prev,
+      [m]: { nivel, secciones: nivel === "lectura" ? prev[m].secciones : null },
+    }));
+  }
+
+  function cambiarSecciones(m: Modulo, secciones: string[] | null) {
+    setGrants((prev) => ({ ...prev, [m]: { ...prev[m], secciones } }));
+  }
+
+  // «Todo el módulo» desmarcado sin ninguna sección no es un permiso: la base
+  // lo rechaza y la ruta también. Se frena acá para decir cuál.
+  const sinSecciones = MODULOS.filter(
+    (m) => grants[m].nivel === "lectura" && grants[m].secciones !== null && grants[m].secciones!.length === 0
+  );
   const [areasElegidas, setAreasElegidas] = useState<string[]>(
     () => (usuario.usuario_areas_compras ?? []).map((a) => a.area_id)
   );
@@ -384,6 +430,12 @@ function EditarUsuarioModal({
 
   async function guardar(e: React.FormEvent) {
     e.preventDefault();
+    if (sinSecciones.length > 0) {
+      setError(
+        `${sinSecciones.map((m) => MODULO_LABEL[m]).join(", ")}: elegí al menos una sección o marcá «Todo el módulo».`
+      );
+      return;
+    }
     setGuardando(true);
     setError(null);
     try {
@@ -414,7 +466,11 @@ function EditarUsuarioModal({
     // modal se cierra en `onSaved`.
     const aviso: string | null = delUsuario.aviso ?? null;
 
-    const grantsList = MODULOS.filter((m) => grants[m]).map((m) => ({ modulo: m, nivel: grants[m] }));
+    const grantsList = MODULOS.filter((m) => grants[m].nivel).map((m) => ({
+      modulo: m,
+      nivel: grants[m].nivel,
+      secciones: grants[m].nivel === "lectura" ? grants[m].secciones : null,
+    }));
     const resModulos = await fetch(`/api/administracion/usuarios/${usuario.id}/modulos`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
@@ -484,10 +540,18 @@ function EditarUsuarioModal({
           </label>
 
           <div className="pt-2 border-t">
-            <h3 className="text-sm font-medium text-slate-700 mb-2">Módulos</h3>
+            <h3 className="mb-2 flex items-center gap-1 text-sm font-medium text-slate-700">
+              Módulos
+              <InfoTip text="Guardar reemplaza todos los permisos de módulo de esta persona por los que ves marcados: lo que quedó en «Sin acceso» se quita. El sistema no guarda historial de permisos; lo único que dice cómo estaban antes, cómo quedaron y quién lo cambió es el registro de auditoría, que se escribe después de aplicar el cambio. Lo llama «conceder» si la persona termina con igual o más módulos que antes y «quitar» si termina con menos, contando módulos y no niveles. Guardar no pide confirmación, y si el registro no se pudiera escribir el cambio ya está hecho y esta pantalla no lo avisa." />
+            </h3>
             <div className="space-y-2">
-              {MODULOS.map((m) => (
-                <div key={m} className="flex items-center justify-between gap-2">
+              {MODULOS.map((m) => {
+                const g = grants[m];
+                const catalogo = SECCIONES[m] ?? [];
+                const conSecciones = g.nivel === "lectura" && catalogo.length > 0;
+                return (
+                <div key={m}>
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-sm text-slate-600">{MODULO_LABEL[m]}</span>
                   {/* El ancho va acá y no en el `Select`: `.input` declara
                       `width: 100%` sin capa y le gana a cualquier `w-*`, que
@@ -497,8 +561,8 @@ function EditarUsuarioModal({
                       lo mismo que el de al lado. */}
                   <div className="w-40">
                     <Select
-                      value={grants[m]}
-                      onChange={(e) => setGrants({ ...grants, [m]: e.target.value as Nivel | "" })}
+                      value={g.nivel}
+                      onChange={(e) => cambiarNivel(m, e.target.value as Nivel | "")}
                       className="input"
                     >
                       <option value="">Sin acceso</option>
@@ -508,7 +572,47 @@ function EditarUsuarioModal({
                     </Select>
                   </div>
                 </div>
-              ))}
+                {/* Sólo Lectura se puede limitar a secciones, y sólo en los
+                    módulos que tienen catálogo en `SECCIONES`. */}
+                {conSecciones && (
+                  <div className="mt-1 ml-3 space-y-1">
+                    <label className="flex items-center gap-2 text-sm text-slate-600">
+                      <input
+                        type="checkbox"
+                        checked={g.secciones === null}
+                        onChange={(e) => cambiarSecciones(m, e.target.checked ? null : [])}
+                      />
+                      Todo el módulo
+                    </label>
+                    {g.secciones !== null && (
+                      <div className="ml-5 grid grid-cols-1 sm:grid-cols-2 gap-1">
+                        {catalogo.map((s) => (
+                          <label key={s.clave} className="flex items-center gap-2 text-sm text-slate-600">
+                            <input
+                              type="checkbox"
+                              checked={g.secciones!.includes(s.clave)}
+                              onChange={(e) =>
+                                cambiarSecciones(
+                                  m,
+                                  e.target.checked
+                                    ? [...g.secciones!, s.clave]
+                                    : g.secciones!.filter((x) => x !== s.clave)
+                                )
+                              }
+                            />
+                            {s.label}
+                          </label>
+                        ))}
+                      </div>
+                    )}
+                    {g.secciones !== null && g.secciones.length === 0 && (
+                      <p className="text-xs text-red-600">Elegí al menos una sección o marcá «Todo el módulo».</p>
+                    )}
+                  </div>
+                )}
+                </div>
+                );
+              })}
             </div>
           </div>
 
@@ -543,7 +647,7 @@ function EditarUsuarioModal({
           {error && <p className="text-sm text-red-600">{error}</p>}
           <PieDeModal>
             <button type="button" onClick={onClose} disabled={guardando} className="btn-secondary">Cancelar</button>
-            <button type="submit" disabled={guardando} className="btn-primary disabled:opacity-50">
+            <button type="submit" disabled={guardando || sinSecciones.length > 0} className="btn-primary disabled:opacity-50">
               {guardando ? "Guardando..." : "Guardar"}
             </button>
           </PieDeModal>

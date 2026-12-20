@@ -419,6 +419,10 @@ export async function POST(request: Request) {
               comparativa_drive_id: planillaId,
               comparativa_nombre: planilla.nombre || null,
               comparativa_url: urlDePlanilla(planillaId),
+              // La eligió quien cargó la respuesta del proveedor, así que es
+              // una decisión y no una suposición: escribe en el libro sin
+              // confirmar nada, y además entra a lo que el sistema aprende.
+              comparativa_origen: "persona",
             })
             .eq("id", id)
             .is("comparativa_drive_id", null);

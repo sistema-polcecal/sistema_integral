@@ -31,7 +31,7 @@ export async function nivelComprasDe(
 
   const { data: grants } = await supabase
     .from("usuario_modulos")
-    .select("id, usuario_id, modulo, nivel")
+    .select("id, usuario_id, modulo, nivel, secciones")
     .eq("usuario_id", userId);
 
   return nivelEnModulo(usuario.rol as Rol, (grants ?? []) as UsuarioModulo[], "compras");

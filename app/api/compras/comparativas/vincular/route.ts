@@ -229,6 +229,12 @@ export async function POST(request: Request) {
           .update({
             comparativa_drive_id: driveId,
             ...(mapeo.ok ? { comparativa_nombre: planilla.nombre } : {}),
+            // El enlace sale del link que una persona pegó en la celda de la
+            // planilla, así que es una afirmación humana. Va acá porque el
+            // origen tiene que seguir siempre al `drive_id`: si no, un enlace
+            // que esta tanda pisa sobre una suposición se quedaría marcado
+            // `sugerida` y la ficha diría que lo eligió el sistema.
+            comparativa_origen: "planilla",
           })
           .eq("id", ri.id);
       }
