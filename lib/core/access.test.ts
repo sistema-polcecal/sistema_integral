@@ -1,5 +1,13 @@
 import { describe, it, expect } from "vitest";
-import { modulosVisibles, nivelEnModulo, esAdminDelNucleo, puedeUsarAsistente } from "./access";
+import {
+  modulosVisibles,
+  nivelEnModulo,
+  esAdminDelNucleo,
+  puedeUsarAsistente,
+  puedeVerSeccion,
+  seccionesLimitadas,
+  modulosConAccesoCompleto,
+} from "./access";
 import type { UsuarioModulo } from "./types";
 
 const grant = (modulo: UsuarioModulo["modulo"]): UsuarioModulo => ({
@@ -7,6 +15,42 @@ const grant = (modulo: UsuarioModulo["modulo"]): UsuarioModulo => ({
   usuario_id: "u",
   modulo,
   nivel: "lectura",
+  secciones: null,
+});
+
+describe("permisos limitados a secciones", () => {
+  const limitado: UsuarioModulo = { ...grant("inventario"), secciones: ["stock"] };
+
+  it("nivelEnModulo es null si el grant está limitado, y el nivel si es entero", () => {
+    expect(nivelEnModulo("operario", [limitado], "inventario")).toBeNull();
+    expect(nivelEnModulo("operario", [grant("inventario")], "inventario")).toBe("lectura");
+  });
+
+  it("puedeVerSeccion: secciones vacías cuenta como el módulo entero", () => {
+    expect(puedeVerSeccion("operario", [{ ...limitado, secciones: [] }], "inventario", "movimientos")).toBe(true);
+  });
+
+  it("puedeVerSeccion: limitado a stock ve stock y no movimientos", () => {
+    expect(puedeVerSeccion("operario", [limitado], "inventario", "stock")).toBe(true);
+    expect(puedeVerSeccion("operario", [limitado], "inventario", "movimientos")).toBe(false);
+  });
+
+  it("puedeVerSeccion: grant entero ve todo, sin grant nada, admin_sistema todo", () => {
+    expect(puedeVerSeccion("operario", [grant("inventario")], "inventario", "stock")).toBe(true);
+    expect(puedeVerSeccion("operario", [], "inventario", "stock")).toBe(false);
+    expect(puedeVerSeccion("admin_sistema", [], "inventario", "stock")).toBe(true);
+  });
+
+  it("un grant limitado hace visible el módulo pero no cuenta como acceso completo", () => {
+    expect(modulosVisibles("operario", [limitado])).toContain("inventario");
+    expect(modulosConAccesoCompleto("operario", [limitado])).not.toContain("inventario");
+    expect(modulosConAccesoCompleto("operario", [grant("inventario")])).toEqual(["inventario"]);
+  });
+
+  it("seccionesLimitadas devuelve sólo los módulos limitados", () => {
+    expect(seccionesLimitadas("operario", [limitado, grant("rrhh")])).toEqual({ inventario: ["stock"] });
+    expect(seccionesLimitadas("admin_sistema", [limitado])).toEqual({});
+  });
 });
 
 describe("modulosVisibles", () => {

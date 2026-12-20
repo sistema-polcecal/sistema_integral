@@ -35,7 +35,9 @@ import { leerValores, leerFormulas, listarPestanas, escribirCeldas, leerFormulas
 } from "@/lib/core/sheets";
 import { linkDeCelda } from "@/lib/core/links";
 import { cargarEnlaces, resolver, proveedorDe } from "@/lib/mantenimiento/enlaces";
-import { filaDeAviso } from "@/lib/mantenimiento/avisos";
+import {
+  filaDeAviso, porQueNoEsLaPlanillaQueEsperamos, filaConErrorEnLaFechaDelProblema,
+} from "@/lib/mantenimiento/avisos";
 import { resolverElArea, repartirPorArea } from "@/lib/mantenimiento/areaDelAviso";
 import { resolverLosEnlacesDeAvisos } from "@/lib/mantenimiento/resolverElEnlace";
 import {
@@ -46,6 +48,10 @@ import { letraDeColumna } from "@/lib/core/columnaDeSheets";
 import { lasQueLesFaltaLaFormula } from "@/lib/mantenimiento/formulaDelEstado";
 import { contrastar, type OrdenDelSistema } from "@/lib/mantenimiento/contraste";
 import { loQueSeGuardaDelContraste } from "@/lib/mantenimiento/divergencias";
+import {
+  lasQueHayQueRegistrar, laUltimaPorOt,
+  type OrdenParaReprogramar, type FilaDeHistorial,
+} from "@/lib/mantenimiento/reprogramacionesDeLaPlanilla";
 import { generarLasPeriodicas } from "@/lib/mantenimiento/generarPeriodicas";
 import { generarLasEncadenadas } from "@/lib/mantenimiento/generarEncadenadas";
 import { loQueHayQueExportar } from "@/lib/mantenimiento/cierreDeOT";
@@ -99,9 +105,17 @@ const ESPEJO_DE_OS = {
  * `sinFreno` levanta el tope del borrado masivo. Lo pasa la ruta cuando una
  * persona confirmó el número; **el cron no lo pasa nunca**, y ésa es toda la
  * diferencia: un borrado grande de verdad lo autoriza alguien que lo miró.
+ *
+ * `sinFrenoDeReprogramaciones` levanta el otro tope, el de cuántas filas de
+ * historial puede dejar una corrida. **Es una llave aparte a propósito y no se
+ * unifica con la anterior**: si la compartieran, quien confirma un borrado
+ * estaría aceptando además, sin verlo, cuatrocientas reprogramaciones
+ * inventadas por una planilla que estaba recalculando. Una confirmación
+ * autoriza una cosa. El cron tampoco lo pasa nunca.
  */
 export interface OpcionesDeCorrida {
   sinFreno?: boolean;
+  sinFrenoDeReprogramaciones?: boolean;
   actor?: "sincronizacion" | "cron";
 }
 
@@ -338,12 +352,51 @@ export async function sincronizarAvisos(opciones: OpcionesDeCorrida = {}): Promi
   const inicio = new Date().toISOString();
   const admin = createAdminClient();
 
-  // Primero sale lo que el sistema sabe y la planilla no, igual que en las OT y
-  // las OS: así lo que acabamos de escribir vuelve con el resto en la lectura
-  // de abajo, en vez de ser pisado por una columna vieja.
+  // El orden de acá abajo es: leer → portón → exportar → volver a leer →
+  // importar. Son dos lecturas de la misma pestaña y ninguna de las dos sobra.
+  //
+  // Esta pestaña se lee y se escribe **por posición de columna**, no por nombre
+  // de encabezado. Si un encabezado no es el esperado, lo más probable es que
+  // alguien corrió las columnas, y entonces FECHA, DESCRIPCIÓN y OT ASIGNADA
+  // también se están leyendo de donde no son. Por eso hay un portón que frena
+  // la corrida entera.
+  //
+  // El portón va **antes de exportar** porque `exportarLoPendienteDeAvisos`
+  // escribe celdas por índice (`COLUMNA[campo]` en `pendienteDelAviso.ts`): con
+  // las columnas corridas —el escenario exacto que el portón existe para
+  // atrapar— exportar primero pondría `OT ASIGNADA` y `Observaciones` encima de
+  // la columna del vecino, y en esta pestaña manda la planilla, así que esa
+  // escritura volvería a la base en la corrida siguiente. Frenar después de
+  // haber escrito detecta el problema cuando el daño ya está hecho.
+  let antesDeExportar: string[][];
+  try {
+    antesDeExportar = await leerValores(planilla, pestana, { sinFormato: true });
+  } catch (e) {
+    return falla(502, await porQueNoSeLeyo(planilla, pestana, e, "GOOGLE_SHEETS_AVISOS_TAB"));
+  }
+
+  // Sin fila de encabezados no hay nada contra qué comprobar, y escribir por
+  // índice a ciegas es justamente el daño: una lectura vacía **antes** de
+  // exportar se trata como planilla desconocida y no como «no hay nada que
+  // importar». `porQueNoEsLaPlanillaQueEsperamos` ya nombra la columna A como
+  // «vacía o inexistente», que es lo que corresponde decir.
+  const noEsLaPlanilla = porQueNoEsLaPlanillaQueEsperamos(antesDeExportar[0] ?? []);
+  if (noEsLaPlanilla) {
+    await registrarSincronizacion({
+      modulo: "mantenimiento", recurso: "avisos", ok: false, error: noEsLaPlanilla,
+    });
+    return falla(502, noEsLaPlanilla);
+  }
+
+  // Recién ahora sale lo que el sistema sabe y la planilla no, igual que en las
+  // OT y las OS.
   const { siguenPendientes: sinExportar, problema: colaSinLeer } =
     await exportarLoPendienteDeAvisos(admin);
 
+  // Y se vuelve a leer: la lectura que alimenta la importación tiene que ser la
+  // **posterior** a la exportación, para que lo que acabamos de escribir vuelva
+  // con el resto en vez de ser pisado por una columna vieja. Por eso la de
+  // arriba no se mueve acá: es una lectura de más, y el costo está pagado.
   let filas: string[][];
   try {
     filas = await leerValores(planilla, pestana, { sinFormato: true });
@@ -351,7 +404,32 @@ export async function sincronizarAvisos(opciones: OpcionesDeCorrida = {}): Promi
     return falla(502, await porQueNoSeLeyo(planilla, pestana, e, "GOOGLE_SHEETS_AVISOS_TAB"));
   }
 
+  // Acá sí: una planilla con sólo el encabezado después de exportar es una
+  // planilla sin avisos que importar, no un problema.
   if (filas.length < 2) return logra({ leidas: 0, guardados: 0, sin_equipo: 0 });
+
+  // El portón otra vez, ahora sobre las filas que se van a importar: entre las
+  // dos lecturas pasó una escritura, y lo que se guarda tiene que venir de una
+  // planilla comprobada. Es una función pura sobre la fila 1, así que no cuesta
+  // nada. Si falla acá la exportación ya salió, que es inevitable: lo que se
+  // evita es importar de columnas corridas.
+  const noEsLaPlanillaAlImportar = porQueNoEsLaPlanillaQueEsperamos(filas[0]);
+  if (noEsLaPlanillaAlImportar) {
+    await registrarSincronizacion({
+      modulo: "mantenimiento", recurso: "avisos", ok: false, error: noEsLaPlanillaAlImportar,
+    });
+    return falla(502, noEsLaPlanillaAlImportar);
+  }
+
+  // `texto()` convierte `#REF!` en null sin ruido, así que un `IMPORTRANGE`
+  // caído pondría `fecha_del_problema` en null en todos los avisos y nada lo
+  // distinguiría de «todavía nadie la cargó». El chequeo de encabezados no lo ve:
+  // M1 es un literal que sigue intacto mientras M3 se rompe. Como el lote lleva
+  // las mismas claves para todas las filas, es la corrida entera o ninguna: el
+  // campo se saca de todos los registros (no se pisa lo guardado) y la corrida
+  // se anota, sin frenarla, porque el resto de los datos está bien.
+  const filaConErrorEnM = filaConErrorEnLaFechaDelProblema(filas);
+  const sinLaFechaDelProblema = filaConErrorEnM !== null;
 
   const enlaces = await cargarEnlaces(admin);
   // Uno solo para toda la corrida: es el sello que después distingue lo que la
@@ -380,7 +458,19 @@ export async function sincronizarAvisos(opciones: OpcionesDeCorrida = {}): Promi
     const { equipment_id, sector_id } = resolver(enlaces, aviso);
     if (!equipment_id) sinEquipo += 1;
 
-    registros.push({ ...aviso, equipment_id, sector_id, synced_at: cuando });
+    // El campo se saca armando el registro **sin** él, y no borrándoselo
+    // después: `Datos` es un `Record<string, unknown>`, así que un
+    // `delete registro.fecha_del_problema` es una clave de texto y una errata o
+    // un renombre futuro compilaría, pasaría los tests y dejaría la defensa del
+    // `#REF!` sin efecto y sin ruido. Desestructurado de `aviso` —que es un
+    // `AvisoLeido`— el nombre lo comprueba el compilador.
+    const { fecha_del_problema: fechaDelProblema, ...resto } = aviso;
+    const registro: Datos = {
+      ...resto,
+      ...(sinLaFechaDelProblema ? {} : { fecha_del_problema: fechaDelProblema }),
+      equipment_id, sector_id, synced_at: cuando,
+    };
+    registros.push(registro);
   }
 
   let guardados = 0;
@@ -451,6 +541,9 @@ export async function sincronizarAvisos(opciones: OpcionesDeCorrida = {}): Promi
   const loQueSalioMal = [
     "error" in areas ? `no se pudieron leer las áreas: ${areas.error}` : "",
     enlace.frenado ?? "",
+    sinLaFechaDelProblema
+      ? `la columna FECHA DEL PROBLEMA tiene un error de fórmula en la fila ${filaConErrorEnM}, así que no se tocó ese campo en ningún aviso`
+      : "",
   ].filter((m) => m !== "").join("; y ");
 
   await registrarSincronizacion(
@@ -635,6 +728,115 @@ async function anotarLasDivergencias(
     }
 
     return { cuantas: total, recortadas, error: null, sinRevisarCanceladas };
+  } catch (e) {
+    return { ...vacio, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/**
+ * Deja como dato las fechas que la planilla corrió, antes de pisarlas.
+ *
+ * Gemela de `anotarLasDivergencias` y por eso corre en el mismo punto: **antes
+ * del upsert**, el único momento en que los dos lados todavía dicen cosas
+ * distintas. No cuesta ninguna lectura de Google —la planilla ya está leída—;
+ * lo que suma son dos lecturas de la base.
+ *
+ * Qué fila sale y cuál no lo decide `lasQueHayQueRegistrar`, que es puro y
+ * tiene los tests. Acá no hay ningún juicio: se lee, se llama y se inserta.
+ *
+ * **Nunca tira.** Si la tabla todavía no existe —la migración la corre una
+ * persona a mano y puede no estar aplicada la primera vez que esto corra— o el
+ * insert falla, se devuelve el motivo y la sincronización sigue. Importar las
+ * órdenes es lo que no puede fallar.
+ *
+ * **La lectura del sistema se hace de nuevo** en vez de reusar la de
+ * `anotarLasDivergencias`, a propósito: así un fallo de una no ciega a la
+ * otra. Son columnas pocas de una tabla que esa función ya recorre entera.
+ */
+async function registrarLoQueCorrioLaPlanilla(
+  admin: ReturnType<typeof createAdminClient>,
+  deLaPlanilla: readonly OrdenLeida[],
+  // Se llama `sinFrenoDeReprogramaciones` y NO `sinFreno` a propósito, aunque
+  // acá adentro no haya otro freno con el que confundirlo.
+  //
+  // `OpcionesDeCorrida` lleva las DOS llaves, así que pasarle `opciones` entero
+  // —un `registrar...(admin, leidas, opciones)`, que parece una limpieza—
+  // **compila con cualquiera de los dos nombres**: TypeScript acepta
+  // propiedades de más cuando el objeto no es un literal fresco, y se comprobó
+  // que compila. Lo que cambia es QUÉ LLAVE LEE. Con el nombre corto, esa
+  // limpieza ataba en silencio la confirmación del borrado masivo a este freno
+  // —quien confirma un borrado aceptaría además cuatrocientas reprogramaciones
+  // inventadas—; con éste, lee la que corresponde y no pasa nada.
+  //
+  // O sea: el nombre no impide el atajo, lo vuelve inofensivo. Es lo que se
+  // puede garantizar acá, y decirlo como si el compilador lo frenara sería
+  // prometer una defensa que no existe.
+  opciones: { sinFrenoDeReprogramaciones?: boolean }
+): Promise<{ cuantas: number; freno: string | null; error: string | null }> {
+  const vacio = { cuantas: 0, freno: null };
+  try {
+    // `traerTodo` porque son 2.500 y PostgREST corta en 1.000 sin avisar.
+    const delSistema = await traerTodo<OrdenParaReprogramar & { id: string }>((desde, hasta) =>
+      admin
+        .from("ordenes_trabajo")
+        .select("id, ot_number, estado, fecha_ejecucion, sheets_pendiente, fecha_ejecucion_pendiente")
+        .order("ot_number")
+        .range(desde, hasta)
+    );
+    const idDe = new Map(delSistema.map((o) => [o.ot_number, o.id]));
+
+    // La última fila de historial de cada OT, que es contra lo que se compara
+    // para no escribir dos veces la misma transición. Se trae entera y no con
+    // un `.in()` de los ids candidatos: un `.in()` con muchos ids arma una URL
+    // que PostgREST rechaza con un 400 mudo.
+    //
+    // Los tres `.order()` no son decorativos y el tercero tampoco. Un `.range()`
+    // sin orden deja que la base devuelva las filas como quiera, y dos tandas
+    // con órdenes distintos pueden saltear o repetir una; acá eso sería un
+    // duplicado escrito, que es lo único que esta lectura existe para evitar.
+    // `(ot_id, creado_en)` **no alcanza** para desempatar: dos filas de la
+    // misma OT con el mismo `creado_en` —dos inserciones en la misma
+    // transacción, donde `now()` es idéntico— quedan en orden indefinido, y si
+    // caen sobre el corte de 1.000 una se pierde o se cuenta dos veces. `id`
+    // cierra el orden total. Mismo motivo por el que lo agrega
+    // `lib/seguridadHigiene/respaldoEnDrive.ts`.
+    const historial = await traerTodo<FilaDeHistorial>((desde, hasta) =>
+      admin
+        .from("mant_reprogramaciones_ot")
+        .select("ot_id, fecha_nueva")
+        .order("ot_id")
+        .order("creado_en")
+        .order("id")
+        .range(desde, hasta)
+    );
+
+    // Quedarse con la última de cada OT es una decisión —cuál es la última— y
+    // por eso vive en el módulo puro, donde tiene tests: si se rompe, la
+    // protección contra duplicados deja de funcionar sin que nada avise.
+    const ultimaPorOt = laUltimaPorOt(historial, idDe);
+
+    // El freno sólo lo levanta su propia llave, que llega hasta acá desde
+    // `sinFrenoDeReprogramaciones`. Compartir el `sinFreno` del borrado haría
+    // que confirmar un borrado autorizara además esto, que es otra cosa.
+    const { filas, freno } = lasQueHayQueRegistrar(
+      delSistema, deLaPlanilla, ultimaPorOt,
+      { sinFreno: opciones.sinFrenoDeReprogramaciones }
+    );
+    if (freno) return { cuantas: 0, freno, error: null };
+    if (filas.length === 0) return { cuantas: 0, freno: null, error: null };
+
+    // `reprogramada_veces` no va en el payload: lo mantiene un trigger.
+    const alta = await admin.from("mant_reprogramaciones_ot").insert(
+      filas.map((f) => ({
+        ot_id: idDe.get(f.ot_number),
+        fecha_anterior: f.fecha_anterior,
+        fecha_nueva: f.fecha_nueva,
+        origen: "planilla",
+      }))
+    );
+    if (alta.error) return { ...vacio, error: alta.error.message };
+
+    return { cuantas: filas.length, freno: null, error: null };
   } catch (e) {
     return { ...vacio, error: e instanceof Error ? e.message : String(e) };
   }
@@ -827,6 +1029,18 @@ export async function sincronizarOrdenes(opciones: OpcionesDeCorrida = {}): Prom
   // necesita del otro lado.
   const divergencias = await anotarLasDivergencias(admin, leidasDeLaPlanilla);
 
+  // Y lo mismo, por el mismo motivo y en el mismo punto, con las fechas de
+  // inicio que la planilla corrió: el contraste YA las ve y hasta hoy las
+  // tiraba, porque `mantenimiento_divergencias` se rehace entera en cada
+  // corrida. Medido el 19/11/2026, sólo 264 de las 2.532 órdenes tienen el
+  // botón de Postergar; a las otras 2.268 la fecha se les mueve tipeándola
+  // allá, y si esto no las guardara el análisis de reprogramaciones vería el
+  // 10 % del universo.
+  // Va después de las divergencias y antes del upsert, y no tira nunca.
+  const reprogramaciones = await registrarLoQueCorrioLaPlanilla(admin, leidasDeLaPlanilla, {
+    sinFrenoDeReprogramaciones: opciones.sinFrenoDeReprogramaciones,
+  });
+
   let guardadas = 0;
   const { unicos, repetidos } = unaPorNumero(registros, "ot_number");
 
@@ -942,6 +1156,9 @@ export async function sincronizarOrdenes(opciones: OpcionesDeCorrida = {}): Prom
     // ya lo cuente: quien corre la sincronización a mano lo ve en el momento.
     fechas_que_derramaron: yaDerramaron.length,
     eventos_movidos: eventos.movidos,
+    // Aparte de los movidos, y sólo si los hubo: a éstos no se les cambió el
+    // día sino hasta cuándo se repiten.
+    ...(eventos.recortados > 0 ? { eventos_recortados: eventos.recortados } : {}),
     eventos_avisados: eventos.avisados,
     eventos_divergidos_sin_tocar: eventos.respetados,
     eventos_pendientes_de_google: eventos.pendientes,
@@ -963,6 +1180,17 @@ export async function sincronizarOrdenes(opciones: OpcionesDeCorrida = {}): Prom
     // las canceladas sin motivo. Si aparece, ese detector está apagado.
     ...(divergencias.sinRevisarCanceladas
       ? { canceladas_sin_revisar: divergencias.sinRevisarCanceladas }
+      : {}),
+    // Cuántas fechas corridas en la planilla quedaron como historial. Va en el
+    // resultado por lo mismo que las divergencias: quien corre la
+    // sincronización a mano lo ve en el momento.
+    reprogramaciones_de_la_planilla: reprogramaciones.cuantas,
+    // Si frenó, las fechas se importaron igual: lo que no quedó es el renglón
+    // del historial. Mientras la migración no esté corrida, `sin_registrar`
+    // dice por qué.
+    ...(reprogramaciones.freno ? { reprogramaciones_freno: reprogramaciones.freno } : {}),
+    ...(reprogramaciones.error
+      ? { reprogramaciones_sin_registrar: reprogramaciones.error }
       : {}),
     // Las órdenes entraron, pero esta corrida no trajo `fecha_fin`: la lectura
     // falló por algo que no es la migración sin correr.

@@ -15,7 +15,7 @@ import {
 import { contarAusenciasDesde, lineaDeAusencias } from "@/lib/rrhh/ausenciasRecientes";
 import { resumirElMovimiento } from "@/lib/home/resumenDeAvisos";
 import { filtrarDescartadas, type DescarteNotificacion } from "@/lib/home/notificaciones";
-import { modulosVisibles, nivelEnModulo } from "@/lib/core/access";
+import { modulosConAccesoCompleto, nivelEnModulo } from "@/lib/core/access";
 import type { Rol, UsuarioModulo } from "@/lib/core/types";
 
 /**
@@ -226,7 +226,7 @@ export async function GET(request: Request) {
     if (ids.length > 0) {
       const [leerUsuarios, leerGrants, leerDescartes, leerConsultados] = await Promise.all([
         admin.from("usuarios").select("id, rol, activo").in("id", ids),
-        admin.from("usuario_modulos").select("id, usuario_id, modulo, nivel").in("usuario_id", ids),
+        admin.from("usuario_modulos").select("id, usuario_id, modulo, nivel, secciones").in("usuario_id", ids),
         admin
           .from("notificaciones_descartes")
           .select("usuario_id, notificacion_id, cantidad_vista")
@@ -273,7 +273,7 @@ export async function GET(request: Request) {
 
         const suyos = grants.filter((g) => g.usuario_id === usuario.id);
         const sinDescartadas = filtrarDescartadas(
-          soloDeSusModulos(paraElInstante, modulosVisibles(usuario.rol, suyos)),
+          soloDeSusModulos(paraElInstante, modulosConAccesoCompleto(usuario.rol, suyos)),
           descartes.filter((d) => d.usuario_id === usuario.id)
         );
         const puedeAtender = sinLoQueNoPuedeAtender(sinDescartadas, {

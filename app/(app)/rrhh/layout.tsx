@@ -17,7 +17,7 @@ export default async function RrhhLayout({ children }: { children: React.ReactNo
 
   const { data: grants } = await supabase
     .from("usuario_modulos")
-    .select("id, usuario_id, modulo, nivel")
+    .select("id, usuario_id, modulo, nivel, secciones")
     .eq("usuario_id", user.id);
 
   const nivel = nivelEnModulo(usuario.rol as Rol, (grants ?? []) as UsuarioModulo[], "rrhh");

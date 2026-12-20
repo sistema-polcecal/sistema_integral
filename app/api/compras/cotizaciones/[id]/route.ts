@@ -33,6 +33,7 @@ const CAMPOS = [
 ] as const;
 
 import { comparativaCongelada, tienePresupuestoElegido } from "@/lib/compras/congelada";
+import { hayQueConfirmarLaComparativa, AVISO_SIN_CONFIRMAR } from "@/lib/compras/escrituraEnElLibro";
 
 type Admin = ReturnType<typeof createAdminClient>;
 
@@ -44,6 +45,7 @@ interface RequerimientoDeLaCotizacion {
   /** Para saber si hay una decisión que proteger. Ver `comparativaCongelada`. */
   proveedor_id: string | null;
   comparativa_drive_id: string | null;
+  comparativa_origen: string | null;
   compras_areas: { nombre: string } | null;
 }
 
@@ -55,7 +57,7 @@ async function contexto(admin: Admin, id: string) {
     // analizar. Trae además lo que hace falta para rearmar la fila de la
     // planilla —el N° de RI, la descripción y el área—, que es lo que corregir
     // un presupuesto tiene que reescribir.
-    .select("*, compras_requerimientos(id, nro_ri, descripcion, estado_compra, comparativa_drive_id, proveedor_id, compras_areas(nombre))")
+    .select("*, compras_requerimientos(id, nro_ri, descripcion, estado_compra, comparativa_drive_id, comparativa_origen, proveedor_id, compras_areas(nombre))")
     .eq("id", id)
     .single();
   return data;
@@ -87,6 +89,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       { error: "La comparativa quedó congelada al aprobarse la compra" },
       { status: 409 }
     );
+  }
+  // Corregir un presupuesto reescribe su fila en el libro enlazado. Si el
+  // libro lo eligió el sistema y nadie lo miró, esto reescribiría una fila del
+  // libro de otro artículo — datos de otra gente, no los propios.
+  if (hayQueConfirmarLaComparativa(ri.comparativa_origen)) {
+    return NextResponse.json({ error: AVISO_SIN_CONFIRMAR }, { status: 409 });
   }
 
   const body = await request.json().catch(() => null);
@@ -267,6 +275,12 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
       { error: "La comparativa quedó congelada al aprobarse la compra" },
       { status: 409 }
     );
+  }
+  // Borrar vacía la fila en el libro enlazado, que es lo más destructivo de
+  // las cuatro escrituras: si el libro no es el que corresponde, le borra una
+  // fila al artículo de al lado.
+  if (hayQueConfirmarLaComparativa(ri.comparativa_origen)) {
+    return NextResponse.json({ error: AVISO_SIN_CONFIRMAR }, { status: 409 });
   }
 
   const { error } = await admin.from("compras_cotizaciones").delete().eq("id", id);

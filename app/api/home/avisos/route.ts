@@ -51,7 +51,7 @@ export async function GET() {
   if (!usuario) return NextResponse.json({ error: "Sin acceso" }, { status: 403 });
 
   const { data: grants } = await supabase
-    .from("usuario_modulos").select("id, usuario_id, modulo, nivel").eq("usuario_id", user.id);
+    .from("usuario_modulos").select("id, usuario_id, modulo, nivel, secciones").eq("usuario_id", user.id);
 
   const notificaciones = await avisosDeUsuario(supabase, {
     id: user.id,

@@ -87,14 +87,22 @@ export interface OpcionesDeLaBase {
    */
   alInsertar?: (tabla: string, fila: Fila, filas: readonly Fila[]) => ErrorDeLaBase | null;
   /**
-   * Si la base se niega a actualizar esta fila, y con qué error. Es la tercera de
-   * la familia y llegó última: existe para probar qué contesta una ruta que
-   * escribe en varios pasos cuando uno de los `update` del medio falla. Sin
-   * esto, un paso que no mira su error se ve exactamente igual que uno que sí.
-   * Se consulta **por fila**, como las otras dos, así que un `update` que toca
-   * varias se niega entero con el primer error y no deja ninguna tocada.
+   * Si la base se niega a dejar la fila **como va a quedar** después de un `update`, y
+   * con qué error. Es la tercera de la familia y la escribieron dos ramas a la vez,
+   * por dos motivos que conviene no perder: probar qué contesta una ruta que escribe
+   * en varios pasos cuando uno de los `update` del medio falla —sin esto, un paso que
+   * no mira su error se ve exactamente igual que uno que sí— y probar el `23505` de un
+   * `update` que mueve una fila sobre la clave de otra, que el fake no puede saber
+   * solo porque no conoce los índices: lo dice el test.
+   *
+   * De ahí salen sus dos argumentos, y **los dos importan**: `fila` llega ya con los
+   * cambios aplicados —lo que se prueba es lo que va a quedar, no lo que había— y
+   * `otras` son las demás de la tabla **sin ella**, porque incluyéndose una fila
+   * chocaría siempre consigo misma y todo `update` fallaría con un duplicado inventado.
+   * Se consulta **por fila**, como las otras dos, así que un `update` que toca varias
+   * se niega entero con el primer error y no deja ninguna tocada.
    */
-  alActualizar?: (tabla: string, fila: Fila, filas: readonly Fila[]) => ErrorDeLaBase | null;
+  alActualizar?: (tabla: string, fila: Fila, otras: readonly Fila[]) => ErrorDeLaBase | null;
 }
 
 /** Cuántas filas devuelve PostgREST como mucho. */
@@ -219,6 +227,8 @@ export function supabaseDeMentira(opciones: OpcionesDeLaBase = {}): BaseDeMentir
     private alternativas: string[] = [];
     private columnas = "";
     private fila: Fila | null = null;
+    /** Cuando el `insert`/`upsert` recibió un arreglo, que PostgREST escribe en un solo paso. */
+    private filasVarias: Fila[] | null = null;
     private unica: "single" | "maybeSingle" | null = null;
     private rango: [number, number] | null = null;
     private conflicto: string | null = null;
@@ -288,16 +298,20 @@ export function supabaseDeMentira(opciones: OpcionesDeLaBase = {}): BaseDeMentir
     // La diferencia importa: sin fila, `maybeSingle` devuelve `data: null` **sin
     // error** y `single` devuelve un error.
     maybeSingle() { this.unica = "maybeSingle"; return this; }
-    insert(fila: Fila) { this.accion = "insert"; this.fila = fila; return this; }
+    insert(fila: Fila | Fila[]) {
+      this.accion = "insert";
+      if (Array.isArray(fila)) { this.filasVarias = fila; this.fila = null; } else this.fila = fila;
+      return this;
+    }
     /**
      * Sólo el `onConflict` de una columna, que es como lo usan las tres listas de
      * Compras. Sin él se porta como un `insert`: no se simula la clave primaria
      * de cada tabla, así que un upsert sin decir sobre qué columna choca no tiene
      * con qué chocar.
      */
-    upsert(fila: Fila, opciones?: { onConflict?: string }) {
+    upsert(fila: Fila | Fila[], opciones?: { onConflict?: string }) {
       this.accion = "upsert";
-      this.fila = fila;
+      if (Array.isArray(fila)) { this.filasVarias = fila; this.fila = null; } else this.fila = fila;
       this.conflicto = opciones?.onConflict ?? null;
       return this;
     }
@@ -327,6 +341,59 @@ export function supabaseDeMentira(opciones: OpcionesDeLaBase = {}): BaseDeMentir
       return salida;
     }
 
+    /**
+     * `onConflict` es una **lista** de columnas separadas por coma, que es como se
+     * nombra una clave natural: `equipment_id,accion,componente`. Tratarla como un
+     * solo nombre de columna hacía que el fake comparara `undefined === undefined` y
+     * diera que **todo choca con todo**: dos upserts distintos sobre la misma tabla
+     * terminaban en una sola fila, y un test que afirmara «no se escribió nada»
+     * pasaba en verde por el motivo equivocado (25/11/2026).
+     *
+     * Por eso una fila que no trae alguna de las columnas de la clave **no choca por
+     * ella**: en Postgres dos NULL no son iguales para un `unique`. La guarda vive
+     * acá adentro y no en el llamador porque esto lo usan los dos caminos del
+     * `upsert`, el de una fila y el de un arreglo.
+     */
+    private chocan(existente: Fila, nueva: Fila): boolean {
+      const claves = this.conflicto!.split(",").map((c) => c.trim()).filter(Boolean);
+      return claves.every((c) => nueva[c] !== undefined && existente[c] === nueva[c]);
+    }
+
+    /**
+     * Un `insert` o `upsert` con un arreglo: **todo o nada**, como en Postgres. Si la
+     * base se niega a una de las filas no entra ninguna, que es lo que hace que un
+     * test pueda afirmar «no quedó nada a medias» sobre una ruta que escribe de a
+     * varias.
+     */
+    private escribirVarias(filas: Fila[]) {
+      const aAgregar: Fila[] = [];
+      const aActualizar: [Fila, Fila][] = [];
+      for (const nueva of this.filasVarias!) {
+        const choca = this.accion === "upsert" && this.conflicto
+          ? filas.find((f) => this.chocan(f, nueva))
+          : undefined;
+        if (choca) {
+          // Una fila que choca se actualiza, y la base puede negarse a dejarla así.
+          const seNego = opciones.alActualizar?.(
+            this.tabla, { ...choca, ...nueva }, filas.filter((o) => o !== choca)
+          ) ?? null;
+          if (seNego) return { data: null, error: seNego };
+          aActualizar.push([choca, nueva]);
+          continue;
+        }
+        const seNego = opciones.alInsertar?.(this.tabla, nueva, [...filas, ...aAgregar]) ?? null;
+        if (seNego) return { data: null, error: seNego };
+        aAgregar.push({
+          id: `nueva-${filas.length + aAgregar.length + 1}`, creado_en: "2026-10-31T15:00:00Z", ...nueva,
+        });
+      }
+      for (const [existente, nueva] of aActualizar) Object.assign(existente, nueva);
+      filas.push(...aAgregar);
+      estado.inserts.push(...aAgregar);
+      const tocadas = [...aActualizar.map(([e]) => e), ...aAgregar];
+      return { data: this.pidioSelect ? tocadas.map((f) => this.proyectar(f)) : null, error: null };
+    }
+
     private ejecutar() {
       const filas = estado.tablas[this.tabla] ?? (estado.tablas[this.tabla] = []);
 
@@ -341,20 +408,12 @@ export function supabaseDeMentira(opciones: OpcionesDeLaBase = {}): BaseDeMentir
         };
       }
 
+      if (this.filasVarias) return this.escribirVarias(filas);
+
       if (this.accion === "upsert" && this.conflicto) {
-        // `onConflict` es una **lista** de columnas separadas por coma, que es
-        // como se nombra una clave natural: `equipment_id,accion,componente`.
-        // Tratarla como un solo nombre de columna hacía que el fake comparara
-        // `undefined === undefined` y diera que **todo choca con todo**: dos
-        // upserts distintos sobre la misma tabla terminaban en una sola fila, y
-        // un test que afirmara «no se escribió nada» pasaba en verde por el
-        // motivo equivocado (25/11/2026).
-        const claves = this.conflicto.split(",").map((c) => c.trim()).filter(Boolean);
-        // Una fila que no trae alguna de las columnas de la clave no puede
-        // chocar por ella: en Postgres dos NULL no son iguales para un `unique`.
-        const choca = claves.every((c) => this.fila![c] !== undefined)
-          ? filas.find((f) => claves.every((c) => f[c] === this.fila![c]))
-          : undefined;
+        // La lista de columnas y la guarda de `undefined` viven en `chocan`, que es
+        // el mismo que usa el `upsert` de un arreglo.
+        const choca = filas.find((f) => this.chocan(f, this.fila!));
         // La fila que ya estaba se actualiza y no se anota en `inserts`: lo que un
         // test quiere saber de un upsert repetido es justamente que no agregó nada.
         if (choca) {
@@ -385,7 +444,9 @@ export function supabaseDeMentira(opciones: OpcionesDeLaBase = {}): BaseDeMentir
       if (this.accion === "update") {
         const aTocar = filas.filter(coincide);
         for (const f of aTocar) {
-          const seNego = opciones.alActualizar?.(this.tabla, f, filas) ?? null;
+          const seNego = opciones.alActualizar?.(
+            this.tabla, { ...f, ...this.fila }, filas.filter((o) => o !== f)
+          ) ?? null;
           if (seNego) return { data: null, error: seNego };
         }
         for (const f of aTocar) Object.assign(f, this.fila);

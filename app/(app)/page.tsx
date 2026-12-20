@@ -14,7 +14,7 @@ export default async function InicioPage() {
   const { data: usuario } = await supabase
     .from("usuarios").select("nombre, rol").eq("id", user.id).single();
   const { data: grants } = await supabase
-    .from("usuario_modulos").select("id, usuario_id, modulo, nivel").eq("usuario_id", user.id);
+    .from("usuario_modulos").select("id, usuario_id, modulo, nivel, secciones").eq("usuario_id", user.id);
 
   // Qué módulos van, resuelto en el servidor y no esperando al resumen.
   //

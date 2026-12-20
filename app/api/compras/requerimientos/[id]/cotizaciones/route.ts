@@ -29,6 +29,7 @@ const CAMPOS = [
 
 /** Estados en los que la comparativa ya es el respaldo de una decisión tomada. */
 import { comparativaCongelada, tienePresupuestoElegido } from "@/lib/compras/congelada";
+import { hayQueConfirmarLaComparativa, AVISO_SIN_CONFIRMAR } from "@/lib/compras/escrituraEnElLibro";
 
 /**
  * Carga un presupuesto en el sistema y lo escribe en la planilla adjunta.
@@ -67,7 +68,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     .from("compras_requerimientos")
     // El select va en un solo literal: partido en dos, Supabase no lo puede
     // analizar y el tipo del resultado se cae a GenericStringError.
-    .select("id, nro_ri, fecha, descripcion, estado_compra, estado_aprobacion, comparativa_drive_id, proveedor_id, compras_areas(nombre)")
+    .select("id, nro_ri, fecha, descripcion, estado_compra, estado_aprobacion, comparativa_drive_id, comparativa_origen, proveedor_id, compras_areas(nombre)")
     .eq("id", id)
     .single();
 
@@ -89,6 +90,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       { error: "La comparativa quedó congelada al aprobarse la compra" },
       { status: 409 }
     );
+  }
+  // Esta ruta escribe el presupuesto en el libro enlazado, y antes
+  // `asegurarLaColumnaDelId` le puede agregar una columna entera. Si el libro
+  // lo eligió el sistema y nadie lo miró, eso va al archivo de otro artículo.
+  if (hayQueConfirmarLaComparativa(ri.comparativa_origen as string | null)) {
+    return NextResponse.json({ error: AVISO_SIN_CONFIRMAR }, { status: 409 });
   }
 
   const registro: Record<string, unknown> = {

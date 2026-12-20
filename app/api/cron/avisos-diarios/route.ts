@@ -149,7 +149,7 @@ export async function GET(request: Request) {
     if (!usuario || !usuario.activo) continue;
 
     const { data: grants } = await admin
-      .from("usuario_modulos").select("id, usuario_id, modulo, nivel").eq("usuario_id", usuarioId);
+      .from("usuario_modulos").select("id, usuario_id, modulo, nivel, secciones").eq("usuario_id", usuarioId);
 
     const avisos = await avisosDeUsuario(admin, {
       id: usuarioId,

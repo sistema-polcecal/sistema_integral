@@ -2,8 +2,57 @@ import { describe, it, expect } from "vitest";
 import {
   filaDeAviso, prioridadDeUrgencia, URGENCIAS,
   proximoNumeroDeAviso, filaParaLaPlanilla, COLUMNA_OT_ASIGNADA,
-  fechaDeLaCarga,
+  fechaDeLaCarga, ENCABEZADOS, porQueNoEsLaPlanillaQueEsperamos,
+  filaConErrorEnLaFechaDelProblema, fechaDelProblemaDeLaCarga,
 } from "./avisos";
+
+describe("fechaDelProblemaDeLaCarga", () => {
+  it("sin valor es ausente, que el llamador guarda como null y nunca como hoy", () => {
+    for (const v of [undefined, null, ""]) {
+      expect(fechaDelProblemaDeLaCarga(v, "2026-12-17")).toEqual({ estado: "ausente" });
+    }
+  });
+
+  it("una fecha vieja SIRVE: no hay tope hacia atrás", () => {
+    // El tope de doce meses de `fechaDeLaCarga` es contra el reloj de un
+    // teléfono sin pila. Acá la elige una persona, y este campo existe
+    // justamente para decir "esto viene fallando desde hace rato".
+    expect(fechaDelProblemaDeLaCarga("2023-04-10", "2026-12-17"))
+      .toEqual({ estado: "sirve", fecha: "2023-04-10" });
+  });
+
+  it("una fecha futura no sirve, y el motivo nombra el valor", () => {
+    const r = fechaDelProblemaDeLaCarga("2027-01-05", "2026-12-17");
+    expect(r.estado).toBe("no-sirve");
+    expect((r as { motivo: string }).motivo).toContain("05/01/2027");
+  });
+
+  it("hoy sirve", () => {
+    expect(fechaDelProblemaDeLaCarga("2026-12-17", "2026-12-17"))
+      .toEqual({ estado: "sirve", fecha: "2026-12-17" });
+  });
+
+  it("lee d/m y nunca m/d", () => {
+    expect(fechaDelProblemaDeLaCarga("05/10/2026", "2026-12-17"))
+      .toEqual({ estado: "sirve", fecha: "2026-10-05" });
+  });
+
+  it("lo ilegible y lo imposible no sirven", () => {
+    expect(fechaDelProblemaDeLaCarga("el viernes", "2026-12-17").estado).toBe("no-sirve");
+    expect(fechaDelProblemaDeLaCarga("2026-02-31", "2026-12-17").estado).toBe("no-sirve");
+  });
+
+  it("algo que no es texto no sirve, y no se cuela como ausente", () => {
+    expect(fechaDelProblemaDeLaCarga(46150, "2026-12-17").estado).toBe("no-sirve");
+    expect(fechaDelProblemaDeLaCarga({}, "2026-12-17").estado).toBe("no-sirve");
+  });
+
+  it("posterior a la fecha del aviso SIRVE: es absurda, no inválida", () => {
+    // Decisión, no descuido: inventar una regla que nadie pidió frenaría
+    // cargas legítimas, y un 400 para la cola sin señal es definitivo.
+    expect(fechaDelProblemaDeLaCarga("2026-12-16", "2026-12-17").estado).toBe("sirve");
+  });
+});
 
 describe("filaDeAviso", () => {
   const FILA = [
@@ -20,6 +69,20 @@ describe("filaDeAviso", () => {
     expect(a.observaciones).toBe("se revisó el motor");
     expect(a.reference_photos).toEqual(["https://drive.google.com/open?id=xxx"]);
     expect(a.sheets_row).toBe(139);
+  });
+
+  it("lee la fecha del problema de la columna M", () => {
+    expect(filaDeAviso([...FILA, 46210], 139)!.fecha_del_problema).toBe("2026-07-07");
+  });
+
+  it("un serial con hora resuelve al mismo día", () => {
+    // La columna FECHA ya llega así desde el formulario: 46035.3655…
+    expect(filaDeAviso([...FILA, 46210.3655], 139)!.fecha_del_problema).toBe("2026-07-07");
+  });
+
+  it("sin esa celda la fecha del problema es null, no un error", () => {
+    // Google recorta las celdas vacías de la derecha: la fila llega más corta.
+    expect(filaDeAviso(FILA, 139)!.fecha_del_problema).toBeNull();
   });
 
   it("una celda con varias fotos da varias fotos", () => {
@@ -108,7 +171,7 @@ describe("filaParaLaPlanilla", () => {
   it("pone cada dato en su columna", () => {
     const f = filaParaLaPlanilla(aviso);
     expect(f[0]).toBe("A139");
-    expect(f[1]).toBe("26/08/2026");
+    expect(f[1]).toBe(46260); // 2026-08-26, como serial
     expect(f[2]).toBe("Calcinación");
     expect(f[4]).toBe("No arranca");
     expect(f[5]).toBe("🟠 Alta");
@@ -128,8 +191,23 @@ describe("filaParaLaPlanilla", () => {
     expect(filaParaLaPlanilla(aviso)[COLUMNA_OT_ASIGNADA]).toBe("");
   });
 
-  it("llega hasta las observaciones y no más", () => {
-    expect(filaParaLaPlanilla(aviso)).toHaveLength(12);
+  it("llega hasta la fecha del problema y no más", () => {
+    expect(filaParaLaPlanilla(aviso)).toHaveLength(13);
+  });
+
+  it("las dos fechas van como serial y no como texto", () => {
+    const f = filaParaLaPlanilla({ ...aviso, fecha_del_problema: "2026-07-07" });
+    expect(f[1]).toBe(46260); // 2026-08-26
+    expect(f[12]).toBe(46210); // 2026-07-07
+  });
+
+  it("sin fecha del problema la M queda vacía", () => {
+    expect(filaParaLaPlanilla(aviso)[12]).toBe("");
+  });
+
+  it("la L sigue siendo las observaciones", () => {
+    // La fila crece; no se corre.
+    expect(filaParaLaPlanilla(aviso)[11]).toBe("se escuchó un ruido");
   });
 
   it("la foto va a la columna K y no corre de lugar a las observaciones", () => {
@@ -279,5 +357,54 @@ describe("fechaDeLaCarga", () => {
     // sigue siendo el correcto.
     expect(fechaDeLaCarga("2027-03-01", "2028-02-29").estado).toBe("sirve");
     expect(fechaDeLaCarga("2027-02-28", "2028-02-29").estado).toBe("no-sirve");
+  });
+});
+
+describe("porQueNoEsLaPlanillaQueEsperamos", () => {
+  it("los trece en orden pasan", () => {
+    expect(porQueNoEsLaPlanillaQueEsperamos([...ENCABEZADOS])).toBeNull();
+  });
+
+  it("acepta mayúsculas, acentos y espacios distintos", () => {
+    const tipeado = [...ENCABEZADOS];
+    tipeado[12] = "  fecha del  problema ";
+    expect(porQueNoEsLaPlanillaQueEsperamos(tipeado)).toBeNull();
+  });
+
+  it("dice CUÁL columna no coincide, no sólo que algo falla", () => {
+    const otro = [...ENCABEZADOS];
+    otro[12] = "FECHA DE LA FALLA";
+    const motivo = porQueNoEsLaPlanillaQueEsperamos(otro)!;
+    expect(motivo).toContain("La columna M de AVISOS");
+    expect(motivo).toContain("FECHA DEL PROBLEMA");
+    expect(motivo).toContain("FECHA DE LA FALLA");
+  });
+
+  it("una fila de encabezados más corta dice que falta la M", () => {
+    expect(porQueNoEsLaPlanillaQueEsperamos(ENCABEZADOS.slice(0, 12))).toContain("La columna M de AVISOS");
+  });
+
+  it("las columnas corridas un lugar se detectan en la primera", () => {
+    expect(porQueNoEsLaPlanillaQueEsperamos(["", ...ENCABEZADOS])).toContain("La columna A de AVISOS");
+  });
+});
+
+describe("filaConErrorEnLaFechaDelProblema", () => {
+  it("sin errores da null", () => {
+    expect(filaConErrorEnLaFechaDelProblema([[...ENCABEZADOS], ["A1", 1, "", "", "", "", "", "", "", "", "", "", 46210]])).toBeNull();
+  });
+
+  it("una celda vacía NO es un error", () => {
+    expect(filaConErrorEnLaFechaDelProblema([[...ENCABEZADOS], ["A1"]])).toBeNull();
+  });
+
+  it("un #REF! da el número de fila que se ve en la planilla", () => {
+    const filas = [[...ENCABEZADOS], ["A1"], ["A2", "", "", "", "", "", "", "", "", "", "", "", "#REF!"]];
+    expect(filaConErrorEnLaFechaDelProblema(filas)).toBe(3);
+  });
+
+  it("un #N/A también cuenta", () => {
+    const filas = [[...ENCABEZADOS], ["A1", "", "", "", "", "", "", "", "", "", "", "", "#N/A"]];
+    expect(filaConErrorEnLaFechaDelProblema(filas)).toBe(2);
   });
 });

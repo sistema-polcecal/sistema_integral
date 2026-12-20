@@ -33,6 +33,44 @@ escribía nunca `SOLICITA`, ni la comparativa, ni el proveedor, ni los costos,
 porque ese bloque exige una pestaña de área de verdad. El porqué largo está en
 `lib/compras/punteroDeLaPlanilla.ts`.
 
+**Y desde el 17/12/2026 tampoco protege un hueco.** Es el párrafo gemelo del de
+arriba y por el mismo motivo: la marca existe para que la planilla no *revierta*
+lo que se decidió acá, no para que el sistema se quede sin un dato que **nadie
+cargó de este lado**. El caso que lo pidió es el que hoy manda: alguien aprueba
+la comparativa en el SdG —lo que pone la marca— y después Compras cierra el
+pedido escribiendo el costo en la planilla, donde el sistema ya no lo lee.
+Medido sobre noviembre de 2026: **41 de los 154 RI del mes tienen costo allá y
+nada acá, $33.024.213, el 51% del gasto**, y los 41 de 41 tienen la marca. Sin
+esto, el informe mensual que el sistema arma solo informaría la mitad del gasto
+sin decir que le falta.
+
+La regla es **rellenar y nunca pisar**: un dato de la planilla entra sólo si acá
+no hay ninguno. Vive en `lib/compras/rellenoDeLoEditado.ts` con sus tests, y el
+ensayo que dice qué tocaría sin escribir nada es
+`npx tsx scripts/ensayo-relleno-de-costos.mts`.
+
+Tres cosas que no se deducen del código:
+
+- **El estado necesita una guarda que los costos no**, porque no es un hueco
+  sino un orden: `SIN_INICIAR → EN_COMPARATIVA → PARA_COMPRAR → APROBADO →
+  PEDIDO → RECIBIDO`, y sólo entra si **avanza**. Medido: la planilla está
+  **atrás** del sistema en **1.806 RI** y adelante en 70. Casi todos son
+  `PEDIDO` allá contra `RECIBIDO` acá, porque recibir es una acción del SdG
+  —Despacho cierra la recepción y valida el remito en Odoo— de la que la
+  planilla nunca se entera. Sin el `>`, una sola corrida desharía 1.806
+  recepciones: es el accidente de los quince `PEDIDO → SIN_INICIAR` por el que
+  existe `editado_en_app`, multiplicado por cien. `EN_ESPERA` y `DENEGADO`
+  quedan fuera del orden —no son etapas de un camino— y nunca se rellenan.
+- **Un cero de la planilla no es un costo**, es una celda vacía con formato de
+  moneda. Si entrara, un RI quedaría con `costo_iva = 0` y los informes lo
+  leerían como una compra gratis en vez de un dato que falta.
+- **Los 70 estados que avanzan no crean órdenes en Odoo.** El disparador mira
+  `aEscribir`, donde los rellenados no están. Es a propósito: dispararlo
+  crearía setenta órdenes de golpe por compras que ya se hicieron hace meses.
+  Es la misma decisión ya tomada para los 119 RI que están en PEDIDO sin orden
+  —se crean a mano desde la ficha—, y la consecuencia que hay que saber es que
+  un RI que llegue a PEDIDO **por relleno** no va a tener su orden solo.
+
 ## Los dos sentidos
 
 **Planilla → sistema** (`importarDesdeSheets`)

@@ -7,6 +7,7 @@ import { exportarRequerimiento } from "@/lib/compras/sheets";
 import { puedeAprobarCompras } from "@/lib/compras/auth";
 import { puedeAprobarLaCompra } from "@/lib/compras/aprobarCompra";
 import { cotizacionDeHoy } from "@/lib/compras/dolar";
+import { hayQueConfirmarLaComparativa, AVISO_SIN_CONFIRMAR } from "@/lib/compras/escrituraEnElLibro";
 
 /**
  * Elegir un presupuesto ES aprobar la compra.
@@ -40,10 +41,17 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
 
   const { data: ri } = await admin
     .from("compras_requerimientos")
-    .select("id, estado_compra, compra_asignada_a, comparativa_drive_id, proveedor_id")
+    .select("id, estado_compra, compra_asignada_a, comparativa_drive_id, comparativa_origen, proveedor_id")
     .eq("id", cotizacion.requerimiento_id)
     .single();
   if (!ri) return NextResponse.json({ error: "El requerimiento no existe" }, { status: 404 });
+
+  // Marcar la fila elegida escribe en el libro. Si lo eligió el sistema y
+  // nadie lo miró, marcaría una fila del libro de otro artículo — y además
+  // elegir es irreversible: deja la comparativa congelada.
+  if (hayQueConfirmarLaComparativa(ri.comparativa_origen as string | null)) {
+    return NextResponse.json({ error: AVISO_SIN_CONFIRMAR }, { status: 409 });
+  }
 
   /*
    * ¿Ya se decidió algo? Es lo que distingue "aprobar dos veces" —que no se

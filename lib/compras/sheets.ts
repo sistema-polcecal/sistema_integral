@@ -33,6 +33,12 @@ import type { ItemQueEspera } from "@/lib/core/avisoAlInstante";
 import { hayCredencialesOdoo } from "@/lib/odoo/client";
 import { empujarOrdenesDeRequerimiento } from "@/lib/odoo/pushOrden";
 import { fusionarConLoQueYaHabia } from "@/lib/compras/fusionDeLaPlanilla";
+import { rellenoDeLoEditado, type ParcheDeRelleno } from "@/lib/compras/rellenoDeLoEditado";
+import {
+  entraAComparativaSinLibro, enlazarSugerida,
+  cabenLasSugerencias, TOPE_DE_SUGERENCIAS_POR_CORRIDA,
+} from "@/lib/compras/enlazarSugerida";
+import { leerLoQueSabeElPredictor } from "@/lib/compras/historiaDeComparativas";
 import { borrarLoQueLaPlanillaNoTrajo } from "@/lib/core/borradoDeEspejo";
 import { punterosARefrescar, type DondeEsta } from "@/lib/compras/punteroDeLaPlanilla";
 // Ciclo de imports a propósito: `formulario.ts` toma `empresaParaPlanilla` e
@@ -523,6 +529,15 @@ export interface ResultadoSyncCompleto extends ResultadoSync {
   /** Si no se pudieron leer los links, por qué. La importación siguió igual. */
   comparativas_error?: string;
   /**
+   * Cuántos libros eligió el sistema por parecido en esta corrida.
+   *
+   * Son suposiciones: aciertan cerca de 2 de cada 3, y hasta que alguien las
+   * confirme no pueden escribir en el libro de Google.
+   */
+  comparativas_sugeridas: number;
+  /** Si el freno cortó —o falló el índice—, por qué. No se enlazó ninguno. */
+  comparativas_sugeridas_freno?: string;
+  /**
    * Cuántos de los RI salteados cambiaron de lugar en la planilla.
    *
    * Va **aparte de `filas_omitidas`** y no sumado a `filas_actualizadas`: esas
@@ -533,6 +548,21 @@ export interface ResultadoSyncCompleto extends ResultadoSync {
    * tras corrida diría que hay filas bailando en la planilla.
    */
   punteros_actualizados: number;
+  /**
+   * Cuántos RI salteados recibieron un dato de compra que acá faltaba.
+   *
+   * Es lo único que `editado_en_app` deja de proteger desde el 17/12/2026, y
+   * va **aparte de `filas_actualizadas`** por lo mismo que los punteros: esa
+   * cuenta significa "se pisó el dato" y esto no pisa nada, tapa un hueco.
+   *
+   * En régimen tiene que tender a 0 —un hueco tapado no se vuelve a abrir— y
+   * un número alto corrida tras corrida diría que Compras dejó de cargar los
+   * costos en el sistema. Las primeras corridas no: al 17/12/2026 hay 113
+   * huecos acumulados esperando, 63 de ellos de noviembre.
+   */
+  huecos_rellenados: number;
+  /** Si algún relleno falló, el primero, con el RI. La corrida siguió igual. */
+  huecos_error?: string;
   /**
    * Cuántos requerimientos se borraron porque la planilla ya no los tiene.
    *
@@ -781,6 +811,7 @@ export async function importarDesdeSheets(
       compra_asignada_a: string | null;
       solicitante_nombre: string | null;
       comparativa_drive_id: string | null;
+      comparativa_origen: string | null;
       prioridad: Prioridad | null;
       empresa_id: string | null;
       paga_ambas: boolean;
@@ -792,10 +823,16 @@ export async function importarDesdeSheets(
       // El puntero de posición, para no reescribirlo cuando no se movió.
       hoja_origen: string | null;
       sheets_fila: number | null;
+      // Las tres de la compra. Sólo las mira el relleno de `editado_en_app`:
+      // para un RI que se pisa entero no hacen falta, porque el `upsert` las
+      // escribe con lo que diga la planilla.
+      costo_iva: number | null;
+      costo_envio: number | null;
+      proveedor_id: string | null;
     }>((desde, hasta) =>
       admin
         .from("compras_requerimientos")
-        .select("nro_ri, editado_en_app, estado_aprobacion, estado_compra, compra_asignada_a, solicitante_nombre, comparativa_drive_id, prioridad, empresa_id, paga_ambas, origen, equipo_raw, equipo_id, ot_id, ot_repuesto_id, hoja_origen, sheets_fila")
+        .select("nro_ri, editado_en_app, estado_aprobacion, estado_compra, compra_asignada_a, solicitante_nombre, comparativa_drive_id, comparativa_origen, prioridad, empresa_id, paga_ambas, origen, equipo_raw, equipo_id, ot_id, ot_repuesto_id, hoja_origen, sheets_fila, costo_iva, costo_envio, proveedor_id")
         .range(desde, hasta)
     );
     const estado = new Map(existentes.map((r) => [r.nro_ri, r.editado_en_app]));
@@ -812,6 +849,20 @@ export async function importarDesdeSheets(
      * fila se saltea después de haberla leído, no antes.
      */
     const salteadas: DondeEsta[] = [];
+    /**
+     * Los huecos de la compra que la planilla puede tapar en un RI salteado.
+     *
+     * Es lo único que `editado_en_app` deja de proteger, y la regla está en
+     * `rellenoDeLoEditado.ts` con el porqué medido. El parche se calcula acá
+     * —donde están los catálogos ya resueltos— y se aplica después del
+     * `upsert`, en su propio `update` por fila: un lote tendría que traer las
+     * columnas `not null` de la tabla —`descripcion`, `fecha`—, que es
+     * exactamente lo que acá no se puede pisar. Es el mismo argumento que el
+     * de los punteros, unas líneas más abajo.
+     */
+    const aRellenar: { nro_ri: number; parche: ParcheDeRelleno }[] = [];
+    /** Los que esta corrida mete en comparativa y todavía no tienen libro. */
+    const entranAComparativa: { nro_ri: number; descripcion: string | null }[] = [];
     let omitidas = 0;
     let nuevas = 0;
 
@@ -820,6 +871,27 @@ export async function importarDesdeSheets(
       if (yaExiste && estado.get(registro.nro_ri)) {
         omitidas++;
         salteadas.push({ nro_ri: registro.nro_ri, hoja: registro.hoja, fila: registro.fila });
+
+        // La fila se saltea, pero antes se mira si tapa algún hueco. Sólo las
+        // pestañas de área hablan de la compra: el master no trae ni costo ni
+        // proveedor, así que un registro que sólo vino de ahí no tiene nada
+        // que aportar y `estado_compra` llega `undefined`.
+        const yaEstaba = previo.get(registro.nro_ri);
+        const dicho = registro.datos;
+        if (yaEstaba && dicho.estado_compra !== undefined) {
+          const parche = rellenoDeLoEditado(
+            {
+              costo_iva: (dicho.costo_iva as number | null) ?? null,
+              costo_envio: (dicho.costo_envio as number | null) ?? null,
+              proveedor_id: dicho.proveedor
+                ? idProveedor.get(claveProveedor(String(dicho.proveedor))) ?? null
+                : null,
+              estado_compra: (dicho.estado_compra as EstadoCompra | null) ?? null,
+            },
+            yaEstaba
+          );
+          if (parche) aRellenar.push({ nro_ri: registro.nro_ri, parche });
+        }
         continue;
       }
       if (!yaExiste) nuevas++;
@@ -897,6 +969,15 @@ export async function importarDesdeSheets(
         // el porqué de cada una viven en `fusionarConLoQueYaHabia`.
         ...fusion,
       });
+
+      // ¿Este pedido acaba de entrar a comparativa sin libro? Se anota con la
+      // descripción que va a quedar guardada, que es con la que se predice.
+      if (entraAComparativaSinLibro(yaHabia ?? null, fusion)) {
+        entranAComparativa.push({
+          nro_ri: registro.nro_ri,
+          descripcion: (d.descripcion as string | null) ?? null,
+        });
+      }
     }
 
     for (let i = 0; i < aEscribir.length; i += 500) {
@@ -905,6 +986,68 @@ export async function importarDesdeSheets(
         .from("compras_requerimientos")
         .upsert(lote, { onConflict: "nro_ri" });
       if (error) throw new Error(error.message);
+    }
+
+    // ── El libro de comparativa de los que acaban de entrar ──
+    //
+    // Es la puerta grande: medido sobre 4.644 filas de `compras_historial`,
+    // **el 71% de las entradas a comparativa pasan por acá** y no por la app.
+    // Un enganche que mirara sólo la app alcanzaría a 3 de cada 10 pedidos.
+    //
+    // Va DESPUÉS del upsert porque el libro se decide sobre lo que quedó
+    // guardado, y porque el índice tiene que incluir a los que esta misma
+    // corrida acaba de enlazar desde la celda.
+    //
+    // **El freno es lo que hace que esto se pueda dejar corriendo de
+    // madrugada.** Si una pasada fuera a enlazar más de la cuenta, no enlaza
+    // NINGUNO y lo dice: no los primeros 25, porque entonces cuáles entran
+    // dependería del orden de las filas. Y el cron no lo levanta nunca —no hay
+    // opción para hacerlo—, que es la misma regla del borrado de espejo: el
+    // 13/10/2026 una planilla recalculando devolvió 2 filas de 623, y acá el
+    // equivalente sería convertir una pegada en doscientas suposiciones.
+    let sugeridas = 0;
+    let frenoDeSugerencias: string | null = null;
+    if (entranAComparativa.length > 0) {
+      if (!cabenLasSugerencias(entranAComparativa.length)) {
+        frenoDeSugerencias =
+          `${entranAComparativa.length} pedidos entraron a comparativa de una vez, ` +
+          `más de los ${TOPE_DE_SUGERENCIAS_POR_CORRIDA} que esta corrida puede enlazar sola. ` +
+          `No se enlazó ninguno: hay que elegirles la planilla a mano o revisar la planilla de origen.`;
+      } else {
+        try {
+          // Sin carpeta de Drive no hay candidatos. Decirlo es mejor que
+          // informar «0 enlazados», que se lee como «ninguno se parecía».
+          const sabe = await leerLoQueSabeElPredictor(admin);
+          if (!sabe) {
+            frenoDeSugerencias =
+              "No se pudo leer la carpeta de comparativas de Drive, así que no " +
+              "se le eligió planilla a ninguno de los pedidos que entraron.";
+          }
+          const { data: ids } = sabe ? await admin
+            .from("compras_requerimientos")
+            .select("id, nro_ri, clave_articulo")
+            .in("nro_ri", entranAComparativa.map((p) => p.nro_ri)) : { data: null };
+
+          const porNro = new Map(
+            (ids ?? []).map((r) => [r.nro_ri as number, r as { id: string; clave_articulo: string | null }])
+          );
+          for (const pedido of entranAComparativa) {
+            if (!sabe) break;
+            const fila = porNro.get(pedido.nro_ri);
+            if (!fila) continue;
+            const puesta = await enlazarSugerida(
+              admin,
+              { id: fila.id, descripcion: pedido.descripcion, claveArticulo: fila.clave_articulo },
+              sabe
+            );
+            if (puesta) sugeridas++;
+          }
+        } catch (e) {
+          frenoDeSugerencias =
+            "No se pudieron elegir las planillas de comparativa: " +
+            (e instanceof Error ? e.message : String(e));
+        }
+      }
     }
 
     // ── Las órdenes de compra de los que pasaron a PEDIDO ──
@@ -972,6 +1115,49 @@ export async function importarDesdeSheets(
           })
           .eq("nro_ri", nro);
       }
+    }
+
+    // ── Los huecos que la planilla tapa en un RI ya gestionado acá ──
+    //
+    // La regla, el porqué medido y el ensayo que lo comprueba sin escribir
+    // están en `rellenoDeLoEditado.ts`. Acá sólo quedan las tres decisiones de
+    // cableado, que no se deducen leyendo aquello:
+    //
+    // 1. **Va después del `upsert`, no adentro.** Ese `upsert` escribe la fila
+    //    entera —`descripcion`, `fecha`, `cantidad`, la ubicación—, que es
+    //    justo lo que un RI editado no puede recibir. El relleno es un `update`
+    //    parcial con las columnas del parche y ninguna más.
+    //
+    // 2. **No se toca `sheets_sincronizado_en`**, igual que con los punteros de
+    //    abajo y por el mismo motivo: esa columna contesta "¿quedó viejo el
+    //    espejo de este RI?", y para éstos **sigue estando viejo** —se leyó lo
+    //    que faltaba de la compra, no la descripción ni la cantidad—.
+    //    Refrescarla haría parecer sincronizado a un RI congelado desde agosto.
+    //    El trigger de la 027 toma eso como "edición de la app" y marca
+    //    `editado_en_app`, pero acá es inocuo por construcción: sólo se
+    //    rellenan RI que **ya** la tienen en true.
+    //
+    // 3. **Estos estados no disparan órdenes en Odoo.** `lasQuePasaronAPedido`
+    //    mira `aEscribir`, donde los rellenados no están, así que las setenta
+    //    transiciones que esto destraba no crean setenta órdenes de golpe por
+    //    compras que ya se hicieron hace meses. Es la misma decisión que ya
+    //    estaba tomada para los 119 RI que hoy están en PEDIDO sin orden: se
+    //    crean a mano desde la ficha, porque es una decisión de alguien y no
+    //    de un cron.
+    //
+    // El tope de 200 es el mismo que el del reparto de órdenes. En la primera
+    // corrida entran los 113 medidos; de ahí en más tiene que dar casi 0,
+    // porque un hueco tapado no se vuelve a abrir. Un número alto corrida tras
+    // corrida diría que Compras dejó de cargar en el sistema del todo.
+    let huecosRellenados = 0;
+    let errorDeRelleno: string | undefined;
+    for (const { nro_ri, parche } of aRellenar.slice(0, 200)) {
+      const { error } = await admin
+        .from("compras_requerimientos")
+        .update(parche)
+        .eq("nro_ri", nro_ri);
+      if (error) errorDeRelleno ??= `RI ${nro_ri}: ${error.message}`;
+      else huecosRellenados++;
     }
 
     // ── Dónde quedó la fila de los RI que no se pisaron ──
@@ -1075,7 +1261,13 @@ export async function importarDesdeSheets(
       comparativas: aEscribir.filter((f) => f.comparativa_drive_id).length,
       comparativas_sin_planilla: sinPlanilla.length,
       ...(errorDeLinks ? { comparativas_error: errorDeLinks } : {}),
+      // Cuántos libros eligió el sistema por parecido en esta corrida. Son
+      // suposiciones: hasta que alguien las confirme no escriben en Google.
+      comparativas_sugeridas: sugeridas,
+      ...(frenoDeSugerencias ? { comparativas_sugeridas_freno: frenoDeSugerencias } : {}),
       punteros_actualizados: punterosMovidos,
+      huecos_rellenados: huecosRellenados,
+      ...(errorDeRelleno ? { huecos_error: errorDeRelleno } : {}),
       ...(errorDePunteros ? { punteros_error: errorDePunteros } : {}),
       // El equipo que declaró quien pidió, y cuántos de ésos se pudieron
       // enlazar al catálogo. La diferencia entre los dos números no es un

@@ -9,7 +9,7 @@ import type { Rol, UsuarioModulo } from "../core/types";
  * asentada la diferencia con el resto de los permisos.
  */
 const grant = (modulo: "compras" | "rrhh", nivel: UsuarioModulo["nivel"]): UsuarioModulo =>
-  ({ id: modulo, usuario_id: "u", modulo, nivel });
+  ({ id: modulo, usuario_id: "u", modulo, nivel, secciones: null });
 
 /** Copia de la regla estricta: sólo el grant explícito, sin es_admin(). */
 function puedeAprobar(grants: UsuarioModulo[]): boolean {

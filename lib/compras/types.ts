@@ -136,6 +136,20 @@ export interface Requerimiento {
   /** Archivo de la carpeta de comparativas de Drive del que salen los presupuestos. */
   comparativa_drive_id: string | null;
   comparativa_nombre: string | null;
+  /**
+   * Quién puso `comparativa_drive_id`.
+   *
+   * `sugerida` es el predictor, que acierta cerca de 2 de cada 3: mientras
+   * diga eso, el enlace no puede escribir en el libro de Google y no entra al
+   * aprendizaje. Confirmarlo o cambiarlo lo pasa a `persona`.
+   *
+   * **Sigue siempre al `drive_id`**: quien escriba uno escribe el otro. Si no
+   * lo siguiera, un enlace que después puso la celda quedaría etiquetado
+   * `sugerida`, la ficha mentiría y la escritura al libro quedaría trabada sin
+   * motivo. Null son los enlaces anteriores al 17/12/2026 que el relleno no
+   * alcanzó, y cuentan como confirmados.
+   */
+  comparativa_origen: "planilla" | "persona" | "sugerida" | null;
   proveedor_id: string | null;
   costo_iva: number | null;
   costo_envio: number | null;

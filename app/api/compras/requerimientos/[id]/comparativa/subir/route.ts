@@ -10,6 +10,7 @@ import {
 } from "@/lib/compras/comparativa";
 import { ubicarLoDelSistema, type CotizacionDelSistema } from "@/lib/compras/ecoDelSistema";
 import { comparativaCongelada, tienePresupuestoElegido } from "@/lib/compras/congelada";
+import { hayQueConfirmarLaComparativa, AVISO_SIN_CONFIRMAR } from "@/lib/compras/escrituraEnElLibro";
 import { loQueFaltaSubir, faltaLaConversion } from "@/lib/compras/subirALaPlanilla";
 
 /** Leer la planilla, ensanchar la hoja y escribir el bloque cuesta tiempo. */
@@ -58,7 +59,7 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
   const { data: ri } = await admin
     .from("compras_requerimientos")
     // El select va en un solo literal: partido en dos, Supabase no lo puede analizar.
-    .select("id, nro_ri, descripcion, estado_compra, estado_aprobacion, comparativa_drive_id, proveedor_id, compras_areas(nombre)")
+    .select("id, nro_ri, descripcion, estado_compra, estado_aprobacion, comparativa_drive_id, comparativa_origen, proveedor_id, compras_areas(nombre)")
     .eq("id", id)
     .single();
 
@@ -89,6 +90,12 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
       { error: "Este pedido no tiene una comparativa vinculada: primero hay que elegir la planilla." },
       { status: 409 }
     );
+  }
+  // Esta ruta le agrega filas al libro —y `asegurarLaColumnaDelId`, una
+  // columna—. Si lo eligió el sistema y nadie lo miró, van al libro de otro
+  // artículo.
+  if (hayQueConfirmarLaComparativa(ri.comparativa_origen as string | null)) {
+    return NextResponse.json({ error: AVISO_SIN_CONFIRMAR }, { status: 409 });
   }
 
   const { data: cotizaciones, error: errorDeCotizaciones } = await admin
