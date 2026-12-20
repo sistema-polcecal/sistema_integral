@@ -87,7 +87,9 @@ export async function updateSession(request: NextRequest) {
   // Se decide sobre la ruta normalizada (decodificada, sin barras repetidas) y
   // no sobre `path`: `/%69nventario/movimientos` no se reconocía como módulo y
   // salteaba el portón. Una ruta que no se puede decodificar también cierra.
-  // `x-sdg-ruta` lleva esta misma ruta, así que `rutaDelPedido()` coincide.
+  // `x-sdg-ruta` lleva `encodeURI(normalizada)`: igual a la ruta decidida para
+  // las rutas ASCII y re-codificada para las demás, así que `rutaDelPedido()`
+  // devuelve esa forma y no la decodificada.
   const ruta = rutaNormalizada(path);
   const fallo = () =>
     conCookies(

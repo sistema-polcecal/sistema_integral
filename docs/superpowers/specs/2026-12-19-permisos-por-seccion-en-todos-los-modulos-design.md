@@ -3,6 +3,7 @@
 **Fecha:** 19/12/2026 · **Estado:** base común hecha (19/12/2026); falta el recorrido por cada módulo y la punta a punta con un usuario limitado.
 
 > Agregado tras la revisión: el portón decide sobre la ruta decodificada y, si no la puede decodificar, cierra. Una ruta codificada como `/%69nventario` se saltaba el portón.
+
 Sigue a [2026-12-17-permisos-por-seccion-design.md](2026-12-17-permisos-por-seccion-design.md),
 que lo hizo para Inventario → Stock y está en producción.
 

@@ -247,7 +247,10 @@ Cada módulo tiene su propio plan, `docs/superpowers/plans/AAAA-MM-DD-permisos-p
 1. **Relevamiento** (sin código). Para cada hoja del menú del módulo:
    - qué páginas y qué APIs usa (siguiendo sus `fetch`);
    - qué tablas y vistas leen, incluidos los embeds, y con qué cliente (normal o admin);
-   - qué acciones muestra a cualquiera con el módulo (como el «Pedir» de Stock).
+   - qué acciones muestra a cualquiera con el módulo (como el «Pedir» de Stock);
+   - **qué APIs del módulo se llaman desde afuera del módulo**: `grep` de `/api/<modulo>/` en `app/` y `components/`, excluyendo `app/(app)/<modulo>` y `app/api/<modulo>`.
+
+   **Esas APIs quedan abiertas**: es lo que exige la decisión del usuario del 18/12/2026 —pedir desde Mis pedidos queda abierto para el limitado—, y la forma (`APIS_ABIERTAS`) es del diseñador. El portón no tiene noción de una API de módulo que deba seguir abierta a quien no tiene el módulo, y las páginas transversales las llaman: `/mis-pedidos`, vía `NuevoRequerimientoModal`, usa `/api/compras/requerimientos`, `/api/compras/mi-area`, `/api/compras/ubicaciones`, `/api/compras/requerimientos/reutilizar` y `/api/mantenimiento/equipos-y-sectores`; `/disponibilidad` usa `/api/rrhh/ausencias`; `/mis-avisos`, `/api/mantenimiento/avisos/trabajo`; `/mi-remis`, `/api/remises/mi-remis`; `/turnos-semanales`, `/api/rrhh/turnos-semanales/*`; y hay componentes que llaman `/api/rrhh/fichadas` y `/api/rrhh/jornadas`. Sin esto, en cuanto Compras o Mantenimiento tenga catálogo, un usuario limitado recibiría un 403 al crear un requerimiento desde `/mis-pedidos`. Esas APIs se declaran en una lista por módulo, `APIS_ABIERTAS: Partial<Record<Modulo, string[]>>` (prefijos), en `lib/core/access.ts`, que `decidirPorton` deja pasar. **Cada una tiene que tener ya su propio chequeo de permiso**, porque el portón deja de protegerla. La lista la agrega el primer plan de módulo que la necesite, no este.
 
    Sale una tabla sección → páginas, APIs, tablas, acciones a esconder. Las hojas que no se ofrecen se marcan `sinSeccion`.
 2. **Migración**:
@@ -259,6 +262,7 @@ Cada módulo tiene su propio plan, `docs/superpowers/plans/AAAA-MM-DD-permisos-p
 3. **Código**:
    - `lib/<modulo>/auth.ts` y todo lo que llame a `nivelEnModulo` para ese módulo (layouts, `lib/compras/sesion.ts`, `lib/remises/route-utils.ts`…) pasan `await rutaDelPedido()`;
    - las acciones relevadas se esconden con una pregunta «¿tiene el módulo entero?», que es `nivelEnModulo` **sin** ruta;
-   - `HiloDeMensajes` no se monta para el limitado.
+   - `HiloDeMensajes` no se monta para el limitado;
+   - un layout no se vuelve a renderizar en una navegación blanda dentro de su segmento, así que `rutaDelPedido()` en un layout es la ruta del primer render: **nunca armar ahí una decisión por sección**; el portón del proxy es el que decide.
 4. **Catálogo**: la entrada del módulo en `SECCIONES` y las `seccion`/`sinSeccion` del menú. **Va después de que el usuario confirme la migración**, y es lo que hace aparecer las casillas.
 5. **Punta a punta** con un usuario limitado de prueba, con el OK del usuario.
