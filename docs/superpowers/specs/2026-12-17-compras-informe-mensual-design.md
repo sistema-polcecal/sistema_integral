@@ -215,6 +215,15 @@ generado marcado como generado hasta que alguien lo confirme.
 
 ## Orden de trabajo
 
+**Los cuatro pasos están hechos al 19/12/2026** y viven en main. El estado de
+cada uno, y lo que quedó sin verificar, está en la sección `## El informe
+mensual` de [COMPRAS.md](../../COMPRAS.md), que es el documento que hay que
+leer antes de retomar esto — este spec queda como el diseño que se acordó, no
+como el estado.
+
+Lo único que falta mirar: **ninguna pantalla se abrió en un navegador**. El
+aspecto y el PDF son lo primero al abrirla.
+
 1. El relleno en la sincronización, con sus tests, y correr el ensayo antes y
    después. Es lo único que cambia datos y vale por sí solo.
 2. Las cuentas del informe en `lib/compras/informeMensual.ts`, puras y con
