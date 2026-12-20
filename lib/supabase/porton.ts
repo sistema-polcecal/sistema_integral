@@ -11,7 +11,14 @@ import { ENCABEZADO_RUTA } from "@/lib/core/rutaDelPedido";
 export function encabezadosConRuta(request: NextRequest): Headers {
   const headers = new Headers(request.headers);
   const ruta = request.nextUrl.pathname;
-  headers.set(ENCABEZADO_RUTA, rutaNormalizada(ruta) ?? ruta);
+  // Va re-codificada: `Headers.set` tira un TypeError con un carácter de más de
+  // U+00FF o de control, así que `/%E2%82%AC` o `/%0A` decodificados tiraban
+  // `updateSession` con un 500 para todos, también en las rutas públicas. Las
+  // rutas del catálogo son ASCII, así que `encodeURI` no las cambia. Si no se
+  // pudo decodificar, la cruda ya es ASCII y se deja tal cual (re-codificarla
+  // convertiría cada `%` en `%25`).
+  const normalizada = rutaNormalizada(ruta);
+  headers.set(ENCABEZADO_RUTA, normalizada === null ? ruta : encodeURI(normalizada));
   return headers;
 }
 

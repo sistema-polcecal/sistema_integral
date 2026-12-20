@@ -25,6 +25,21 @@ describe("encabezadosConRuta con encoding", () => {
     const r = new NextRequest("https://h/%69nventario/movimientos");
     expect(encabezadosConRuta(r).get("x-sdg-ruta")).toBe("/inventario/movimientos");
   });
+
+  it("un carácter fuera de Latin-1 no tira y vuelve re-codificado", () => {
+    const r = new NextRequest("https://h/%E2%82%AC");
+    expect(encabezadosConRuta(r).get("x-sdg-ruta")).toBe("/%E2%82%AC");
+  });
+
+  it("un carácter de control no tira", () => {
+    const r = new NextRequest("https://h/%0A");
+    expect(() => encabezadosConRuta(r)).not.toThrow();
+  });
+
+  it("un encoding roto viaja crudo, sin doble codificación", () => {
+    const r = new NextRequest("https://h/%E0%A4%A");
+    expect(encabezadosConRuta(r).get("x-sdg-ruta")).toBe("/%E0%A4%A");
+  });
 });
 
 const pedido = () =>
