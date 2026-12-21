@@ -882,13 +882,24 @@ export async function importarDesdeSheets(
         const yaEstaba = previo.get(registro.nro_ri);
         const dicho = registro.datos;
         if (yaEstaba && dicho.estado_compra !== undefined) {
+          /*
+           * Misma traduccion que en el alta: la celda del hueco tambien
+           * puede nombrar a varios proveedores, y de hecho los 23 pedidos
+           * repartidos que hay entraron todos por la planilla.
+           */
+          const suyos = idsDeProveedor(
+            dicho.proveedor ? String(dicho.proveedor) : null,
+            idProveedor
+          );
+          if (suyos.length > 0) proveedoresPorNro.set(registro.nro_ri, suyos);
+
           const parche = rellenoDeLoEditado(
             {
               costo_iva: (dicho.costo_iva as number | null) ?? null,
               costo_envio: (dicho.costo_envio as number | null) ?? null,
-              proveedor_id: dicho.proveedor
-                ? idProveedor.get(claveProveedor(String(dicho.proveedor))) ?? null
-                : null,
+              // Un pedido repartido no tiene UN proveedor: su columna queda
+              // en null y los suyos viven en la tabla hija.
+              proveedor_id: suyos.length === 1 ? suyos[0] : null,
               estado_compra: (dicho.estado_compra as EstadoCompra | null) ?? null,
             },
             yaEstaba
