@@ -178,3 +178,106 @@ unos días sin sorpresas.
   limpieza de catálogo. Lo mismo por el otro lado: `Recycle Bags` y
   `Envases Reciclados [Recycle Bag]` son dos registros **con el mismo CUIT
   30-71442874-4**, o sea la misma empresa dos veces.
+
+---
+
+## Lo que cambió en dos meses — medido el 21/12/2026
+
+El primer tiempo se aplicó el 19/10/2026 y quedó ahí. Antes de empezar el
+segundo conviene saber qué pasó mientras tanto, porque **dos de estas cosas
+cambian el plan** y una lo vuelve urgente.
+
+### El primer tiempo está entero, y se comprueba
+
+| | 19/10 | 21/12 |
+|---|---:|---:|
+| Filas en `compras_requerimiento_proveedores` | — | **1.993** |
+| RI con un solo proveedor | 1.940 | **1.940** |
+| RI con varios | 21 | **21** |
+| Filas con `cantidad` cargada | 3 | **3** |
+| Filas con `monto` cargado | 0 | **0** |
+
+Los cinco números son los que el diseño predijo, incluidas las «3 cantidades y
+no 4». La tabla se llenó bien.
+
+### Pero nadie la mantiene, y eso es lo que cambia el plan
+
+**Ninguna ruta, sincronización ni pantalla escribe en esa tabla.** El `insert`
+de la migración es la única escritura que hubo nunca. O sea que la tabla no es
+el modelo del sistema: es **una foto del 19/10/2026**.
+
+```
+RI con proveedor_id puesto           2.319
+  de esos, con fila en la tabla hija 1.961
+  SIN fila en la tabla hija            358   ← entraron entre el 20/08 y el 17/12
+```
+
+Esto invierte el orden del segundo tiempo. El diseño decía «pasar
+`proveedor_id` a trigger», dando por sentado que la hija estaba completa —
+lo estaba, el día que se escribió—. Hoy **un reflejo calculado sobre la hija
+le borraría el proveedor a 358 pedidos**, porque para la tabla hija esos
+pedidos no tienen ninguno.
+
+Así que el segundo tiempo arranca por otro lado: **primero la hija se pone al
+día y aprende a mantenerse sola; recién después se invierte el dueño.** Un
+trigger sobre una tabla que nadie llena no es un reflejo, es un borrador.
+
+### El catálogo de listas creció solo, que es el síntoma que esto venía a curar
+
+**De 19 a 22 proveedores-lista**, los 22 activos y los 22 sin CUIT. Nadie los
+creó a mano: los crea la sincronización cuando la planilla trae una
+combinación de nombres que todavía no estaba.
+
+Y por eso **2 de los 358 huérfanos son pedidos repartidos** que el modelo no
+registró: su proveedor-lista no existía el 19/10, así que el backfill no podía
+verlos. Los RI comprados a una lista pasaron de 21 a **23**, por
+**$190.575.727** (eran $176.390.406).
+
+Eso vuelve a decir lo mismo con otro número: mientras `proveedor_id` sea el
+dato, cada compra repartida nueva inventa un proveedor más.
+
+### El riesgo de Odoo se multiplicó por nueve, y sigue sin dispararse
+
+```
+Órdenes en compras_odoo_ordenes:  9 el 19/10  →  86 hoy
+De un RI comprado a una lista:    0           →   0
+```
+
+La `primary key (requerimiento_id, empresa_id)` sigue sin poder expresar un RI
+repartido, y sigue sin frenar a nadie **porque ninguno de los 23 llegó a Odoo**.
+No entra en este trabajo, por lo mismo que decía el diseño: es otro riesgo y
+otro módulo. Pero conviene saber que la cola de órdenes que podría toparse con
+eso es nueve veces más larga que cuando se escribió.
+
+### Quién escribe `proveedor_id` hoy: son tres
+
+Para invertir el dueño hay que saber quién lo escribe. No son 75 —ésos lo
+**leen**—; escribirlo lo escriben tres lugares:
+
+| Dónde | Cuándo |
+|---|---|
+| `lib/compras/sheets.ts` (dos puntos: el upsert del lote y el hueco) | cada sincronización de la planilla |
+| `lib/compras/rellenoDeLoEditado.ts` | cuando la planilla tapa un hueco de un RI ya editado en la app |
+| `app/api/compras/requerimientos/[id]/route.ts` | al elegir una cotización de la comparativa |
+
+Los tres escriben **un** id, porque es lo único que la columna sabe expresar.
+Los tres tienen que pasar a escribir la tabla hija para que el reflejo diga la
+verdad; mientras alguno siga escribiendo la columna a mano, el reflejo y él se
+pisan en cada corrida, y **el que corre último gana sin que nada avise**.
+
+### Cómo se parte un nombre sin inventar nada
+
+La sincronización recibe un texto libre. Para escribir la hija hay que decidir
+cuándo ese texto son varios proveedores, y la regla segura es la de siempre:
+
+> **Se parte por coma sólo si TODOS los pedazos resuelven a un proveedor del
+> catálogo.** Si alguno no resuelve, no se parte: el texto entero es un nombre.
+
+Medido hoy: los 22 nombres con coma del catálogo son **los 22 listas** — ni una
+razón social con coma legítima. Así que la regla no tiene hoy un solo falso
+positivo. Y si mañana entra `Torraco Pablo Javier, S.A.`, el pedazo `S.A.` no
+resuelve contra nada y el nombre queda entero, que es exactamente lo que
+corresponde.
+
+Es la misma regla que gobierna todo el repo: **enlazar al que se le parece es
+peor que dejar en null.**
