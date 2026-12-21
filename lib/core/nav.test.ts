@@ -1,5 +1,45 @@
 import { describe, expect, it } from "vitest";
-import { NAV, estaDentroDe, puedeVerItem, type ContextoNav } from "./nav";
+import { SECCIONES, rutaDeModulo, rutaPermitida } from "./access";
+import { NAV, estaDentroDe, puedeVerItem, type ContextoNav, type NavItem } from "./nav";
+
+describe("el menú y el catálogo de secciones", () => {
+  function hojas(items: NavItem[]): NavItem[] {
+    return items.flatMap((i) => (i.children ? hojas(i.children) : [i]));
+  }
+  const todas = hojas(NAV);
+
+  for (const [modulo, secciones] of Object.entries(SECCIONES) as [
+    keyof typeof SECCIONES & string,
+    NonNullable<(typeof SECCIONES)[keyof typeof SECCIONES]>,
+  ][]) {
+    const delModulo = todas.filter(
+      (h) => h.modulo === modulo && h.href !== rutaDeModulo(modulo)
+    );
+
+    it(`${modulo}: toda pestaña está declarada, con sección o con sinSeccion`, () => {
+      const sueltas = delModulo
+        .filter((h) => !h.seccion && !h.sinSeccion)
+        .map((h) => `${h.label} (${h.href})`);
+      expect(sueltas, `hojas sin declarar: ${sueltas.join(", ")}`).toEqual([]);
+    });
+
+    it(`${modulo}: toda sección de una hoja existe en el catálogo`, () => {
+      const claves = secciones.map((s) => s.clave);
+      const huerfanas = delModulo
+        .filter((h) => h.seccion && !claves.includes(h.seccion))
+        .map((h) => `${h.label} (${h.href}) → ${h.seccion}`);
+      expect(huerfanas, `secciones que no existen: ${huerfanas.join(", ")}`).toEqual([]);
+    });
+
+    it(`${modulo}: la ruta de cada hoja con sección la deja pasar el catálogo`, () => {
+      const cerradas = delModulo
+        .filter((h) => h.seccion)
+        .filter((h) => !rutaPermitida(modulo, [h.seccion!], h.href.split("?")[0]))
+        .map((h) => `${h.label} (${h.href})`);
+      expect(cerradas, `rutas que su propia sección no cubre: ${cerradas.join(", ")}`).toEqual([]);
+    });
+  }
+});
 
 describe("estaDentroDe", () => {
   it("la raíz del módulo está dentro de sí misma", () => {

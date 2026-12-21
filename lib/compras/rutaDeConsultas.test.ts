@@ -29,7 +29,13 @@ import { supabaseDeMentira, type Fila } from "@/lib/core/supabaseDeMentira";
 const base = supabaseDeMentira({ nombres: { ana: "Ana", facundo: "Facundo" } });
 
 /** Quién mira y qué puede. Lo leen los mocks, así que cada test lo puede cambiar. */
-const sesion = { usuario: { id: "facundo" } as { id: string } | null, accesoCompras: true };
+const sesion = {
+  usuario: { id: "facundo" } as { id: string } | null,
+  /** Ver la bandeja: acceso a Compras para la ruta del pedido (el GET). */
+  accesoCompras: true,
+  /** Contestar: el módulo entero, sin la ruta (el POST). Un limitado lo tiene en false. */
+  comprasEntero: true,
+};
 
 const avisar = vi
   .fn<(admin: unknown, opciones: { usuarioId: string; aviso: Record<string, string> }) => Promise<{ enviadas: number; personas: number; motivo?: string }>>()
@@ -52,7 +58,10 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({ auth: { getUser: async () => ({ data: { user: sesion.usuario } }) } }),
 }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => base.admin }));
-vi.mock("@/lib/compras/auth", () => ({ tieneAccesoCompras: async () => sesion.accesoCompras }));
+vi.mock("@/lib/compras/auth", () => ({
+  tieneAccesoCompras: async () => sesion.accesoCompras,
+  tieneComprasEntero: async () => sesion.comprasEntero,
+}));
 vi.mock("@/lib/mantenimiento/planillaDeOT", () => ({
   escribirEnLaFilaDeLaOT: (orden: unknown, celdas: unknown) => escribirPlanilla(orden, celdas),
 }));
@@ -80,6 +89,7 @@ const pregunta = (p: Fila = {}): Fila => ({
 beforeEach(() => {
   sesion.usuario = { id: "facundo" };
   sesion.accesoCompras = true;
+  sesion.comprasEntero = true;
   planilla.length = 0;
   base.reiniciar({
     ordenes_trabajo: [
@@ -329,7 +339,15 @@ describe("lo que la ruta rechaza no se guarda, ni escribe la planilla, ni avisa"
     {
       nombre: "quien no tiene Compras",
       status: 403,
-      preparar: () => { sesion.accesoCompras = false; },
+      preparar: () => { sesion.accesoCompras = false; sesion.comprasEntero = false; },
+      cuerpo: { pregunta_id: "n1", texto: "Lo entrega el jueves" },
+    },
+    {
+      // Un permiso limitado a la sección «consultas» ve la bandeja —el GET pasa—,
+      // pero el portón no mira el método: el POST lo frena la ruta.
+      nombre: "un permiso limitado a secciones, que ve la bandeja pero no contesta",
+      status: 403,
+      preparar: () => { sesion.accesoCompras = true; sesion.comprasEntero = false; },
       cuerpo: { pregunta_id: "n1", texto: "Lo entrega el jueves" },
     },
   ];

@@ -26,10 +26,10 @@ export default async function InventarioDashboardPage() {
   if (!user) redirect("/login");
 
   // El tablero es del módulo entero: lee movimientos y pendientes, que el
-  // permiso limitado a Stock no tiene. A ése se lo manda a la única pantalla
-  // que puede ver —que es adonde lleva su tarjeta del Inicio—.
-  const { nivel, puedeVerStock } = await accesoInventarioDe(supabase, user.id);
-  if (!nivel) redirect(puedeVerStock ? "/inventario/stock" : "/");
+  // permiso limitado a Stock no tiene. El limitado ya no llega acá: el portón
+  // del proxy lo manda a Stock antes. Lo que queda es quien no tiene el módulo.
+  const { nivel } = await accesoInventarioDe(supabase, user.id);
+  if (!nivel) redirect("/");
 
   const hoy = hoyEnArgentina();
 

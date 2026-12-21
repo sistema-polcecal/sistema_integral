@@ -88,7 +88,9 @@ export default async function RequerimientoPage({
 
   // Aprobar la compra es de quien la tiene asignada: la comparativa le
   // ofrece elegir solo a esa persona.
-  const esAsignado = requerimiento.compra_asignada_a === user.id;
+  // Un permiso limitado a secciones no aprueba ni elige, aunque el pedido le
+  // haya quedado asignado: la comparativa no le ofrece elegir.
+  const esAsignado = requerimiento.compra_asignada_a === user.id && !permisos.limitado;
 
   // Lo que el pañol registró contra este RI. Se consulta siempre: si Inventario
   // todavía no está en marcha la lista viene vacía y la sección no se muestra,
@@ -212,6 +214,7 @@ export default async function RequerimientoPage({
       puedeEditar={permisos.puedeEditar}
       puedeAprobar={permisos.puedeAprobar}
       esAsignado={esAsignado}
+      limitado={permisos.limitado}
       umbralMontoAlto={umbralMontoAlto}
       historicoDelArticulo={historicoDelArticulo}
       // Se mapea, como en el listado, y no es prolijidad: pasar el objeto entero

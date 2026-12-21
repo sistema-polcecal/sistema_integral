@@ -13,34 +13,154 @@ export function modulosVisibles(rol: Rol, grants: UsuarioModulo[]): Modulo[] {
   return MODULOS_ORDEN.filter((m) => concedidos.has(m));
 }
 
+/** Una sección de un módulo: qué pantallas y qué rutas de API cubre. */
+export interface Seccion {
+  clave: string;
+  label: string;
+  /** Prefijos de página que abre. Una ruta queda cubierta si es el prefijo o cuelga de él. */
+  paginas: string[];
+  /** Prefijos de API que abre, con la misma regla. */
+  apis: string[];
+}
+
+/** Secciones de un módulo a las que se puede limitar un permiso de lectura. */
+export const SECCIONES: Partial<Record<Modulo, Seccion[]>> = {
+  inventario: [
+    { clave: "stock", label: "Stock", paginas: ["/inventario/stock"], apis: ["/api/inventario/articulos"] },
+  ],
+  /*
+   * Compras: secciones sólo de pantallas, porque los datos de Compras son
+   * `using (true)` y no hay nada que cerrar en la base. Las APIs de escritura
+   * no se listan: piden edición, y un permiso de lectura limitado no la tiene.
+   * Tablero y Comparativas enlazan al detalle de un pedido, que es de la
+   * sección «requerimientos».
+   */
+  compras: [
+    { clave: "tablero", label: "Tablero", paginas: ["/compras/tablero"], apis: [] },
+    { clave: "requerimientos", label: "Requerimientos", paginas: ["/compras/requerimientos"], apis: [] },
+    { clave: "comparativas", label: "Comparativas", paginas: ["/compras/comparativas"], apis: [] },
+    { clave: "consultas", label: "Consultas de repuestos", paginas: ["/compras/consultas"], apis: ["/api/compras/consultas"] },
+    { clave: "proveedores", label: "Proveedores", paginas: ["/compras/proveedores"], apis: [] },
+    { clave: "ubicaciones", label: "Ubicaciones", paginas: ["/compras/ubicaciones"], apis: [] },
+  ],
+};
+
+/** La ruta base de un módulo: `taller_vial` → `/taller-vial`. */
+export function rutaDeModulo(modulo: Modulo): string {
+  return "/" + modulo.replace(/_/g, "-");
+}
+
+/** ¿El prefijo cubre la ruta? Es el prefijo mismo o algo que cuelga de él con `/`. */
+function cubre(prefijo: string, ruta: string): boolean {
+  return ruta === prefijo || ruta.startsWith(prefijo + "/");
+}
+
+/** El módulo dueño de una ruta, de página o de API, o null si no es de ninguno. */
+export function moduloDeRuta(ruta: string): Modulo | null {
+  for (const m of MODULOS_ORDEN) {
+    const base = rutaDeModulo(m);
+    if (cubre(base, ruta) || cubre("/api" + base, ruta)) return m;
+  }
+  return null;
+}
+
+/**
+ * ¿Alguna de las `secciones` cubre esta ruta? Cada sección declara prefijos de
+ * página y de API; vale la regla del prefijo entero, así `/inventario/stockviejo`
+ * no cuelga de `/inventario/stock`. Una clave que no está en el catálogo no cubre
+ * nada (cerrado por defecto).
+ */
+export function rutaPermitida(
+  modulo: Modulo,
+  secciones: string[],
+  ruta: string,
+  catalogo: Partial<Record<Modulo, Seccion[]>> = SECCIONES
+): boolean {
+  return (catalogo[modulo] ?? []).some(
+    (s) => secciones.includes(s.clave) && [...s.paginas, ...s.apis].some((p) => cubre(p, ruta))
+  );
+}
+
+/** Adónde mandar a quien tiene el módulo limitado: la primera página de su primera sección. */
+export function primeraPagina(
+  modulo: Modulo,
+  secciones: string[],
+  catalogo: Partial<Record<Modulo, Seccion[]>> = SECCIONES
+): string | null {
+  const s = (catalogo[modulo] ?? []).find((x) => secciones.includes(x.clave) && x.paginas.length > 0);
+  return s ? s.paginas[0] : null;
+}
+
 /**
  * Nivel de acceso del usuario dentro de un módulo puntual.
  * admin_sistema siempre tiene nivel "admin"; el resto usa su grant en
  * usuario_modulos (o null si no tiene acceso a ese módulo).
  *
- * Un grant limitado a secciones devuelve **null**, como si no tuviera el
- * módulo: el acceso al módulo entero es cerrado por defecto, y quien tiene
- * permiso sólo a una sección lo pide con `puedeVerSeccion`. Es el espejo de
- * `tiene_acceso_inventario()` en la base, que tampoco deja pasar a un grant con
- * `secciones`. Si esto devolviera `"lectura"`, cada pantalla del módulo que
- * pregunta por nivel abriría de más sin que nada lo avise.
+ * Un grant limitado a secciones es **null sin `ruta`**, como si no tuviera el
+ * módulo: el acceso al módulo entero es cerrado por defecto. Con `ruta`, en
+ * cambio, devuelve `"lectura"` si esa ruta cae dentro de sus secciones
+ * (`rutaPermitida`) y null si no. Es el espejo de `tiene_acceso_inventario()`
+ * en la base, que tampoco deja pasar a un grant con `secciones` al módulo entero.
+ * Quien pregunta por nivel sin pasar la ruta —el caso de casi todas las
+ * pantallas— sigue sin abrir de más.
  */
 export function nivelEnModulo(
   rol: Rol,
   grants: UsuarioModulo[],
-  modulo: Modulo
+  modulo: Modulo,
+  ruta?: string
 ): UsuarioModulo["nivel"] | null {
   if (rol === "admin_sistema") return "admin";
   const grant = grants.find((g) => g.modulo === modulo);
   if (!grant) return null;
-  if (grant.secciones && grant.secciones.length > 0) return null;
+  if (grant.secciones && grant.secciones.length > 0) {
+    return ruta !== undefined && rutaPermitida(modulo, grant.secciones, ruta) ? "lectura" : null;
+  }
   return grant.nivel;
 }
 
-/** Secciones de un módulo a las que se puede limitar un permiso de lectura. */
-export const SECCIONES: Partial<Record<Modulo, { clave: string; label: string }[]>> = {
-  inventario: [{ clave: "stock", label: "Stock" }],
+/**
+ * Rutas que el portón deja pasar a quien tiene el módulo limitado a secciones,
+ * aunque ninguna de sus secciones las incluya.
+ *
+ * - Son rutas que llaman pantallas de fuera del módulo, sobre todo
+ *   `NuevoRequerimientoModal` desde Mis pedidos (decisión del usuario del 18/12/2026).
+ * - Van exactas, nunca como prefijo: un prefijo abriría todo el subárbol.
+ * - Cada una tiene que llevar su propio chequeo en la ruta, porque el portón
+ *   deja de cubrirla.
+ */
+export const APIS_ABIERTAS: Partial<Record<Modulo, string[]>> = {
+  compras: [
+    "/api/compras/requerimientos",
+    "/api/compras/requerimientos/reutilizar",
+    "/api/compras/mi-area",
+    "/api/compras/ubicaciones",
+    "/api/compras/mis-pedidos/reporte",
+  ],
 };
+
+/** Qué hace el portón con una ruta: dejarla pasar, mandar a otra página o negarla. */
+export type Porton = { tipo: "pasa" } | { tipo: "redirigir"; a: string } | { tipo: "prohibido" };
+
+/**
+ * La decisión pura del portón para un grant concreto. Pasa el admin, quien no
+ * tiene grant o lo tiene entero, y quien tiene la ruta dentro de sus secciones.
+ * Si no: una API se niega y una página redirige a la primera sección que sí tiene
+ * (o al inicio si la clave no existe en el catálogo).
+ * Antes de negar o redirigir, deja pasar las rutas de `abiertas` por igualdad exacta.
+ */
+export function decidirPorton(
+  rol: Rol | null,
+  grant: UsuarioModulo | null,
+  ruta: string,
+  abiertas: Partial<Record<Modulo, string[]>> = APIS_ABIERTAS
+): Porton {
+  if (rol === "admin_sistema" || !grant || !grant.secciones?.length) return { tipo: "pasa" };
+  if (abiertas[grant.modulo]?.includes(ruta)) return { tipo: "pasa" };
+  if (rutaPermitida(grant.modulo, grant.secciones, ruta)) return { tipo: "pasa" };
+  if (ruta.startsWith("/api/")) return { tipo: "prohibido" };
+  return { tipo: "redirigir", a: primeraPagina(grant.modulo, grant.secciones) ?? "/" };
+}
 
 /**
  * ¿Puede ver esta sección? Sí si es admin_sistema, o si tiene el módulo entero,

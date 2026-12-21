@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { tieneAccesoCompras } from "@/lib/compras/auth";
+import { tieneAccesoCompras, tieneComprasEntero } from "@/lib/compras/auth";
 import { traerTodo } from "@/lib/core/paginado";
 import { escribirEnLaFilaDeLaOT } from "@/lib/mantenimiento/planillaDeOT";
 import { avisarAUnaPersona } from "@/lib/core/avisoAUnaPersona";
@@ -181,10 +181,14 @@ export async function POST(request: Request) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
 
-  const accesoCompras = await tieneAccesoCompras(supabase, user.id);
+  // Módulo entero, sin la ruta: un permiso limitado a la sección «consultas»
+  // puede **ver** la bandeja —el GET sigue con `tieneAccesoCompras`—, pero el
+  // portón no mira el método y esto escribe con el cliente admin en las notas
+  // de la OT y en la planilla. Leer no es contestar.
+  const accesoCompras = await tieneComprasEntero(supabase, user.id);
   if (!accesoCompras) {
     return NextResponse.json(
-      { error: "Contestar una consulta de repuestos requiere acceso a Compras" },
+      { error: "Contestar una consulta pide el módulo Compras entero" },
       { status: 403 }
     );
   }
@@ -250,7 +254,7 @@ export async function POST(request: Request) {
       .find((p) => p.id === preguntaId) ?? null;
 
   /*
-   * El portón. Hay que tener acceso a Compras —comprobado arriba, así que a quien no
+   * El portón. Hay que tener el módulo Compras entero —comprobado arriba, así que a quien no
    * lo tiene se le contesta 403 sin leer nada— y la pregunta tiene que seguir
    * abierta; las dos las nombra `puedeResponderConsulta`. El `abierta === null` de
    * adelante **no es una segunda comprobación**: es lo que el compilador necesita

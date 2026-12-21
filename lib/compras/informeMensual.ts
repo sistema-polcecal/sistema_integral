@@ -190,6 +190,24 @@ export const paretoDeProveedores = (ris: RiParaInforme[]) =>
   agrupar(ris, (r) => (r.proveedor && r.proveedor.trim() ? r.proveedor.trim() : null)).slice(0, 10);
 
 /**
+ * Cuántos proveedores juntan el 80% del gasto. **Null si ninguno llega.**
+ *
+ * El informe dice esto en prosa —«el 80% del costo se concentró en N
+ * proveedores»— y el null no es una precaución teórica: en noviembre de 2026
+ * el décimo proveedor llega a **77,3%** y ninguno al 80. Devolver 10 —los que
+ * hay— se leería como «10 proveedores juntan el 80%», que es exactamente lo
+ * contrario de lo que pasó: el gasto estuvo MÁS repartido, no menos. Null
+ * obliga a quien escribe la prosa a decir la otra frase.
+ *
+ * Se cuenta sobre el Pareto ya ordenado y ya cortado en diez, que es lo que se
+ * muestra: la pregunta es sobre esa tabla y no sobre el padrón entero.
+ */
+export function proveedoresHastaEl80(pareto: FilaAgrupada[]): number | null {
+  const i = pareto.findIndex((f) => f.acumulado !== null && f.acumulado >= 80);
+  return i >= 0 ? i + 1 : null;
+}
+
+/**
  * El gasto por empresa, con `paga_ambas` repartido mitad y mitad.
  *
  * `paga_ambas` no es una tercera empresa sino el mismo gasto partido entre las
