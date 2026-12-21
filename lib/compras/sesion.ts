@@ -3,15 +3,10 @@ import { createClient } from "@/lib/supabase/server";
 import { usuarioActual } from "@/lib/core/sesion";
 import { nivelEnModulo } from "@/lib/core/access";
 import type { Rol, UsuarioModulo } from "@/lib/core/types";
-import type { PermisosCompras } from "./auth";
+import { rutaDelPedido } from "@/lib/core/rutaDelPedido";
+import { armarPermisosCompras, comprasLimitado, type PermisosCompras } from "./auth";
 
-const SIN_ACCESO: PermisosCompras = {
-  nivel: null,
-  puedeEditar: false,
-  puedeAprobar: false,
-  puedeAprobarOS: false,
-  tieneAcceso: false,
-};
+const SIN_ACCESO: PermisosCompras = armarPermisosCompras(null, false, false, false);
 
 /**
  * Los permisos de Compras de quien está mirando, una sola vez por request.
@@ -51,13 +46,12 @@ export const permisosComprasActuales = cache(async (): Promise<PermisosCompras> 
 
   if (!usuario) return SIN_ACCESO;
 
-  const nivel = nivelEnModulo(usuario.rol as Rol, (grants ?? []) as UsuarioModulo[], "compras");
+  // La ruta del pedido: un permiso limitado a secciones tiene lectura dentro de
+  // las suyas y nada afuera. La regla que arma el resultado es la misma que la
+  // de las rutas de API (`armarPermisosCompras`), para que no se separen.
+  const rol = usuario.rol as Rol;
+  const lista = (grants ?? []) as UsuarioModulo[];
+  const nivel = nivelEnModulo(rol, lista, "compras", await rutaDelPedido());
 
-  return {
-    nivel,
-    puedeEditar: nivel === "edicion" || nivel === "admin",
-    puedeAprobar: Boolean(enLaLista),
-    puedeAprobarOS: Boolean(enLaDeOS),
-    tieneAcceso: nivel !== null,
-  };
+  return armarPermisosCompras(nivel, comprasLimitado(rol, lista), Boolean(enLaLista), Boolean(enLaDeOS));
 });

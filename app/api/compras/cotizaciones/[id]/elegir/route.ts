@@ -4,7 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { leerComparativa, escribirCelda } from "@/lib/compras/drive";
 import { mapearEncabezados } from "@/lib/compras/comparativa";
 import { exportarRequerimiento } from "@/lib/compras/sheets";
-import { puedeAprobarCompras } from "@/lib/compras/auth";
+import { puedeAprobarCompras, esComprasLimitado } from "@/lib/compras/auth";
 import { puedeAprobarLaCompra } from "@/lib/compras/aprobarCompra";
 import { cotizacionDeHoy } from "@/lib/compras/dolar";
 import { hayQueConfirmarLaComparativa, AVISO_SIN_CONFIRMAR } from "@/lib/compras/escrituraEnElLibro";
@@ -30,6 +30,16 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
   const { data: usuario } = await supabase
     .from("usuarios").select("nombre, apellido, activo").eq("id", user.id).single();
   if (!usuario?.activo) return NextResponse.json({ error: "Usuario desactivado" }, { status: 403 });
+
+  // Un permiso limitado a secciones es lectura: no elige, aunque sea el asignado
+  // y esté en la lista. `puedeAprobarCompras` ya da `false` en ese caso, pero el
+  // mensaje de abajo diría «no estás en la lista», que es mentira.
+  if (await esComprasLimitado(supabase, user.id)) {
+    return NextResponse.json(
+      { error: "Elegir un presupuesto pide el módulo Compras entero" },
+      { status: 403 }
+    );
+  }
 
   const admin = createAdminClient();
   const { data: cotizacion } = await admin
