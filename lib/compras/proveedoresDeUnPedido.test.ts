@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { partirEnProveedores } from "./proveedoresDeUnPedido";
+import {
+  partirEnProveedores,
+  cambiosDeLasFilasHijas,
+  nombresQueFaltanTrasPartir,
+} from "./proveedoresDeUnPedido";
 
 /**
  * Los nombres de acá son los de verdad: al 21/12/2026 el catálogo tiene 22
@@ -61,5 +65,53 @@ describe("partir un nombre en varios proveedores", () => {
 
   it("aguanta espacios de más y una coma colgada", () => {
     expect(partirEnProveedores("TORRACO ,  BOLSAFLEX ,", CONOCIDOS)).toBeNull();
+  });
+});
+
+describe("reconciliar las filas hijas de un pedido", () => {
+  it("inserta lo que falta y borra lo que sobra", () => {
+    expect(cambiosDeLasFilasHijas(["a", "b"], ["b", "c"])).toEqual({
+      aInsertar: ["c"],
+      aBorrar: ["a"],
+    });
+  });
+
+  it("no toca nada cuando ya coinciden, sin importar el orden", () => {
+    expect(cambiosDeLasFilasHijas(["a", "b"], ["b", "a"])).toEqual({
+      aInsertar: [],
+      aBorrar: [],
+    });
+  });
+
+  it("un pedido que deja de estar repartido pierde la fila que sobra", () => {
+    // Sin esto, el proveedor que ya no participa se queda para siempre y el
+    // reflejo leeria "varios" sobre un pedido que tiene uno.
+    expect(cambiosDeLasFilasHijas(["a", "b"], ["a"])).toEqual({
+      aInsertar: [],
+      aBorrar: ["b"],
+    });
+  });
+
+  it("un pedido que se queda sin proveedor queda sin filas", () => {
+    expect(cambiosDeLasFilasHijas(["a"], [])).toEqual({ aInsertar: [], aBorrar: ["a"] });
+  });
+});
+
+describe("que nombres hay que crear de verdad", () => {
+  it("no crea un proveedor cuyo nombre se parte limpio", () => {
+    expect(
+      nombresQueFaltanTrasPartir(["TORRACO, BOLSAFLEX", "NUEVO PROVEEDOR"], CONOCIDOS)
+    ).toEqual(["NUEVO PROVEEDOR"]);
+  });
+
+  it("si un pedazo no resuelve, el nombre entero se crea", () => {
+    expect(nombresQueFaltanTrasPartir(["TORRACO, QUIEN SABE"], CONOCIDOS)).toEqual([
+      "TORRACO, QUIEN SABE",
+    ]);
+  });
+
+  it("no repite el mismo nombre dos veces ni crea uno que ya esta", () => {
+    expect(nombresQueFaltanTrasPartir(["NUEVO", "Nuevo S.R.L.", "TORRACO"], CONOCIDOS))
+      .toEqual(["NUEVO"]);
   });
 });

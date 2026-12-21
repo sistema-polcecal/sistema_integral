@@ -43,3 +43,56 @@ export function partirEnProveedores(
    */
   return [...new Set(pedazos)];
 }
+
+/**
+ * Lo mismo que hace `nombresQueFaltan` de `sheets.ts`, pero dejando afuera los
+ * nombres que se parten limpio: esos no son un proveedor que falte crear, son
+ * varios que ya estan.
+ *
+ * Es el punto exacto donde el catalogo dejaba de crecer o seguia creciendo.
+ * Al 21/12/2026 eran 22 proveedores-lista, 19 el 19/10: tres nuevos en dos
+ * meses, ninguno cargado a mano.
+ */
+export function nombresQueFaltanTrasPartir(
+  nombres: readonly string[],
+  conocidos: Set<string>
+): string[] {
+  const faltan: string[] = [];
+  const vistos = new Set<string>();
+
+  for (const nombre of nombres) {
+    if (!nombre) continue;
+    if (partirEnProveedores(nombre, conocidos)) continue;
+
+    const clave = claveProveedor(nombre);
+    if (clave === "" || conocidos.has(clave) || vistos.has(clave)) continue;
+
+    vistos.add(clave);
+    faltan.push(nombre);
+  }
+
+  return faltan;
+}
+
+/**
+ * Que filas hay que insertar y cuales borrar para que la tabla hija de un
+ * pedido diga exactamente `deseados`.
+ *
+ * Devuelve tambien `aBorrar`, y eso no es simetria decorativa: si la planilla
+ * cambia de "TORRACO, BOLSAFLEX" a "TORRACO", sin el borrado BOLSAFLEX se
+ * queda para siempre, y el reflejo de `proveedor_id` leeria "varios" sobre un
+ * pedido que tiene uno. Un espejo que solo suma deja de ser un espejo, que es
+ * la misma leccion que costo el borrado de espejo del 18/10/2026.
+ */
+export function cambiosDeLasFilasHijas(
+  actuales: readonly string[],
+  deseados: readonly string[]
+): { aInsertar: string[]; aBorrar: string[] } {
+  const hay = new Set(actuales);
+  const quiere = new Set(deseados);
+
+  return {
+    aInsertar: [...quiere].filter((id) => !hay.has(id)),
+    aBorrar: [...hay].filter((id) => !quiere.has(id)),
+  };
+}
