@@ -13,6 +13,7 @@ import {
   primeraPagina,
   decidirPorton,
   SECCIONES,
+  APIS_ABIERTAS,
 } from "./access";
 import type { UsuarioModulo } from "./types";
 
@@ -233,6 +234,23 @@ describe("rutas de las secciones", () => {
     expect(decidirPorton("operario", null, "/inventario/movimientos")).toEqual({ tipo: "pasa" });
     expect(decidirPorton("admin_sistema", limitado, "/inventario/movimientos")).toEqual({ tipo: "pasa" });
     expect(decidirPorton("operario", { ...limitado, secciones: ["inexistente"] }, "/inventario/movimientos")).toEqual({ tipo: "redirigir", a: "/" });
+  });
+
+  it("decidirPorton: una API abierta pasa por igualdad exacta, no por prefijo", () => {
+    const abiertas = { inventario: ["/api/inventario/abierta"] };
+    expect(decidirPorton("operario", limitado, "/api/inventario/abierta", abiertas)).toEqual({ tipo: "pasa" });
+    expect(decidirPorton("operario", limitado, "/api/inventario/abierta/1", abiertas)).toEqual({ tipo: "prohibido" });
+    expect(decidirPorton("operario", limitado, "/api/inventario/abiertax", abiertas)).toEqual({ tipo: "prohibido" });
+  });
+
+  it("APIS_ABIERTAS de Compras: sólo rutas exactas, ningún subárbol", () => {
+    expect(APIS_ABIERTAS.compras).toEqual([
+      "/api/compras/requerimientos",
+      "/api/compras/requerimientos/reutilizar",
+      "/api/compras/mi-area",
+      "/api/compras/ubicaciones",
+      "/api/compras/mis-pedidos/reporte",
+    ]);
   });
 
   it("prefijos anidados: la ruta de b cuelga de a y pasa con cualquiera de las dos", () => {

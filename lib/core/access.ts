@@ -104,6 +104,26 @@ export function nivelEnModulo(
   return grant.nivel;
 }
 
+/**
+ * Rutas que el portón deja pasar a quien tiene el módulo limitado a secciones,
+ * aunque ninguna de sus secciones las incluya.
+ *
+ * - Son rutas que llaman pantallas de fuera del módulo, sobre todo
+ *   `NuevoRequerimientoModal` desde Mis pedidos (decisión del usuario del 18/12/2026).
+ * - Van exactas, nunca como prefijo: un prefijo abriría todo el subárbol.
+ * - Cada una tiene que llevar su propio chequeo en la ruta, porque el portón
+ *   deja de cubrirla.
+ */
+export const APIS_ABIERTAS: Partial<Record<Modulo, string[]>> = {
+  compras: [
+    "/api/compras/requerimientos",
+    "/api/compras/requerimientos/reutilizar",
+    "/api/compras/mi-area",
+    "/api/compras/ubicaciones",
+    "/api/compras/mis-pedidos/reporte",
+  ],
+};
+
 /** Qué hace el portón con una ruta: dejarla pasar, mandar a otra página o negarla. */
 export type Porton = { tipo: "pasa" } | { tipo: "redirigir"; a: string } | { tipo: "prohibido" };
 
@@ -112,9 +132,16 @@ export type Porton = { tipo: "pasa" } | { tipo: "redirigir"; a: string } | { tip
  * tiene grant o lo tiene entero, y quien tiene la ruta dentro de sus secciones.
  * Si no: una API se niega y una página redirige a la primera sección que sí tiene
  * (o al inicio si la clave no existe en el catálogo).
+ * Antes de negar o redirigir, deja pasar las rutas de `abiertas` por igualdad exacta.
  */
-export function decidirPorton(rol: Rol | null, grant: UsuarioModulo | null, ruta: string): Porton {
+export function decidirPorton(
+  rol: Rol | null,
+  grant: UsuarioModulo | null,
+  ruta: string,
+  abiertas: Partial<Record<Modulo, string[]>> = APIS_ABIERTAS
+): Porton {
   if (rol === "admin_sistema" || !grant || !grant.secciones?.length) return { tipo: "pasa" };
+  if (abiertas[grant.modulo]?.includes(ruta)) return { tipo: "pasa" };
   if (rutaPermitida(grant.modulo, grant.secciones, ruta)) return { tipo: "pasa" };
   if (ruta.startsWith("/api/")) return { tipo: "prohibido" };
   return { tipo: "redirigir", a: primeraPagina(grant.modulo, grant.secciones) ?? "/" };
