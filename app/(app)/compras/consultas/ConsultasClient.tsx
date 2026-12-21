@@ -191,6 +191,11 @@ export default function ConsultasClient({
                   </span>
                 </p>
 
+                {!puedeContestar && (
+                  <p className="border-t border-slate-100 pt-2 text-xs text-slate-500">
+                    Contestar una consulta pide el módulo Compras entero.
+                  </p>
+                )}
                 {puedeContestar && (
                 <div className="space-y-1.5 border-t border-slate-100 pt-2">
                   <textarea

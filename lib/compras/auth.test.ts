@@ -181,3 +181,37 @@ describe("tieneComprasEntero", () => {
     expect(await tieneComprasEntero(db(), "ana")).toBe(true);
   });
 });
+
+describe("si leer los permisos falla", () => {
+  /**
+   * Un cliente cuya base contesta error en toda consulta. El de mentira no
+   * simula errores de lectura, y lo que importa acá es justamente ése: con los
+   * grants vacíos, un aprobador limitado se veía como uno con el módulo entero
+   * y la lista volvía a decidir.
+   */
+  function baseQueFalla(): SupabaseClient {
+    // Fallan sólo las lecturas del permiso; las listas contestan que sí está.
+    const falla = { data: null, error: { message: "se cortó" } };
+    const enLaLista = { data: { usuario_id: "bernardo" }, error: null };
+    const cadenaDe = (respuesta: typeof falla | typeof enLaLista) => {
+      const cadena: Record<string, unknown> = {};
+      for (const m of ["select", "eq"]) cadena[m] = () => cadena;
+      cadena.maybeSingle = async () => respuesta;
+      cadena.then = (ok: (r: unknown) => unknown) => Promise.resolve(respuesta).then(ok);
+      return cadena;
+    };
+    return {
+      from: (tabla: string) =>
+        cadenaDe(tabla === "usuarios" || tabla === "usuario_modulos" ? falla : enLaLista),
+    } as unknown as SupabaseClient;
+  }
+
+  it("no aprueba por la lista", async () => {
+    expect(await puedeAprobarCompras(baseQueFalla(), "bernardo")).toBe(false);
+    expect(await puedeAprobarOS(baseQueFalla(), "bernardo")).toBe(false);
+  });
+
+  it("no tiene el módulo entero", async () => {
+    expect(await tieneComprasEntero(baseQueFalla(), "bernardo")).toBe(false);
+  });
+});

@@ -36,18 +36,25 @@ export function comprasLimitado(rol: Rol, grants: UsuarioModulo[]): boolean {
 /**
  * El rol y los grants de Compras de una persona, o `null` si no existe. Es lo
  * que necesitan las tres preguntas de abajo, que difieren sólo en la ruta.
+ *
+ * Si la lectura falla devuelve `"error"` en vez de «sin grants»: con los
+ * grants vacíos `esComprasLimitado` daría `false` y un aprobador limitado
+ * volvería a aprobar por la lista. No tira, porque `puedeAprobarCompras` la
+ * llama el layout de toda la app y un error pasajero tumbaría cada pantalla:
+ * cada pregunta de abajo elige su lado cerrado (sin nivel, o limitado).
  */
 async function rolYGrants(
   supabase: SupabaseClient,
   userId: string
-): Promise<{ rol: Rol; grants: UsuarioModulo[] } | null> {
-  const [{ data: usuario }, { data: grants }] = await Promise.all([
+): Promise<{ rol: Rol; grants: UsuarioModulo[] } | null | "error"> {
+  const [{ data: usuario, error: e1 }, { data: grants, error: e2 }] = await Promise.all([
     supabase.from("usuarios").select("rol").eq("id", userId).maybeSingle(),
     supabase
       .from("usuario_modulos")
       .select("id, usuario_id, modulo, nivel, secciones")
       .eq("usuario_id", userId),
   ]);
+  if (e1 || e2) return "error";
   if (!usuario) return null;
   return { rol: usuario.rol as Rol, grants: (grants ?? []) as UsuarioModulo[] };
 }
@@ -62,7 +69,7 @@ export async function nivelComprasDe(
   userId: string
 ): Promise<UsuarioModulo["nivel"] | null> {
   const [datos, ruta] = await Promise.all([rolYGrants(supabase, userId), rutaDelPedido()]);
-  if (!datos) return null;
+  if (!datos || datos === "error") return null;
   return nivelEnModulo(datos.rol, datos.grants, "compras", ruta);
 }
 
@@ -76,7 +83,7 @@ export async function tieneComprasEntero(
   userId: string
 ): Promise<boolean> {
   const datos = await rolYGrants(supabase, userId);
-  if (!datos) return false;
+  if (!datos || datos === "error") return false;
   return nivelEnModulo(datos.rol, datos.grants, "compras") !== null;
 }
 
@@ -86,6 +93,7 @@ export async function esComprasLimitado(
   userId: string
 ): Promise<boolean> {
   const datos = await rolYGrants(supabase, userId);
+  if (datos === "error") return true;
   return datos ? comprasLimitado(datos.rol, datos.grants) : false;
 }
 
@@ -374,7 +382,7 @@ export async function permisosComprasDe(
     supabase.from("os_aprobadores").select("usuario_id").eq("usuario_id", userId).maybeSingle(),
   ]);
 
-  if (!datos) return armarPermisosCompras(null, false, false, false);
+  if (!datos || datos === "error") return armarPermisosCompras(null, datos === "error", false, false);
 
   return armarPermisosCompras(
     nivelEnModulo(datos.rol, datos.grants, "compras", ruta),
