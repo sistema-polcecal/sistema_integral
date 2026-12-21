@@ -28,11 +28,13 @@ export default async function ConsultasPage() {
 
   // El layout de Compras ya manda a /mis-pedidos a quien no tenga el módulo; esto es
   // la misma regla dicha donde se ejerce, como en el resto de las páginas de acá.
-  const { tieneAcceso } = await permisosComprasActuales();
+  const { tieneAcceso, limitado } = await permisosComprasActuales();
   if (!tieneAcceso) redirect("/mis-pedidos");
 
   const supabase = await createClient();
   const puedeAbrirLaOrden = await puedeVerMantenimiento(supabase, user.id);
 
-  return <ConsultasClient puedeAbrirLaOrden={puedeAbrirLaOrden} />;
+  // Un permiso limitado a secciones lee la bandeja pero no contesta: contestar
+  // escribe una nota en la OT de Mantenimiento.
+  return <ConsultasClient puedeAbrirLaOrden={puedeAbrirLaOrden} puedeContestar={!limitado} />;
 }

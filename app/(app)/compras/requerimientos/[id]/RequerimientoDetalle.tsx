@@ -33,8 +33,14 @@ import InfoTip from "@/components/InfoTip";
 export default function RequerimientoDetalle({
   requerimiento: r, historial, cotizaciones, proveedores, empresas, puedeEditar, puedeAprobar,
   esAsignado, aprobadores, dolar, volverA, entradasAlPanol = [], ordenesOdoo = [], odoo, umbralMontoAlto, historicoDelArticulo,
-  origenEnLaOT = null, salidasDelPanol = null,
+  origenEnLaOT = null, salidasDelPanol = null, limitado = false,
 }: {
+  /**
+   * Un permiso limitado a secciones del módulo. No ve el hilo de mensajes ni la
+   * orden en Odoo: el hilo lleva lo que otros hablaron del pedido y la orden,
+   * datos de la compra, y ninguno de los dos es de la sección «requerimientos».
+   */
+  limitado?: boolean;
   /**
    * Lo que salió del pañol y a qué orden se declaró. Null si quien mira no puede
    * editar Compras (la sección no se dibuja): no es lo mismo que «no hay salidas».
@@ -361,17 +367,19 @@ export default function RequerimientoDetalle({
               a quién mencionar tiene más de diez opciones y el desplegable abre
               un panel flotante (`absolute`). Un ancestro que recorte lo deja con
               opciones que el mouse no alcanza. */}
-          <section className="rounded-xl border border-slate-200 bg-white p-5">
-            <HiloDeMensajes
-              tipo="requerimiento"
-              id={r.id}
-              aclaracion={
-                "Es una conversación con otras personas: no cambia el estado del pedido, no queda en " +
-                "el historial de este pedido y no llega a la planilla de Compras. Un requerimiento lo ve " +
-                "toda persona con acceso al sistema, y este hilo también."
-              }
-            />
-          </section>
+          {!limitado && (
+            <section className="rounded-xl border border-slate-200 bg-white p-5">
+              <HiloDeMensajes
+                tipo="requerimiento"
+                id={r.id}
+                aclaracion={
+                  "Es una conversación con otras personas: no cambia el estado del pedido, no queda en " +
+                  "el historial de este pedido y no llega a la planilla de Compras. Un requerimiento lo ve " +
+                  "toda persona con acceso al sistema, y este hilo también."
+                }
+              />
+            </section>
+          )}
         </div>
 
         {/* Columna lateral */}
@@ -600,13 +608,19 @@ export default function RequerimientoDetalle({
             </dl>
           </section>
 
-          <OrdenEnOdoo
-            requerimientoId={r.id}
-            ordenes={ordenesOdoo}
-            pendiente={r.odoo_pendiente ?? null}
-            puedeEditar={puedeEditar}
-            odoo={odoo}
-          />
+          {limitado ? (
+            <p className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-500">
+              La orden en Odoo no se muestra con un permiso limitado a secciones.
+            </p>
+          ) : (
+            <OrdenEnOdoo
+              requerimientoId={r.id}
+              ordenes={ordenesOdoo}
+              pendiente={r.odoo_pendiente ?? null}
+              puedeEditar={puedeEditar}
+              odoo={odoo}
+            />
+          )}
 
           {/* ── Trazabilidad ──────────────────────────────────
               Tres renglones y cada uno dice de qué habla: para qué OT se pidió

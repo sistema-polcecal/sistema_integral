@@ -31,7 +31,9 @@ import {
  *    quien contesta tiene que poder enterarse de que del otro lado no sonó nada.
  */
 
-export default function ConsultasClient({ puedeAbrirLaOrden }: { puedeAbrirLaOrden: boolean }) {
+export default function ConsultasClient({
+  puedeAbrirLaOrden, puedeContestar,
+}: { puedeAbrirLaOrden: boolean; puedeContestar: boolean }) {
   const [consultas, setConsultas] = useState<ConsultaAbierta[]>([]);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState("");
@@ -189,6 +191,7 @@ export default function ConsultasClient({ puedeAbrirLaOrden }: { puedeAbrirLaOrd
                   </span>
                 </p>
 
+                {puedeContestar && (
                 <div className="space-y-1.5 border-t border-slate-100 pt-2">
                   <textarea
                     value={caja.texto}
@@ -212,6 +215,7 @@ export default function ConsultasClient({ puedeAbrirLaOrden }: { puedeAbrirLaOrd
                     </button>
                   </div>
                 </div>
+                )}
               </li>
             );
           })}

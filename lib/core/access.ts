@@ -28,6 +28,21 @@ export const SECCIONES: Partial<Record<Modulo, Seccion[]>> = {
   inventario: [
     { clave: "stock", label: "Stock", paginas: ["/inventario/stock"], apis: ["/api/inventario/articulos"] },
   ],
+  /*
+   * Compras: secciones sólo de pantallas, porque los datos de Compras son
+   * `using (true)` y no hay nada que cerrar en la base. Las APIs de escritura
+   * no se listan: piden edición, y un permiso de lectura limitado no la tiene.
+   * Tablero y Comparativas enlazan al detalle de un pedido, que es de la
+   * sección «requerimientos».
+   */
+  compras: [
+    { clave: "tablero", label: "Tablero", paginas: ["/compras/tablero"], apis: [] },
+    { clave: "requerimientos", label: "Requerimientos", paginas: ["/compras/requerimientos"], apis: [] },
+    { clave: "comparativas", label: "Comparativas", paginas: ["/compras/comparativas"], apis: [] },
+    { clave: "consultas", label: "Consultas de repuestos", paginas: ["/compras/consultas"], apis: ["/api/compras/consultas"] },
+    { clave: "proveedores", label: "Proveedores", paginas: ["/compras/proveedores"], apis: [] },
+    { clave: "ubicaciones", label: "Ubicaciones", paginas: ["/compras/ubicaciones"], apis: [] },
+  ],
 };
 
 /** La ruta base de un módulo: `taller_vial` → `/taller-vial`. */
