@@ -32,6 +32,13 @@ export default function FormularioRecepcion({
   const [campos, setCampos] = useState({
     cantidad_comprada: String(requerimiento.cantidad_comprada ?? requerimiento.cantidad ?? ""),
     cantidad_recibida: requerimiento.cantidad_recibida !== null ? String(requerimiento.cantidad_recibida) : "",
+    // La fecha estimada se carga también acá y no sólo al registrar el pedido.
+    // Ésta es la bandeja: los que entraron a PEDIDO por la planilla nunca
+    // pasaron por el modal, así que sin esto no hay forma de cargársela sin
+    // mover el estado. Son 390 de 413.
+    fecha_estimada_recepcion: requerimiento.fecha_estimada_recepcion ?? "",
+    fecha_estimada_omitida_motivo: requerimiento.fecha_estimada_omitida_motivo ?? "",
+    observaciones_compra: requerimiento.observaciones_compra ?? "",
     fecha_recepcion: requerimiento.fecha_recepcion ?? "",
     cumplio_compras: requerimiento.cumplio_compras ?? ("" as Cumplio | ""),
     cumplio_proveedor: requerimiento.cumplio_proveedor ?? ("" as Cumplio | ""),
@@ -51,7 +58,11 @@ export default function FormularioRecepcion({
   const enStock = tiempoEnStock(campos.fecha_recepcion || null, campos.fecha_aplicacion || null);
 
   const dato = comoLeLlego({
-    fecha_estimada_recepcion: requerimiento.fecha_estimada_recepcion,
+    // Lo escrito ahora y no lo guardado, igual que las cantidades y las otras
+    // fechas: desde que la estimada se puede editar acá, leerla del
+    // requerimiento mostraría «llegó 9 días tarde» contra una fecha que la
+    // persona acaba de corregir en la pantalla.
+    fecha_estimada_recepcion: campos.fecha_estimada_recepcion || null,
     fecha_recepcion: campos.fecha_recepcion || null,
     cantidad: requerimiento.cantidad,
     cantidad_comprada: campos.cantidad_comprada === "" ? null : Number(campos.cantidad_comprada),
@@ -67,6 +78,14 @@ export default function FormularioRecepcion({
       body: JSON.stringify({
         cantidad_comprada: campos.cantidad_comprada === "" ? null : Number(campos.cantidad_comprada),
         cantidad_recibida: campos.cantidad_recibida === "" ? null : Number(campos.cantidad_recibida),
+        fecha_estimada_recepcion: campos.fecha_estimada_recepcion || null,
+        // Con fecha cargada no hay nada que justificar: dejar el motivo viejo
+        // colgado haría que la ficha diga a la vez cuándo llega y por qué no
+        // se sabe.
+        fecha_estimada_omitida_motivo: campos.fecha_estimada_recepcion
+          ? null
+          : campos.fecha_estimada_omitida_motivo.trim() || null,
+        observaciones_compra: campos.observaciones_compra.trim() || null,
         fecha_recepcion: campos.fecha_recepcion || null,
         cumplio_compras: campos.cumplio_compras || null,
         cumplio_proveedor: campos.cumplio_proveedor || null,
@@ -118,6 +137,26 @@ export default function FormularioRecepcion({
             onChange={(e) => setCampos({ ...campos, cantidad_recibida: e.target.value })}
           />
         </Campo>
+        {/*
+          Para cuándo se espera que llegue.
+
+          Está acá además de en el modal de «Registrar el pedido» porque ésta
+          es la bandeja: los 390 que entraron a PEDIDO por la planilla nunca
+          pasaron por ese modal, y sin este campo no habría forma de cargarles
+          la fecha sin mover el estado.
+
+          Guardar acá no tropieza con el 409 de la ruta: `faltaLaFechaEstimada`
+          sólo exige al ENTRAR a PEDIDO, y este formulario se abre sobre un RI
+          que ya está ahí.
+        */}
+        <Campo label="Fecha estimada de recepción">
+          <input
+            type="date"
+            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            value={campos.fecha_estimada_recepcion}
+            onChange={(e) => setCampos({ ...campos, fecha_estimada_recepcion: e.target.value })}
+          />
+        </Campo>
         <Campo label="Fecha de recepción">
           <input
             type="date"
@@ -127,6 +166,34 @@ export default function FormularioRecepcion({
           />
         </Campo>
       </div>
+
+      {/*
+        Y si no hay fecha estimada, por qué. Sólo cuando falta: con fecha
+        cargada no hay nada que justificar.
+      */}
+      {!campos.fecha_estimada_recepcion && (
+        <Campo label="Por qué no hay fecha estimada">
+          <textarea
+            rows={2}
+            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            value={campos.fecha_estimada_omitida_motivo}
+            onChange={(e) =>
+              setCampos({ ...campos, fecha_estimada_omitida_motivo: e.target.value })
+            }
+            placeholder="El proveedor no confirma fecha…"
+          />
+        </Campo>
+      )}
+
+      <Campo label="Observaciones">
+        <textarea
+          rows={2}
+          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+          value={campos.observaciones_compra}
+          onChange={(e) => setCampos({ ...campos, observaciones_compra: e.target.value })}
+          placeholder="Lo que el proveedor dijo sobre la entrega"
+        />
+      </Campo>
 
       <div className="grid gap-4 sm:grid-cols-2">
         <Campo label="¿Cumplió Compras?">

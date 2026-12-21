@@ -110,6 +110,93 @@ export function lasQuePasaronAPedido(
 }
 
 /**
+ * La fecha de pedido que le toca a esta fila, o `null` si no hay que escribir.
+ *
+ * Vive pegada a `lasQuePasaronAPedido` porque es la misma pregunta —«¿pasó a
+ * PEDIDO en esta corrida?»— con una condición más. La diferencia es que
+ * aquélla contesta por lote, para armar las órdenes de Odoo, y ésta por fila,
+ * porque la fecha viaja adentro del mismo `upsert` que escribe el estado.
+ *
+ * ## Es el día en que el SdG se enteró, no el día del pedido
+ *
+ * No hay forma de saber el segundo. La planilla no tiene columna de fecha de
+ * pedido —su mapa sólo trae `FECHA`, la del requerimiento, y `FECHA DE
+ * REQUERIMIENTO`, la de necesidad— y el `date_order` de la orden de Odoo lo
+ * escribe el propio SdG con la hora de creación. Cualquier cuenta de «cuánto
+ * tardó el proveedor» que arranque de acá está midiendo desde que la planilla
+ * lo dijo, y conviene saberlo antes de publicar el número.
+ *
+ * Esto existe porque la columna estaba vacía en los 2.386 requerimientos del
+ * sistema: la ruta que la escribe existe desde el 19/08/2026 y nunca disparó,
+ * porque los 413 que están en PEDIDO entraron por la planilla —413 de 413— y
+ * ahí el estado lo escribe la sincronización. Es el mismo agujero que el
+ * 02/10/2026 dejó sin crear ninguna orden de Odoo, tapado en el mismo lugar.
+ *
+ * ## No pisa la que ya había
+ *
+ * Misma regla que la ruta, que sólo escribe con `!actual.fecha_pedido`. Un RI
+ * puede entrar a PEDIDO dos veces —se compró, volvió a comparativa y se pidió
+ * de nuevo—, y ahí pisar la fecha diría que se pidió hoy algo que se pidió en
+ * septiembre. Para que esta guarda sirva, `fecha_pedido` tiene que venir en el
+ * `select` con el que la sincronización arma su mapa de lo previo.
+ *
+ * Devolver `null` quiere decir **no escribir nada**, que no es lo mismo que
+ * escribir `null`: quien la llama arma un spread condicional, porque
+ * `fecha_pedido` no está en el payload del `upsert` y mandarla vacía borraría
+ * la fecha de los RI que ya la tengan.
+ */
+export function fechaDePedidoDeLaFila(
+  estadoNuevo: unknown,
+  estadoPrevio: EstadoCompra | null | undefined,
+  fechaPedidoGuardada: string | null | undefined,
+  hoy: string
+): string | null {
+  if (estadoNuevo !== "PEDIDO") return null;
+  if (estadoPrevio === "PEDIDO") return null;
+  if (fechaPedidoGuardada) return null;
+  return hoy;
+}
+
+/**
+ * La fecha de pedido que dicen las órdenes de Odoo de un requerimiento.
+ *
+ * Para los que ya estaban en PEDIDO antes de que `fechaDePedidoDeLaFila`
+ * existiera: los que tienen orden de compra tienen con qué contestar sin
+ * preguntarle a nadie, y los demás quedan sin fecha a propósito.
+ *
+ * ## Por qué `created_at` y no una lectura de Odoo
+ *
+ * El SdG crea la orden con `date_order: fechaParaOdoo(contexto.ahora)` —ver
+ * `lib/odoo/ordenDeCompra.ts`— y escribe la fila de `compras_odoo_ordenes` en
+ * el mismo request. Son el mismo instante, así que ir a buscar el `date_order`
+ * a Odoo sería una llamada de red para traer un número que ya está en la base.
+ *
+ * Medido el 17/12/2026 sobre los 23 requerimientos en PEDIDO con orden: las
+ * órdenes se crearon entre 0 y 43 días después del requerimiento, mediana 7, y
+ * todas después del 06/10 — o sea todas las creó la sincronización en el
+ * momento de la transición, ya con el disparador arreglado. Es un proxy sano
+ * de «el día que la planilla dijo PEDIDO».
+ *
+ * ## La trampa que no se puede distinguir desde acá
+ *
+ * Si alguien apretó la puesta al día masiva de `/compras/odoo/pendientes`, esa
+ * orden lleva la fecha del botón y no la del pedido — la ruta manda pedidos
+ * viejos y Odoo les pone `date_order` de hoy, que es por qué esa pantalla tiene
+ * un corte por fecha. Desde los datos no hay forma de separar una cosa de la
+ * otra. Esta función devuelve el día en que se creó la orden y no pretende
+ * otra cosa.
+ *
+ * **La primera y no la última**: un RI que pagan las dos empresas genera una
+ * orden en cada contabilidad, creadas en el mismo request con segundos de
+ * diferencia. La que marca cuándo se pidió es la primera.
+ */
+export function fechaDePedidoDeLasOrdenes(ordenes: { created_at: string }[]): string | null {
+  if (ordenes.length === 0) return null;
+  const primera = ordenes.reduce((a, b) => (a.created_at <= b.created_at ? a : b));
+  return primera.created_at.slice(0, 10);
+}
+
+/**
  * Reparte los candidatos entre las que se mandan, las que no tienen con qué, y
  * las que quedan para la próxima.
  *

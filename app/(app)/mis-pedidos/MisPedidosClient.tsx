@@ -17,9 +17,13 @@ import {
   esReclamable, textoDeEspera, type ColorDelPedido,
 } from "@/lib/compras/semaforo";
 import {
-  ESTADOS_QUE_ESPERAN, conAlcanceYBusqueda, conColor, conElRecorte, conLoQueEspera,
+  ESTADOS_QUE_ESPERAN, conAlcanceYBusqueda, conColor, conElRecorte, conLoPedido, conLoQueEspera,
   type EstadoQueEspera, type Filtrable, type RecorteDeMisPedidos,
 } from "@/lib/compras/filtroDeMisPedidos";
+import {
+  COLOR_DE_LA_ENTREGA, ESTADOS_DE_LA_ENTREGA, ETIQUETA_DE_LA_ENTREGA,
+  estadoDeLaEntrega, type EstadoDeLaEntrega,
+} from "@/lib/compras/relojDelPedido";
 import {
   llegadasPorRequerimiento, textoDeLaLlegada, elEstadoNoLoDice,
   type LlegadaAlPanol,
@@ -143,6 +147,14 @@ export default function MisPedidosClient({
   /** En qué anda el pedido, de los cuatro que esperan a Compras. Null = los cuatro. */
   const [estado, setEstado] = useState<EstadoQueEspera | null>(null);
   /**
+   * El tramo del reloj de la entrega, para lo que ya se pidió.
+   *
+   * Es **otra población** y no un quinto estado: los cuatro de arriba esperan
+   * a Compras y esto espera al proveedor. Por eso va en su propia franja, con
+   * su propio reloj, y elegir uno suelta el otro —ver `elegirEntrega`—.
+   */
+  const [entrega, setEntrega] = useState<EstadoDeLaEntrega | null>(null);
+  /**
    * Cuántos pedidos esperan a Compras en cada color y en cada estado, del
    * conjunto filtrado entero.
    *
@@ -153,6 +165,15 @@ export default function MisPedidosClient({
   const [conteos, setConteos] = useState<{
     porColor: Record<ColorDelPedido, number>;
     porEstado: Record<EstadoQueEspera, number>;
+    /**
+     * Los tres del reloj de la entrega.
+     *
+     * Éstos **no cuentan cruzado** con los otros siete, y no es un olvido:
+     * cuentan sobre la otra población, así que un color o un estado puesto no
+     * los acota —no habría nada que acotar— y ellos tampoco acotan a los
+     * otros. Lo único que comparten es el alcance y la búsqueda.
+     */
+    porEntrega: Record<EstadoDeLaEntrega, number>;
   } | null>(null);
   /**
    * En qué anda el recuento, que no es lo mismo que si hay números.
@@ -209,7 +230,7 @@ export default function MisPedidosClient({
   // El color y el estado sí resetean la página, pero no al revés. Van juntos
   // porque el reseteo es el mismo: el conjunto cambió de tamaño y la página 7
   // del anterior puede no existir en el nuevo.
-  const delSemaforo = `${color ?? ""}|${estado ?? ""}`;
+  const delSemaforo = `${color ?? ""}|${estado ?? ""}|${entrega ?? ""}`;
   const [semaforoPrevio, setSemaforoPrevio] = useState(delSemaforo);
   if (delSemaforo !== semaforoPrevio) {
     setSemaforoPrevio(delSemaforo);
@@ -227,8 +248,33 @@ export default function MisPedidosClient({
    * siquiera podría compartir una función local.
    */
   const recorte: RecorteDeMisPedidos = {
-    alcance, misAreas, busqueda: busquedaAplicada, color, estado,
+    alcance, misAreas, busqueda: busquedaAplicada, color, estado, entrega,
   };
+
+  /*
+   * Elegir un tramo de la entrega suelta el color y el estado, y al revés.
+   *
+   * No es una preferencia de pantalla: son dos poblaciones excluyentes —lo
+   * que espera a Compras y lo que espera al proveedor—, así que las dos
+   * puestas a la vez devuelven una lista vacía siempre. `conElRecorte` tiene
+   * la misma red del lado del filtro, pero acá además hace que la franja no
+   * muestre dos cosas elegidas que no pueden convivir.
+   */
+  function elegirEntrega(e: EstadoDeLaEntrega | null) {
+    setEntrega(e);
+    if (e) { setColor(null); setEstado(null); }
+    // La página vuelve a la 1 sola, por `delSemaforo`, que ya mira los tres.
+  }
+
+  function elegirColor(c: ColorDelPedido | null) {
+    setColor(c);
+    if (c) setEntrega(null);
+  }
+
+  function elegirEstado(s: EstadoQueEspera | null) {
+    setEstado(s);
+    if (s) setEntrega(null);
+  }
 
   // `useCargar` y no un efecto que llama y listo: descarta la respuesta que
   // llega tarde. Ver `lib/core/useCargar.ts`.
@@ -281,10 +327,26 @@ export default function MisPedidosClient({
      * uno, el mismo pedido aparece en dos páginas o en ninguna, y el que se
      * pierde es justo uno que el área ya no puede reclamar desde el filtro.
      */
+    /*
+     * Con un tramo de entrega elegido el orden es **la fecha prometida** y no
+     * la del requerimiento: lo que se está mirando es qué llega primero, o qué
+     * se pasó hace más. Ordenar por antigüedad del pedido ahí pondría arriba
+     * al más viejo aunque el proveedor lo haya prometido para la semana que
+     * viene.
+     *
+     * `nullsFirst: false` es lo que hace que los sin fecha no se adueñen de la
+     * página 1 — son 407 de 413, así que sin eso el orden no ordenaría nada.
+     * Dentro del tramo `sin_fecha` ese desempate no existe (son todos nulos) y
+     * manda el segundo criterio, el N° de RI.
+     */
     const { data, count, error: err } = await (
-      color || estado
-        ? q.order("fecha", { ascending: true }).order("nro_ri", { ascending: false })
-        : q.order("nro_ri", { ascending: false })
+      entrega
+        ? q
+            .order("fecha_estimada_recepcion", { ascending: true, nullsFirst: false })
+            .order("nro_ri", { ascending: false })
+        : color || estado
+          ? q.order("fecha", { ascending: true }).order("nro_ri", { ascending: false })
+          : q.order("nro_ri", { ascending: false })
     ).range(desde, desde + POR_PAGINA - 1);
 
     setCargando(false);
@@ -292,7 +354,7 @@ export default function MisPedidosClient({
     if (!vigente()) return;
     setPedidos((data ?? []) as RequerimientoConRelaciones[]);
     setTotal(count ?? 0);
-  }, [alcance, busquedaAplicada, pagina, misAreas, color, estado]);
+  }, [alcance, busquedaAplicada, pagina, misAreas, color, estado, entrega]);
 
   /*
    * Los siete conteos de la franja: tres de color y cuatro de estado.
@@ -335,7 +397,7 @@ export default function MisPedidosClient({
       return count ?? 0;
     };
 
-    let cuentas: [number[], number[]];
+    let cuentas: [number[], number[], number[]];
     try {
       cuentas = await Promise.all([
         // Los de color, con el estado elegido aplicado.
@@ -348,6 +410,18 @@ export default function MisPedidosClient({
             const q = conLoQueEspera(base(), e);
             return contarlos(color ? conColor(q, color, hoy) : q);
           })
+        ),
+        /*
+         * Los tres de la entrega, **sin cruzar con los otros siete**.
+         *
+         * Cuentan sobre la otra población —lo que ya se pidió—, así que un
+         * color o un estado puesto no tiene nada que acotar ahí: aplicarlos
+         * daría cero en los tres, que es la forma más rápida de que nadie vea
+         * que esos pedidos existen. Lo único que comparten con los otros es el
+         * alcance y la búsqueda, que es lo que `base()` ya trae.
+         */
+        Promise.all(
+          ESTADOS_DE_LA_ENTREGA.map((e) => contarlos(conLoPedido(base(), e, hoy)))
         ),
       ]);
     } catch {
@@ -367,15 +441,24 @@ export default function MisPedidosClient({
       return;
     }
 
-    const [porColor, porEstado] = cuentas;
+    const [porColor, porEstado, porEntrega] = cuentas;
     if (!vigente()) return;
     setConteos({
       porColor: { verde: porColor[0], amarillo: porColor[1], rojo: porColor[2] },
       porEstado: Object.fromEntries(
         ESTADOS_QUE_ESPERAN.map((e, i) => [e, porEstado[i]])
       ) as Record<EstadoQueEspera, number>,
+      porEntrega: Object.fromEntries(
+        ESTADOS_DE_LA_ENTREGA.map((e, i) => [e, porEntrega[i]])
+      ) as Record<EstadoDeLaEntrega, number>,
     });
     setRecuento("listo");
+    /*
+     * `entrega` **no** entra acá, y no es un olvido: los tres conteos de la
+     * entrega no se cruzan con nada, así que elegir un tramo no cambia ningún
+     * número de la franja. Ponerlo dispararía diez consultas por cada clic
+     * para volver a escribir los mismos diez números.
+     */
   }, [alcance, busquedaAplicada, misAreas, color, estado]);
 
 
@@ -494,7 +577,17 @@ export default function MisPedidosClient({
    * pantalla, así que sumarlos pondría en el botón un número más grande que
    * las filas del archivo.
    */
-  const totalTrabado = !conteos
+  /*
+   * Con un tramo de entrega elegido da 0 **a propósito**, y eso esconde el
+   * botón del reporte.
+   *
+   * El reporte es de lo trabado, que es la otra población: dejarlo visible ahí
+   * bajaría un archivo de pedidos esperando a Compras mientras la pantalla
+   * muestra los que esperan al proveedor, y el número del botón no se
+   * parecería a nada de lo que se ve. Un reporte de entregas, si alguna vez
+   * hace falta, es otra ruta con otras columnas.
+   */
+  const totalTrabado = !conteos || entrega
     ? 0
     : estado
       ? conteos.porEstado[estado]
@@ -590,21 +683,21 @@ export default function MisPedidosClient({
             <ChipDelSemaforo
               color="verde" cantidad={conteos.porColor.verde} activo={color === "verde"}
               etiqueta={`hasta ${DIAS_VERDE} días`}
-              onClick={() => setColor(color === "verde" ? null : "verde")}
+              onClick={() => elegirColor(color === "verde" ? null : "verde")}
             />
             <ChipDelSemaforo
               color="amarillo" cantidad={conteos.porColor.amarillo} activo={color === "amarillo"}
               etiqueta={`${DIAS_VERDE + 1} a ${DIAS_AMARILLO} días`}
-              onClick={() => setColor(color === "amarillo" ? null : "amarillo")}
+              onClick={() => elegirColor(color === "amarillo" ? null : "amarillo")}
             />
             <ChipDelSemaforo
               color="rojo" cantidad={conteos.porColor.rojo} activo={color === "rojo"}
               etiqueta={`más de ${DIAS_AMARILLO} días`}
-              onClick={() => setColor(color === "rojo" ? null : "rojo")}
+              onClick={() => elegirColor(color === "rojo" ? null : "rojo")}
             />
             {color && (
               <button
-                onClick={() => setColor(null)}
+                onClick={() => elegirColor(null)}
                 className="text-xs font-medium text-slate-500 underline hover:text-slate-900"
               >
                 Ver todos
@@ -631,12 +724,12 @@ export default function MisPedidosClient({
                 cantidad={conteos.porEstado[e]}
                 activo={estado === e}
                 etiqueta={COMPRA_LABELS[e].label}
-                onClick={() => setEstado(estado === e ? null : e)}
+                onClick={() => elegirEstado(estado === e ? null : e)}
               />
             ))}
             {estado && (
               <button
-                onClick={() => setEstado(null)}
+                onClick={() => elegirEstado(null)}
                 className="text-xs font-medium text-slate-500 underline hover:text-slate-900"
               >
                 Todos los estados
@@ -660,6 +753,51 @@ export default function MisPedidosClient({
               >
                 Bajar el reporte ({totalTrabado.toLocaleString("es-AR")})
               </a>
+            )}
+          </div>
+
+          {/*
+            Y la tercera franja: lo que ya se pidió y todavía no llegó.
+
+            Va **aparte de las dos de arriba y no como un quinto estado**,
+            porque es la otra mitad del circuito: las dos primeras cuentan lo
+            que espera a Compras y ésta lo que espera al proveedor. Son
+            poblaciones excluyentes, así que elegir acá suelta lo de arriba y
+            al revés — si convivieran, la lista sería siempre vacía.
+
+            Su reloj también es otro: arriba el tiempo es un degradé de 30 y 90
+            días, y acá sólo importa si la fecha prometida pasó. Por eso son
+            tres y no hay ámbar.
+
+            El gris de «sin fecha» no es decorativo: son 407 de 413, y es el
+            único tramo que esta pantalla puede ayudar a resolver. Lo demás
+            depende del proveedor.
+          */}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs text-slate-400">Pedidos que no llegaron:</span>
+            {/*
+              Los tres con punto, el gris incluido. «Sin fecha» es un tramo del
+              reloj como los otros dos —el más común— y dejarlo sin punto lo
+              haría parecer otra clase de control justo en el chip que más se
+              va a tocar.
+            */}
+            {ESTADOS_DE_LA_ENTREGA.map((e) => (
+              <ChipDelSemaforo
+                key={e}
+                color={COLOR_DE_LA_ENTREGA[e]}
+                cantidad={conteos.porEntrega[e]}
+                activo={entrega === e}
+                etiqueta={ETIQUETA_DE_LA_ENTREGA[e]}
+                onClick={() => elegirEntrega(entrega === e ? null : e)}
+              />
+            ))}
+            {entrega && (
+              <button
+                onClick={() => elegirEntrega(null)}
+                className="text-xs font-medium text-slate-500 underline hover:text-slate-900"
+              >
+                Salir de los pedidos
+              </button>
             )}
           </div>
 
@@ -751,6 +889,9 @@ export default function MisPedidosClient({
                 <Solicitante pedido={p} mostrar={alcance === "todos"} />
                 <Chip {...etiquetaPrioridad(p.prioridad)} />
                 <PuntoDelSemaforo pedido={p} />
+                {/* Los dos nunca salen juntos: uno habla de lo que espera a
+                    Compras y el otro de lo que espera al proveedor. */}
+                <EntregaDelPedido pedido={p} />
               </div>
 
               <div className="mt-1.5 flex flex-wrap items-center gap-3">
@@ -831,7 +972,10 @@ export default function MisPedidosClient({
                     <td className="px-3 py-2"><Chip {...etiquetaPrioridad(p.prioridad)} /></td>
                     <td className="px-3 py-2"><Chip {...APROBACION_LABELS[p.estado_aprobacion]} /></td>
                     <td className="px-3 py-2"><Chip {...COMPRA_LABELS[p.estado_compra]} /></td>
-                    <td className="px-3 py-2 text-xs text-slate-500"><PuntoDelSemaforo pedido={p} /></td>
+                    <td className="px-3 py-2 text-xs text-slate-500">
+                      <PuntoDelSemaforo pedido={p} />
+                      <EntregaDelPedido pedido={p} />
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -916,11 +1060,20 @@ export default function MisPedidosClient({
  * La puerta a la conversación de un pedido. Un botón de texto y no un `.btn-*`:
  * va en cada tarjeta y en cada renglón, y tiene que ser lo más chico de ahí.
  */
-/** Los colores del semáforo, en un solo lugar para que el chip y el punto no discrepen. */
-const COLORES: Record<ColorDelPedido, string> = {
+/**
+ * Los colores de los dos relojes, en un solo lugar para que el chip y el punto
+ * no discrepen.
+ *
+ * El `gris` es del reloj de la entrega y no del semáforo: quiere decir «nadie
+ * prometió nada», que es un estado propio y no un tramo del tiempo. Está acá y
+ * no en otro mapa porque `ChipDelSemaforo` los pinta a los dos, y dos mapas
+ * para un solo componente es el camino corto a que uno quede viejo.
+ */
+const COLORES: Record<ColorDelPedido | "gris", string> = {
   verde: "#16a34a",
   amarillo: "#f59e0b",
   rojo: "#dc2626",
+  gris: "#94a3b8",
 };
 
 /**
@@ -933,7 +1086,11 @@ const COLORES: Record<ColorDelPedido, string> = {
 function ChipDelSemaforo({
   color, cantidad, etiqueta, activo, onClick, punto = true,
 }: {
-  color?: ColorDelPedido;
+  /**
+   * El del semáforo, o el `gris` del reloj de la entrega. Los dos salen de
+   * `COLORES`, que es el único mapa.
+   */
+  color?: ColorDelPedido | "gris";
   cantidad: number;
   etiqueta: string;
   activo: boolean;
@@ -987,6 +1144,55 @@ function PuntoDelSemaforo({ pedido }: { pedido: RequerimientoConRelaciones }) {
       <span>Esperando hace {textoDeEspera(diasEsperando(pedido.fecha, new Date()))}</span>
     </span>
   );
+}
+
+/**
+ * Cuándo llega lo que ya se pidió, si alguien lo cargó.
+ *
+ * Es el gemelo de `PuntoDelSemaforo` para la otra mitad del circuito, y por
+ * eso también se calla cuando no le toca: sólo habla de un pedido en
+ * `PEDIDO`, porque antes de eso no hay nada prometido y después ya llegó.
+ *
+ * **Sin fecha dice que no se sabe, y no se calla.** Es el caso más común
+ * —407 de 413— y es justamente el que esta pantalla puede ayudar a resolver:
+ * callarse ahí haría que la fila se lea igual que una con la entrega al día.
+ * Si hay un motivo escrito, ése es la respuesta y se muestra en su lugar.
+ */
+function EntregaDelPedido({ pedido }: { pedido: RequerimientoConRelaciones }) {
+  if (pedido.estado_compra !== "PEDIDO" || pedido.estado_aprobacion === "DENEGADA") return null;
+  const cuando = pedido.fecha_estimada_recepcion;
+  const tramo = estadoDeLaEntrega(cuando, new Date());
+  return (
+    <>
+      <span className="inline-flex items-center gap-1">
+        <span
+          className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
+          style={{ backgroundColor: COLORES[COLOR_DE_LA_ENTREGA[tramo]] }}
+          aria-hidden="true"
+        />
+        <span>
+          {cuando
+            ? `Llega ${fechaCorta(cuando)}${tramo === "atrasado" ? " · atrasado" : ""}`
+            : pedido.fecha_estimada_omitida_motivo
+              ? `Sin fecha: ${pedido.fecha_estimada_omitida_motivo}`
+              : "Sin fecha de entrega"}
+        </span>
+      </span>
+      {/*
+        Y lo que Compras tenga para decir sobre la entrega. Va aparte del
+        tramo y no pegado al motivo: son dos cosas distintas —por qué no hay
+        fecha, y qué dijo el proveedor— y un pedido puede tener la fecha
+        cargada y una observación igual.
+      */}
+      {pedido.observaciones_compra && <span>· {pedido.observaciones_compra}</span>}
+    </>
+  );
+}
+
+/** El `date` de Postgres en d/m/aaaa, sin pasar por `Date` y sin husos. */
+function fechaCorta(iso: string): string {
+  const [a, m, d] = iso.slice(0, 10).split("-");
+  return `${d}/${m}/${a}`;
 }
 
 /**

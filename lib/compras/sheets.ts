@@ -14,7 +14,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { traerTodo } from "@/lib/core/paginado";
 import { letraDeColumna, indiceDeColumna } from "@/lib/core/columnaDeSheets";
-import { fechaDeTexto } from "@/lib/core/fechas";
+import { fechaDeTexto, hoyEnArgentina } from "@/lib/core/fechas";
 import { numeroArgentino } from "@/lib/core/numeroArgentino";
 import { indicePorClave } from "@/lib/core/proveedores";
 import { norm } from "@/lib/compras/texto";
@@ -829,10 +829,14 @@ export async function importarDesdeSheets(
       costo_iva: number | null;
       costo_envio: number | null;
       proveedor_id: string | null;
+      // `fecha_pedido` viaja acá sólo para la guarda de `fechaDePedidoDeLaFila`:
+      // sin ella no se puede saber si este RI ya se había pedido antes, y la
+      // fecha de un pedido de septiembre se reescribiría con la de hoy.
+      fecha_pedido: string | null;
     }>((desde, hasta) =>
       admin
         .from("compras_requerimientos")
-        .select("nro_ri, editado_en_app, estado_aprobacion, estado_compra, compra_asignada_a, solicitante_nombre, comparativa_drive_id, comparativa_origen, prioridad, empresa_id, paga_ambas, origen, equipo_raw, equipo_id, ot_id, ot_repuesto_id, hoja_origen, sheets_fila, costo_iva, costo_envio, proveedor_id")
+        .select("nro_ri, editado_en_app, estado_aprobacion, estado_compra, compra_asignada_a, solicitante_nombre, comparativa_drive_id, comparativa_origen, prioridad, empresa_id, paga_ambas, origen, equipo_raw, equipo_id, ot_id, ot_repuesto_id, hoja_origen, sheets_fila, costo_iva, costo_envio, proveedor_id, fecha_pedido")
         .range(desde, hasta)
     );
     const estado = new Map(existentes.map((r) => [r.nro_ri, r.editado_en_app]));
@@ -934,7 +938,8 @@ export async function importarDesdeSheets(
             ? { raw: equipoDicho, id: resolverElEquipo(equipoDicho, catalogoEquipos) }
             : null,
         },
-        yaHabia
+        yaHabia,
+        hoyEnArgentina()
       );
 
       aEscribir.push({
@@ -965,8 +970,15 @@ export async function importarDesdeSheets(
         hoja_origen: registro.hoja,
         sheets_fila: registro.fila,
         sheets_sincronizado_en: sincronizadoEn,
-        // Las columnas que la planilla puede no traer. La lista, la regla y
-        // el porqué de cada una viven en `fusionarConLoQueYaHabia`.
+        // Las columnas que la planilla puede no traer, `fecha_pedido` entre
+        // ellas. La lista, la regla y el porqué de cada una viven en
+        // `fusionarConLoQueYaHabia`.
+        //
+        // **Ninguna clave de acá puede ser condicional.** `Fusionado` tiene
+        // juego de claves fijo y ésa es la garantía: si una fila del lote
+        // llevara una clave que otra no, el upsert escribiría NULL en esa
+        // columna para todas las demás. El porqué medido está en el
+        // encabezado de esa función.
         ...fusion,
       });
 

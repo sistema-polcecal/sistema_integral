@@ -1088,6 +1088,77 @@ consecuencias, que es donde están todas las decisiones de este trabajo:
 Y la que cierra el círculo: apretar de nuevo **«Buscar enlaces en Odoo»** y verificar
 que **ese enlace no se movió** y que el resultado lo cuenta en `respetadasAMano`.
 
+## La fecha de pedido y la fecha estimada (17/12/2026)
+
+Hasta acá `/mis-pedidos` sólo sabía mirar lo que espera a Compras. Un pedido
+que pasaba a `PEDIDO` desaparecía de los chips y quedaba indistinguible de uno
+recibido: el circuito se cortaba justo donde empieza a depender del proveedor.
+Y no se podía arreglar sólo con una franja más, porque el dato con el que se
+mide esa mitad **no se cargaba nunca**.
+
+Medido antes de empezar, sobre la base de producción: 413 requerimientos en
+`PEDIDO`; `fecha_pedido` **nula en los 2.386 requerimientos del sistema**;
+`fecha_estimada_recepcion` cargada en 6 de esos 413 —de las 1.557 que hay en
+la tabla, 1.546 son de RI ya recibidos y entraron importadas del libro de
+seguimiento—; y `sheets_fila` no nula en 413 de 413, o sea que **todos
+llegaron a `PEDIDO` por la planilla**. Eso último explica lo demás: el modal
+que pide la fecha estimada existía desde octubre y nunca corrió, porque el
+estado lo escribe la sincronización y no una persona apretando el botón.
+
+### Tres cosas que no se deducen del código
+
+**La fecha de pedido es el día en que el SdG se enteró, no el día en que se
+pidió.** La planilla no tiene columna de fecha de pedido, así que cuando el
+estado llega por ahí lo único que se sabe con certeza es cuándo se leyó. Y el
+`date_order` de la orden de Odoo no ayuda a desempatar: lo escribe el propio
+SdG con `fechaParaOdoo(contexto.ahora)` al crear la orden, así que es el mismo
+número. Por eso **no hay regla de «la fecha de Odoo le gana»** —se habló de
+ponerla y se descartó al medirlo—: serían dos nombres para el mismo dato.
+`fechaDePedidoDeLaFila` **no pisa** lo que ya hay, así que una fecha cargada a
+mano gana siempre.
+
+**`fecha_estimada_recepcion` se exporta y las dos columnas nuevas no.** Es la
+columna I del libro `SEGUIMIENTO DE COMPRA`, y por eso las dos puertas que la
+escriben —el modal de «Registrar el pedido» y el formulario del seguimiento—
+pasan por el `PATCH` de `/api/compras/requerimientos/[id]`, que llama a
+`exportarSeguimiento()` sin condición. `observaciones_compra` y
+`fecha_estimada_omitida_motivo` **no tienen columna allá y no hay que darles
+una**: son contexto para quien pidió, no datos del libro, y agregarles columna
+obligaría a que toda ruta que las toque exporte.
+
+**El backfill no se puede repetir con efecto.** `scripts/fecha-de-pedido-desde-la-orden.mts`
+escribe sólo donde `fecha_pedido` está en null, así que correrlo de nuevo no
+encuentra nada y una corrección a mano nunca se pisa. Se aplicó el 17/12/2026
+sobre **23 de los 413** —los que tenían orden de compra en Odoo—, y la fecha
+sale de `created_at` de `compras_odoo_ordenes` y no de una lectura de Odoo,
+porque el SdG escribe esa fila en el mismo request en que crea la orden.
+Comprobado después: los RI en `PEDIDO` con `fecha_pedido` son exactamente los
+que tienen fila ahí, 23 y 23.
+
+### Las dos que van a verse raras y están bien
+
+**390 pedidos quedan sin fecha de pedido, a propósito y para siempre.** No hay
+de dónde sacarla: la planilla no la tiene y esos RI no llegaron a una orden de
+compra. Se ordenan por antigüedad del requerimiento, que es el dato que sí
+existe. Inventarles una sería enlazar al que se le parece, que es lo que este
+sistema evita en todas partes.
+
+**No hay ámbar en el reloj de la entrega.** Son tres tramos —sin fecha, en
+fecha, atrasado— y el límite es duro. Un ámbar querría decir «llega pronto» o
+«se pasó hace poco», y las dos cosas piden un corte que hoy **no se puede
+medir**: no hay histórico de fechas prometidas contra fechas cumplidas,
+justamente porque esta fecha no se cargaba. Cuando haya un año de datos se
+podrá mirar si hay un tramo que valga la pena separar.
+
+Y una tercera que conviene saber antes de tocar la pantalla: **el reloj de la
+entrega es otro reloj y no el semáforo con otros cortes**. El semáforo mide
+días esperando a Compras y es un degradé con cortes de 30 y 90 medidos; éste
+mide una fecha prometida contra hoy. Son **poblaciones excluyentes** —lo que
+espera a Compras y lo que espera al proveedor—, así que elegir en una franja
+suelta la otra, los conteos de la entrega **no cruzan** con los otros siete, y
+el botón del reporte desaparece con un tramo puesto: ese `.xlsx` es de lo
+trabado en Compras.
+
 ## El informe mensual (19/12/2026)
 
 `/compras/informes` lista los últimos doce meses y `/compras/informes/<año>-<mes>`
