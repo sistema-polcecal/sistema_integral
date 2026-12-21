@@ -96,3 +96,33 @@ export function cambiosDeLasFilasHijas(
     aBorrar: [...hay].filter((id) => !quiere.has(id)),
   };
 }
+
+/**
+ * A que proveedores se le compro un pedido, segun lo que dice la celda de la
+ * planilla y lo que el catalogo conoce.
+ *
+ * Es la unica traduccion de "texto de la planilla" a ids que hay que mirar:
+ * de aca salen tanto las filas de la tabla hija como el `proveedor_id` que
+ * todavia se escribe al lado. Devolver una lista -y no un id o null- es lo
+ * que permite que las dos cosas digan lo mismo sin repetir la logica.
+ *
+ * Un nombre que el catalogo no tiene devuelve la lista vacia y no un id
+ * inventado. Mejor ninguno que uno equivocado: un enlace equivocado no se
+ * nota nunca, porque el dato aparece en el lugar que no es.
+ */
+export function idsDeProveedor(
+  texto: string | null | undefined,
+  porClave: Map<string, string>
+): string[] {
+  if (!texto) return [];
+
+  const conocidos = new Set(porClave.keys());
+  const partido = partirEnProveedores(texto, conocidos);
+
+  if (partido) {
+    return partido.map((clave) => porClave.get(clave)!).filter(Boolean);
+  }
+
+  const uno = porClave.get(claveProveedor(texto));
+  return uno ? [uno] : [];
+}

@@ -17,6 +17,8 @@ import { letraDeColumna, indiceDeColumna } from "@/lib/core/columnaDeSheets";
 import { fechaDeTexto, hoyEnArgentina } from "@/lib/core/fechas";
 import { numeroArgentino } from "@/lib/core/numeroArgentino";
 import { claveProveedor } from "./claveProveedor";
+import { idsDeProveedor, nombresQueFaltanTrasPartir } from "./proveedoresDeUnPedido";
+import { escribirLasFilasHijas } from "./escribirLasFilasHijas";
 import { indicePorClave } from "@/lib/core/proveedores";
 import { norm } from "@/lib/compras/texto";
 import { ubicacionesNuevas } from "@/lib/compras/ubicaciones";
@@ -840,6 +842,8 @@ export async function importarDesdeSheets(
     const previo = new Map(existentes.map((r) => [r.nro_ri, r]));
 
     const aEscribir: Record<string, unknown>[] = [];
+    /** nro_ri -> a que proveedores se le compro. Alimenta la tabla hija. */
+    const proveedoresPorNro = new Map<number, string[]>();
     /**
      * Dónde encontró la planilla a los RI que esta corrida NO pisa.
      *
@@ -937,6 +941,24 @@ export async function importarDesdeSheets(
         hoyEnArgentina()
       );
 
+      /*
+       * A quien se le compro este pedido. Puede ser a varios: la celda los
+       * nombra separados por coma, y hasta el 21/12/2026 eso terminaba
+       * creando un proveedor que se llamaba como la lista -22 de esos en el
+       * catalogo, los 22 sin CUIT-.
+       *
+       * Se anota solo cuando la celda dice algo. Una celda vacia NO borra
+       * las filas hijas que haya: la planilla deja huecos a cada rato, y
+       * borrar por un hueco es justo lo contrario de lo que hace el relleno.
+       */
+      const proveedoresDelPedido = idsDeProveedor(
+        d.proveedor ? String(d.proveedor) : null,
+        idProveedor
+      );
+      if (proveedoresDelPedido.length > 0) {
+        proveedoresPorNro.set(registro.nro_ri, proveedoresDelPedido);
+      }
+
       aEscribir.push({
         nro_ri: registro.nro_ri,
         fecha: d.fecha ?? new Date().toISOString(),
@@ -957,9 +979,12 @@ export async function importarDesdeSheets(
         detalle_extra: d.detalle_extra ?? null,
         imagen_url: d.imagen_url ?? null,
         aprobador: d.aprobador ?? null,
-        proveedor_id: d.proveedor
-          ? idProveedor.get(claveProveedor(String(d.proveedor))) ?? null
-          : null,
+        // Los proveedores del pedido salen de UNA sola traduccion, la que
+        // entiende que la celda puede nombrar a varios. `proveedor_id` se
+        // queda con el unico cuando hay uno, y con null cuando hay varios o
+        // ninguno: es exactamente lo que va a decir el reflejo cuando el
+        // trigger exista, asi que las dos formas no pueden discrepar.
+        proveedor_id: proveedoresDelPedido.length === 1 ? proveedoresDelPedido[0] : null,
         costo_iva: d.costo_iva ?? null,
         costo_envio: d.costo_envio ?? null,
         hoja_origen: registro.hoja,
@@ -993,6 +1018,26 @@ export async function importarDesdeSheets(
         .from("compras_requerimientos")
         .upsert(lote, { onConflict: "nro_ri" });
       if (error) throw new Error(error.message);
+    }
+
+    // ── Los proveedores de cada pedido ──
+    //
+    // Va DESPUES del upsert porque hace falta el id del requerimiento, y
+    // el upsert es por `nro_ri`. La tabla hija es el modelo de verdad desde
+    // el 21/12/2026: `proveedor_id` es un reflejo suyo. Si esto falla, el
+    // pedido queda guardado igual y la fila hija se repone en la proxima
+    // corrida -la reconciliacion es idempotente-, asi que no vale tirar
+    // abajo una sincronizacion entera por una fila.
+    let problemaDeProveedores: string | null = null;
+    try {
+      await anotarLosProveedores(admin, proveedoresPorNro);
+    } catch (e) {
+      // Se dice, no se traga ni se tira abajo la corrida: los pedidos ya
+      // quedaron guardados, y la reconciliacion es idempotente, asi que la
+      // proxima pasada repone lo que falte. Lo que no puede pasar es que
+      // falle en silencio -un diagnostico que no se distingue de otro no es
+      // un diagnostico-.
+      problemaDeProveedores = e instanceof Error ? e.message : String(e);
     }
 
     // ── El libro de comparativa de los que acaban de entrar ──
@@ -1272,6 +1317,7 @@ export async function importarDesdeSheets(
       // suposiciones: hasta que alguien las confirme no escriben en Google.
       comparativas_sugeridas: sugeridas,
       ...(frenoDeSugerencias ? { comparativas_sugeridas_freno: frenoDeSugerencias } : {}),
+      ...(problemaDeProveedores ? { proveedores_del_pedido_error: problemaDeProveedores } : {}),
       punteros_actualizados: punterosMovidos,
       huecos_rellenados: huecosRellenados,
       ...(errorDeRelleno ? { huecos_error: errorDeRelleno } : {}),
@@ -1325,7 +1371,20 @@ async function asegurarProveedores(admin: Admin, valores: unknown[]) {
     .select("id, nombre, cuit, created_at");
   const porClave = indicePorClave(actuales ?? [], claveProveedor);
 
-  const nuevos = nombresQueFaltan(valores, (clave) => porClave.has(clave));
+  /*
+   * Antes de crear un proveedor, probar si su nombre son varios. Es EL punto
+   * donde el catalogo dejaba de crecer o seguia creciendo: "TORRACO,
+   * BOLSAFLEX" no es un proveedor que falte, son dos que ya estan. Al
+   * 21/12/2026 habia 22 nombres-lista, 19 el 19/10; nadie los cargo a mano,
+   * los creo esta misma funcion.
+   *
+   * `nombresQueFaltan` sigue existiendo y lo usan otros: lo que cambia es
+   * quien decide aca.
+   */
+  const nuevos = nombresQueFaltanTrasPartir(
+    valores.filter(Boolean).map((v) => String(v)),
+    new Set(porClave.keys())
+  );
 
   if (nuevos.length > 0) {
     const { data: creados } = await admin
@@ -1340,6 +1399,35 @@ async function asegurarProveedores(admin: Admin, valores: unknown[]) {
     }
   }
   return porClave;
+}
+
+/**
+ * Traduce `nro_ri` a id de requerimiento y deja la tabla hija al dia.
+ *
+ * El upsert de arriba es por `nro_ri` y no devuelve ids, asi que hay que ir
+ * a buscarlos -el mismo paso que ya hace el enlace de comparativas unas
+ * lineas mas abajo-. De a 200: un `.in()` con miles de numeros arma una URL
+ * que PostgREST rechaza con un 400 que no explica por que.
+ */
+async function anotarLosProveedores(admin: Admin, porNro: Map<number, string[]>) {
+  if (porNro.size === 0) return;
+
+  const nros = [...porNro.keys()];
+  const deseados = new Map<string, string[]>();
+
+  for (let i = 0; i < nros.length; i += 200) {
+    const lote = nros.slice(i, i + 200);
+    const { data } = await admin
+      .from("compras_requerimientos")
+      .select("id, nro_ri")
+      .in("nro_ri", lote);
+    for (const fila of data ?? []) {
+      const ids = porNro.get(fila.nro_ri as number);
+      if (ids) deseados.set(fila.id as string, ids);
+    }
+  }
+
+  await escribirLasFilasHijas(admin, deseados);
 }
 
 /** "AMBAS" no es una empresa: los RI compartidos quedan con empresa_id en null. */

@@ -3,6 +3,7 @@ import {
   partirEnProveedores,
   cambiosDeLasFilasHijas,
   nombresQueFaltanTrasPartir,
+  idsDeProveedor,
 } from "./proveedoresDeUnPedido";
 
 /**
@@ -113,5 +114,38 @@ describe("que nombres hay que crear de verdad", () => {
   it("no repite el mismo nombre dos veces ni crea uno que ya esta", () => {
     expect(nombresQueFaltanTrasPartir(["NUEVO", "Nuevo S.R.L.", "TORRACO"], CONOCIDOS))
       .toEqual(["NUEVO"]);
+  });
+});
+
+describe("a que proveedores se le compro un pedido", () => {
+  const POR_CLAVE = new Map([
+    ["TORRACO", "id-torraco"],
+    ["BOLSAFLEX", "id-bolsaflex"],
+  ]);
+
+  it("un nombre solo da un id", () => {
+    expect(idsDeProveedor("TORRACO", POR_CLAVE)).toEqual(["id-torraco"]);
+  });
+
+  it("un nombre repartido da uno por proveedor", () => {
+    expect(idsDeProveedor("TORRACO, BOLSAFLEX", POR_CLAVE)).toEqual([
+      "id-torraco",
+      "id-bolsaflex",
+    ]);
+  });
+
+  it("sin proveedor no da ninguno", () => {
+    expect(idsDeProveedor(null, POR_CLAVE)).toEqual([]);
+    expect(idsDeProveedor("", POR_CLAVE)).toEqual([]);
+  });
+
+  it("un nombre que el catalogo no tiene no da ninguno", () => {
+    // Mejor ninguno que uno inventado: es la regla de todo el repo.
+    expect(idsDeProveedor("DESCONOCIDO", POR_CLAVE)).toEqual([]);
+  });
+
+  it("una lista con un pedazo desconocido vale como un nombre solo", () => {
+    // Y como ese nombre entero tampoco esta en el catalogo, no da ninguno.
+    expect(idsDeProveedor("TORRACO, QUIEN SABE", POR_CLAVE)).toEqual([]);
   });
 });
