@@ -16,6 +16,7 @@ import { traerTodo } from "@/lib/core/paginado";
 import { letraDeColumna, indiceDeColumna } from "@/lib/core/columnaDeSheets";
 import { fechaDeTexto, hoyEnArgentina } from "@/lib/core/fechas";
 import { numeroArgentino } from "@/lib/core/numeroArgentino";
+import { claveProveedor } from "./claveProveedor";
 import { indicePorClave } from "@/lib/core/proveedores";
 import { norm } from "@/lib/compras/texto";
 import { ubicacionesNuevas } from "@/lib/compras/ubicaciones";
@@ -459,16 +460,10 @@ export function estadoCompraDe(valor: unknown) {
   return { estado: null, aprobador: null };
 }
 
-/** "MORC SRL" y "MORC" son el mismo proveedor. */
-export function claveProveedor(nombre: string) {
-  return nombre
-    .toUpperCase()
-    .normalize("NFD").replace(/[̀-ͯ]/g, "")
-    .replace(/["'.]/g, "")
-    .replace(/\b(S\s?R\s?L|SA|S\s?A|SAS|SACIF|SRL)\b/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-}
+/** "MORC SRL" y "MORC" son el mismo proveedor. Vive en su propio archivo:
+ *  ver el encabezado de `claveProveedor.ts`. Se re-exporta para no tocar a
+ *  los cuatro archivos que la importan de acá. */
+export { claveProveedor };
 
 /**
  * De los nombres que trae la planilla, cuáles hay que crear en el padrón.
