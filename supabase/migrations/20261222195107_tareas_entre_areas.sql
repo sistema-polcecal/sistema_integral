@@ -94,16 +94,18 @@ alter table tareas_pasos enable row level security;
 
 -- ---------- tareas ----------
 --
--- Abiertas a cualquiera con sesión, a propósito: no hay ningún dato que diga
+-- Leer, crear y corregir, abiertas a cualquiera con sesión, a propósito: no hay ningún dato que diga
 -- quién le puede pedir algo a quién, y un permiso inventado devolvería el
--- pedido al WhatsApp. Lo que ordena es que la tarjeta la ven todos.
+-- pedido al WhatsApp. Lo que ordena es que la tarjeta la ven todos. Lo único
+-- que se ata es la firma: se crea a nombre propio, porque de `creado_por`
+-- depende quién puede borrar.
 drop policy if exists tareas_leer on tareas;
 create policy tareas_leer on tareas
   for select to authenticated using (true);
 
 drop policy if exists tareas_insertar on tareas;
 create policy tareas_insertar on tareas
-  for insert to authenticated with check (true);
+  for insert to authenticated with check (creado_por = (select auth.uid()));
 
 drop policy if exists tareas_actualizar on tareas;
 create policy tareas_actualizar on tareas
@@ -115,6 +117,28 @@ create policy tareas_actualizar on tareas
 drop policy if exists tareas_borrar on tareas;
 create policy tareas_borrar on tareas
   for delete to authenticated using (creado_por = (select auth.uid()));
+
+-- El update está abierto, así que sin esto cualquiera se ponía de autor y
+-- después borraba la tarjeta, con sus pasos y sin rastro.
+create or replace function public.tareas_el_autor_no_cambia()
+returns trigger
+language plpgsql set search_path = public
+as $$
+begin
+  if new.creado_por is not null and new.creado_por is distinct from old.creado_por then
+    raise exception 'El autor de una tarea no se cambia';
+  end if;
+  return new;
+end;
+$$;
+
+comment on function public.tareas_el_autor_no_cambia() is
+  'Impide reasignar tareas.creado_por, de donde sale quién puede borrar. Es un trigger y no una policy porque una policy no ve la fila vieja (old). Null pasa a propósito: on delete set null actualiza la fila al borrar el usuario.';
+
+drop trigger if exists tareas_el_autor_no_cambia on tareas;
+create trigger tareas_el_autor_no_cambia
+  before update on tareas
+  for each row execute function public.tareas_el_autor_no_cambia();
 
 -- ---------- tareas_pasos ----------
 --
