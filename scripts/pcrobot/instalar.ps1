@@ -163,7 +163,23 @@ $origenes = @(
   @{ nombre = "Filler 2";        carpeta = "\\$Servidor\EXTERIOR\Filler2";         obligatorio = $true  },
   @{ nombre = "Planta 02";       carpeta = "\\$Servidor\EXTERIOR\Planta 02";       obligatorio = $false; ignorar = " - (INICIO|AL INICIAR) " },
   @{ nombre = "Hornos";          carpeta = "\\$Servidor\EXTERIOR\Hornos";          obligatorio = $false },
-  @{ nombre = "Porteria";        carpeta = "\\$Servidor\EXTERIOR\Porteria";        obligatorio = $false },
+  # PORTERIA ESTA AFUERA DESDE EL 22/12/2026, y sacarla de aca es la mitad que
+  # faltaba: sacarla de un `subir-zips.config.json` no alcanza, porque esta
+  # tabla la vuelve a meter en cada instalacion. Ese mismo dia se saco a mano
+  # de la PC de planta, se apreto "Instalar o actualizar" y volvio sola — con
+  # el agravante de que su error hace fallar la prueba en seco del paso 5, asi
+  # que la instalacion se corta despues de haber reescrito la configuracion.
+  #
+  # Por que esta afuera: el reloj de esa PC marca 2107, Windows lo lee como
+  # 1971 y el guardia de fechas no puede elegir el zip mas nuevo. Y ademas la
+  # maquina esta parada: su respaldo peso 10.994.454 bytes exactos el 04, el
+  # 09 y el 15 de diciembre. Mismo byte, tres veces, once dias. Incluirla solo
+  # pinta la tarea de rojo todos los dias por algo que nadie va a leer, y un
+  # rojo permanente es un rojo que se deja de mirar.
+  #
+  # PARA VOLVER A PONERLA cuando le arreglen la hora, descomentar la linea de
+  # abajo. Lo que hay en Drive no se toco: los 16 respaldos siguen ahi.
+  # @{ nombre = "Porteria";        carpeta = "\\$Servidor\EXTERIOR\Porteria";        obligatorio = $false },
   @{ nombre = "Pesadas Balanza"; carpeta = "\\$Servidor\EXTERIOR\Pesadas Balanza"; obligatorio = $false; carpetaEntera = $true; fusionar = $true }
 )
 
