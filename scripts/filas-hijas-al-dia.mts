@@ -11,6 +11,16 @@
  * reflejo: un reflejo calculado sobre una tabla incompleta le borra el
  * proveedor a los que falten.
  *
+ * **Y hay una segunda razón para tenerlo a mano, que apareció el 22/12/2026
+ * corriéndolo de control.** La migración del reflejo se aplica a mano y el
+ * código viaja por un deploy: entre una cosa y la otra, cualquier edición
+ * desde la app escribe `proveedor_id` sin escribir la tabla hija, porque esa
+ * ruta todavía es la vieja. El trigger NO lo tapa —sólo pisa la columna de un
+ * pedido que ya tiene filas hijas, justamente para no borrar lo que la tabla
+ * no sabe—, así que queda un pedido divergente y nada avisa. Pasó con el RI
+ * 2509, editado a las 11:22 de ese día. Esto lo arregla; conviene correrlo
+ * una vez después del deploy, y la divergencia deja de nacer sola.
+ *
  * En seco por defecto. Con `--aplicar` escribe.
  *
  *   npx tsx scripts/filas-hijas-al-dia.mts
