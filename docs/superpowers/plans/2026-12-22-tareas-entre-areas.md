@@ -442,8 +442,10 @@ git commit -m "feat(tareas): una tarjeta tiene conversación, como una OT"
 - Modify: `lib/home/avisos.test.ts`
 
 **Interfaces:**
-- Consumes: `estaVencida`, `CERRADAS` (Tarea 2); `hoyEnArgentina`.
+- Consumes: `CERRADAS` (Tarea 2) y `hoyEnArgentina()` de `lib/core/fechas.ts`.
 - Produces: el aviso `tareas-mias-vencidas`.
+
+**El conteo NO llama a `estaVencida`**, y conviene saber por qué antes de intentarlo: es un `count` con `head: true`, o sea filtros de PostgREST, y no hay dónde correr una función de TypeScript. El filtro es `.eq("responsable_id", usuarioId).lt("vence", hoy).not("estado", "in", …)`. **Lo que lo mantiene en línea con la pantalla es que la lista de estados sale de `CERRADAS`**, la misma constante: así, agregar un estado cerrado mueve las dos puntas a la vez. Dos listas escritas a mano serían dos definiciones de «vencida» derivando en silencio.
 
 - [ ] **Step 1: Escribir el test**
 
@@ -524,8 +526,12 @@ Las cuatro columnas de `COLUMNAS`, cada una ordenada con `elOrdenDeLaColumna`. U
 
 - [ ] **Step 4: Correr y ver pasar, y revisar lo que el CI no mira**
 
-Run: `npx vitest run lib/tareas && node scripts/revisar-responsive.mjs && node scripts/revisar-modales.mjs`
-Expected: PASS, y los dos scripts sin un ROMPE nuevo. El piso de hoy es **responsive: ROMPE 0 · MIRAR 1** (`calidad/ensayos/reporte/ReporteClient.tsx`) y **modales: ROMPE 2** (`NuevoProveedorModal.tsx:168` y `ReponerClient.tsx:401`), los tres ya en `main`: lo que importa es que no aparezca nada más.
+Run: `npx vitest run lib/tareas; node scripts/revisar-responsive.mjs; node scripts/revisar-modales.mjs`
+
+**Van con `;` y no con `&&`, a propósito**: `revisar-modales` sale con código **1 ya en el piso**, porque el ROMPE que arrastra `main` es un ROMPE. Encadenarlos con `&&` corta la cadena siempre y manda a perseguir un defecto ajeno. Lo que se compara es el **texto** de la salida contra el piso de abajo, no el código de salida.
+Expected: PASS, y los dos scripts sin un ROMPE nuevo. **El piso, medido en este árbol el 22/12/2026**: responsive **ROMPE 0 · APRETADO 0 · MIRAR 1** (`calidad/ensayos/reporte/ReporteClient.tsx:110`) y modales **ROMPE 1 · MIRAR 0** (`compras/requerimientos/[id]/NuevoProveedorModal.tsx:168`), los dos ya en `main`. Lo que importa es que no aparezca nada más.
+
+El `CLAUDE.md` dice que modales da ROMPE 2 y nombra además `ReponerClient.tsx:401`: **eso ya no es cierto**, se arregló en `main` después de que se escribiera esa línea. Si el script dice 2, algo volvió atrás.
 
 - [ ] **Step 5: Commit**
 
