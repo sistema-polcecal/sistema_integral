@@ -15,7 +15,13 @@ import { supabaseDeMentira, type Fila } from "@/lib/core/supabaseDeMentira";
  * existan como el código cree. Para eso hace falta la base.
  */
 
-const base = supabaseDeMentira();
+// El foreign key de un paso a su tarjeta, que el fake no conoce.
+const base = supabaseDeMentira({
+  alInsertar: (tabla, fila) =>
+    tabla === "tareas_pasos" && !base.estado.tablas.tareas.some((t) => t.id === fila.tarea_id)
+      ? { code: "23503", message: "violates foreign key constraint" }
+      : null,
+});
 
 const sesion = { usuario: { id: "ana" } as { id: string } | null };
 
@@ -33,6 +39,8 @@ vi.mock("@/lib/core/correo", () => ({ enviarCorreo: (m: never) => enviar(m) }));
 
 import { GET, POST } from "@/app/api/tareas/route";
 import { PATCH, DELETE } from "@/app/api/tareas/[id]/route";
+import { POST as AGREGAR } from "@/app/api/tareas/[id]/pasos/route";
+import { PATCH as TILDAR, DELETE as SACAR } from "@/app/api/tareas/[id]/pasos/[pasoId]/route";
 
 const pedir = (metodo: string, cuerpo?: unknown) =>
   new Request("http://prueba/api/tareas", {
@@ -253,5 +261,82 @@ describe("DELETE /api/tareas/[id]", () => {
 
   it("una que no existe es 404", async () => {
     expect((await borrar("no-esta")).status).toBe(404);
+  });
+});
+
+describe("los pasos de una tarea", () => {
+  const paso = (p: Fila): Fila => ({ tarea_id: "t1", texto: "Vaciar", hecho: false, orden: 1, ...p });
+  const pasos = () => base.estado.tablas.tareas_pasos;
+
+  const enPaso = (pasoId: string, id = "t1") => ({ params: Promise.resolve({ id, pasoId }) });
+  const agregar = (cuerpo: unknown, id = "t1") => AGREGAR(pedir("POST", cuerpo), en(id));
+  const tildar = (cuerpo: unknown, pasoId: string) => TILDAR(pedir("PATCH", cuerpo), enPaso(pasoId));
+  const sacar = (pasoId: string) => SACAR(pedir("DELETE"), enPaso(pasoId));
+
+  beforeEach(() => {
+    base.estado.tablas.tareas = [tarjeta(), tarjeta({ id: "t2", numero: 13 })];
+    base.estado.tablas.tareas_pasos = [
+      paso({ id: "p1", orden: 1 }),
+      // Con un hueco: se sacó uno del medio. Contar filas repetiría un `orden`.
+      paso({ id: "p5", orden: 5 }),
+      paso({ id: "ajeno", tarea_id: "t2", orden: 9 }),
+    ];
+  });
+
+  it("un paso nuevo va al final", async () => {
+    const res = await agregar({ texto: "  Cortar la luz  " });
+    expect(res.status).toBe(201);
+    const { data } = await res.json();
+    expect(data).toMatchObject({ texto: "Cortar la luz", orden: 6 });
+    expect(pasos().at(-1)).toMatchObject({ tarea_id: "t1", texto: "Cortar la luz", orden: 6 });
+  });
+
+  it("el primero de una tarjeta es el 1", async () => {
+    base.estado.tablas.tareas_pasos = [];
+    await agregar({ texto: "Cortar la luz" });
+    expect(pasos()[0].orden).toBe(1);
+  });
+
+  it("sin texto: 400 y nada escrito", async () => {
+    expect((await agregar({ texto: "   " })).status).toBe(400);
+    expect(pasos()).toHaveLength(3);
+  });
+
+  it("a una tarjeta que no existe no se le agrega: 404", async () => {
+    expect((await agregar({ texto: "x" }, "no-esta")).status).toBe(404);
+    expect(pasos()).toHaveLength(3);
+  });
+
+  it("tildar un paso no toca los otros", async () => {
+    const res = await tildar({ hecho: true }, "p1");
+    expect(res.status).toBe(200);
+    expect(pasos().map((p) => p.hecho)).toEqual([true, false, false]);
+    await tildar({ hecho: false }, "p1");
+    expect(pasos()[0].hecho).toBe(false);
+  });
+
+  it("tildar sin decir si está hecho: 400", async () => {
+    expect((await tildar({ hecho: "si" }, "p1")).status).toBe(400);
+    expect((await tildar({}, "p1")).status).toBe(400);
+  });
+
+  it("sacar un paso deja los demás", async () => {
+    expect((await sacar("p1")).status).toBe(200);
+    expect(pasos().map((p) => p.id)).toEqual(["p5", "ajeno"]);
+  });
+
+  it("un paso de otra tarea no se puede tocar desde esta ruta", async () => {
+    expect((await tildar({ hecho: true }, "ajeno")).status).toBe(404);
+    expect((await sacar("ajeno")).status).toBe(404);
+    expect(pasos()).toHaveLength(3);
+    expect(pasos()[2].hecho).toBe(false);
+  });
+
+  it("sin sesión: 401 en las tres", async () => {
+    sesion.usuario = null;
+    expect((await agregar({ texto: "x" })).status).toBe(401);
+    expect((await tildar({ hecho: true }, "p1")).status).toBe(401);
+    expect((await sacar("p1")).status).toBe(401);
+    expect(pasos()).toHaveLength(3);
   });
 });

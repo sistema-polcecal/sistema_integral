@@ -23,6 +23,13 @@ const campos = {
 export const esquemaDeAlta = z.object(campos);
 export const esquemaDeCambio = z.object(campos).partial();
 
+// Un paso es texto y un tilde, sin responsable ni fecha: el «quién» es de la
+// tarjeta.
+export const esquemaDePaso = z.object({
+  texto: z.string().trim().refine((t) => t !== "", "Falta el texto del paso."),
+});
+export const esquemaDeTilde = z.object({ hecho: z.boolean() });
+
 export const FALTA_EL_MOTIVO = "Para cancelar una tarea hay que escribir el motivo.";
 
 /**
