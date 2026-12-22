@@ -42,6 +42,16 @@ export const SECCIONES: Partial<Record<Modulo, Seccion[]>> = {
     { clave: "consultas", label: "Consultas de repuestos", paginas: ["/compras/consultas"], apis: ["/api/compras/consultas"] },
     { clave: "proveedores", label: "Proveedores", paginas: ["/compras/proveedores"], apis: [] },
     { clave: "ubicaciones", label: "Ubicaciones", paginas: ["/compras/ubicaciones"], apis: [] },
+    /*
+     * El informe mensual. Su API **sí** se lista, a diferencia del resto:
+     * la pantalla la llama para leer el informe, y sin ella la sección
+     * mostraría una página que no puede traer sus números. Que esté acá no
+     * abre el informe de la empresa — quien entra con un permiso limitado lo
+     * ve recortado a sus áreas, y eso lo decide `informeParaPantalla()`.
+     * Escribir los textos y emitir siguen pidiendo nivel de edición, que un
+     * limitado no tiene.
+     */
+    { clave: "informes", label: "Informe mensual", paginas: ["/compras/informes"], apis: ["/api/compras/informes"] },
   ],
 };
 

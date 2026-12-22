@@ -319,7 +319,16 @@ export default function InformeClient({
         </div>
       )}
 
-      {inicial.provisorio && (
+      {inicial.recortado && (
+        <div className="card mb-4" style={{ fontSize: 13, background: "#EFF6FF" }}>
+          <strong>Sólo tus áreas.</strong> Tu permiso de Compras está limitado a secciones, así
+          que este informe se calcula sobre las áreas que tenés asignadas y no sobre toda la
+          empresa. Por eso no están el Pareto de proveedores, el corte por empresa ni la
+          carbonilla y los envases, que no se reparten por área.
+        </div>
+      )}
+
+      {inicial.provisorio && !inicial.recortado && (
         <div className="card mb-4" style={{ fontSize: 13, background: "#FFFBEB" }}>
           <strong>Provisorio.</strong> Este mes todavía no se emitió, así que los números se
           calculan cada vez que se abre la pantalla y van a seguir cambiando mientras se cierren
@@ -408,7 +417,12 @@ export default function InformeClient({
         <Titulo>2.4 Gasto por sector</Titulo>
         <TablaAgrupada filas={i.por_sector} rotulo="Sector" />
 
-        <Titulo>2.5 Concentración de proveedores</Titulo>
+        {/* Sobre un subconjunto de áreas estos dos dicen otra cosa que su
+            título, así que en un informe recortado no se muestran. El porqué
+            está en `lib/compras/informeRecortado.ts`. */}
+        {!inicial.recortado && (
+          <>
+            <Titulo>2.5 Concentración de proveedores</Titulo>
         <p style={{ fontSize: 12, marginBottom: 6 }}>
           {i.proveedores_hasta_el_80 === null
             ? "Ninguno de los diez proveedores más grandes alcanza el 80% del gasto: " +
@@ -422,9 +436,9 @@ export default function InformeClient({
         <p style={{ fontSize: 11, color: "#64748B", marginBottom: 6 }}>
           Un pedido que pagan las dos empresas se reparte mitad y mitad, y cuenta en las dos.
         </p>
-        <TablaAgrupada filas={i.por_empresa} rotulo="Empresa" />
+            <TablaAgrupada filas={i.por_empresa} rotulo="Empresa" />
 
-        <Titulo>3. Carbonilla y envases</Titulo>
+            <Titulo>3. Carbonilla y envases</Titulo>
         <p style={{ fontSize: 12 }}>
           Entraron <strong>{miles(Math.round(i.carbonilla.toneladas * 100) / 100)} t</strong> de
           carbonilla en {i.carbonilla.camiones} camiones
@@ -443,6 +457,9 @@ export default function InformeClient({
           )}
           .
         </p>
+
+          </>
+        )}
 
         <Titulo>4. Observaciones por área</Titulo>
         {areas.length === 0 && <p style={{ fontSize: 12, color: "#64748B" }}>No hubo áreas con gasto.</p>}

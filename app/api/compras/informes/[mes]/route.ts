@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { puedeEditarCompras } from "@/lib/compras/auth";
+import { puedeEditarCompras, esComprasLimitado } from "@/lib/compras/auth";
 import { informeDelMes, informeParaPantalla } from "@/lib/compras/informeDelMes";
 
 /**
@@ -49,7 +49,12 @@ export async function GET(_request: Request, { params }: { params: Promise<{ mes
   // de dónde salen los números y de dónde los textos se decide en un solo
   // lugar, porque dos copias de esa regla terminan diciendo cosas distintas
   // según por dónde se mire el mismo informe.
-  return NextResponse.json(await informeParaPantalla(supabase, mes));
+  // Un permiso limitado a secciones recibe el informe recortado a sus áreas,
+  // igual que la pantalla. La ruta vuelve a preguntarlo en vez de confiar en
+  // quien la llama: el portón la deja pasar porque la sección «informes» la
+  // cubre, y eso no dice qué números le tocan.
+  const limitado = await esComprasLimitado(supabase, user.id);
+  return NextResponse.json(await informeParaPantalla(supabase, mes, limitado ? user.id : undefined));
 }
 
 async function guardia() {

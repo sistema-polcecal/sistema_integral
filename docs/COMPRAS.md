@@ -1236,6 +1236,64 @@ escribirlas en código hubo que elegir, y están en el docstring de
   propia: lo contrario haría bajar el número del mes a medida que los pedidos se
   cierran, que es lo opuesto de lo que significa.
 
+### Un permiso limitado ve sólo sus áreas (22/12/2026)
+
+Desde el 22/12/2026 el informe tiene una **sección propia** en el catálogo de
+`lib/core/access.ts`, así que un permiso de Compras limitado a secciones puede
+incluirlo. Lo que ve entonces **no es el informe de la empresa**: se calcula
+sobre las áreas que tiene en `usuario_areas_compras`, y la pantalla lo dice
+arriba de todo.
+
+**Antes de esto no había ningún agujero, y conviene saberlo para no
+«arreglarlo» de nuevo.** La pantalla no mira `limitado` —se escribió antes de
+que ese permiso existiera— pero el portón de `lib/supabase/middleware.ts` ya la
+tapaba: las secciones de Compras son **de pantallas y no de áreas**, el acceso
+es cerrado por defecto, y una ruta que no está en el catálogo no la cubre
+ninguna. Medido con `decidirPorton()`, un limitado en `/compras/informes` salía
+redirigido a su primera sección y la API le contestaba `prohibido`. O sea que
+esto **abrió** algo que estaba cerrado; no cerró nada.
+
+Cuatro cosas que no se deducen del código:
+
+**1. El filtro va en la consulta y no sobre el resultado.** `informeDelMes()`
+recibe las áreas y lee sólo esos RI. Recortar al final dejaría el gasto total y
+las variaciones sumados sobre todas las áreas: dos números del mismo informe
+que no cierran entre sí. **El mes anterior va con el mismo filtro**, porque
+comparar las áreas de uno contra el total de la empresa da una variación que no
+significa nada.
+
+**2. A un limitado nunca se le sirve el informe congelado**, aunque el mes esté
+emitido, y por eso su pantalla queda marcada como provisoria. El congelado se
+calculó sobre todas las áreas y **desde su JSON no se puede recortar**: no trae
+los RI de vuelta, así que el gasto total seguiría siendo el de la empresa.
+
+**3. El Pareto de proveedores y el gasto por empresa se ocultan porque sobre un
+subconjunto dicen otra cosa que su título.** «Los diez proveedores más grandes»
+pasa a ser «los más grandes de lo mío» sin que el rótulo cambie, y quien lo lee
+no tiene cómo notarlo. Es el mismo criterio por el que
+`proveedoresHastaEl80()` devuelve null en vez de «10». **Carbonilla y envases
+también se ocultan, pero por otro motivo**: no se filtran por área —son compras
+de Calidad y sus números son de toda la planta—, así que dejarlos metería un
+dato sin recortar dentro de un informe recortado, y la carbonilla es el renglón
+más grande del mes.
+
+**4. Un limitado sin áreas cargadas ve cero, no todo.** No hay un «todas»
+implícito: filtrar por una lista vacía devuelve cero filas, que es lo correcto.
+Lo contrario —saltear el filtro cuando la lista viene vacía— le abriría el
+informe entero justamente a quien no tiene ningún área asignada, y eso no se
+nota mirando la pantalla de alguien que sí las tiene. Es el control que lleva
+el comprobador.
+
+Se comprueba con `npx tsx scripts/comprobar-informe-recortado.mts`. Medido el
+22/12/2026 contra producción, con un usuario de dos áreas: ve **66 RI y
+$13.669.402** donde el informe entero dice **154 y $69.439.868**, sus áreas son
+exactamente «Taller Vial» y «Almacén», y la carbonilla le queda en 0 contra las
+822,24 t del entero.
+
+**Hoy esto no le cambia nada a nadie: de los 9 grants de Compras, 0 tienen
+secciones acotadas.** Se construyó para que el día que se otorgue uno, el
+informe no haya que pensarlo de nuevo.
+
 ### El relleno que hizo posible todo esto (17/12/2026)
 
 El informe no habría dado ningún número confiable sin el cambio del 17/12/2026

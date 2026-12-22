@@ -26,6 +26,7 @@
  *    mes anterior se calcula y se nombra solo.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { sinLoQueNoAplica } from "@/lib/compras/informeRecortado";
 import { traerTodo } from "@/lib/core/paginado";
 import {
   resumenDelMes, porArea, porSector, porEmpresa, paretoDeProveedores, proveedoresHastaEl80,
@@ -74,21 +75,30 @@ function nombreDelEmbed(embed: unknown): string | null {
   return typeof nombre === "string" && nombre.trim() ? nombre : null;
 }
 
-async function leerRis(supabase: SupabaseClient, mes: string): Promise<RiParaInforme[]> {
+async function leerRis(
+  supabase: SupabaseClient,
+  mes: string,
+  areaIds?: string[]
+): Promise<RiParaInforme[]> {
   const { desde, hasta } = bordesDelMes(mes);
   // La cadena del `select` va **literal** y no en una constante: armada en una
   // variable, Supabase pierde la inferencia de tipos y `tsc` la rechaza
   // entera. Es la regla de CLAUDE.md, y acá se ejerció.
-  const filas = await traerTodo<Record<string, unknown>>((d, h) =>
-    supabase
+  //
+  // El filtro por área va **en la consulta y no sobre el resultado**: recortar
+  // al final dejaría el gasto total y las variaciones sumados sobre todas las
+  // áreas, que es la forma de que dos números del mismo informe dejen de
+  // cerrar entre sí.
+  const filas = await traerTodo<Record<string, unknown>>((d, h) => {
+    const q = supabase
       .from("compras_requerimientos")
       .select(
         "nro_ri, fecha, estado_compra, estado_aprobacion, costo_iva, costo_envio, paga_ambas, compras_areas(nombre), compras_ubicaciones(nombre), empresas!empresa_id(nombre), proveedores!compras_requerimientos_proveedor_id_fkey(nombre)"
       )
       .gte("fecha", desde)
-      .lt("fecha", hasta)
-      .range(d, h)
-  );
+      .lt("fecha", hasta);
+    return (areaIds ? q.in("area_id", areaIds) : q).range(d, h);
+  });
   return filas.map((f) => ({
     nro_ri: Number(f.nro_ri),
     fecha: String(f.fecha),
@@ -206,14 +216,24 @@ export interface InformeDelMes {
   calculado_el: string;
 }
 
+/**
+ * `areaIds` recorta el informe a esas áreas de Compras, para quien tiene el
+ * módulo limitado a secciones. Afecta **sólo a los requerimientos**: carbonilla
+ * y envases no tienen área y se leen enteros — es
+ * `sinLoQueNoAplica()`, en `informeRecortado.ts`, quien decide que en un
+ * informe recortado esos dos no se muestren.
+ */
 export async function informeDelMes(
   supabase: SupabaseClient,
-  mes: string
+  mes: string,
+  areaIds?: string[]
 ): Promise<InformeDelMes> {
   const anterior = mesAnterior(mes);
   const [ris, risAnterior, carbonilla, envases] = await Promise.all([
-    leerRis(supabase, mes),
-    leerRis(supabase, anterior),
+    leerRis(supabase, mes, areaIds),
+    // El mes anterior va con el MISMO filtro: comparar las áreas de uno contra
+    // el total de la empresa daría una variación que no significa nada.
+    leerRis(supabase, anterior, areaIds),
     leerCarbonilla(supabase, mes),
     leerEnvases(supabase, mes),
   ]);
@@ -261,11 +281,42 @@ export interface InformeParaPantalla {
   nuevos_proveedores: string;
   observaciones_por_area: Record<string, string>;
   revisiones: { revision: number; emitido_el: string | null }[];
+  /**
+   * Calculado sólo sobre las áreas de quien mira, porque tiene Compras
+   * limitado a secciones. La pantalla lo dice y esconde lo que no aplica.
+   */
+  recortado: boolean;
 }
 
+/**
+ * Las áreas de Compras de un usuario. Vacío si no tiene ninguna.
+ *
+ * Un limitado sin áreas cargadas ve un informe en cero, y eso es correcto: no
+ * hay un «todas» implícito. Filtrar por una lista vacía devuelve cero filas,
+ * que es lo que corresponde — lo contrario sería abrirle el informe entero
+ * justamente a quien no tiene área asignada.
+ */
+async function areasDelUsuario(supabase: SupabaseClient, usuarioId: string): Promise<string[]> {
+  const { data } = await supabase
+    .from("usuario_areas_compras")
+    .select("area_id")
+    .eq("usuario_id", usuarioId);
+  return (data ?? []).map((f) => String((f as { area_id: unknown }).area_id));
+}
+
+/**
+ * `limitadoDe` identifica a quien tiene Compras limitado a secciones: su
+ * informe se recorta a sus áreas y **nunca se le sirve el congelado**.
+ *
+ * Lo segundo no es una precaución sino una necesidad: el congelado se calculó
+ * sobre todas las áreas y desde su JSON no se puede recortar —no trae los RI
+ * de vuelta, así que el gasto total seguiría siendo el de la empresa—. Para él
+ * el informe se calcula siempre en vivo sobre lo suyo.
+ */
 export async function informeParaPantalla(
   supabase: SupabaseClient,
-  mes: string
+  mes: string,
+  limitadoDe?: string
 ): Promise<InformeParaPantalla> {
   const { data } = await supabase
     .from("compras_informes_mensuales")
@@ -293,13 +344,24 @@ export async function informeParaPantalla(
    */
   const textos = borrador ?? emitida;
 
+  /*
+   * A un limitado se le calcula en vivo sobre sus áreas aunque el mes esté
+   * emitido: ver arriba, el congelado no se puede recortar desde su JSON.
+   * Por eso también queda `provisorio` para él — el número que ve no es el de
+   * ninguna revisión publicada, y decir lo contrario sería mentirle.
+   */
+  const informe = limitadoDe
+    ? sinLoQueNoAplica(await informeDelMes(supabase, mes, await areasDelUsuario(supabase, limitadoDe)))
+    : emitida?.calculo ?? (await informeDelMes(supabase, mes));
+
   return {
     mes,
     emitido: !!emitida,
     revision: emitida?.revision ?? 0,
     emitido_el: emitida?.emitido_el ?? null,
-    informe: emitida?.calculo ?? (await informeDelMes(supabase, mes)),
-    provisorio: !emitida,
+    informe,
+    recortado: !!limitadoDe,
+    provisorio: !emitida || !!limitadoDe,
     recomendaciones: textos?.recomendaciones ?? "",
     nuevos_proveedores: textos?.nuevos_proveedores ?? "",
     observaciones_por_area: textos?.observaciones_por_area ?? {},

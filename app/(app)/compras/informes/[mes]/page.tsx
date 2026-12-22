@@ -24,9 +24,16 @@ export default async function InformeDelMesPage({
   const user = await usuarioActual();
   if (!user) redirect("/login");
 
-  const { puedeEditar } = await permisosComprasActuales();
+  /*
+   * Un permiso limitado a secciones ve el informe recortado a sus áreas. El
+   * portón ya decidió que puede entrar —la sección «informes» lo cubre—; lo
+   * que se decide acá es qué números le tocan, y por eso va el id del usuario
+   * y no un booleano: las áreas se leen de `usuario_areas_compras`.
+   */
+  const { puedeEditar, limitado } = await permisosComprasActuales();
   const supabase = await createClient();
-  const inicial = await informeParaPantalla(supabase, mes);
+  const inicial = await informeParaPantalla(supabase, mes, limitado ? user.id : undefined);
 
-  return <InformeClient inicial={inicial} puedeEditar={puedeEditar} />;
+  // Un limitado nunca edita ni emite, aunque `puedeEditar` dijera otra cosa.
+  return <InformeClient inicial={inicial} puedeEditar={puedeEditar && !limitado} />;
 }
