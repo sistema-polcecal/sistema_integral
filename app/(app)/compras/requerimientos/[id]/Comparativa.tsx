@@ -7,6 +7,7 @@ import { urlDePlanilla } from "@/lib/compras/vincular";
 import type { Cotizacion, RequerimientoConRelaciones } from "@/lib/compras/types";
 import SelectorComparativa from "./SelectorComparativa";
 import PresupuestoForm from "./PresupuestoForm";
+import CargarPresupuesto from "./CargarPresupuesto";
 import {
   totalesEnPesosDe, minimoEnPesos, eleccionDeLaPlanilla, type ProveedorElegible,
 } from "@/lib/compras/comparativa";
@@ -51,6 +52,8 @@ export default function Comparativa({
   const router = useRouter();
   const [selector, setSelector] = useState(false);
   const [cargando, setCargando] = useState(false);
+  /** Cargar leyendo el archivo que mandó el proveedor, en vez de tipear. */
+  const [desdeArchivo, setDesdeArchivo] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [eligiendo, setEligiendo] = useState<string | null>(null);
@@ -145,6 +148,7 @@ export default function Comparativa({
     setAviso(mensaje);
     setSelector(false);
     setCargando(false);
+    setDesdeArchivo(false);
     setCorrigiendo(null);
     router.refresh();
   }
@@ -363,9 +367,17 @@ export default function Comparativa({
                 {trayendo ? "Trayendo…" : "Volver a traer"}
               </button>
             )}
+            {!desdeArchivo && (
+              <button
+                onClick={() => { setCargando(false); setCorrigiendo(null); setDesdeArchivo(true); }}
+                className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Cargar desde un archivo
+              </button>
+            )}
             {!cargando && (
               <button
-                onClick={() => setCargando(true)}
+                onClick={() => { setDesdeArchivo(false); setCargando(true); }}
                 className="rounded-lg bg-[var(--primary)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[var(--primary-dark)]"
               >
                 Cargar presupuesto
@@ -447,6 +459,18 @@ export default function Comparativa({
           <p className="text-sm text-slate-600">
             Esta compra espera tu decisión. Elegir un presupuesto aprueba la compra.
           </p>
+        )}
+
+        {desdeArchivo && (
+          <CargarPresupuesto
+            requerimiento={r}
+            proveedores={proveedores}
+            empresas={empresas}
+            empresaDelPedido={r.empresa_id}
+            pedidoPagaAmbas={r.paga_ambas}
+            onListo={(a) => refrescar(a)}
+            onCancelar={() => setDesdeArchivo(false)}
+          />
         )}
 
         {cargando && (
