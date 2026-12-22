@@ -72,12 +72,21 @@ declare
   v_unico   uuid;
   v_nuevo   uuid;
 begin
-  select count(*), min(proveedor_id)
+  select count(*), (array_agg(proveedor_id))[1]
     into v_cuantos, v_unico
     from public.compras_requerimiento_proveedores
    where requerimiento_id = p_requerimiento;
 
-  -- Con una sola fila, `min()` ES esa fila. Con varias o ninguna, null.
+  -- Con una sola fila, el primer elemento del array ES esa fila. Con varias
+  -- o ninguna, null.
+  --
+  -- Va `(array_agg(...))[1]` y no `min()`: **Postgres no tiene `min(uuid)`**,
+  -- y eso no lo atrapa nada de este repo —ni `tsc`, ni los tests, ni el
+  -- build—, porque el SQL sólo lo ve el servidor. Acá además lo tapaba que
+  -- plpgsql no valida el cuerpo de una función hasta ejecutarla: las dos
+  -- funciones se habrían creado sin chistar y habrían reventado recién al
+  -- correr un trigger. El que lo delató fue el `update` del final, que sí se
+  -- compila al aplicarse, con un `42883: function min(uuid) does not exist`.
   v_nuevo := case when v_cuantos = 1 then v_unico else null end;
 
   -- El `is distinct from` no es optimización: sin él este update se dispara
@@ -130,6 +139,19 @@ create trigger compras_hija_de_proveedores_cambio
 -- Sólo pisa el valor cuando el pedido TIENE filas hijas. Un pedido sin
 -- ninguna —los que nunca llegaron a tener proveedor— no se toca, así que
 -- esto no puede borrar nada que la tabla hija no sepa.
+--
+-- El que parece que esto rompe y no rompe es **fusionar dos proveedores
+-- duplicados**, que re-apunta en masa. Se comprobó antes de escribirlo:
+-- `compras_requerimiento_proveedores` ya está en `TABLAS_QUE_APUNTAN`
+-- (`lib/core/fusionDeProveedores.ts`) y, por el orden alfabético de esa
+-- lista, se mueve ANTES que `compras_requerimientos`. O sea que cuando la
+-- fusión llega a la columna, el reflejo ya la dejó en el proveedor nuevo y el
+-- trigger recalcula el mismo valor.
+--
+-- Lo que sí cambia, y es un costo asumido: el `.eq("proveedor_id", viejo)`
+-- de ese paso ya no encuentra filas, así que el informe de la fusión va a
+-- decir 0 movidas en `compras_requerimientos` donde antes decía N. El dato
+-- quedó bien igual; lo que miente es el conteo.
 create or replace function public.compras_proveedor_id_es_un_reflejo()
 returns trigger
 language plpgsql
@@ -140,7 +162,7 @@ declare
   v_cuantos int;
   v_unico   uuid;
 begin
-  select count(*), min(proveedor_id)
+  select count(*), (array_agg(proveedor_id))[1]
     into v_cuantos, v_unico
     from public.compras_requerimiento_proveedores
    where requerimiento_id = new.id;
@@ -168,7 +190,7 @@ update public.compras_requerimientos r
    set proveedor_id = h.unico
   from (
     select requerimiento_id,
-           case when count(*) = 1 then min(proveedor_id) end as unico
+           case when count(*) = 1 then (array_agg(proveedor_id))[1] end as unico
       from public.compras_requerimiento_proveedores
      group by requerimiento_id
   ) h
