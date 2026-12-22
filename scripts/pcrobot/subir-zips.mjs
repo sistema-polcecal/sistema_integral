@@ -636,10 +636,28 @@ async function principal() {
       // alguien se entere. Es la misma decisión que `laPlanillaEncogio` de
       // lib/core/sheets.ts, por el mismo motivo y después del mismo susto.
       if (yaEsta && archivo.tamano < Number(yaEsta.size) && !permitirEncoger) {
+        // Qué hacer depende de POR QUÉ encogió, y la respuesta es distinta
+        // según el origen. Para uno que acumula, encoger es el origen roto y
+        // `--permitir-encoger` es la salida si de verdad encogió.
+        //
+        // Para uno que NO acumula —el equipo purga y arranca de nuevo— la
+        // salida es `fusionar: true`, y `--permitir-encoger` es exactamente
+        // lo que no hay que hacer: pisaría en Drive el archivo entero con el
+        // pedazo que quedó. El 22/12/2026 la PC de planta tiró este error
+        // sobre doce CSV de la balanza con la configuración anterior al
+        // 25/11, y el consejo que leyó quien lo miró era el que borra los
+        // datos. Un mensaje de error que recomienda la acción destructiva es
+        // peor que no decir nada, así que ahora pregunta antes de aconsejar.
+        const comoSeArregla = origen.fusionar
+          ? "Si de verdad encogió, correr con --permitir-encoger."
+          : `NO usar --permitir-encoger acá sin pensarlo: si este origen no acumula —si el equipo ` +
+            `purga y vuelve a empezar— pisaría en Drive el archivo entero con el pedazo que quedó. ` +
+            `Lo que le falta es "fusionar": true en la configuración, que junta los dos. ` +
+            `--permitir-encoger es para un origen que sí acumula y de verdad encogió.`;
         decir(
           `ERROR ${etiqueta}: ${archivo.nombre} pesa ${archivo.tamano} bytes y ${destino} ya tiene ` +
-            `${yaEsta.size} en Drive. NO se reemplaza: estos archivos sólo crecen, así que uno más ` +
-            `chico es el origen roto y no un dato nuevo. Si de verdad encogió, correr con --permitir-encoger.`
+            `${yaEsta.size} en Drive. NO se reemplaza: este origen acumula, así que uno más ` +
+            `chico es el origen roto y no un dato nuevo. ${comoSeArregla}`
         );
         fallaron++;
         continue;

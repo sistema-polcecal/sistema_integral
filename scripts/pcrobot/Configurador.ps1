@@ -254,14 +254,25 @@ function Get-DiagnosticoLog {
     $r += Nuevo-Renglon "NOTA" "Todavia no hay log: nunca corrio en esta carpeta."
     return $r
   }
-  $lineas = @(Get-Content -LiteralPath $log -Tail 400 -ErrorAction SilentlyContinue)
+  # `-Encoding utf8` no es opcional: el log lo escribe node en UTF-8 y
+  # PowerShell 5.1 lee en la codepage ANSI si no se le dice. Sin esto un
+  # "sólo" sale "sÃ³lo" y un mensaje de error en castellano se lee como si
+  # el archivo estuviera corrupto, que es un susto encima del susto.
+  $lineas = @(Get-Content -LiteralPath $log -Tail 400 -Encoding utf8 -ErrorAction SilentlyContinue)
   $errores = @($lineas | Where-Object { $_ -match "ERROR " })
   $subidas = @($lineas | Where-Object { $_ -match "^\S+ \+ " })
   $ultima  = $lineas | Where-Object { $_ -match "Cuenta " } | Select-Object -Last 1
   if ($ultima) { $r += Nuevo-Renglon "NOTA" ("Ultima corrida en el log: " + $ultima.Substring(0, [Math]::Min(19, $ultima.Length))) }
-  $r += Nuevo-Renglon "NOTA" "En las ultimas 400 lineas: $($subidas.Count) subidas y $($errores.Count) errores."
+  $r += Nuevo-Renglon "NOTA" "Las ultimas 400 lineas abarcan varios dias y pueden incluir errores ya resueltos."
+  $r += Nuevo-Renglon "NOTA" "En ellas: $($subidas.Count) subidas y $($errores.Count) errores."
+  # La FECHA de cada error se conserva, y antes se cortaba. Parece un detalle
+  # de formato y no lo es: el 22/12/2026 el informe mostro cinco errores de
+  # la balanza sin decir cuando habian pasado, y se leyeron como de hoy.
+  # Un error sin fecha al lado de "MAL" se lee siempre como actual.
   foreach ($e in ($errores | Select-Object -Last 5)) {
-    $r += Nuevo-Renglon "MAL" ("  " + $e.Substring([Math]::Min(25, $e.Length)))
+    $cuando = if ($e.Length -ge 16) { $e.Substring(0, 16).Replace("T", " ") } else { "" }
+    $texto = if ($e.Length -gt 25) { $e.Substring(25) } else { $e }
+    $r += Nuevo-Renglon "MAL" ("  [$cuando] " + $texto)
   }
   return $r
 }
