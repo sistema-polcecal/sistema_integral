@@ -124,9 +124,13 @@ function Read-JsonSinBom($ruta) {
 
 function Get-DiagnosticoNode {
   $r = @()
+  # Lo mismo que en Get-DiagnosticoTarea: un nativo que escriba en stderr no
+  # puede tumbar el informe. Local a la funcion, se restaura al salir.
+  $ErrorActionPreference = "Continue"
   $node = Get-Command node -ErrorAction SilentlyContinue
   if ($node) {
-    $v = (& node --version) 2>&1
+    # Mismo motivo que en Get-DiagnosticoTarea: nada de `2>&1` sobre un nativo.
+    $v = (& node --version) 2>$null
     $r += Nuevo-Renglon "OK" "Node $v en $($node.Source)"
   } else {
     $r += Nuevo-Renglon "MAL" "No hay Node instalado. Sin Node no corre nada: instalarlo de nodejs.org (LTS)."
@@ -253,8 +257,26 @@ function Get-DiagnosticoCarpetas {
 
 function Get-DiagnosticoTarea {
   $r = @()
-  $q = & schtasks /query /tn $NOMBRE_TAREA /fo LIST /v 2>&1
-  if ($LASTEXITCODE -ne 0) {
+  # Esta asignacion es la que hace que la funcion pueda contestar "no hay
+  # tarea" en vez de matar el informe entero.
+  #
+  # Con $ErrorActionPreference = "Stop" —que vale para todo este archivo— que
+  # un ejecutable nativo escriba en stderr levanta un NativeCommandError
+  # TERMINANTE, y `2>$null` no lo evita: probado el 22/12/2026, sigue
+  # saltando. Y schtasks escribe en stderr justo en el caso que esta funcion
+  # existe para contar: que la tarea no este. O sea que en una PC sin
+  # instalar —el estado normal la primera vez que alguien abre la ventana—
+  # el informe moria antes de llegar a decirlo. El `if` de abajo estaba
+  # escrito desde el primer dia y nunca se habia ejecutado ni una vez; lo
+  # ejercito borrar la tarea de la notebook.
+  #
+  # Asignar la preferencia DENTRO de la funcion crea una copia de alcance
+  # local, asi que se restaura sola al salir y el resto del archivo sigue en
+  # "Stop". No hace falta guardarla ni devolverla.
+  $ErrorActionPreference = "Continue"
+  $q = $null
+  try { $q = & schtasks /query /tn $NOMBRE_TAREA /fo LIST /v 2>$null } catch { $q = $null }
+  if (-not $q -or $LASTEXITCODE -ne 0) {
     $r += Nuevo-Renglon "MAL" "La tarea programada no existe. Nada va a subir solo: apreta Instalar o actualizar."
     return $r
   }
