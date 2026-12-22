@@ -4,8 +4,13 @@ import { CERRADAS, COLUMNAS, ESTADOS, elOrdenDeLaColumna, estaVencida, type Esta
 
 const HOY = "2026-12-22";
 
-function tarea(numero: number, vence: string | null, estado: Estado = "PARA_HACER") {
-  return { numero, vence, estado };
+function tarea(
+  numero: number,
+  vence: string | null,
+  estado: Estado = "PARA_HACER",
+  cerrada_el: string | null = null
+) {
+  return { numero, vence, estado, cerrada_el };
 }
 
 describe("los estados", () => {
@@ -75,6 +80,39 @@ describe("elOrdenDeLaColumna", () => {
       tarea(5, "2026-12-30"),
     ];
     expect(numeros(elOrdenDeLaColumna(empatadas, HOY))).toEqual([5, 7, 8, 9]);
+  });
+  it("en Hecho van las últimas cerradas arriba, sin mirar cuándo vencían", () => {
+    const hechas = [
+      tarea(1, "2026-01-01", "HECHA", "2026-12-01T12:00:00+00:00"),
+      tarea(2, "2027-01-01", "HECHA", "2026-12-20T12:00:00+00:00"),
+      tarea(3, null, "HECHA", "2026-12-10T12:00:00+00:00"),
+    ];
+    expect(numeros(elOrdenDeLaColumna(hechas, HOY))).toEqual([2, 3, 1]);
+  });
+  // La base omite la fracción cuando es cero, así que el texto no tiene largo fijo.
+  it("compara el cierre como instante y no como texto", () => {
+    const hechas = [
+      tarea(1, null, "HECHA", "2026-12-20T12:00:00+00:00"),
+      tarea(2, null, "HECHA", "2026-12-20T12:00:00.5+00:00"),
+    ];
+    expect(numeros(elOrdenDeLaColumna(hechas, HOY))).toEqual([2, 1]);
+  });
+  it("una hecha sin fecha de cierre va al fondo de Hecho", () => {
+    const hechas = [
+      tarea(1, "2026-01-01", "HECHA", null),
+      tarea(2, null, "HECHA", "2026-12-01T12:00:00+00:00"),
+    ];
+    expect(numeros(elOrdenDeLaColumna(hechas, HOY))).toEqual([2, 1]);
+  });
+  it("dos hechas cerradas en el mismo instante, o ninguna con cierre, salen por número", () => {
+    const cierre = "2026-12-01T12:00:00+00:00";
+    const hechas = [
+      tarea(9, null, "HECHA", null),
+      tarea(7, "2026-01-01", "HECHA", cierre),
+      tarea(8, "2026-01-01", "HECHA", null),
+      tarea(5, "2027-01-01", "HECHA", cierre),
+    ];
+    expect(numeros(elOrdenDeLaColumna(hechas, HOY))).toEqual([5, 7, 8, 9]);
   });
   it("no toca la lista que recibe", () => {
     const original = [tarea(2, null), tarea(1, "2026-12-30")];

@@ -37,21 +37,36 @@ export function estaVencida(t: { vence: string | null; estado: Estado }, hoy: st
 }
 
 /**
- * Lo vencido arriba, después lo que tiene fecha (la más próxima primero) y al
- * fondo lo que no tiene. A igualdad decide el número, para que dos personas
+ * El orden de cada columna.
+ *
+ * En las abiertas, lo vencido arriba, después lo que tiene fecha (la más próxima
+ * primero) y al fondo lo que no tiene. En «Hecho», las últimas cerradas arriba,
+ * sin mirar cuándo vencían, y al fondo la que no tenga `cerrada_el` (una fila
+ * editada a mano en la base). A igualdad decide el número, para que dos personas
  * vean el mismo tablero sin depender del orden en que contestó la base.
  *
  * Devuelve una lista nueva.
  */
 export function elOrdenDeLaColumna<
-  T extends { vence: string | null; estado: Estado; numero: number },
+  T extends { vence: string | null; estado: Estado; numero: number; cerrada_el: string | null },
 >(tareas: T[], hoy: string): T[] {
-  const grupo = (t: T) => (estaVencida(t, hoy) ? 0 : t.vence !== null ? 1 : 2);
+  // Las hechas tienen grupo propio para que en una lista mezclada nunca se
+  // comparen con las demás por un criterio distinto.
+  const grupo = (t: T) => {
+    if (t.estado === "HECHA") return 3;
+    if (estaVencida(t, hoy)) return 0;
+    return t.vence !== null ? 1 : 2;
+  };
+  // Como instante: la base omite la fracción de segundo cuando es cero. Sin
+  // cierre vale 0, que es el fondo.
+  const cierre = (t: T) => (t.cerrada_el === null ? 0 : Date.parse(t.cerrada_el));
 
   return [...tareas].sort(
     (a, b) =>
       grupo(a) - grupo(b) ||
-      (a.vence ?? "").localeCompare(b.vence ?? "") ||
+      (a.estado === "HECHA"
+        ? cierre(b) - cierre(a)
+        : (a.vence ?? "").localeCompare(b.vence ?? "")) ||
       a.numero - b.numero
   );
 }
