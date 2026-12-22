@@ -303,20 +303,50 @@ function Get-DiagnosticoLog {
   # "sólo" sale "sÃ³lo" y un mensaje de error en castellano se lee como si
   # el archivo estuviera corrupto, que es un susto encima del susto.
   $lineas = @(Get-Content -LiteralPath $log -Tail 400 -Encoding utf8 -ErrorAction SilentlyContinue)
-  $errores = @($lineas | Where-Object { $_ -match "ERROR " })
-  $subidas = @($lineas | Where-Object { $_ -match "^\S+ \+ " })
-  $ultima  = $lineas | Where-Object { $_ -match "Cuenta " } | Select-Object -Last 1
-  if ($ultima) { $r += Nuevo-Renglon "NOTA" ("Ultima corrida en el log: " + $ultima.Substring(0, [Math]::Min(19, $ultima.Length))) }
-  $r += Nuevo-Renglon "NOTA" "Las ultimas 400 lineas abarcan varios dias y pueden incluir errores ya resueltos."
-  $r += Nuevo-Renglon "NOTA" "En ellas: $($subidas.Count) subidas y $($errores.Count) errores."
-  # La FECHA de cada error se conserva, y antes se cortaba. Parece un detalle
-  # de formato y no lo es: el 22/12/2026 el informe mostro cinco errores de
-  # la balanza sin decir cuando habian pasado, y se leyeron como de hoy.
-  # Un error sin fecha al lado de "MAL" se lee siempre como actual.
-  foreach ($e in ($errores | Select-Object -Last 5)) {
-    $cuando = if ($e.Length -ge 16) { $e.Substring(0, 16).Replace("T", " ") } else { "" }
-    $texto = if ($e.Length -gt 25) { $e.Substring(25) } else { $e }
-    $r += Nuevo-Renglon "MAL" ("  [$cuando] " + $texto)
+  # Se mira SOLO la ultima corrida, no las ultimas 400 lineas.
+  #
+  # Esto costo dos vueltas el 22/12/2026, las dos iguales: el informe mostro
+  # en rojo cinco errores de la balanza que ya estaban arreglados, el usuario
+  # los leyo como el estado de ahora —con razon, porque decian MAL— y
+  # volvimos a diagnosticar un problema resuelto. Ponerles la fecha ayudo y
+  # no alcanzo: un renglon rojo se lee como "esto esta mal", y la fecha hay
+  # que ir a buscarla.
+  #
+  # Lo viejo no se tira, se baja de rango: los errores de corridas anteriores
+  # se cuentan en una sola linea gris. Cuantos hubo sigue siendo util; cuales
+  # fueron, cuando ya no estan pasando, es ruido que tapa lo que importa.
+  #
+  # Cada corrida empieza con la linea de la cuenta, asi que lo que va despues
+  # de la ultima de esas es la corrida mas reciente.
+  $iUltima = -1
+  for ($i = $lineas.Count - 1; $i -ge 0; $i--) {
+    if ($lineas[$i] -match "Cuenta ") { $iUltima = $i; break }
+  }
+  if ($iUltima -lt 0) {
+    $r += Nuevo-Renglon "NOTA" "El log no tiene ninguna corrida completa."
+    return $r
+  }
+  $ultima = $lineas[$iUltima]
+  $deLaUltima = @($lineas[$iUltima..($lineas.Count - 1)])
+  $erroresAhora = @($deLaUltima | Where-Object { $_ -match "ERROR " })
+  $subidasAhora = @($deLaUltima | Where-Object { $_ -match "^\S+ \+ " })
+  $erroresAntes = @($lineas[0..$iUltima] | Where-Object { $_ -match "ERROR " })
+
+  $r += Nuevo-Renglon "NOTA" ("Ultima corrida: " + $ultima.Substring(0, [Math]::Min(19, $ultima.Length)).Replace("T", " "))
+  if ($erroresAhora.Count -eq 0) {
+    $r += Nuevo-Renglon "OK" "Esa corrida: $($subidasAhora.Count) subidas y ningun error."
+  } else {
+    $r += Nuevo-Renglon "NOTA" "Esa corrida: $($subidasAhora.Count) subidas y $($erroresAhora.Count) errores."
+    foreach ($e in ($erroresAhora | Select-Object -First 5)) {
+      $texto = if ($e.Length -gt 25) { $e.Substring(25) } else { $e }
+      $r += Nuevo-Renglon "MAL" ("  " + $texto)
+    }
+    if ($erroresAhora.Count -gt 5) {
+      $r += Nuevo-Renglon "NOTA" "  (y $($erroresAhora.Count - 5) mas, estan en el log)"
+    }
+  }
+  if ($erroresAntes.Count -gt 0) {
+    $r += Nuevo-Renglon "NOTA" "De corridas anteriores hay $($erroresAntes.Count) errores en el log. Ya pasaron: mirar el log si interesa."
   }
   return $r
 }
