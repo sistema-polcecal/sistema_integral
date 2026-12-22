@@ -11,6 +11,7 @@ import {
   ensayosIncompletos,
   ensayosQueLaPlanillaAporta,
   lineasParaDeshacer,
+  type OpcionesDeImportacion,
   prepararLaImportacion,
   type Preparado,
   problemaDeRotulos,
@@ -58,10 +59,10 @@ function grilla(opciones: {
 
 const buenos = [0, 0, 0, 10, 10, 20, 20, 20, 20, 20, 20, 10];
 
-function preparar(g: unknown[][]) {
+function preparar(g: unknown[][], opciones?: OpcionesDeImportacion) {
   const l = leerElLayout(g);
   if ("problema" in l) throw new Error(l.problema);
-  return prepararLaImportacion(g, l.bloques);
+  return prepararLaImportacion(g, l.bloques, opciones);
 }
 
 describe("los rótulos de la columna A", () => {
@@ -167,6 +168,29 @@ describe("prepararLaImportacion", () => {
     const g: (number | string)[] = [...buenos];
     g[11] = "";
     const r = preparar(grilla({ filler1: [{ fecha: "8/7/2026", inicial: 200, gramos: g }] }));
+    const e = r.aInsertar.find((x) => x.molino === "Filler 1")!;
+    expect(e.retenidos[11].retenido_g).toBeNull();
+  });
+
+  // La decisión del 22/12/2026, para la importación del historial y sólo para
+  // ella: la planilla cuenta como cero el tamiz que nadie pesó, y se pidió que
+  // el historial entre diciendo lo mismo que la planilla. Es opt-in porque la
+  // conducta de arriba —la que usa la pantalla— no cambia: un tamiz en blanco
+  // cargado a mano sigue quedando en null.
+  it("con tamizSinPesar 'cero' el tamiz sin pesar entra como cero", () => {
+    const g: (number | string)[] = [...buenos];
+    g[11] = "";
+    const r = preparar(grilla({ filler1: [{ fecha: "8/7/2026", inicial: 200, gramos: g }] }), {
+      tamizSinPesar: "cero",
+    });
+    const e = r.aInsertar.find((x) => x.molino === "Filler 1")!;
+    expect(e.retenidos[11].retenido_g).toBe(0);
+  });
+
+  it("sin la opción, el tamiz sin pesar sigue quedando en null", () => {
+    const g: (number | string)[] = [...buenos];
+    g[11] = "";
+    const r = preparar(grilla({ filler1: [{ fecha: "8/7/2026", inicial: 200, gramos: g }] }), {});
     const e = r.aInsertar.find((x) => x.molino === "Filler 1")!;
     expect(e.retenidos[11].retenido_g).toBeNull();
   });
