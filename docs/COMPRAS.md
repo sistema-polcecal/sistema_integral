@@ -1332,3 +1332,78 @@ Ver [COMPRAS-SINCRONIZACION.md](COMPRAS-SINCRONIZACION.md).
 - 40 requerimientos sin estado quedan como `PENDIENTE`.
 - **El 68% de los RI está marcado `URGENTE`.** La prioridad perdió capacidad de
   discriminar; vale la pena revisar el criterio con los usuarios.
+
+## Un pedido se le puede comprar a varios proveedores
+
+Desde el 21/12/2026. Antes, `compras_requerimientos.proveedor_id` era una sola
+clave foránea: un pedido tenía un proveedor y punto. Cuando la compra se
+repartía, la única salida que le quedaba a quien cargaba era **crear un
+proveedor que se llamara como la lista** — y eso se nota recién cuando alguien
+pregunta cuánto se le compró a TORRACO y la respuesta está $58 millones corta.
+
+Hoy los proveedores de un pedido viven en `compras_requerimiento_proveedores`,
+una fila por proveedor **siempre**, incluso cuando es uno solo: si la tabla
+valiera sólo para el caso raro, el caso raro sería el que nadie prueba.
+
+**`proveedor_id` sigue existiendo y lo leen 119 archivos, pero es un reflejo**:
+el único proveedor cuando hay uno, `null` cuando hay varios o ninguno. Ninguno
+de esos 119 se tocó y ninguno puede mentir — muestran el proveedor cuando hay
+uno y nada cuando son varios. Es la regla de siempre: mejor null que un enlace
+equivocado, porque un enlace equivocado no se nota nunca.
+
+### Cuatro cosas que no se deducen del código
+
+**El primer tiempo se aplicó el 19/10/2026 y la tabla quedó dos meses sin que
+nadie la escribiera.** Su `insert` dentro de la migración fue la única
+escritura que hubo, así que era una foto de ese día: al 21/12 tenía 378 pedidos
+afuera, entre el 20/08 y el 17/12. Eso es lo que invirtió el orden del segundo
+tiempo — primero `scripts/filas-hijas-al-dia.mts` (379 filas, y deja 2.339 de
+2.339), después el trigger. **Un reflejo calculado sobre una tabla incompleta
+le borra el proveedor a los que falten, y lo hace en silencio.**
+
+**El nombre se parte con la regla de todos o ninguno.** Se parte por coma sólo
+si cada pedazo resuelve contra el catálogo; si alguno no resuelve, el texto
+entero vale como un nombre solo. El caso que lo justifica no es teórico:
+`claveProveedor()` saca los sufijos societarios, así que `"Torraco Pablo
+Javier, S.A."` se partiría en `TORRACO PABLO JAVIER` y `""`. El pedazo vacío no
+resuelve y la razón social queda entera. Medido el 21/12: los 22 nombres con
+coma del catálogo eran los 22 listas, y **21 de los 22 se parten limpio**. El
+único que no es `TORRACO, CT PROYECTOS`, porque `CT PROYECTOS` no figura en el
+catálogo — y por eso es el único proveedor-lista que quedó activo. El día que
+alguien lo cree, la sincronización parte ese nombre sola.
+
+**El catálogo crecía solo, y ahí era donde.** Lo creaba
+`asegurarProveedores()` al ver una combinación nueva en la planilla: de 19
+nombres-lista el 19/10 a 22 el 21/12, ninguno cargado a mano. El partidor va
+delante de esa creación, que es el punto exacto donde deja de crecer.
+
+**Hay un tercer trigger que el diseño de octubre no tenía**, y es el que vuelve
+reflejo a la columna de verdad: un `before update` que la pisa cuando el pedido
+tiene filas hijas. Sin él la columna se puede seguir escribiendo a mano, y el
+día que alguien lo haga sin tocar la tabla hija las dos formas dirían cosas
+distintas y ganaría la que corrió última, sin que nada avise. Sólo pisa cuando
+hay filas hijas, así que un pedido que nunca tuvo proveedor no se toca.
+
+### Lo que sí hay que seguir escribiendo
+
+La escritura de `proveedor_id` en el upsert de la sincronización **no sobra**.
+El trigger es un `before update`, y en el INSERT de un pedido nuevo todavía no
+hay filas hijas que mirar — se escriben después, porque antes no existe el id.
+En un alta ésa es la única escritura que pone el valor; en un update el trigger
+la pisa con lo mismo y queda de red.
+
+### Lo que esto NO arregla
+
+**Odoo.** `compras_odoo_ordenes` tiene `primary key (requerimiento_id,
+empresa_id)`, que asume una orden por requerimiento y empresa; una orden de
+compra de Odoo tiene **un** proveedor, así que un pedido repartido entre cuatro
+necesita cuatro órdenes y hoy no entran. Sigue sin frenar a nadie porque
+**ninguno de los 23 pedidos repartidos llegó nunca a Odoo** — pero la cola de
+órdenes que podría toparse con eso pasó de 9 el 19/10 a 86 el 21/12. Es otro
+riesgo y otro módulo.
+
+**El monto.** Queda en null en 19 de los 21, y va a quedar así mucho tiempo.
+**No se reparte en partes iguales**: un `$57.976.672` atribuido a TORRACO que
+nadie verificó se lee igual que uno medido. Lo que gana el modelo no es saber
+cuánto, es **saber que no lo sabe** en vez de contestar con un proveedor
+inventado.

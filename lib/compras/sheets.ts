@@ -993,8 +993,15 @@ export async function importarDesdeSheets(
         // Los proveedores del pedido salen de UNA sola traduccion, la que
         // entiende que la celda puede nombrar a varios. `proveedor_id` se
         // queda con el unico cuando hay uno, y con null cuando hay varios o
-        // ninguno: es exactamente lo que va a decir el reflejo cuando el
-        // trigger exista, asi que las dos formas no pueden discrepar.
+        // ninguno, que es exactamente lo que dice el reflejo: las dos formas
+        // no pueden discrepar.
+        //
+        // Y esto NO sobra ahora que el reflejo existe. El trigger que lo
+        // mantiene es un `before update`, y en el INSERT de un pedido nuevo
+        // todavia no hay filas hijas que mirar -se escriben despues, porque
+        // antes no existe el id-. Asi que en un alta esta es la UNICA
+        // escritura que pone el valor; en un update el trigger la pisa con
+        // lo mismo y queda de red.
         proveedor_id: proveedoresDelPedido.length === 1 ? proveedoresDelPedido[0] : null,
         costo_iva: d.costo_iva ?? null,
         costo_envio: d.costo_envio ?? null,
