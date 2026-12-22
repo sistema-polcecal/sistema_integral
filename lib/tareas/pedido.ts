@@ -5,7 +5,9 @@
 import { z } from "zod";
 import { MODULOS_ORDEN } from "../core/access";
 import type { Modulo } from "../core/types";
-import { CERRADAS, ESTADOS, type Estado } from "./tarea";
+import { CERRADAS, ESTADOS, FALTA_EL_MOTIVO, type Estado } from "./tarea";
+
+export { FALTA_EL_MOTIVO };
 
 // Sin `creado_por`: zod descarta lo que no está declarado, y la firma la pone la
 // sesión.
@@ -29,8 +31,6 @@ export const esquemaDePaso = z.object({
   texto: z.string().trim().refine((t) => t !== "", "Falta el texto del paso."),
 });
 export const esquemaDeTilde = z.object({ hecho: z.boolean() });
-
-export const FALTA_EL_MOTIVO = "Para cancelar una tarea hay que escribir el motivo.";
 
 /**
  * Qué columnas del cierre hay que escribir, dado cómo está la tarjeta y lo que

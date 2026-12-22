@@ -1,16 +1,28 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import InfoTip from "@/components/InfoTip";
 import Select from "@/components/Select";
 import { MODULOS_ORDEN, NOMBRE_DEL_MODULO } from "@/lib/core/access";
 import { comoSeLee } from "@/lib/core/fechas";
 import type { Modulo } from "@/lib/core/types";
 import { useCargar } from "@/lib/core/useCargar";
+import { loQueAbre, type Paso, type TareaCompleta } from "@/lib/tareas/ficha";
 import {
-  NOMBRE_DEL_ESTADO, elTablero, lasQueSeDibujan, losPasos, type TareaDelTablero,
+  NOMBRE_DEL_ESTADO, elTablero, lasQueSeDibujan, losPasos,
 } from "@/lib/tareas/tablero";
 import { COLUMNAS, estaVencida, type Estado } from "@/lib/tareas/tarea";
+import FichaDeTarea, { TareaQueNoEsta, type Persona } from "./FichaDeTarea";
+
+/** La ficha abierta. `id` en `null` es el alta. */
+interface Abierta {
+  id: string | null;
+  porElEnlace: boolean;
+  aviso: string;
+}
+
+const desdeElEnlace = (id: string): Abierta => ({ id, porElEnlace: true, aviso: "" });
 
 /**
  * Las cuatro columnas del tablero.
@@ -19,10 +31,13 @@ import { COLUMNAS, estaVencida, type Estado } from "@/lib/tareas/tarea";
  * teléfono y en la computadora. No se arrastra: en 343 px el gesto pelea con el
  * scroll horizontal del propio tablero.
  *
- * Cancelar no está en ese desplegable porque pide un motivo.
+ * Cancelar no está en ese desplegable porque pide un motivo, y una cancelada no
+ * lo tiene porque reabrirla borra ese motivo: las dos cosas se hacen en la ficha.
+ *
+ * `?tarea=<id>` abre esa ficha al cargar: es a donde lleva el correo.
  */
-export default function TableroClient({ hoy }: { hoy: string }) {
-  const [tareas, setTareas] = useState<TareaDelTablero[]>([]);
+export default function TableroClient({ hoy, usuarios, yoId }: { hoy: string; usuarios: Persona[]; yoId: string }) {
+  const [tareas, setTareas] = useState<TareaCompleta[]>([]);
   const [cargando, setCargando] = useState(true);
   const [errorDeLectura, setErrorDeLectura] = useState("");
   const [error, setError] = useState("");
@@ -30,6 +45,19 @@ export default function TableroClient({ hoy }: { hoy: string }) {
   const [area, setArea] = useState("");
   const [verCanceladas, setVerCanceladas] = useState(false);
   const [todasLasHechas, setTodasLasHechas] = useState(false);
+
+  const pedida = useSearchParams().get("tarea");
+  const [abierta, setAbierta] = useState<Abierta | null>(pedida ? desdeElEnlace(pedida) : null);
+  const [pedidaVista, setPedidaVista] = useState(pedida);
+  // Con la pantalla ya montada, otro enlace sólo cambia la URL.
+  if (pedida !== pedidaVista) {
+    setPedidaVista(pedida);
+    if (pedida) setAbierta(desdeElEnlace(pedida));
+  }
+  // Ya se abrió: sacarlo de la URL evita que recargar la vuelva a abrir.
+  useEffect(() => {
+    if (pedida) window.history.replaceState(window.history.state, "", window.location.pathname);
+  }, [pedida]);
 
   const recargar = useCargar(async (vigente) => {
     try {
@@ -48,7 +76,7 @@ export default function TableroClient({ hoy }: { hoy: string }) {
     setCargando(false);
   }, []);
 
-  async function mover(tarea: TareaDelTablero, estado: Estado) {
+  async function mover(tarea: TareaCompleta, estado: Estado) {
     setMoviendo(tarea.id);
     setError("");
     try {
@@ -69,8 +97,46 @@ export default function TableroClient({ hoy }: { hoy: string }) {
 
   const { columnas, canceladas } = elTablero(tareas, hoy, { area, verCanceladas });
 
-  const tarjeta = (t: TareaDelTablero) => (
-    <Tarjeta key={t.id} tarea={t} hoy={hoy} ocupada={moviendo === t.id} onMover={(e) => mover(t, e)} />
+  const queAbre = loQueAbre(abierta?.id ?? null, tareas, { cargando, error: errorDeLectura });
+  const cerrar = () => setAbierta(null);
+  const cambiarPasos = (id: string, cambio: (pasos: Paso[]) => Paso[]) =>
+    setTareas((todas) => todas.map((t) => (t.id === id ? { ...t, pasos: cambio(t.pasos) } : t)));
+
+  const ficha = (tarea: TareaCompleta | null) => (
+    <FichaDeTarea
+      // Otra tarjeta es otra ficha: el borrador se lee al montar.
+      key={tarea?.id ?? "nueva"}
+      tarea={tarea}
+      usuarios={usuarios}
+      yoId={yoId}
+      avisoInicial={abierta?.aviso ?? ""}
+      porElEnlace={abierta?.porElEnlace ?? false}
+      onCerrar={cerrar}
+      onCreada={(nueva, aviso) => {
+        setTareas((todas) => [...todas, nueva]);
+        setAbierta({ id: nueva.id, porElEnlace: false, aviso });
+      }}
+      onGuardada={(cambio, aviso) => {
+        setTareas((todas) => todas.map((t) => (t.id === cambio.id ? { ...t, ...cambio } : t)));
+        setError(aviso);
+      }}
+      onBorrada={(id) => {
+        setTareas((todas) => todas.filter((t) => t.id !== id));
+        cerrar();
+      }}
+      onPasos={cambiarPasos}
+    />
+  );
+
+  const tarjeta = (t: TareaCompleta) => (
+    <Tarjeta
+      key={t.id}
+      tarea={t}
+      hoy={hoy}
+      ocupada={moviendo === t.id}
+      onMover={(e) => mover(t, e)}
+      onAbrir={() => setAbierta({ id: t.id, porElEnlace: false, aviso: "" })}
+    />
   );
 
   return (
@@ -92,6 +158,14 @@ export default function TableroClient({ hoy }: { hoy: string }) {
           <input type="checkbox" checked={verCanceladas} onChange={(e) => setVerCanceladas(e.target.checked)} />
           Ver canceladas
         </label>
+        <button
+          type="button"
+          className="btn-primary"
+          disabled={cargando}
+          onClick={() => setAbierta({ id: null, porElEnlace: false, aviso: "" })}
+        >
+          + Nueva tarea
+        </button>
       </div>
 
       {errorDeLectura && (
@@ -147,30 +221,32 @@ export default function TableroClient({ hoy }: { hoy: string }) {
           </>
         )
       )}
+
+      {abierta && abierta.id === null && ficha(null)}
+      {queAbre === "ficha" && ficha(tareas.find((t) => t.id === abierta?.id) ?? null)}
+      {queAbre === "no-esta" && abierta?.id && <TareaQueNoEsta id={abierta.id} onCerrar={cerrar} />}
     </div>
   );
 }
 
 function Tarjeta({
-  tarea, hoy, ocupada, onMover,
+  tarea, hoy, ocupada, onMover, onAbrir,
 }: {
-  tarea: TareaDelTablero;
+  tarea: TareaCompleta;
   hoy: string;
   ocupada: boolean;
   onMover: (estado: Estado) => void;
+  onAbrir: () => void;
 }) {
   const vencida = estaVencida(tarea, hoy);
   const pasos = losPasos(tarea.pasos);
   const { responsable } = tarea;
-  // Una cancelada tiene que mostrar en qué está; desde ahí se la puede revivir.
-  const estados = tarea.estado === "CANCELADA" ? [...COLUMNAS, tarea.estado] : COLUMNAS;
-
   return (
     <article className="card space-y-2 p-3" style={vencida ? { borderColor: "var(--borde-alerta)" } : undefined}>
-      <div>
-        <p className="text-xs text-slate-400">N° {tarea.numero}</p>
-        <h3 className="break-words text-sm font-medium text-slate-900">{tarea.titulo}</h3>
-      </div>
+      <button type="button" className="block w-full text-left hover:underline" onClick={onAbrir}>
+        <span className="block text-xs text-slate-400">N° {tarea.numero}</span>
+        <span className="block break-words text-sm font-medium text-slate-900">{tarea.titulo}</span>
+      </button>
       <div className="space-y-0.5 text-xs text-slate-500">
         <p>{responsable ? `${responsable.nombre} ${responsable.apellido}`.trim() : "Sin responsable"}</p>
         {tarea.vence && (
@@ -183,17 +259,21 @@ function Tarjeta({
           {pasos && ` · ${pasos} pasos`}
         </p>
       </div>
-      <Select
-        className="input"
-        aria-label={`Estado de la tarea N° ${tarea.numero}`}
-        value={tarea.estado}
-        disabled={ocupada}
-        onChange={(e) => onMover(e.target.value as Estado)}
-      >
-        {estados.map((e) => (
-          <option key={e} value={e}>{NOMBRE_DEL_ESTADO[e]}</option>
-        ))}
-      </Select>
+      {tarea.estado === "CANCELADA" ? (
+        <p className="line-clamp-2 break-words text-xs text-slate-500">Cancelada: {tarea.motivo_cancelacion}</p>
+      ) : (
+        <Select
+          className="input"
+          aria-label={`Estado de la tarea N° ${tarea.numero}`}
+          value={tarea.estado}
+          disabled={ocupada}
+          onChange={(e) => onMover(e.target.value as Estado)}
+        >
+          {COLUMNAS.map((e) => (
+            <option key={e} value={e}>{NOMBRE_DEL_ESTADO[e]}</option>
+          ))}
+        </Select>
+      )}
     </article>
   );
 }

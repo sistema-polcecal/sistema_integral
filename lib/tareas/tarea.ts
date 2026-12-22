@@ -23,6 +23,9 @@ export const COLUMNAS: readonly Estado[] = ["PARA_HACER", "EN_CURSO", "ESPERANDO
  */
 export const CERRADAS: readonly Estado[] = ["HECHA", "CANCELADA"];
 
+/** Lo dicen la ruta y la ficha, con las mismas palabras. */
+export const FALTA_EL_MOTIVO = "Para cancelar una tarea hay que escribir el motivo.";
+
 /**
  * Vencida es: abierta, con fecha, y la fecha anterior a hoy. La que vence hoy
  * todavía no.
