@@ -16,16 +16,16 @@ import { comoSeLee } from "../core/fechas";
  * corregirle el título no manda nada. Y nunca a uno mismo: un correo por cada
  * tarjeta propia enseña a filtrarlos todos.
  *
- * Acá `quienAsigna` es el **id** de quien está guardando.
+ * Acá `quienAsignaId` es el **id** de quien está guardando.
  */
 export function aQuienAvisarDeLaAsignacion(args: {
   responsableId: string | null;
-  quienAsigna: string;
+  quienAsignaId: string;
   responsableAnterior?: string | null;
 }): string | null {
-  const { responsableId, quienAsigna, responsableAnterior } = args;
+  const { responsableId, quienAsignaId, responsableAnterior } = args;
   if (!responsableId) return null;
-  if (responsableId === quienAsigna) return null;
+  if (responsableId === quienAsignaId) return null;
   if (responsableId === responsableAnterior) return null;
   return responsableId;
 }
@@ -33,16 +33,16 @@ export function aQuienAvisarDeLaAsignacion(args: {
 /**
  * El asunto y el cuerpo.
  *
- * Acá `quienAsigna` es el **nombre** como se lee, y `url` tiene que ser
+ * Acá `quienAsignaNombre` es el **nombre** como se lee, y `url` tiene que ser
  * absoluta. Una tarjeta sin fecha no dice nada de vencimiento.
  */
 export function correoDeAsignacion(args: {
   tarea: { numero: number; titulo: string; vence: string | null };
-  quienAsigna: string;
+  quienAsignaNombre: string;
   url: string;
 }): { asunto: string; cuerpo: string } {
-  const { tarea, quienAsigna, url } = args;
-  const encabezado = `${quienAsigna} te asignó la tarea N° ${tarea.numero}`;
+  const { tarea, quienAsignaNombre, url } = args;
+  const encabezado = `${quienAsignaNombre} te asignó la tarea N° ${tarea.numero}`;
 
   return {
     asunto: paraUnAsunto(`${encabezado}: ${tarea.titulo}`),

@@ -3,25 +3,25 @@ import { aQuienAvisarDeLaAsignacion, correoDeAsignacion } from "./avisoDeAsignac
 
 describe("aQuienAvisarDeLaAsignacion", () => {
   it("avisa al responsable nuevo", () => {
-    expect(aQuienAvisarDeLaAsignacion({ responsableId: "ana", quienAsigna: "beto" })).toBe("ana");
+    expect(aQuienAvisarDeLaAsignacion({ responsableId: "ana", quienAsignaId: "beto" })).toBe("ana");
   });
   it("avisa al que entra cuando la tarjeta cambia de manos", () => {
     expect(aQuienAvisarDeLaAsignacion({
-      responsableId: "ana", quienAsigna: "beto", responsableAnterior: "caro",
+      responsableId: "ana", quienAsignaId: "beto", responsableAnterior: "caro",
     })).toBe("ana");
   });
   it("no avisa a quien se la asignó a sí mismo", () => {
-    expect(aQuienAvisarDeLaAsignacion({ responsableId: "ana", quienAsigna: "ana" })).toBeNull();
+    expect(aQuienAvisarDeLaAsignacion({ responsableId: "ana", quienAsignaId: "ana" })).toBeNull();
   });
   it("no avisa si el responsable no cambió", () => {
     expect(aQuienAvisarDeLaAsignacion({
-      responsableId: "ana", quienAsigna: "beto", responsableAnterior: "ana",
+      responsableId: "ana", quienAsignaId: "beto", responsableAnterior: "ana",
     })).toBeNull();
   });
   it("no avisa si la tarjeta quedó sin responsable", () => {
-    expect(aQuienAvisarDeLaAsignacion({ responsableId: null, quienAsigna: "beto" })).toBeNull();
+    expect(aQuienAvisarDeLaAsignacion({ responsableId: null, quienAsignaId: "beto" })).toBeNull();
     expect(aQuienAvisarDeLaAsignacion({
-      responsableId: null, quienAsigna: "beto", responsableAnterior: "ana",
+      responsableId: null, quienAsignaId: "beto", responsableAnterior: "ana",
     })).toBeNull();
   });
 });
@@ -31,7 +31,7 @@ describe("correoDeAsignacion", () => {
   const correo = (tarea: { titulo?: string; vence?: string | null } = {}) =>
     correoDeAsignacion({
       tarea: { numero: 12, titulo: "Pintar la baranda", vence: "2027-01-05", ...tarea },
-      quienAsigna: "Beto Sosa",
+      quienAsignaNombre: "Beto Sosa",
       url,
     });
 
