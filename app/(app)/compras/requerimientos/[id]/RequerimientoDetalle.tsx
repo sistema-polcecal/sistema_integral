@@ -583,7 +583,19 @@ export default function RequerimientoDetalle({
           <section className="rounded-xl border border-slate-200 bg-white p-5">
             <h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Compra</h2>
             <dl className="space-y-3">
-              <Dato label="Proveedor" valor={r.proveedores?.nombre} />
+              <Dato
+                label={
+                  (r.compras_requerimiento_proveedores ?? []).length > 1 ? "Proveedores" : "Proveedor"
+                }
+                valor={
+                  (r.compras_requerimiento_proveedores ?? []).length > 0
+                    ? (r.compras_requerimiento_proveedores ?? [])
+                        .map((h) => h.proveedores?.nombre)
+                        .filter(Boolean)
+                        .join(", ")
+                    : r.proveedores?.nombre
+                }
+              />
               <Dato label="Costo + IVA" valor={r.costo_iva !== null ? moneda(r.costo_iva) : null} mono />
               <Dato label="Envío" valor={r.costo_envio ? moneda(r.costo_envio) : null} mono />
               {total > 0 && <Dato label="Total" valor={moneda(total)} mono destacado />}

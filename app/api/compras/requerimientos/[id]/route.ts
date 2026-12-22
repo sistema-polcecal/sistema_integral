@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { escribirLasFilasHijas } from "@/lib/compras/escribirLasFilasHijas";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { permisosComprasDe } from "@/lib/compras/auth";
@@ -452,6 +453,25 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     .single();
 
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+
+  /*
+   * El proveedor del pedido vive en la tabla hija desde el 21/12/2026, y
+   * `proveedor_id` es un reflejo suyo. Elegir una cotización deja UN
+   * proveedor, así que la hija queda con esa sola fila — y si el pedido
+   * estaba repartido, las demás se van: elegir es justamente decidir que la
+   * compra es de uno.
+   *
+   * Un fallo acá no voltea el PATCH, por lo mismo que la sugerencia de
+   * comparativa de más abajo: el pedido ya se movió, y la reconciliación es
+   * idempotente, así que la próxima sincronización lo repone.
+   */
+  if (cambios.proveedor_id) {
+    try {
+      await escribirLasFilasHijas(admin, new Map([[id, [cambios.proveedor_id as string]]]));
+    } catch (e) {
+      console.error("No se pudieron anotar los proveedores del pedido", e);
+    }
+  }
 
   // El trigger deja asentado el cambio de estado; acá se le pone autor y nota.
   if (body.nota || "estado_aprobacion" in cambios || "estado_compra" in cambios) {
