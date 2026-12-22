@@ -44,9 +44,9 @@ import { MODULO_POR_AVISO } from "./avisos";
  *     `sinLoQueNoPuedeAtender`, que por el prefijo la manda sólo a
  *     `admin_sistema`. Darle un módulo la dejaría afuera para todos los demás
  *     por dos razones distintas, y la segunda taparía a la primera;
- *   - **la Agenda y la mensajería**: son transversales —no están en
+ *   - **la Agenda, la mensajería y las tareas**: son transversales —no están en
  *     `MODULOS_ORDEN` y las ve cualquiera con sesión—, y son exactamente las
- *     dos de `ES_POR_PERSONA`, que el instantáneo saltea porque su número
+ *     de `ES_POR_PERSONA`, que el instantáneo saltea porque su número
  *     depende de quién mira;
  *   - **un id que no existe**: no se inventa un módulo para algo que nadie
  *     declaró.

@@ -310,3 +310,60 @@ describe("el aviso de las casillas sin buzon", () => {
     expect(sinLoQueNoPuedeAtender([SIN_BUZON], { ...NADA, administraElSistema: true })).toEqual([SIN_BUZON]);
   });
 });
+
+/**
+ * El conteo de las tareas vencidas es un filtro de PostgREST y no una llamada a
+ * `estaVencida`, así que lo que hay que probar es **qué filas deja afuera**. El
+ * caso que más importa es la `HECHA`: `avisosDeUsuario.ts` importa además las
+ * cerradas de Mantenimiento, que se llaman igual y no la incluyen.
+ */
+describe("las tareas vencidas de una persona", () => {
+  // Fechas lejanas para no depender del reloj.
+  const tarea = (id: string, responsable_id: string, estado: string, vence: string | null) =>
+    ({ id, responsable_id, estado, vence });
+
+  const quien = { id: "ana", rol: "encargado" as const, grants: [] as UsuarioModulo[] };
+  const elAviso = async (cliente: unknown) =>
+    (await avisosDeUsuario(cliente as SupabaseClient, quien)).find(
+      (a) => a.id === "tareas-mias-vencidas"
+    );
+
+  beforeEach(() => {
+    base.reiniciar({
+      tareas: [
+        tarea("t1", "ana", "PARA_HACER", "2000-01-01"),
+        tarea("t2", "ana", "ESPERANDO", "2000-01-02"),
+        tarea("t3", "ana", "HECHA", "2000-01-01"),
+        tarea("t4", "ana", "CANCELADA", "2000-01-01"),
+        tarea("t5", "ana", "EN_CURSO", "2999-01-01"),
+        tarea("t6", "ana", "EN_CURSO", null),
+        tarea("t7", "beto", "PARA_HACER", "2000-01-01"),
+      ],
+      notificaciones_descartes: [],
+      compras_aprobadores: [],
+      compras_consultados: [],
+      inicio_ritmo_modulos: [],
+    });
+  });
+
+  it("cuenta las abiertas y vencidas de quien mira, sin necesitar ningún módulo", async () => {
+    expect((await elAviso(base.admin))?.cantidad).toBe(2);
+  });
+
+  /*
+   * La migración la corre una persona. PostgREST no tira: devuelve el error en
+   * el resultado con `count` en null, y la campana tiene que seguir andando.
+   */
+  it("sin la tabla todavía, calla en vez de romper la campana", async () => {
+    const respuesta = { count: null, data: null, error: { code: "42P01", message: "no existe" } };
+    const consulta: Record<string, unknown> = {
+      then: (resolver: (r: unknown) => unknown) => Promise.resolve(respuesta).then(resolver),
+    };
+    for (const m of ["select", "eq", "lt", "not"]) consulta[m] = () => consulta;
+    const sinTabla = {
+      from: (t: string) => (t === "tareas" ? consulta : base.admin.from(t)),
+    };
+
+    await expect(elAviso(sinTabla)).resolves.toBeUndefined();
+  });
+});

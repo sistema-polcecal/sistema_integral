@@ -9,6 +9,9 @@ import {
 } from "@/lib/mantenimiento/sospechaDeCambio";
 import { hoyEnArgentina } from "@/lib/core/fechas";
 import { condicionDeAtrasada, CERRADAS } from "@/lib/mantenimiento/alertas";
+// Con alias: las cerradas de Mantenimiento, arriba, se llaman igual y no
+// incluyen `HECHA`.
+import { CERRADAS as TAREAS_CERRADAS } from "@/lib/tareas/tarea";
 import { filtrarDescartadas, type Notificacion } from "./notificaciones";
 import { avisosDeCiclos, avisosDeConteos, avisosDeRitmo, avisosDeSalud, type ConteosParaAvisos } from "./avisos";
 import { contarDivergenciasSinVer } from "@/lib/agenda/avisosDeLaAgenda";
@@ -53,8 +56,9 @@ export interface QuienMira {
  * vez de apoyarse en RLS: con sesión y sin ella da lo mismo. Si otra tabla pasara
  * a filtrar por fila, tiene que hacer lo mismo.
  *
- * `opciones.usuarioId` es **de quién se cuenta la Agenda**; sin él la Agenda no
- * entra (la foto diaria es de todos y no la lleva). `opciones.saludDelSistema`
+ * `opciones.usuarioId` es **de quién se cuenta lo que es por persona** —la
+ * Agenda, las menciones y las tareas—; sin él no entran (la foto diaria es de
+ * todos y no las lleva). `opciones.saludDelSistema`
  * dice si se leen las sincronizaciones, que son del sistema y sólo le llegan a
  * `admin_sistema`: es para no pagar esa lectura por cada persona del cron.
  *
@@ -121,7 +125,7 @@ async function avisosDeLosModulos(
     facturacionSinVincular, calidadEnvasesSinPlanilla, calidadCarbonillaBandeja,
     trituracionSinPlanilla,
     tallerVialSinEquipo, tallerVialSinService, syhVencidas, syhSinCompletar, syhFotosSinRespaldar, filasRitmo,
-    agendaDivergencias, salud, mensajesMencionesSinLeer, casillasSinBuzon,
+    agendaDivergencias, salud, mensajesMencionesSinLeer, casillasSinBuzon, tareasMiasVencidas,
   ] = await Promise.all([
     tiene("rrhh") ? sinClasificarDelUltimoDiaHabil(supabase, hoy) : Promise.resolve(0),
     contarSiTiene("mantenimiento", () => head("ordenes_trabajo")
@@ -226,6 +230,22 @@ async function avisosDeLosModulos(
           .select("usuario_id", { count: "exact", head: true })
           .then(({ count }) => count ?? 0)
       : Promise.resolve(0),
+    // Las tarjetas propias vencidas: de quien mira y sin módulo. No puede llamar
+    // a `estaVencida` —es un `count` y no hay filas sobre las que correrla—, así
+    // que la lista de estados sale de la misma constante que usa la pantalla.
+    // El filtro por responsable es explícito: el cron entra con el admin.
+    //
+    // **Tolera que la tabla no exista** —la migración `20261222195107` la corre
+    // una persona— igual que `mantenimiento_divergencias`: PostgREST devuelve el
+    // error en el resultado, `count` llega en null y esto da 0, sin aviso y sin
+    // romper la campana de los catorce.
+    opciones.usuarioId
+      ? head("tareas")
+          .eq("responsable_id", opciones.usuarioId)
+          .lt("vence", hoy)
+          .not("estado", "in", `(${TAREAS_CERRADAS.join(",")})`)
+          .then(({ count }) => count ?? 0)
+      : Promise.resolve(0),
   ]);
 
   const conteos: Partial<ConteosParaAvisos> = {
@@ -238,6 +258,7 @@ async function avisosDeLosModulos(
     agendaDivergencias,
     mensajesMencionesSinLeer,
     casillasSinBuzon,
+    tareasMiasVencidas,
   };
 
   // La salud va al final: es de `admin_sistema` y no desplaza en la campana a

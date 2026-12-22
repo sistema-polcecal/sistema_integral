@@ -18,8 +18,8 @@
  *    distinguiría una consulta acotada de una que no lo está —y es justo lo que un
  *    test de ruta viene a mirar: que el repuesto sea de **esta** orden—. Por lo
  *    mismo, **un filtro que no sabe simular revienta en vez de ignorarlo**: sabe
- *    `.eq`, `.in`, `.is(col, null)` y `.not(col, "is", null)`, y cualquier otra
- *    forma —`.lt`, `.or`, un `.is` contra algo que no sea null— tira un error.
+ *    `.eq`, `.in`, `.lt`, `.is(col, null)` y `.not(col, "is", null)`, y cualquier otra
+ *    forma —`.gt`, un `.is` contra algo que no sea null— tira un error.
  *    Lo escribió un caso real el 12/11/2026: `main` sumó tres conteos con `.not`
  *    y `.is`, uno voló un test y **los otros dos contaron 0 en silencio** porque
  *    atrapan sus errores. El segundo modo es el que no se nota, y es el que
@@ -221,6 +221,9 @@ export function supabaseDeMentira(opciones: OpcionesDeLaBase = {}): BaseDeMentir
     private accion: "select" | "insert" | "upsert" | "update" | "delete" = "select";
     private igualdades: [string, unknown][] = [];
     private enLista: [string, readonly unknown[]] | null = null;
+    private menores: [string, string][] = [];
+    private pidioConteo = false;
+    private soloConteo = false;
     private nulas: string[] = [];
     private noNulas: string[] = [];
     private fueraDeLista: [string, string[]][] = [];
@@ -245,7 +248,9 @@ export function supabaseDeMentira(opciones: OpcionesDeLaBase = {}): BaseDeMentir
       * de haber borrado. Es la misma regla que el `.not` de más abajo: lo cómodo acá
       * es un test verde con la ruta rota.
       */
-    select(columnas: string) {
+    select(columnas: string, pedido?: { count?: "exact"; head?: boolean }) {
+      this.pidioConteo = pedido?.count !== undefined;
+      this.soloConteo = pedido?.head === true;
       if (this.accion === "select") estado.lecturas.push(this.tabla);
       this.columnas = columnas;
       this.pidioSelect = true;
@@ -253,6 +258,8 @@ export function supabaseDeMentira(opciones: OpcionesDeLaBase = {}): BaseDeMentir
     }
     eq(columna: string, valor: unknown) { this.igualdades.push([columna, valor]); return this; }
     in(columna: string, valores: readonly unknown[]) { this.enLista = [columna, valores]; return this; }
+    /** Compara como texto, igual que `cumpleElOr`: sirve para fechas, no para números. */
+    lt(columna: string, valor: string) { this.menores.push([columna, valor]); return this; }
     /**
      * El `IS` de PostgREST, que **no es `eq`**. El repo siempre le pasa `null`,
      * y ahí la diferencia importa: una fila a la que le falta la clave también
@@ -436,6 +443,7 @@ export function supabaseDeMentira(opciones: OpcionesDeLaBase = {}): BaseDeMentir
       const coincide = (f: Fila) =>
         this.igualdades.every(([c, v]) => f[c] === v) &&
         this.nulas.every((c) => esNula(f[c])) &&
+        this.menores.every(([c, v]) => !esNula(f[c]) && String(f[c]) < v) &&
         this.noNulas.every((c) => !esNula(f[c])) &&
         this.fueraDeLista.every(([c, vs]) => !vs.includes(String(f[c] ?? ""))) &&
         this.alternativas.every((filtros) => cumpleElOr(f, filtros)) &&
@@ -473,7 +481,12 @@ export function supabaseDeMentira(opciones: OpcionesDeLaBase = {}): BaseDeMentir
 
       const [desde, hasta] = this.rango ?? [0, TOPE - 1];
       const tanda = halladas.slice(desde, Math.min(hasta + 1, desde + TOPE));
-      return { data: tanda.map((f) => this.proyectar(f)), error: null };
+      // El conteo es de todo lo que coincide, sin el tope de 1.000 de las filas.
+      return {
+        data: this.soloConteo ? null : tanda.map((f) => this.proyectar(f)),
+        error: null,
+        ...(this.pidioConteo ? { count: halladas.length } : {}),
+      };
     }
   }
 

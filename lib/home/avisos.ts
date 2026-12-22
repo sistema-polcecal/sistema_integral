@@ -33,6 +33,8 @@ export interface ConteosParaAvisos {
   /** Usuarios activos cuyo email no es un buzón del Workspace. Ver el aviso. */
   casillasSinBuzon: number;
   mensajesMencionesSinLeer: number;
+  /** Tarjetas del tablero donde quien mira es el responsable y ya vencieron. */
+  tareasMiasVencidas: number;
 }
 
 /**
@@ -197,6 +199,19 @@ const AVISOS: { clave: keyof ConteosParaAvisos; id: string; titulo: string; href
    */
   { clave: "mensajesMencionesSinLeer", id: "mensajes-menciones-sin-leer", titulo: "Menciones sin leer en conversaciones del sistema", modulo: null, href: "/mis-menciones" },
   /*
+   * EL TABLERO DE TAREAS ENTRE ÁREAS: las tarjetas donde quien mira es el
+   * responsable, con la fecha pasada y abiertas. Es de quien mira y no se gatea
+   * por módulo: el tablero es de todos.
+   *
+   * Va en `ES_POR_PERSONA`: el número depende de quién mira y la foto diaria es
+   * una sola. De ahí que aparezca en la campana enseguida y en el push de los
+   * lunes, que lleva totales, **pero no en el push diario**. No pasa por
+   * `avisarAQuienDecide()`: nada se frena hasta que alguien decida.
+   *
+   * No hay un aviso para quien pidió, a propósito: ve el estado en el tablero.
+   */
+  { clave: "tareasMiasVencidas", id: "tareas-mias-vencidas", titulo: "Tareas tuyas vencidas", modulo: null, href: "/agenda/tareas" },
+  /*
    * LA CASILLA QUE NO ES UN BUZÓN DEL WORKSPACE, y la **tercera forma** que
    * puede tener una entrada de esta tabla.
    *
@@ -243,7 +258,11 @@ const AVISOS: { clave: keyof ConteosParaAvisos; id: string; titulo: string; href
  * pide una foto por persona en `avisos_fotos` (ids como `agenda-divergencias:<usuario>`)
  * y enseñarle al cron del resumen a leerla.
  */
-export const ES_POR_PERSONA: ReadonlySet<string> = new Set(["agenda-divergencias", "mensajes-menciones-sin-leer"]);
+export const ES_POR_PERSONA: ReadonlySet<string> = new Set([
+  "agenda-divergencias",
+  "mensajes-menciones-sin-leer",
+  "tareas-mias-vencidas",
+]);
 
 /**
  * De qué módulo es cada aviso, por id.
