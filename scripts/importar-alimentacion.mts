@@ -99,9 +99,20 @@ if (escribir && argumentos.includes("--simular")) {
   console.error("Pasaste --escribir y --simular juntos: elegí uno.");
   process.exit(2);
 }
-const desconocidos = argumentos.filter((a) => a !== "--escribir" && a !== "--simular");
+// La decisión del 22/12/2026 sobre el tamiz que nadie pesó. Va como flag y no
+// como valor fijo porque cambia lo que queda guardado: con él, el historial dice
+// lo mismo que la planilla (cero); sin él, un tamiz en blanco queda en null. El
+// porqué medido está en `OpcionesDeImportacion`, en lib/calidad/alimentacion.
+const tamizSinPesarEnCero = argumentos.includes("--tamiz-sin-pesar=cero");
+
+const desconocidos = argumentos.filter(
+  (a) => a !== "--escribir" && a !== "--simular" && a !== "--tamiz-sin-pesar=cero"
+);
 if (desconocidos.length > 0) {
-  console.error(`Argumento desconocido: ${desconocidos.join(" ")}. Usá --simular o --escribir.`);
+  console.error(
+    `Argumento desconocido: ${desconocidos.join(" ")}. Usá --simular o --escribir, ` +
+      `y opcionalmente --tamiz-sin-pesar=cero.`
+  );
   process.exit(2);
 }
 
@@ -138,6 +149,11 @@ const HOJA = "Granulometrías alimentación";
 const f2 = (n: number) => n.toFixed(2);
 
 console.log(escribir ? "MODO: ESCRIBIR (va a insertar en la base)" : "MODO: EN SECO (no escribe nada)");
+console.log(
+  tamizSinPesarEnCero
+    ? "TAMIZ SIN PESAR: entra como CERO, igual que la planilla (--tamiz-sin-pesar=cero)."
+    : "TAMIZ SIN PESAR: queda en null («no se midió»), que es lo que hace la pantalla."
+);
 if (!process.env.GOOGLE_SHEETS_ALIMENTACION_ID) {
   console.log("Nota: GOOGLE_SHEETS_ALIMENTACION_ID no está en el entorno; se usa el id de medir-la-planilla-de-alimentacion.mts.");
 }
@@ -164,7 +180,9 @@ if ("problema" in seisDeLaPlanilla) {
 // las doce aberturas por posición con los rótulos ilegibles sería inventar. Los gramos en sí coinciden
 // a cuatro decimales (Filler 2 da 0,0000 en los tres de la compuerta), así que no se gana nada y se
 // pierde la importación entera.
-const plan = prepararLaImportacion(grilla, layout.bloques);
+const plan = prepararLaImportacion(grilla, layout.bloques, {
+  tamizSinPesar: tamizSinPesarEnCero ? "cero" : "no-medido",
+});
 
 console.log("\n== Qué hay en la planilla ==");
 for (const b of layout.bloques) {

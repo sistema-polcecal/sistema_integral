@@ -135,10 +135,40 @@ export interface Preparado {
 const PASANTE_MAXIMO_NORMAL = 10;
 
 /**
+ * Qué hacer con el tamiz que nadie pesó, que es la única lectura de la planilla
+ * que no se deduce de ella.
+ *
+ * `"no-medido"` (el valor por omisión, y lo que hace la pantalla) lo deja en
+ * `null`: una celda vacía dice que nadie pesó ese tamiz, y eso no es lo mismo
+ * que haber pesado y que diera cero. `"cero"` lo guarda en 0, que es lo que la
+ * planilla viene contando desde siempre.
+ *
+ * **Las dos son defendibles y por eso esto es una opción y no una constante.**
+ * La diferencia es grande y está medida contra la planilla real el 22/12/2026:
+ * en el #12 de Filler 2 son 0,52 puntos de promedio (8,2532 la planilla contra
+ * 8,7690 promediando sólo lo pesado, sobre 1 fecha sin pesar) y en el #325 de
+ * Filler 1 son 0,057 sobre 7 fechas. Con `"cero"` los doce promedios del SdG
+ * dan idénticos a los de la planilla; con `"no-medido"` difieren justo en esos
+ * cuatro tamices, a propósito.
+ *
+ * Se pidió `"cero"` para la importación del historial —que el SdG arranque
+ * diciendo lo mismo que la planilla que viene mirando la gente— y eso **no se
+ * hereda**: lo que se cargue después por pantalla sigue dejando en `null` el
+ * tamiz en blanco, porque ahí sí hay alguien a quien preguntarle.
+ */
+export interface OpcionesDeImportacion {
+  tamizSinPesar?: "no-medido" | "cero";
+}
+
+/**
  * Qué entraría a la base, y qué se deja afuera con su motivo. No decide nada que
  * no se pueda explicar: todo lo que sale del conjunto figura en `omitidos`.
  */
-export function prepararLaImportacion(grilla: unknown[][], bloques: BloqueLeido[]): Preparado {
+export function prepararLaImportacion(
+  grilla: unknown[][],
+  bloques: BloqueLeido[],
+  opciones: OpcionesDeImportacion = {}
+): Preparado {
   const omitidos: Omitido[] = [];
 
   const sanos: BloqueLeido[] = [];
@@ -148,7 +178,19 @@ export function prepararLaImportacion(grilla: unknown[][], bloques: BloqueLeido[
     else sanos.push(b);
   }
 
-  const leidos = ensayosDeLaGrilla(grilla, sanos);
+  const crudos = ensayosDeLaGrilla(grilla, sanos);
+
+  // Va acá y no en `cuerpo.ts` a propósito: ese archivo lo comparte la pantalla,
+  // así que convertir ahí haría que un tamiz en blanco cargado a mano mañana
+  // también entrara como cero. Esto es una decisión sobre el historial.
+  const leidos =
+    opciones.tamizSinPesar === "cero"
+      ? crudos.map((e) => ({
+          ...e,
+          retenidos: e.retenidos.map((r) => ({ ...r, retenido_g: r.retenido_g ?? 0 })),
+        }))
+      : crudos;
+
   const leidasKey = new Set(leidos.map((e) => `${e.molino}|${e.fecha}`));
 
   // Las fechas con columna pero sin muestra inicial legible: `ensayosDeLaGrilla` las deja afuera sin decirlo.
