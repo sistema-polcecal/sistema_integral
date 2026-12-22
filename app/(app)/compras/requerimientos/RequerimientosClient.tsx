@@ -3,6 +3,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { comoSeLlamaElProveedor } from "@/lib/compras/comoSeLlamaElProveedor";
 import { motivoPorElQueNoPasa } from "@/lib/compras/pasarAComparativa";
+import {
+  admiteAlgunaAccionDeLote, repartirLote, type AccionDeLote,
+} from "@/lib/compras/lote";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
@@ -220,6 +223,13 @@ export default function RequerimientosClient({
    */
   const [seleccion, setSeleccion] = useState<Set<string>>(new Set());
   const [pasandoTanda, setPasandoTanda] = useState(false);
+  // La acción en lote en curso, y lo que contestó cada fila al terminar.
+  const [haciendoLote, setHaciendoLote] = useState<AccionDeLote | null>(null);
+  const [resultadoLote, setResultadoLote] = useState<{
+    ok: number;
+    fallos: { nro_ri: number | null; error: string }[];
+    avisos: string[];
+  } | null>(null);
 
   // La búsqueda espera un momento para no consultar en cada tecla.
   useEffect(() => {
@@ -509,13 +519,29 @@ export default function RequerimientosClient({
    * a ignorar los errores.
    */
   const elegibles = useMemo(
-    () => filas.filter((f) => motivoPorElQueNoPasa(f) === null),
+    () => filas.filter((f) => admiteAlgunaAccionDeLote(f)),
     [filas]
   );
 
   const elegidos = useMemo(
     () => elegibles.filter((f) => seleccion.has(f.id)),
     [elegibles, seleccion]
+  );
+
+  // Qué haría cada acción con lo elegido, y qué quedaría afuera y por qué.
+  // La barra lo dice antes de apretar y no después.
+  const repartos = useMemo(
+    () => ({
+      a_espera: repartirLote("a_espera", elegidos),
+      sacar_de_espera: repartirLote("sacar_de_espera", elegidos),
+    }),
+    [elegidos]
+  );
+
+  // La tanda de «pasar a comparativa» sigue siendo sólo de lo que está sin iniciar.
+  const paraComparativa = useMemo(
+    () => elegidos.filter((f) => motivoPorElQueNoPasa(f) === null),
+    [elegidos]
   );
 
   function alternar(id: string) {
@@ -537,9 +563,9 @@ export default function RequerimientosClient({
    * después.
    */
   async function pasarATanda() {
-    if (elegidos.length === 0) return;
+    if (paraComparativa.length === 0) return;
 
-    const cuantos = elegidos.length;
+    const cuantos = paraComparativa.length;
     const ok = window.confirm(
       `Pasar ${cuantos} pedido${cuantos === 1 ? "" : "s"} a comparativa.\n\n` +
         "Desde ahora los gestiona el sistema y la planilla deja de pisarles el " +
@@ -555,7 +581,7 @@ export default function RequerimientosClient({
       const res = await fetch("/api/compras/requerimientos/pasar-a-comparativa", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ids: elegidos.map((f) => f.id) }),
+        body: JSON.stringify({ ids: paraComparativa.map((f) => f.id) }),
       });
       const data = await res.json();
 
@@ -593,6 +619,71 @@ export default function RequerimientosClient({
       setErrorAccion(e instanceof Error ? e.message : "No se pudieron pasar");
     } finally {
       setPasandoTanda(false);
+    }
+  }
+
+  /**
+   * Hace una acción en lote con los elegidos que entran.
+   *
+   * Manda sólo los que entran: los que quedan afuera ya se le dijeron a la
+   * persona en la barra, y mandarlos igual sólo sumaría errores. El servidor
+   * vuelve a comprobar cada fila por su cuenta. Y contesta por fila, así que
+   * «7 salieron, 3 no» sale de lo que dijo cada una y no de una cuenta propia.
+   */
+  async function hacerLote(accion: AccionDeLote) {
+    const { entran, afuera } = repartos[accion];
+    if (entran.length === 0) return;
+
+    setHaciendoLote(accion);
+    setErrorAccion("");
+    setAvisoAccion(null);
+    setResultadoLote(null);
+
+    try {
+      const res = await fetch("/api/compras/requerimientos/lote", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids: entran.map((f) => f.id), accion }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setErrorAccion(data.error ?? "No se pudo hacer la acción");
+        return;
+      }
+
+      const nroPorId = new Map(entran.map((f) => [f.id, f.nro_ri]));
+      const resultados: { id: string; ok: boolean; error?: string; aviso?: string }[] =
+        data.resultados ?? [];
+      setResultadoLote({
+        ok: resultados.filter((r) => r.ok).length,
+        fallos: resultados
+          .filter((r) => !r.ok)
+          .map((r) => ({ nro_ri: nroPorId.get(r.id) ?? null, error: r.error ?? "falló" })),
+        avisos: resultados
+          .filter((r) => r.ok && r.aviso)
+          .map((r) => `RI ${nroPorId.get(r.id) ?? r.id}: ${r.aviso}`),
+      });
+
+      // Queda elegido todo lo que NO se movió: los que fallaron y también los
+      // que la tanda dejó afuera.
+      //
+      // Los de afuera son la parte que se perdía. El tope son 25 y la página
+      // muestra 50, así que una página llena lo toca; la barra dice que el
+      // sobrante «va en otra» y después se destildaba solo, tirando clics que
+      // ya se pagaron —no hay «elegir todos»—. Y no es sólo comodidad: a esas
+      // filas no les pasó nada, así que la lista recién cargada les sigue
+      // ofreciendo la misma acción. Los que sí se movieron salen de la
+      // selección porque ya cambiaron de estado.
+      const noSeMovieron = new Set([
+        ...resultados.filter((r) => !r.ok).map((r) => r.id),
+        ...afuera.map((f) => f.id),
+      ]);
+      setSeleccion(noSeMovieron);
+      await cargar();
+    } catch (e) {
+      setErrorAccion(e instanceof Error ? e.message : "No se pudo hacer la acción");
+    } finally {
+      setHaciendoLote(null);
     }
   }
 
@@ -777,23 +868,103 @@ export default function RequerimientosClient({
           lugar siempre sería una fila más de encabezado en una pantalla que ya
           tiene filtros, buscador y paginado. */}
       {canEdit && elegidos.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--primary)] bg-white px-4 py-3">
-          <span className="text-sm text-slate-700">
-            {elegidos.length} pedido{elegidos.length === 1 ? "" : "s"} elegido
-            {elegidos.length === 1 ? "" : "s"}
-          </span>
-          <div className="flex flex-wrap gap-2">
-            <button className="btn-secondary" onClick={() => setSeleccion(new Set())}>
-              Limpiar
-            </button>
-            <button
-              className="rounded-lg bg-[var(--primary)] px-4 py-2 text-sm font-semibold text-white hover:bg-[var(--primary-dark)] disabled:opacity-50"
-              onClick={pasarATanda}
-              disabled={pasandoTanda}
-            >
-              {pasandoTanda ? "Pasando…" : "Pasar a comparativa"}
+        <div className="space-y-2 rounded-xl border border-[var(--primary)] bg-white px-4 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-sm text-slate-700">
+              {elegidos.length} pedido{elegidos.length === 1 ? "" : "s"} elegido
+              {elegidos.length === 1 ? "" : "s"}
+            </span>
+            <div className="flex flex-wrap gap-2">
+              <button className="btn-secondary" onClick={() => setSeleccion(new Set())}>
+                Limpiar
+              </button>
+              {paraComparativa.length > 0 && (
+                <button
+                  className="btn-secondary"
+                  onClick={pasarATanda}
+                  disabled={pasandoTanda || haciendoLote !== null}
+                >
+                  {pasandoTanda ? "Pasando…" : `Pasar a comparativa (${paraComparativa.length})`}
+                </button>
+              )}
+              {/* Las dos acciones del lote frenan y destraban. Avanzar de
+                  etapa no está acá: el único paso que podría ir de a muchos es
+                  el que ya hace «Pasar a comparativa», con la cadencia que su
+                  ruta tiene medida para Google. Ver `entraAlLote`. */}
+              {(
+                [
+                  ["a_espera", "Poner en espera"],
+                  ["sacar_de_espera", "Sacar de la espera"],
+                ] as [AccionDeLote, string][]
+              ).map(([accion, rotulo]) =>
+                repartos[accion].entran.length > 0 ? (
+                  <button
+                    key={accion}
+                    className="btn-primary"
+                    onClick={() => hacerLote(accion)}
+                    disabled={haciendoLote !== null || pasandoTanda}
+                  >
+                    {haciendoLote === accion
+                      ? "Haciendo…"
+                      : `${rotulo} (${repartos[accion].entran.length})`}
+                  </button>
+                ) : null
+              )}
+            </div>
+          </div>
+
+          {/* Cuántos se quedan afuera de cada acción y por qué, antes de
+              apretar: decirlo después sería enterarse tarde. */}
+          <ul className="space-y-0.5 text-xs text-slate-500">
+            {(
+              [
+                ["a_espera", "Poner en espera"],
+                ["sacar_de_espera", "Sacar de la espera"],
+              ] as [AccionDeLote, string][]
+            ).map(([accion, rotulo]) => {
+              const { entran, afuera } = repartos[accion];
+              if (afuera.length === 0) return null;
+              const porMotivo = new Map<string, number>();
+              for (const a of afuera) porMotivo.set(a.motivo, (porMotivo.get(a.motivo) ?? 0) + 1);
+              return (
+                <li key={accion}>
+                  {rotulo}:{" "}
+                  {entran.length === 0
+                    ? `ninguno de los ${afuera.length} entra`
+                    : `entran ${entran.length}, quedan afuera ${afuera.length}`}{" "}
+                  ({[...porMotivo].map(([m, n]) => `${n} · ${m}`).join("; ")})
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+
+      {resultadoLote && (
+        <div
+          className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700"
+          role="status"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <strong>
+              {resultadoLote.ok} {resultadoLote.ok === 1 ? "salió" : "salieron"}, {resultadoLote.fallos.length} no
+            </strong>
+            <button className="shrink-0 text-xs font-semibold hover:underline" onClick={() => setResultadoLote(null)}>
+              Cerrar
             </button>
           </div>
+          {resultadoLote.fallos.length > 0 && (
+            <ul className="mt-1 list-disc pl-5 text-xs text-slate-600">
+              {resultadoLote.fallos.map((f, i) => (
+                <li key={i}>RI {f.nro_ri ?? "?"}: {f.error}</li>
+              ))}
+            </ul>
+          )}
+          {resultadoLote.avisos.length > 0 && (
+            <ul className="mt-1 list-disc pl-5 text-xs text-amber-700">
+              {resultadoLote.avisos.map((a, i) => <li key={i}>{a}</li>)}
+            </ul>
+          )}
         </div>
       )}
 
@@ -886,7 +1057,7 @@ export default function RequerimientosClient({
                           {/* Sólo sobre lo que de verdad puede pasar: una
                               casilla sobre un pedido que el servidor va a
                               rechazar enseña a ignorar los errores. */}
-                          {motivoPorElQueNoPasa(f) === null && (
+                          {admiteAlgunaAccionDeLote(f) && (
                             <input
                               type="checkbox"
                               aria-label={`Elegir el RI ${f.nro_ri}`}
@@ -1083,9 +1254,9 @@ function TarjetaRequerimiento({
       }`}
     >
       <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
-        {/* La misma regla que la tabla, con el mismo `motivoPorElQueNoPasa`:
+        {/* La misma regla que la tabla, con el mismo `admiteAlgunaAccionDeLote`:
             la casilla existe sólo donde la acción puede salir bien. */}
-        {canEdit && motivoPorElQueNoPasa(f) === null && (
+        {canEdit && admiteAlgunaAccionDeLote(f) && (
           <input
             type="checkbox"
             aria-label={`Elegir el RI ${f.nro_ri}`}

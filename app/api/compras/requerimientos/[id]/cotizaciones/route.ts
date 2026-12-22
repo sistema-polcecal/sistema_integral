@@ -7,6 +7,7 @@ import { leerComparativa, agregarFila, asegurarLaColumnaDelId } from "@/lib/comp
 import { cotizacionDeHoy } from "@/lib/compras/dolar";
 import { hoyEnArgentina } from "@/lib/core/fechas";
 import { mapearEncabezados, filaParaPlanilla } from "@/lib/compras/comparativa";
+import { problemasDelCuerpo } from "@/lib/compras/cuerpoDeCotizacion";
 
 const CAMPOS = [
   "proveedor_id", "marca", "unidad_medida", "precio_unitario", "cantidad",
@@ -19,6 +20,11 @@ const CAMPOS = [
   // El día en que contestó el proveedor. Opcional: si no viene, la planilla
   // recibe el de hoy, pero en la base queda en null —no se inventa un dato.
   "fecha_respuesta",
+  // El archivo de `compras_presupuestos_archivos` del que salió este presupuesto
+  // (PDF, foto o texto pegado), para poder contestar «¿qué decía?» meses
+  // después. Lo manda la carga desde el pedido; las demás cargas no lo traen y
+  // queda en null. Sin esta línea el valor se descartaba en silencio.
+  "archivo_id",
 ] as const;
 
 /** Estados en los que la comparativa ya es el respaldo de una decisión tomada. */
@@ -49,6 +55,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   }
   if (body.precio_unitario === null || body.precio_unitario === undefined || body.precio_unitario === "") {
     return NextResponse.json({ error: "Hay que cargar el precio unitario" }, { status: 400 });
+  }
+  // Presente no alcanza: un precio que no se pudo leer llega como texto, y
+  // Postgres lo rechazaría con un mensaje que no dice cuál campo fue.
+  const problemas = problemasDelCuerpo(body);
+  if (problemas.length > 0) {
+    return NextResponse.json({ error: problemas.join(". ") }, { status: 400 });
   }
 
   const admin = createAdminClient();
