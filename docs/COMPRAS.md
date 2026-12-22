@@ -1168,6 +1168,18 @@ los tres bloques de texto que escribe una persona. Se baja en PDF con el
 encabezado del informe de calidad. Reemplaza la planilla **ANÁLISIS MENSUAL
 GESTIÓN DE COMPRAS** y el documento que se armaba encima de ella a mano.
 
+**Se entra por dos puntas y hay que acordarse de las dos**, que es lo que
+faltó acá: el acceso del tablero (`DashboardClient.tsx`, bloque «Más») y el
+ítem del menú lateral, que vive en `NAV` de
+[lib/core/nav.ts](../lib/core/nav.ts). Del 19 al 22/12/2026 esta pantalla
+estuvo sólo en la primera, así que para quien navega por la barra —que es casi
+todo el mundo— no existía. No lo atrapó nada: la ruta andaba, el acceso del
+tablero andaba, `tsc`, el build y los tests pasaban, y ningún test preguntaba
+por el menú. Ahora sí lo pregunta `lib/core/nav-compras.test.ts`. Y ahí la
+`seccion` no es opcional: `puedeVerItem()` esconde de un permiso limitado todo
+ítem que no la declare, así que olvidarla lo borra del menú justo para quien
+más lo necesita como mapa.
+
 **Lo primero, para quien lo retome: ninguna pantalla se abrió todavía en un
 navegador.** Está detrás del login, que es lo que
 [CLAUDE.md](../CLAUDE.md) describe para casi todo el sistema. Lo que sí se

@@ -52,6 +52,9 @@ describe("menu de Compras", () => {
       "Comparativas",
       "Proveedores",
       "Ubicaciones",
+      // Último de los que se consultan: se mira una vez por mes y no todos los
+      // días, así que va abajo de las tres que se abren seguido.
+      "Informe mensual",
       "Configuración",
     ]);
   });
@@ -161,5 +164,39 @@ describe("el atajo a ordenes de servicio", () => {
     // Ahi se entra por el menu de Mantenimiento, que es donde vivio siempre:
     // el grupo Compras no se dibuja y con el se van todos sus hijos.
     expect(enElMenu(ctx({ modulos: new Set<Modulo>(["mantenimiento"]) }))).toHaveLength(0);
+  });
+});
+
+/**
+ * El informe mensual estuvo tres días sólo como tarjeta del tablero y no en
+ * esta lista, así que para quien navega por el menú —que es como se entra a
+ * todo lo demás— la pantalla no existía. No lo atrapó nada: la ruta estaba
+ * bien, el acceso del tablero estaba bien, y ningún test preguntaba por el
+ * menú. Esto es esa pregunta.
+ */
+describe("el informe mensual en el menu", () => {
+  it("esta en el menu, y no solo como tarjeta del tablero", () => {
+    const item = itemsDeCompras().find((i) => i.label === "Informe mensual");
+    expect(item?.href).toBe("/compras/informes");
+  });
+
+  it("lo ve cualquiera que tenga el modulo: mirarlo no pide editar", () => {
+    expect(visibles(ctx())).toContain("Informe mensual");
+  });
+
+  /**
+   * Y con un permiso limitado se comporta como las otras pantallas: aparece si
+   * la seccion esta en el grant. Un item sin `seccion` le queda oculto a un
+   * limitado, asi que olvidarsela lo escondia justo para quien mas necesita
+   * que el menu sea su mapa.
+   */
+  it("un permiso limitado lo ve si tiene la seccion", () => {
+    const v = visibles(ctx({ secciones: { compras: ["informes"] } }));
+    expect(v).toContain("Informe mensual");
+  });
+
+  it("y no lo ve si no la tiene", () => {
+    const v = visibles(ctx({ secciones: { compras: ["requerimientos"] } }));
+    expect(v).not.toContain("Informe mensual");
   });
 });

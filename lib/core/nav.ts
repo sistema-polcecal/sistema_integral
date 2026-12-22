@@ -278,6 +278,17 @@ export const NAV: NavItem[] = [
       { label: "Comparativas", href: "/compras/comparativas", modulo: "compras", seccion: "comparativas" },
       { label: "Proveedores", href: "/compras/proveedores", modulo: "compras", seccion: "proveedores" },
       { label: "Ubicaciones", href: "/compras/ubicaciones", modulo: "compras", seccion: "ubicaciones" },
+      /*
+       * Último de los que se consultan y pegado a Configuración: es lo que se
+       * mira una vez por mes, no algo del día a día. Se llama igual y tiene la
+       * misma forma de URL que los de Cantera, Taller Vial y Trituración, que
+       * ya estaban.
+       *
+       * Va acá y no sólo como tarjeta del tablero porque el menú es por donde
+       * se entra a todo lo demás: tenerlo en una sola de las dos puntas lo dejó
+       * invisible para quien navega por la barra, que es casi todo el mundo.
+       */
+      { label: "Informe mensual", href: "/compras/informes", modulo: "compras", seccion: "informes" },
       { label: "Configuración", href: "/compras/configuracion", modulo: "compras", soloAdmin: true, sinSeccion: true },
     ],
   },
