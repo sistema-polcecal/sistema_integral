@@ -201,13 +201,28 @@ $log    = Join-Path $Aca "subir-zips.log"
 $contenido = [ordered]@{
   credencial   = $credencial
   carpetaDrive = $CARPETA_DRIVE
-  # `carpetaEntera` se escribe solo cuando es verdadera: el subidor lo lee como
+  # Una opcion se escribe solo cuando es verdadera: el subidor las lee como
   # ausente-es-falso, y un `"carpetaEntera": false` en cinco de seis origenes
   # invita a creer que es una opcion que hay que decidir cada vez.
+  #
+  # Y se copian TODAS las claves del origen, no una lista escrita a mano.
+  # Antes habia un `if` por opcion —`carpetaEntera`, `ignorar`— y cuando el
+  # 25/11/2026 nacio `fusionar` nadie agrego el tercero: la tabla de arriba lo
+  # declaraba, el JSON no lo recibia nunca y el subidor frenaba los doce CSV
+  # de la balanza todos los dias. Se descubrio el 22/12/2026, casi un mes
+  # despues, y lo que lo hizo caro es que no se veia en ningun lado: la
+  # configuracion escrita se leia perfecta, sin una linea de mas ni de menos.
+  # Copiar todo y excluir lo que NO va vuelve imposible esa clase de olvido —
+  # una opcion nueva viaja sola.
   origenes     = @($incluidos | ForEach-Object {
-    $o = [ordered]@{ nombre = $_.nombre; carpeta = $_.carpeta }
-    if ($_.carpetaEntera) { $o.carpetaEntera = $true }
-    if ($_.ignorar) { $o.ignorar = $_.ignorar }
+    $origen = $_
+    $o = [ordered]@{ nombre = $origen.nombre; carpeta = $origen.carpeta }
+    foreach ($clave in $origen.Keys) {
+      # `obligatorio` es del instalador y no del subidor: dice si su ausencia
+      # corta la instalacion. Las otras dos ya estan puestas arriba.
+      if ($clave -in @("nombre", "carpeta", "obligatorio")) { continue }
+      if ($origen[$clave]) { $o[$clave] = $origen[$clave] }
+    }
     $o
   })
   log          = $log
