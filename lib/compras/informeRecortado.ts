@@ -49,6 +49,9 @@ export function sinLoQueNoAplica(informe: InformeDelMes): InformeRecortado {
     por_empresa: [],
     carbonilla: { toneladas: 0, camiones: 0, por_carbon: [] },
     envases: { unidades: 0, por_articulo: [] },
+    // Tampoco se reparten por area: son dos conteos del mes entero, y dejarlos
+    // meteria un dato sin recortar dentro de un informe recortado.
+    facturas: { odoo: null, drive: null },
     recortado: true,
   };
 }

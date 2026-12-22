@@ -71,6 +71,28 @@ function Indicador({ titulo, valor, pie }: { titulo: string; valor: string; pie?
   );
 }
 
+/**
+ * El pie de «Facturas recibidas»: la diferencia contra las cargadas.
+ *
+ * Es el único lugar donde el indicador dice algo que ninguno de los dos
+ * números dice solo, y por eso nombra de qué lado está el faltante en vez de
+ * imprimir un signo. Con cualquiera de los dos en `null` no se resta nada: una
+ * diferencia contra un dato que no se pudo leer es un número inventado.
+ */
+function PieDeFacturas({ facturas }: { facturas: { odoo: number | null; drive: number | null } }) {
+  const { odoo, drive } = facturas;
+  if (drive === null) return <>no se pudo leer la carpeta</>;
+  if (odoo === null) return <>archivos en la carpeta del mes</>;
+
+  const d = drive - odoo;
+  if (d === 0) return <span style={{ color: "#15803D", fontWeight: 600 }}>coinciden</span>;
+  return (
+    <span style={{ color: "#B45309", fontWeight: 600 }}>
+      {d > 0 ? `${miles(d)} sin cargar` : `${miles(-d)} cargadas de más`}
+    </span>
+  );
+}
+
 function Titulo({ children }: { children: React.ReactNode }) {
   return (
     <h2
@@ -385,6 +407,28 @@ export default function InformeClient({
             pie={`${i.carbonilla.camiones} camiones`}
           />
           <Indicador titulo="Envases recibidos" valor={`${miles(i.envases.unidades)} u`} />
+          {/*
+            Las dos facturas van juntas y en este orden porque el dato es la
+            comparación, no cada número suelto: «cargadas» es lo que Odoo tiene
+            con fecha contable en el mes y «recibidas» lo que hay en la carpeta
+            de Drive. En un informe recortado no se muestran —no se reparten por
+            área, así que dirían el total del mes al lado de un gasto que no lo
+            es—.
+          */}
+          {!inicial.recortado && (
+            <>
+              <Indicador
+                titulo="Facturas cargadas"
+                valor={i.facturas.odoo === null ? "—" : miles(i.facturas.odoo)}
+                pie={i.facturas.odoo === null ? "no se pudo leer Odoo" : "con fecha contable del mes"}
+              />
+              <Indicador
+                titulo="Facturas recibidas"
+                valor={i.facturas.drive === null ? "—" : miles(i.facturas.drive)}
+                pie={<PieDeFacturas facturas={i.facturas} />}
+              />
+            </>
+          )}
         </div>
 
         <Titulo>2.2 Estado de los pedidos</Titulo>

@@ -33,6 +33,7 @@ const base = (): InformeDelMes => ({
   proveedores_hasta_el_80: 1,
   carbonilla: { toneladas: 822.24, camiones: 44, por_carbon: [] },
   envases: { unidades: 31940, por_articulo: [] },
+  facturas: { odoo: 342, drive: 332 },
   calculado_el: "2026-12-22T10:00:00.000Z",
 });
 
@@ -89,5 +90,18 @@ describe("sinLoQueNoAplica", () => {
     sinLoQueNoAplica(original);
     expect(original.pareto_proveedores).toHaveLength(1);
     expect(original.carbonilla.toneladas).toBeCloseTo(822.24);
+  });
+});
+
+/**
+ * Las facturas se van por el mismo motivo que la carbonilla y los envases: son
+ * conteos del mes entero que no se reparten por area. Dejarlas pondria «342
+ * cargadas» arriba de un gasto que es el de dos areas, y el lector no tendria
+ * como saber que una cosa esta recortada y la otra no.
+ */
+describe("las facturas del mes", () => {
+  it("no van en un informe recortado", () => {
+    const r = sinLoQueNoAplica(base());
+    expect(r.facturas).toEqual({ odoo: null, drive: null });
   });
 });

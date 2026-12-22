@@ -33,31 +33,14 @@ import {
   type RiParaInforme, type ResumenDelMes, type FilaAgrupada,
 } from "@/lib/compras/informeMensual";
 
-/** El primer día del mes y el primero del siguiente, que es como se filtra. */
-export function bordesDelMes(mes: string): { desde: string; hasta: string } {
-  const [a, m] = mes.split("-").map(Number);
-  return {
-    desde: `${mes}-01`,
-    hasta: m === 12 ? `${a + 1}-01-01` : `${a}-${String(m + 1).padStart(2, "0")}-01`,
-  };
-}
-
-/** El mes anterior, en el mismo formato. Diciembre vuelve al año pasado. */
-export function mesAnterior(mes: string): string {
-  const [a, m] = mes.split("-").map(Number);
-  return m === 1 ? `${a - 1}-12` : `${a}-${String(m - 1).padStart(2, "0")}`;
-}
-
-const MESES = [
-  "enero", "febrero", "marzo", "abril", "mayo", "junio",
-  "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre",
-];
-
-/** «noviembre de 2026». Se usa en el título y en el rótulo de la comparación. */
-export function nombreDelMes(mes: string): string {
-  const [a, m] = mes.split("-").map(Number);
-  return `${MESES[m - 1]} de ${a}`;
-}
+// Las cuentas de calendario viven en `mes.ts` para que `facturasDelMes.ts`
+// las use sin cerrar un ciclo con este archivo. Se reexportan porque media
+// docena de lugares ya las importaban de acá.
+export { bordesDelMes, mesAnterior, nombreDelMes } from "@/lib/compras/mes";
+import { bordesDelMes, mesAnterior, nombreDelMes } from "@/lib/compras/mes";
+import { contarFacturasDeOdoo, type FacturasDelMes } from "@/lib/compras/facturasDelMes";
+import { contarFacturasEnDrive } from "@/lib/compras/carpetaDeFacturas";
+export type { FacturasDelMes };
 
 /**
  * El nombre de un embed, venga como objeto o como array.
@@ -212,6 +195,13 @@ export interface InformeDelMes {
   proveedores_hasta_el_80: number | null;
   carbonilla: CarbonillaDelMes;
   envases: EnvasesDelMes;
+  /**
+   * Cuántas facturas se procesaron, medido por dos caminos que no se tocan:
+   * las que Odoo tiene con fecha contable en el mes y los archivos de la
+   * carpeta de Drive donde se descargan. Un `null` quiere decir «no se pudo
+   * leer», que no es cero — ver `facturasDelMes.ts`.
+   */
+  facturas: FacturasDelMes;
   /** Cuándo se calculó. En un borrador cambia cada vez que alguien lo abre. */
   calculado_el: string;
 }
@@ -229,13 +219,19 @@ export async function informeDelMes(
   areaIds?: string[]
 ): Promise<InformeDelMes> {
   const anterior = mesAnterior(mes);
-  const [ris, risAnterior, carbonilla, envases] = await Promise.all([
+  const [ris, risAnterior, carbonilla, envases, facturasOdoo, facturasDrive] = await Promise.all([
     leerRis(supabase, mes, areaIds),
     // El mes anterior va con el MISMO filtro: comparar las áreas de uno contra
     // el total de la empresa daría una variación que no significa nada.
     leerRis(supabase, anterior, areaIds),
     leerCarbonilla(supabase, mes),
     leerEnvases(supabase, mes),
+    // Las dos van en el mismo Promise.all que lo demás y no después: son
+    // llamadas a otros sistemas, así que encadenarlas sumaría sus latencias
+    // enteras al tiempo de la pantalla. Cada una se cae sola a `null` si su
+    // sistema no contesta, sin voltear el informe.
+    contarFacturasDeOdoo(mes),
+    contarFacturasEnDrive(mes),
   ]);
 
   const resumen = resumenDelMes(ris);
@@ -256,6 +252,7 @@ export async function informeDelMes(
     proveedores_hasta_el_80: proveedoresHastaEl80(pareto),
     carbonilla,
     envases,
+    facturas: { odoo: facturasOdoo, drive: facturasDrive },
     calculado_el: new Date().toISOString(),
   };
 }

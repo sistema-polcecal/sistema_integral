@@ -1180,6 +1180,61 @@ por el menú. Ahora sí lo pregunta `lib/core/nav-compras.test.ts`. Y ahí la
 ítem que no la declare, así que olvidarla lo borra del menú justo para quien
 más lo necesita como mapa.
 
+### Facturas cargadas contra facturas recibidas (22/12/2026)
+
+El informe lleva dos indicadores que miden **la misma cosa por dos caminos que
+no se tocan**, y el dato es la diferencia entre ellos, no cada número suelto:
+
+- **Facturas cargadas**: las que Odoo tiene con **fecha contable** en el mes
+  (`account.move`, `move_type = in_invoice`, todo estado menos `cancel`). Es
+  exactamente lo que el usuario mira en «Proveedores → Facturas» filtrando por
+  fecha contable, con las dos empresas.
+- **Facturas recibidas**: los archivos de la subcarpeta del mes en la carpeta
+  de Drive donde se descargan.
+
+Cinco cosas que no se deducen del código:
+
+**`date` y no `invoice_date`.** `date` es la fecha contable; `invoice_date` es
+la que trae impresa el papel del proveedor. Medido sobre noviembre de 2026 en
+staging: **249 contra 239**. Las dos son ciertas, contestan preguntas distintas
+y el conteo sale igual de prolijo con la equivocada — por eso el dominio vive
+separado de la llamada, en `lib/compras/facturasDelMes.ts`, y tiene tests.
+
+**Los borradores entran y las canceladas no.** La pantalla que mira el usuario
+muestra los borradores: son facturas cargadas que contabilidad todavía no
+cerró, y sacarlas daría menos de lo que él ve. Una cancelada no es trabajo
+hecho. En noviembre eran 4 borradores y 0 canceladas.
+
+**Las notas de crédito quedan afuera**, porque en Odoo son otra vista y él no
+las cuenta. Eran 5 ese mes: meterlas movería el número sin que el informe lo
+diga.
+
+**Se cuenta todo archivo que no sea carpeta, no sólo los PDF.** Noviembre de
+2026 tiene 328 PDF y 4 fotos, y las **332** son las que el usuario ya venía
+poniendo a mano en su informe — una factura sacada con el teléfono es una
+factura recibida igual. La carpeta madre además **no tiene sólo meses**: tiene
+una carpeta `2025` con los meses de ese año adentro, una `FACTURAS DE SERVICIO
+ELÉCTRICO` y PDFs sueltos, así que la del mes se busca por nombre exacto
+(`NOVIEMBRE 2026`) y nunca por la que se le parece.
+
+**Y `null` no es cero, en los dos lados.** Si Odoo no contesta, si falta la
+variable o si el mes no tiene carpeta, la pantalla dice que no se pudo leer. Un
+cero inventado al lado de «342 cargadas» se leería como un faltante de 342 que
+no existe — es la misma decisión que el costo por equipo de Mantenimiento. Por
+el mismo motivo la diferencia no se calcula si falta cualquiera de los dos.
+
+Lo que esto **no** hace, a propósito: no empareja un archivo con una factura.
+Los nombres los pone quien descarga —conviven `09-49342 LOGISTICA VW.pdf`,
+`polcecal 21-12 - JUAN WEI.pdf` y `20180252763_001_00002_00003049 (1)
+COPPERO.pdf`— así que cruzarlos sería «enlazar al que se le parece». El costo
+de esa honestidad: un archivo duplicado suma como recibido.
+
+Se comprueba con `npx tsx scripts/comprobar-facturas-del-mes.mts [AAAA-MM]`,
+que lleva los números de referencia adentro y llama a las mismas funciones que
+la pantalla. **Ojo con el lado de Odoo**: el `.env.local` apunta a staging, así
+que ahí da 249 donde producción da 342. El lado de Drive sí es el real.
+
+
 **Lo primero, para quien lo retome: ninguna pantalla se abrió todavía en un
 navegador.** Está detrás del login, que es lo que
 [CLAUDE.md](../CLAUDE.md) describe para casi todo el sistema. Lo que sí se
