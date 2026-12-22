@@ -10,6 +10,7 @@ function muestraVacia(): Muestra {
     fecha: "2026-10-06",
     producto_id: PRODUCTO,
     observaciones: null,
+    materia_prima: null,
     humedad_p_recipiente: null,
     humedad_p_inicial: null,
     humedad_p_final: null,

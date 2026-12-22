@@ -1,5 +1,12 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { obtenerToken, olvidarLosTokens, SCOPE_CALENDAR, SCOPE_SHEETS, SCOPE_SHEETS_LECTURA } from "./google";
+import {
+  obtenerToken,
+  olvidarLosTokens,
+  esCasillaQueNoExiste,
+  SCOPE_CALENDAR,
+  SCOPE_SHEETS,
+  SCOPE_SHEETS_LECTURA,
+} from "./google";
 
 /**
  * El caché de tokens.
@@ -188,5 +195,44 @@ describe("el canje del token tiene cota", () => {
       throw new Error("getaddrinfo ENOTFOUND");
     });
     await expect(obtenerToken([SCOPE_SHEETS])).rejects.toThrow(/ENOTFOUND/);
+  });
+});
+
+
+/**
+ * La firma de «esa casilla no es un buzón del Workspace».
+ *
+ * Es angosta a propósito: todo lo que NO reconoce sigue yendo a `fallos` y
+ * poniendo el recurso en rojo, que es la dirección segura. Los tres casos
+ * negativos de abajo son los otros modos de falla de la delegación, y los tres
+ * afectan a TODAS las casillas: si alguno entrara acá, un token roto o una
+ * delegación revocada se verían como «faltan dieciocho usuarios» en vez de
+ * como lo que son.
+ */
+describe("esCasillaQueNoExiste", () => {
+  const REAL = 'Google OAuth: {"error":"invalid_grant","error_description":"Invalid email or User ID"}';
+
+  it("reconoce el texto real del 24/11/2026", () => {
+    expect(esCasillaQueNoExiste(REAL)).toBe(true);
+  });
+
+  it("no reconoce una delegacion revocada", () => {
+    expect(esCasillaQueNoExiste('Google OAuth: {"error":"unauthorized_client"}')).toBe(false);
+  });
+
+  it("no reconoce una clave rota ni una cuenta de servicio borrada", () => {
+    expect(esCasillaQueNoExiste('{"error":"invalid_grant","error_description":"Invalid JWT Signature"}')).toBe(false);
+    expect(
+      esCasillaQueNoExiste('{"error":"invalid_grant","error_description":"Invalid grant: account not found"}')
+    ).toBe(false);
+  });
+
+  it("pide las dos mitades", () => {
+    expect(esCasillaQueNoExiste("invalid_grant")).toBe(false);
+    expect(esCasillaQueNoExiste("Invalid email or User ID")).toBe(false);
+  });
+
+  it("una cadena vacia es false", () => {
+    expect(esCasillaQueNoExiste("")).toBe(false);
   });
 });

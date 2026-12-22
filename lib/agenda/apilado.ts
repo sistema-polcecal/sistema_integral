@@ -1,4 +1,4 @@
-import { DURACION_OT_MINUTOS, instanteDe } from "@/lib/agenda/evento";
+import { DURACION_OT_MINUTOS, TURNOS_DEL_TALLER, diasDeAparicion, instanteDe } from "@/lib/agenda/evento";
 import { norm } from "@/lib/core/texto";
 
 /**
@@ -97,6 +97,38 @@ export function horarioApilado(
 }
 
 /**
+ * El horario de una OT que aparece **varios días** como un único evento que se
+ * repite, o `null` si no hay días o alguno está mal formado.
+ *
+ * **Una repetición no puede cambiar de hora de un día al otro**, así que la hora
+ * se elige una sola vez y tiene que estar libre en *todos* los días de la
+ * ventana. Elegirla mirando sólo el primero pone dos órdenes encima el día tres,
+ * sin error y sin aviso: es el anti-objetivo de esta función. Ya hay un caso
+ * real en la base: la OT 3071 (mié 2 a sáb 5 de diciembre) y la 3081 (jue 3 y
+ * vie 4), las dos MECÁNICO, que se pisan dos días.
+ *
+ * El índice del hueco es el **máximo** de lo ocupado en cada día: es el primer
+ * lugar libre en todos a la vez. El horario sale de `horarioApilado` sobre el
+ * primer día, que ya resuelve el tope de las 20:00 y el formato. Si ningún
+ * índice entra, topea y lo dice (`topeado`), como con un solo día.
+ *
+ * `ocupadosPorDia` lo arma quien llama con el mismo `claveDelHueco` que usa el
+ * resto del apilado; acá sólo se le pregunta por cada día.
+ */
+export function horarioDeLaVentana(
+  dias: readonly string[],
+  ocupadosPorDia: (dia: string) => number,
+  arranqueDelDia: string = HORA_DE_ARRANQUE
+): { inicio: string; fin: string; topeado: boolean } | null {
+  if (dias.length === 0) return null;
+  // `horarioApilado` sólo valida el día que le pasan, y un día malo del medio
+  // daría un hueco calculado sobre una fecha que no existe.
+  if (dias.some((d) => horarioApilado(d, 0, arranqueDelDia) === null)) return null;
+  const indice = Math.max(...dias.map(ocupadosPorDia));
+  return horarioApilado(dias[0], indice, arranqueDelDia);
+}
+
+/**
  * La clave del grupo dentro del cual se apila: la especialidad, sin importar
  * mayúsculas, acentos ni espacios de más (`norm`, la misma que usan
  * `oficioDeLaEspecialidad` y `colorDeEspecialidad` sobre esta columna: con una
@@ -132,4 +164,26 @@ export function claveDelHueco(
   turno: string
 ): string {
   return `${fecha}|${claveDeApilado(especialidad)}|${turno}`;
+}
+
+/**
+ * Las claves de grupo que **ocupa un evento ya guardado**: una por cada día en
+ * que aparece (`diasDeAparicion`, sin domingos) y ninguna si su turno no es uno
+ * del taller. Es **la única definición de «qué cupos toma un evento»**: la usan
+ * quien cuenta al nacer una OT (`huecosOcupadosPorDia`) y quien cuenta en la
+ * sincronización (`cuposDeLasFilas`). Cuando eran dos bucles escritos a mano, un
+ * comentario afirmaba que daban lo mismo y era falso; ahora no hay dos.
+ *
+ * `dia` es el de su `inicio`, en hora de Argentina. **La exclusión del propio
+ * evento no va acá**: una punta excluye por `ot_id` y la otra por id de evento,
+ * y cada una es correcta en lo suyo.
+ */
+export function clavesQueOcupaUnEvento(
+  dia: string,
+  repiteHasta: string | null | undefined,
+  especialidad: string | null | undefined,
+  turno: string | null
+): string[] {
+  if (!turno || !(TURNOS_DEL_TALLER as string[]).includes(turno)) return [];
+  return diasDeAparicion(dia, repiteHasta ?? dia).map((d) => claveDelHueco(d, especialidad, turno));
 }

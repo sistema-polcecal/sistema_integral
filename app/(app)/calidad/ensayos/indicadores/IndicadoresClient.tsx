@@ -6,6 +6,10 @@ import dynamic from "next/dynamic";
 import Select from "@/components/Select";
 import { limiteDe } from "@/lib/calidad/ensayos/limites";
 import {
+  fichaDelProducto,
+  porMateriaPrima,
+} from "@/lib/calidad/ensayos/fichaDeDeterminaciones";
+import {
   mallasDelPeriodo,
   muestrasPorMes,
   resumenPorProducto,
@@ -53,12 +57,25 @@ const RUTA = "/calidad/ensayos/indicadores";
 
 const num = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 2 });
 
-/** Un promedio y su `n`. Sin el `n`, tres ensayos y doscientos se leen igual. */
+/**
+ * Un promedio con su dispersión y su `n`.
+ *
+ * Sin el `n`, tres ensayos y doscientos se leen igual. Y sin el desvío, un
+ * promedio parejo y uno que salta no se distinguen: el acumulado #50 de
+ * Despacho a Kartonsec promedia 0,48 con un desvío de 0,46, o sea que el
+ * promedio no describe a ninguna muestra en particular.
+ *
+ * El desvío se omite cuando es `null`, que es n menor a dos. Escribir «± 0»
+ * ahí diría que no hay variación, y lo que pasa es que no se sabe.
+ */
 function Estad({ e, unidad }: { e: Estadistica; unidad: string }) {
   if (e.n === 0) return <span className="text-slate-300">—</span>;
   return (
     <span>
       {num.format(e.promedio!)} <span className="text-xs text-slate-400">{unidad}</span>
+      {e.desvio !== null && (
+        <span className="text-xs text-slate-500"> ± {num.format(e.desvio)}</span>
+      )}
       <span className="ml-1 text-xs text-slate-400">
         ({num.format(e.minimo!)}–{num.format(e.maximo!)}, n={e.n})
       </span>
@@ -188,6 +205,19 @@ export default function IndicadoresClient({
   const serie = useMemo(
     () => serieDe(delProducto, { determinacion, malla: mallaElegida }),
     [delProducto, determinacion, mallaElegida]
+  );
+
+  const ficha = useMemo(
+    () => fichaDelProducto(muestras, limites, productoId),
+    [muestras, limites, productoId]
+  );
+
+  // Se corta por la determinación que está elegida arriba, no por una fija:
+  // así la pregunta «¿la dolomita viene más gruesa?» se contesta con el mismo
+  // desplegable que ya se usó para mirar la serie.
+  const porMateria = useMemo(
+    () => porMateriaPrima(muestras, productoId, determinacion, mallaElegida),
+    [muestras, productoId, determinacion, mallaElegida]
   );
 
   const resumen = useMemo(() => resumenPorProducto(muestras, productos), [muestras, productos]);
@@ -331,6 +361,162 @@ export default function IndicadoresClient({
                   </dd>
                 </div>
               </dl>
+            )}
+          </section>
+
+          {/*
+            El corte por materia prima va pegado al panel del producto porque
+            usa su misma determinación elegida. Aparece sólo cuando alguna
+            muestra la tiene cargada: un cuadro de un solo renglón que diga
+            «sin especificar: 40» no agrega nada sobre un producto que no
+            distingue materiales.
+          */}
+          {porMateria.length > 1 && (
+            <section className="space-y-2 rounded border border-slate-200 bg-white p-3">
+              <h2 className="text-sm font-semibold text-slate-700">
+                {NOMBRE[determinacion]}
+                {mallaElegida !== null && ` #${mallaElegida}`} por materia prima
+              </h2>
+              <p className="text-xs text-slate-500">
+                Partir el promedio del producto por el material del que salió. Mirar el{" "}
+                <strong>n</strong> antes de concluir: un grupo de cuatro muestras muestra una
+                tendencia, no la confirma.
+              </p>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead className="text-left text-xs uppercase tracking-wide text-slate-500">
+                    <tr>
+                      <th className="py-1 pr-3">Materia prima</th>
+                      <th className="py-1 pr-3">{NOMBRE[determinacion]}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {porMateria.map((g) => (
+                      <tr key={g.materia ?? "—"}>
+                        <td className="py-1 pr-3 text-slate-900">
+                          {g.materia ?? (
+                            <span className="italic text-slate-400">sin especificar</span>
+                          )}
+                          <span className="ml-1.5 text-xs text-slate-400">
+                            {g.muestras} {g.muestras === 1 ? "muestra" : "muestras"}
+                          </span>
+                        </td>
+                        <td className="py-1 pr-3">
+                          <Estad e={g.estadistica} unidad={UNIDAD[determinacion]} />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+
+          <section className="space-y-2 rounded border border-slate-200 bg-white p-3">
+            <h2 className="text-sm font-semibold text-slate-700">
+              Todas las determinaciones de {producto?.nombre}
+            </h2>
+            <p className="text-xs text-slate-500">
+              Lo que se midió, cuántas veces, con cuánta dispersión y cuántas veces se fue del
+              límite.{" "}
+              {ficha.renglones.length > 0 && (
+                <>
+                  {ficha.conLimite === 0 ? (
+                    <span className="text-amber-700">
+                      Ninguna de estas {ficha.renglones.length} determinaciones tiene un límite
+                      cargado, así que acá no puede aparecer ningún desvío.
+                    </span>
+                  ) : (
+                    <>
+                      {ficha.conLimite} de {ficha.renglones.length} tienen límite cargado; de las
+                      otras no se puede decir si estuvieron adentro.
+                    </>
+                  )}
+                </>
+              )}
+            </p>
+
+            {ficha.renglones.length === 0 ? (
+              <p className="py-4 text-center text-sm text-slate-400">
+                {producto?.nombre} no tiene ninguna determinación cargada en el período.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead className="text-left text-xs uppercase tracking-wide text-slate-500">
+                    <tr>
+                      <th className="py-1 pr-3">Determinación</th>
+                      <th className="py-1 pr-3 text-right">n</th>
+                      <th className="py-1 pr-3 text-right">Promedio</th>
+                      <th className="py-1 pr-3 text-right">Desvío</th>
+                      <th className="py-1 pr-3 text-right">Mínimo</th>
+                      <th className="py-1 pr-3 text-right">Máximo</th>
+                      <th className="py-1 pr-3">Límite</th>
+                      <th className="py-1 pr-3 text-right">Fuera</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {ficha.renglones.map((r) => (
+                      <tr key={r.clave} className="hover:bg-slate-50">
+                        <td className="whitespace-nowrap py-1 pr-3 text-slate-900">
+                          {NOMBRE[r.determinacion]}
+                          {r.malla !== null && (
+                            <span className="text-slate-500"> #{r.malla}</span>
+                          )}
+                        </td>
+                        <td className="py-1 pr-3 text-right tabular-nums text-slate-500">
+                          {r.estadistica.n}
+                        </td>
+                        <td className="py-1 pr-3 text-right tabular-nums text-slate-900">
+                          {num.format(r.estadistica.promedio!)}
+                        </td>
+                        {/* Un guión y no un cero: con una sola muestra no se
+                            sabe nada de la dispersión. */}
+                        <td className="py-1 pr-3 text-right tabular-nums text-slate-600">
+                          {r.estadistica.desvio === null ? (
+                            <span className="text-slate-300">—</span>
+                          ) : (
+                            num.format(r.estadistica.desvio)
+                          )}
+                        </td>
+                        <td className="py-1 pr-3 text-right tabular-nums text-slate-500">
+                          {num.format(r.estadistica.minimo!)}
+                        </td>
+                        <td className="py-1 pr-3 text-right tabular-nums text-slate-500">
+                          {num.format(r.estadistica.maximo!)}
+                        </td>
+                        <td className="whitespace-nowrap py-1 pr-3 text-xs text-slate-500">
+                          {r.limite === null ? (
+                            <span className="italic text-slate-300">sin límite</span>
+                          ) : (
+                            <>
+                              {r.limite.minimo !== null && `mín ${num.format(r.limite.minimo)}`}
+                              {r.limite.minimo !== null && r.limite.maximo !== null && " · "}
+                              {r.limite.maximo !== null && `máx ${num.format(r.limite.maximo)}`}
+                            </>
+                          )}
+                        </td>
+                        {/*
+                          Tres estados y no dos: un guión gris es «no hay con
+                          qué compararlo», que no es lo mismo que el cero de
+                          «se comparó y estuvo adentro».
+                        */}
+                        <td
+                          className={`py-1 pr-3 text-right tabular-nums ${
+                            r.eventos === null
+                              ? "text-slate-300"
+                              : r.eventos > 0
+                                ? "font-semibold text-red-700"
+                                : "text-slate-400"
+                          }`}
+                        >
+                          {r.eventos ?? "—"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
           </section>
 

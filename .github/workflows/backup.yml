@@ -98,7 +98,24 @@ jobs:
 
       - uses: supabase/setup-cli@v1
         with:
-          version: latest
+          # Fija, no `latest`. Con `latest` la acción le pregunta a la API de
+          # GitHub cuál es la última release, y esa llamada se quedó sin cupo
+          # el 16/12/2026 a la 1:55: "Failed to resolve latest Supabase CLI
+          # release: rate limit exceeded". El backup murió en 18 segundos sin
+          # llegar a hacer el dump. Es intermitente —esa misma tarde anduvo—,
+          # que es lo peor que le puede pasar al único respaldo de la base:
+          # falla sin motivo propio y el rojo se vuelve ruido que nadie mira.
+          # Con una versión fija la acción instala desde npm y no toca la API.
+          #
+          # 3.6.0 y no la más nueva a propósito: es la que corrió en las cuatro
+          # verdes del 14 al 17/12/2026. La 3.7.0 salió el 17 a las 12:45, o sea
+          # después de la última de esas corridas, así que acá nunca se probó.
+          #
+          # Lo que esto cuesta: ya no se actualiza sola. Es a propósito —de un
+          # respaldo se quiere aburrimiento, no la última versión— pero conviene
+          # subirla cuando haya motivo, y el motivo va a ser un error de
+          # `supabase db dump`, no el calendario.
+          version: 3.6.0
 
       - uses: actions/setup-node@v4
         with:

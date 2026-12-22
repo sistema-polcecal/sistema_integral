@@ -14,10 +14,15 @@ import {
   COMBINACIONES_DE_LA_COMPARACION,
   compararMuestras,
   etiquetasDeMuestras,
+  type GrupoParaPromediar,
   type MuestraParaComparar,
   type SerieDeLaComparacion,
 } from "@/lib/calidad/ensayos/comparacion";
 import { nombreDelArchivoDeLaCurva } from "@/lib/calidad/ensayos/nombreDelArchivo";
+import {
+  escribirPromediosPedidos,
+  idDelPromedio,
+} from "@/lib/calidad/ensayos/promediosPedidos";
 import { LeyendaDeLaCurva } from "./LeyendaDeLaCurva";
 
 const esqueleto = () => <div className="h-full w-full animate-pulse rounded-lg bg-slate-100" />;
@@ -230,7 +235,13 @@ function enumerarQueFaltan(mallas: number[]): string {
  * apagados son del conjunto que se miraba, y arrastrarlos a otro escondería un
  * punto medido que nadie vio apagar.
  */
-function LasCurvas({ muestras }: { muestras: MuestraParaComparar[] }) {
+function LasCurvas({
+  muestras,
+  promedios,
+}: {
+  muestras: MuestraParaComparar[];
+  promedios: GrupoParaPromediar[];
+}) {
   const [apagadas, setApagadas] = useState<number[]>([]);
   const [ampliado, setAmpliado] = useState<Ampliable | null>(null);
   /**
@@ -247,7 +258,10 @@ function LasCurvas({ muestras }: { muestras: MuestraParaComparar[] }) {
   /** El del modal: es una **segunda** copia del gráfico, ver `AMPLIABLES`. */
   const panelAmpliado = useRef<HTMLDivElement>(null);
 
-  const comparacion = useMemo(() => compararMuestras(muestras, apagadas), [muestras, apagadas]);
+  const comparacion = useMemo(
+    () => compararMuestras(muestras, apagadas, promedios),
+    [muestras, apagadas, promedios]
+  );
 
   const problemas = comparacion.series.filter((s) => s.problema !== undefined);
 
@@ -388,6 +402,14 @@ function LasCurvas({ muestras }: { muestras: MuestraParaComparar[] }) {
     try {
       const formulario = new FormData();
       formulario.append("muestras", JSON.stringify(muestras.map((m) => m.id)));
+      // Los grupos van por su cuenta y con los ids adentro, no resueltos: la
+      // ruta vuelve a leer las muestras de la base, igual que con las sueltas.
+      // Mandar los promedios calculados sería dejar que el informe diga otra
+      // cosa que el archivo.
+      formulario.append(
+        "promedios",
+        JSON.stringify(promedios.map((g) => g.de.map((m) => m.id)))
+      );
       formulario.append("apagadas", JSON.stringify(apagadas));
       for (const { campo, nodo } of paneles) {
         formulario.append(campo, await fotoDe(nodo!), `${campo}.png`);
@@ -557,6 +579,7 @@ function LasCurvas({ muestras }: { muestras: MuestraParaComparar[] }) {
           */}
           {(comparacion.disparejas.length > 0 ||
             comparacion.sinGranulometria.length > 0 ||
+            comparacion.promedios.some((p) => p.disparejas.length > 0) ||
             comparacion.seRepitenLosPares) && (
             <div className="space-y-1 rounded border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
               {/*
@@ -577,6 +600,29 @@ function LasCurvas({ muestras }: { muestras: MuestraParaComparar[] }) {
                   {comparacion.sinGranulometria.join("; ")}.
                 </p>
               )}
+              {/*
+                Un promedio disparejo no se ve disparejo: su línea llega de
+                punta a punta como cualquier otra, y en un extremo puede estar
+                sostenida por una muestra de cuarenta. Medido contra la base el
+                17/12/2026, es el caso normal y no el raro — Filler 1 mide la
+                #325 en 4 de sus 40 muestras y Calcio 0-2 la #18 en 1 de 34 —,
+                así que el número de atrás hay que decirlo.
+              */}
+              {comparacion.promedios
+                .filter((p) => p.disparejas.length > 0)
+                .map((p) => (
+                  <p key={p.id}>
+                    {p.etiqueta}: no todas sus muestras midieron los mismos tamices, así que hay
+                    puntos que salen de menos de {p.muestras}
+                    {" — "}
+                    {p.disparejas.map((d, i) => (
+                      <span key={d.malla}>
+                        {i > 0 && ", "}#{d.malla} de {d.n}
+                      </span>
+                    ))}
+                    .
+                  </p>
+                ))}
               {comparacion.disparejas.length > 0 && (
                 <p>
                   No todas midieron los mismos tamices, así que hay curvas que no llegan de punta
@@ -787,6 +833,7 @@ export default function CurvaClient({
   juego,
   delSelector,
   muestras,
+  promedios,
 }: {
   productos: { id: string; nombre: string }[];
   /** "" si no hay producto elegido. */
@@ -797,18 +844,27 @@ export default function CurvaClient({
   juego: number[];
   /** Las muestras del producto elegido y las del resto de su grupo. */
   delSelector: MuestraParaLaLista[];
-  /** Las muestras elegidas, que pueden ser de varios productos. */
+  /** Las muestras elegidas sueltas, que pueden ser de varios productos. */
   muestras: MuestraParaComparar[];
+  /** Los grupos que se dibujan como una sola curva promedio. */
+  promedios: GrupoParaPromediar[];
 }) {
   const router = useRouter();
 
-  /** Producto y muestras van en la URL para poder mandar el enlace. Los tamices no. */
-  const ir = (producto: string, ids: string[]) => {
+  const grupos = useMemo(() => promedios.map((g) => g.de.map((m) => m.id)), [promedios]);
+
+  /**
+   * Producto, muestras y promedios van en la URL para poder mandar el enlace.
+   * Los tamices apagados no: son estado de pantalla.
+   */
+  const ir = (producto: string, ids: string[], losGrupos: string[][] = grupos) => {
     const q = new URLSearchParams();
     if (producto) q.set("producto", producto);
     if (ids.length > 0) q.set("muestras", ids.join(","));
-    const texto = q.toString();
-    router.push(texto ? `/calidad/ensayos/curva?${texto}` : "/calidad/ensayos/curva");
+    const texto = escribirPromediosPedidos(losGrupos);
+    if (texto !== "") q.set("promedios", texto);
+    const query = q.toString();
+    router.push(query ? `/calidad/ensayos/curva?${query}` : "/calidad/ensayos/curva");
   };
 
   const elegidas = muestras.map((m) => m.id);
@@ -822,7 +878,29 @@ export default function CurvaClient({
   // Las etiquetas y los colores de las elegidas salen de la misma función que
   // los usa adentro, sin los tamices apagados —que no los cambian—, para que
   // el chip y la leyenda del gráfico no puedan decir cosas distintas.
-  const series = useMemo(() => compararMuestras(muestras, []).series, [muestras]);
+  const series = useMemo(
+    () => compararMuestras(muestras, [], promedios).series,
+    [muestras, promedios]
+  );
+
+  /** Los ids de los promedios, para saber qué saca el × de cada chip. */
+  const idsDePromedio = useMemo(() => new Set(promedios.map((g) => g.id)), [promedios]);
+
+  /**
+   * Juntar lo elegido en una sola curva promedio.
+   *
+   * **Consume la selección**: las muestras dejan de dibujarse sueltas y pasan
+   * a ser el promedio. Es lo que hace que se puedan armar dos promedios y
+   * compararlos —se junta el primero, se eligen otras, se junta el segundo— y
+   * lo que evita la pantalla de doce curvas donde una es el promedio de las
+   * otras once y nadie sabe cuál. Para comparar una suelta contra el promedio
+   * que la incluye, se la vuelve a elegir: el mismo id puede estar en los dos
+   * lados a propósito.
+   */
+  function promediarLasElegidas() {
+    if (elegidas.length < 2) return;
+    ir(productoId, [], [...grupos, elegidas]);
+  }
 
   return (
     <div className="mx-auto max-w-6xl space-y-4 p-4 md:p-6">
@@ -871,6 +949,16 @@ export default function CurvaClient({
           Los chips sobreviven al cambio de producto: así se arma un conjunto
           que cruza productos sin otra pantalla.
         */}
+        {/*
+          Aparece recién con dos elegidas: «promediar» una sola dibujaría la
+          misma curva con otro nombre.
+        */}
+        {elegidas.length > 1 && (
+          <button type="button" onClick={promediarLasElegidas} className="btn-secondary text-sm">
+            Promediar las {elegidas.length} elegidas
+          </button>
+        )}
+
         {series.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
             {series.map((s) => (
@@ -899,7 +987,18 @@ export default function CurvaClient({
                 <button
                   type="button"
                   aria-label={`Sacar ${s.etiqueta}`}
-                  onClick={() => ir(productoId, elegidas.filter((id) => id !== s.id))}
+                  onClick={() =>
+                    idsDePromedio.has(s.id)
+                      ? ir(
+                          productoId,
+                          elegidas,
+                          promedios.filter((g) => g.id !== s.id).map((g) => g.de.map((m) => m.id))
+                        )
+                      : ir(
+                          productoId,
+                          elegidas.filter((id) => id !== s.id)
+                        )
+                  }
                   className="rounded-full px-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
                 >
                   ×
@@ -909,8 +1008,12 @@ export default function CurvaClient({
           </div>
         )}
 
-        {muestras.length > 0 ? (
-          <LasCurvas key={elegidas.join(",")} muestras={muestras} />
+        {muestras.length > 0 || promedios.length > 0 ? (
+          <LasCurvas
+            key={`${elegidas.join(",")}|${promedios.map((g) => g.id).join("|")}`}
+            muestras={muestras}
+            promedios={promedios}
+          />
         ) : productoId === "" ? (
           <Aviso>Elegí un producto para ver las muestras que tiene.</Aviso>
         ) : cuantasTiene === 0 ? (

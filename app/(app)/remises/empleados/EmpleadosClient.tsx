@@ -166,7 +166,12 @@ function EmpleadoModal({
     });
     const data = await res.json();
     setCreandoCuenta(false);
-    if (res.ok) { setCuentaEmail(nuevoEmail.trim()); setAvisoCuenta("Cuenta creada — se envió un link para definir contraseña."); }
+    if (res.ok) {
+      setCuentaEmail(nuevoEmail.trim());
+      setAvisoCuenta(
+        "Cuenta creada — se envió un link para definir contraseña." + (data.aviso ? ` ${data.aviso}` : "")
+      );
+    }
     else setAvisoCuenta(data.error ?? "No se pudo dar acceso");
   }
 

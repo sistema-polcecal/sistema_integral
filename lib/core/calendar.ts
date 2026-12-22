@@ -105,6 +105,25 @@ export interface EventoParaGoogle {
    * para siempre, porque el reintento se encontraría con lo mismo.
    */
   invitados?: string[];
+  /**
+   * La RRULE (`["RRULE:FREQ=DAILY;…;COUNT=4"]`), o `null` para «no se repite».
+   * **Misma asimetría PATCH/PUT que `invitados`, y por la misma razón:** omitirla
+   * (`undefined`) en un PATCH es «no la toques», y en un PUT es «no hay» —un
+   * reintento de la cola por `restaurarEvento`, o `crearEvento` cuando el id ya
+   * estaba, le sacaría la repetición a un evento de varios días y lo dejaría de un
+   * solo día sin avisar—. `null` se manda como `recurrence: []`, que es como
+   * Google borra una recurrencia. Quien escribe por un PUT tiene que mandarla.
+   */
+  repeticion?: string[] | null;
+  /**
+   * `false` apaga el recordatorio propio del calendario (`reminders.useDefault`).
+   * `sendUpdates=none` calla las invitaciones pero **no** este recordatorio, y un
+   * evento repetido lo dispara una vez por día y por calendario: la OT 3108, de
+   * 22 días, en cinco calendarios, son **110 avisos donde hoy hay 5**. Es el daño
+   * del 13/11/2026 (120 invitaciones) por otra puerta. Misma asimetría PATCH/PUT
+   * que `invitados`: omitirlo en un PUT vuelve al recordatorio por omisión.
+   */
+  recordatorioPropio?: boolean;
 }
 
 /** Lo que Google devuelve, ya recortado a lo que el SdG mira. */
@@ -115,6 +134,12 @@ export interface EventoEnGoogle {
   cancelado: boolean;
   titulo?: string;
   invitados: { email: string; respuesta?: string }[];
+  /**
+   * Las líneas de `recurrence` que el evento tiene en Google (`[]` si no se
+   * repite). Existe para que un `PUT` pueda reusarlas: ver la asimetría de
+   * `invitados` en `EventoParaGoogle`.
+   */
+  repeticion?: string[];
   /**
    * Sólo lo pone `crearEvento`, y sólo en su rama del 409: ese id ya existía, así
    * que lo que vuelve **es el evento que había y no el que se pidió**. Sin esto
@@ -158,6 +183,8 @@ function cuerpoDeEvento(evento: Partial<EventoParaGoogle>): Record<string, unkno
   if (evento.inicio !== undefined) cuerpo.start = { dateTime: evento.inicio, timeZone: ZONA_ARGENTINA };
   if (evento.fin !== undefined) cuerpo.end = { dateTime: evento.fin, timeZone: ZONA_ARGENTINA };
   if (evento.invitados !== undefined) cuerpo.attendees = evento.invitados.map((email) => ({ email }));
+  if (evento.repeticion !== undefined) cuerpo.recurrence = evento.repeticion ?? [];
+  if (evento.recordatorioPropio !== undefined) cuerpo.reminders = { useDefault: evento.recordatorioPropio };
   return cuerpo;
 }
 
@@ -168,6 +195,7 @@ interface EventoCrudo {
   start?: { dateTime?: string; date?: string };
   end?: { dateTime?: string; date?: string };
   attendees?: { email: string; responseStatus?: string }[];
+  recurrence?: string[];
 }
 
 /**
@@ -182,6 +210,7 @@ function recortar(crudo: EventoCrudo): EventoEnGoogle {
     cancelado: crudo.status === "cancelled",
     titulo: crudo.summary,
     invitados: (crudo.attendees ?? []).map((a) => ({ email: a.email, respuesta: a.responseStatus })),
+    repeticion: crudo.recurrence ?? [],
   };
 }
 

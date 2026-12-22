@@ -263,6 +263,20 @@ export const REGISTRO: readonly EntradaDelRegistro[] = [
   // —bajar una sola haría que las dos pantallas discreparan en silencio—.
   { modulo: "agenda", recursos: ["canales"], titulo: "Canales de Google de la Agenda", toleranciaHoras: 50 },
   { modulo: "agenda", recursos: ["barrido"], titulo: "Barrido de las casillas de la Agenda", toleranciaHoras: 50 },
+  // El cuarto paso del cron, el que reconcilia `agenda_casillas_sin_buzon`.
+  // 50 h **por el mismo motivo que sus dos vecinas y no por copiarlas**: a las
+  // tres las corre el mismo bucle del mismo cron, así que el silencio de una
+  // es el de la otra. Escribe su fila en cada corrida, haya o no casillas
+  // malas, para que su edad sirva de latido.
+  //
+  // Es también el recurso que se pone rojo en la ventana entre el push y la
+  // migración `20261204090526`, con un `42P01` que lo dice con todas las letras.
+  {
+    modulo: "agenda",
+    recursos: ["revision-de-casillas"],
+    titulo: "Revisión de las casillas de la Agenda",
+    toleranciaHoras: 50,
+  },
 
   // ── Respaldo: cron semanal, 2 corridas en 60 días, hueco mayor 170 h ──
   // **Una sola entrada para las ocho filas**: la corrida escribe una por pestaña

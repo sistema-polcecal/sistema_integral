@@ -3,7 +3,7 @@ import { aplanarMuestra, normalizarParaBuscar } from "./aplanar";
 import type { Muestra, Retenido } from "@/lib/calidad/ensayos/types";
 
 const MUESTRA: Muestra = {
-  id: "m1", fecha: "2026-10-28", producto_id: "p1", observaciones: null,
+  id: "m1", fecha: "2026-10-28", producto_id: "p1", observaciones: null, materia_prima: null,
   // 426,68 · 527,42 · 526,73 → 0,68% de humedad.
   humedad_p_recipiente: 426.68, humedad_p_inicial: 527.42, humedad_p_final: 526.73,
   peso_vol_gramos: 333, peso_vol_volumen_cc: 330,

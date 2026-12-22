@@ -131,9 +131,9 @@ que depende de elegir bien el verbo la rompe `tsc` sin avisar.
   `scopes + comoQuien`. Con la clave vieja, la casilla B usaría el token de la A
   y escribiría en su calendario. Hay un test que comprueba que el JWT lleva `sub`.
 - **Las catorce direcciones son casillas de Workspace y no alias**: las catorce
-  entregaron token impersonando y su calendario primario. Un usuario con alias
-  fallaría todos los días en `agenda / canales`, nombrado, y habría que decidir
-  qué hace el sistema con él.
+  entregaron token impersonando y su calendario primario. Un usuario activo
+  cuya dirección no es un buzón falla en las tres fases, nombrado — qué hace
+  hoy el sistema con él está en la sección de acá abajo.
 - **El evento lo crea la casilla del dueño**, no la cuenta de servicio, y el
   `organizer` de un evento de Google **no se puede cambiar**. Por eso no se creó
   ni un evento antes de tener la delegación: salir con la cuenta de servicio como
@@ -146,6 +146,157 @@ que depende de elegir bien el verbo la rompe `tsc` sin avisar.
   **lo que dijo Google, sin traducir**, a continuación de la frase propia.
   `mensajeDeGoogle` no se tocó: lo comparten siete módulos y su texto manda a
   mirar permisos de carpeta, que acá no es la causa.
+
+## La casilla que no es un buzón del Workspace
+
+**04/12/2026.** Un usuario activo del SdG cuyo email no existe como casilla de
+Google dejaba `agenda/canales` en rojo para siempre, y nada conectaba la causa
+con el efecto. Esto es lo que hace el sistema con él.
+
+### Lo que pasó
+
+`casillasActivas()` devuelve el email de **todo usuario activo**, y por cada uno
+se impersona esa casilla. Si no es un buzón del Workspace, el canje del token
+contesta `invalid_grant` / `Invalid email or User ID`, el fallo vuelve en
+`fallos` y la fase entera se marca `ok: false`.
+
+| | |
+|---|---|
+| Última corrida buena de `agenda/canales` | 24/11/2026 00:00:27 |
+| Se creó el usuario `prueba.compras@polcecal.com` | 24/11/2026 00:04:35 |
+| Primera corrida fallida | 24/11/2026 00:10:27 — la siguiente |
+| Se desactivó esa cuenta a mano | 03/12/2026, entre 14:09 y 14:10 |
+| Primera corrida verde | 03/12/2026 14:20:27 |
+
+**1.381 corridas fallidas seguidas, 9,6 días.** El cron corre cada diez
+minutos, así que son 144 canjes de token por día contra un buzón que ya se
+sabía que no existe. Y **los otros 17 canales se abrían y renovaban perfecto
+todo ese tiempo**: lo único roto era el tablero, que decía «la sincronización
+de canales está caída», que es mentira.
+
+La decisión del usuario, textual: **«Siempre es un error, todos tienen casilla
+del Workspace.»** Así que no hay tabla de excepciones ni a quién exceptuar —la
+regla vale también para la cuenta de un chofer de Remises—, y lo que hace el
+sistema es impedirlo al crear el usuario y, mientras exista, nombrarlo.
+
+### Las tres fases fallan igual, y `barrido` detecta antes que `canales`
+
+Las tres impersonan cada casilla: `canales` para abrir el canal, `barrido` para
+releer los eventos futuros (`revisarLaCasilla` → `leerEvento`) y `pendientes`
+para reescribir lo que quedó sin escribir. El mismo `invalid_grant` cae en el
+`fallos` de las tres.
+
+El 24/11 sólo se puso en rojo `canales` **de casualidad**: esa cuenta de prueba
+no tenía ni un evento, así que `barrido` nunca llegó a pedirle un token.
+
+**Y el caso que de verdad importa invierte el orden.** A quien se va de la
+empresa y le borran el buzón le queda el canal vivo, así que `canalesARenovar`
+no lo devuelve hasta 48 h antes de que venza: `canales` no lo detecta en días
+mientras `barrido` falla cada diez minutos. La fase que detecta rápido es justo
+la que un arreglo hecho sólo en `canales` dejaría afuera.
+
+**Y esa rapidez no es general, lo que conviene no leer de más:** el barrido sólo
+le pide un token a una casilla que **tiene eventos futuros**, y medidos el
+03/12/2026 son 10 eventos en **2** casillas de 18. Para las otras dieciséis la
+detección sigue dependiendo de que a `canales` le toque renovar. O sea que hoy
+el agujero es angosto por los dos lados — lo que dice que todavía no mordió, no
+que esté cerrado.
+
+Por eso la clasificación vive en `esCasillaQueNoExiste` de
+[lib/core/google.ts](../lib/core/google.ts), al lado de `obtenerToken`, que es
+por donde pasan las tres. **Reconoce una sola firma**, y las otras tres de
+Google —`unauthorized_client` (delegación revocada), `Invalid JWT Signature`
+(clave rota) y `Invalid grant: account not found` (cuenta de servicio borrada)—
+tienen que seguir poniendo el recurso en rojo: alcanzan a **todas** las
+casillas y son el fallo real que esto no puede tapar.
+
+### El portón: el denominador es el padrón y no lo que se consultó
+
+Que una casilla no sea un buzón es un dato; que **todas** fallen es el sistema.
+`elBaldeQueCorresponde` manda al balde `sistemico` —o sea, a `fallos`, o sea, al
+rojo— cuando los sin buzón son tantos como **el padrón entero**
+(`casillasActivas().length`), y no cuando son tantos como las casillas que esa
+corrida alcanzó a consultar.
+
+**La diferencia no es un matiz.** En una corrida normal `canales` le pregunta a
+Google por **una sola** casilla —la que toca renovar—, así que «fallaron todas
+las que consulté» sería 1 de 1 y el recurso quedaría verde con la credencial
+rota: el anti-objetivo exacto, producido por el mecanismo que existe para
+evitarlo.
+
+### El canal huérfano se deja vencer, a propósito
+
+Sobra un canal, el de `procedimientos@polcecal.com`, de alguien que ya no está
+activo: venció el 02/12 y Google lo suelta solo. Es el comportamiento
+documentado más arriba —los canales de un usuario que ya no está activo no se
+cierran— y no se tocó, para que el próximo que lo vea sepa que no es una fuga.
+
+### La tabla, y por qué no se borra lo que ninguna fase miró
+
+`agenda_casillas_sin_buzon` (migración `20261204090526`) tiene una fila por
+usuario activo cuya casilla Google no reconoce, y la reconcilia el **cuarto
+paso** del cron, `agenda/revision-de-casillas`.
+
+Tres cosas que no se deducen del código:
+
+- **Vive afuera de las tres fases y no adentro de ninguna.** El camino de
+  arreglo que indica el cartel —desactivar al usuario— lo saca de
+  `casillasActivas()`, con lo cual los otros diecisiete tienen canal vivo y
+  `ponerAlDiaLosCanales` se va por su `return` temprano sin tocar nada: desde
+  adentro de la fase **la fila no se borraría nunca** y el aviso seguiría
+  nombrando a alguien ya arreglado. Además son tres fases y una sola tabla, así
+  que `canales` borraría lo que `barrido` acaba de escribir.
+- **Lo que ninguna fase alcanzó a mirar no se borra.** Si las tres se cortan por
+  presupuesto de tiempo antes de llegar a esa casilla, no está ni en `sinBuzon`
+  ni en `conBuzon`, y su fila queda con el `visto_el` viejo en vez de
+  desaparecer. Por eso el borrado mira `conBuzon` —«alguien la vio andar»— y no
+  «no apareció en `sinBuzon`»: olvidar un problema conocido porque no alcanzó el
+  tiempo es la falla cara.
+- **`detectado_el` no se reescribe nunca.** El upsert manda sólo `casilla`,
+  `visto_el` y `detalle`: en el insert lo pone el default y en el update
+  quedarse afuera es lo que lo conserva. Es lo único que dice hace cuánto que
+  esto viene pasando.
+
+El aviso es `agenda-casillas-sin-buzon` y **no lleva a la Agenda sino a
+`/administracion/usuarios`**, que es donde se arregla. Es la tercera forma de un
+aviso sin `modulo`: no está en `ES_POR_PERSONA` —ahí saldría sólo los lunes—
+sino acotado por `DE_UNA_LISTA`, a `administraElSistema`. La fila del afectado
+lleva la marca con su casilla y dice la salida; **el email no se edita**, así
+que es desactivar y volver a crear con la casilla buena, y el cartel lo dice
+para no mandar a nadie a buscar un campo que no existe.
+
+Y entre el push y la migración —que la corre una persona a mano— la tabla no
+existe: la pantalla dice en una línea que no pudo comprobarlo, en vez de callar.
+Callar sería afirmar que las dieciocho casillas están bien. El rojo de esa
+ventana lo lleva `agenda/revision-de-casillas`, declarado en `REGISTRO` con la
+misma tolerancia de 50 h que sus dos vecinas, porque a las tres las corre el
+mismo bucle del mismo cron.
+
+### Las tres puertas del alta
+
+`comprobarElBuzon` ([lib/core/buzonDelWorkspace.ts](../lib/core/buzonDelWorkspace.ts))
+pide un token impersonando esa casilla antes de crear nada, y lo llaman las tres
+puertas que dejan a alguien activo en el padrón: el alta de
+`/administracion/usuarios`, la cuenta de un chofer de Remises y **el `PUT` que
+reactiva**.
+
+Dos cosas que no se deducen del código:
+
+- **El `PUT` es el que más fácil se olvida**, y por un motivo concreto: es el
+  único donde el email no se escribe sino que ya estaba. Una validación colgada
+  del cuerpo del request no vería nada, porque el cuerpo no trae `email`. Lo que
+  dispara la comprobación es **el estado resultante** —que quede activo cuando
+  no lo estaba— y lo fija `lib/core/altaDeUsuario.test.ts`. Desactivar no
+  pregunta nada: es el camino de arreglo, y pedirle permiso a Google para apagar
+  la casilla que Google no reconoce sería negarse a resolver el problema.
+- **Devuelve tres respuestas y no un booleano**, porque «no es un buzón» y «no
+  pude averiguarlo» son cosas distintas y sólo la primera puede negar un alta:
+  Google caído, la credencial rota o la variable que falta caen en
+  `no-se-pudo-comprobar`, el alta sigue con un aviso y el cron encuentra la
+  casilla dentro de los diez minutos. Un alta legítima que no se puede hacer
+  porque el OAuth está lento es peor que el problema que esto arregla. Cuesta un
+  canje de token por alta: se crearon 18 usuarios en cuatro meses.
+
 
 ## La zona horaria viaja explícita en cada evento
 
@@ -824,6 +975,150 @@ ahí sin volver a moverse en la corrida siguiente. Dos cosas para mirar en esa c
 - **Después de esa corrida, volver a correr el script: tiene que dar 0**, o sólo las
   nuevas que hayan cerrado antes mientras tanto. **Dos corridas seguidas con las mismas
   siete querrían decir que la idempotencia no agarró.**
+
+## La OT que dura varios días
+
+[spec](superpowers/specs/2026-11-30-agenda-ot-con-ventana-design.md) ·
+[plan](superpowers/plans/2026-12-01-agenda-ot-con-ventana.md). El evento de una OT duraba 1:30
+el día de su fecha comprometida y nada más, así que una orden prevista de lunes a viernes
+aparecía sólo el lunes en `/agenda` y en los cinco calendarios. La orden sí sabía cuánto
+dura —`ordenes_trabajo.fecha_fin` existe desde la migración `20261104161017`, el formulario
+la pide y `alertas.ts` la usa—, pero la Agenda no la leía en ninguna parte. Ahora una OT con
+ventana (de `fecha_ejecucion` a `fecha_fin`) es **un solo evento que se repite**: una fila y
+una regla `RRULE:FREQ=DAILY;BYDAY=MO,TU,WE,TH,FR,SA;COUNT=n`, el mismo rato todos los días
+menos el domingo. La columna nueva es `agenda_eventos.repite_hasta` (`date`, nullable):
+`null` es «no se repite» y un valor es **el último día en que el evento aparece**.
+
+**Las órdenes con ventana son diez, medido el 01/12/2026, y no nueve como dice el spec**: de
+152 OT con `fecha_fin`, diez la tienen posterior a su inicio —1988, 2963, 3071, 3081, 3108,
+3136, 3137, 3157, 3176 y 3208—. **El nueve del spec fue un error de censo**: la 3208 se creó
+el 27/11, antes de esa medición, y ya estaba abierta y con su ventana; no es una orden
+nueva. El spec no se corrige y esto no cuadra con él a propósito: es mejor que un
+documento diga qué midió que dos que se contradicen en silencio. Del resto, 139 tienen el
+mismo día de inicio y fin —«duró un día», no les cambia nada—. De las diez, **seis ya tienen
+evento y lo muestran sólo el primer día**, y tres de esas seis son de órdenes cerradas, así
+que **sólo cambian las abiertas que ya tienen evento**. El 01/12/2026, con
+`scripts/que-eventos-se-repetirian.mts`, son **tres**: la **3071** (2 al 5/12, 4
+apariciones), la **3081** (3 y 4/12, 2) y la **3208** (30/11 al 2/12, 3). **El número no es
+la señal y cambia solo**: lo que distingue un bug es el invariante que el script imprime al
+final.
+
+### Lo que no se deduce del código
+
+- **El domingo no aparece, salvo que sea el primer día.** El taller no trabaja ese día y el
+  cron `mantenimiento-recordatorios` tampoco sale. Pero si la fecha comprometida cae
+  domingo, ese día igual aparece: es el día que dice la orden, y arrancar la regla el lunes
+  sería correr la fecha de la OT desde el calendario. Los feriados **no** se saltean: el
+  sistema no tiene calendario de feriados y inventar uno es una tabla que nadie mantiene.
+- **`COUNT` y no `UNTIL`.** `UNTIL` pide un instante en UTC, y convertir una hora de pared
+  de Argentina es justo lo que este módulo evita hacer. El `COUNT` cuenta **apariciones** y
+  no días del rango: la 3108, del 9 al 30/11, son 22 días con tres domingos, o sea 19.
+  `repite_hasta` guarda el último día y no la cuenta porque los dos filtros de abajo son SQL
+  y necesitan algo comparable contra hoy; el `COUNT` se deriva con `diasDeAparicion`, así la
+  regla del domingo vive en un solo lugar.
+- **La hora se elige mirando todos los días en que aparece**, no el primero. Una repetición
+  no puede cambiar de hora según el día, y elegir el hueco mirando sólo el lunes deja el
+  miércoles encima de otra orden. El caso que sostiene la prueba está en la base: la 3071 y
+  la 3081 son las dos mecánicas y se cruzan el 3 y el 4/12. **El reparto va en dos pasadas**
+  y el orden sale del `order("id")` de la lectura: entre dos filas nuevas, quién se queda con
+  las 08:00 es arbitrario pero **estable**, y una fila ya asentada no se mueve. Si no hay
+  hueco libre en todos los días antes de las 20:00 se topea y se anota `AVISO_DE_TOPE`.
+- **El recordatorio propio de Google se apaga sólo en los repetidos, pero se manda siempre.**
+  Una serie dispara el recordatorio una vez por día y por calendario —la 3108, con sus 19
+  apariciones, serían 19 × 5 = 95 golpes en el teléfono donde hoy hay 5—, y `sendUpdates=none` **no** lo apaga. En
+  todo evento de OT viaja explícito (`useDefault: false` si se repite, `true` si no), porque
+  mandar sólo el `false` dejaría sin recordatorio, para siempre y sin que nada lo revele, a
+  una OT que deja de repetirse. El costo aceptado: `useDefault: true` descarta los
+  `overrides` de la copia del organizador. **Un evento sin `ot_id`, el que carga una
+  persona, nunca recibe ninguno de los dos campos.**
+- **`recurrence` y `reminders` omitidos son «no los toques» en un `PATCH` y «no hay» en un
+  `PUT`**, y `escribirEnGoogle` llega al `PUT` por tres caminos normales. Por eso ambos se
+  arman desde adentro de esa función y no en cada llamador. **Pero el dato lo trae la fila,
+  y eso la función no lo puede resolver**: mientras `repite_hasta` fue opcional en
+  `FilaParaGoogle`, la cola de pendientes y el `destrabar` armaron la suya sin él y lo
+  único que pasaba era que la regla no viajaba —sin error, sin pendiente y sin divergencia,
+  que mira sólo inicio y fin—. Hoy el campo es **obligatorio**, así que el próximo camino
+  de escritura que lo omita no compila. Las dos formas legítimas de llegar al `PUT` sin
+  regla son el evento de una persona, que nunca recibe ventana, y una OT cuyo inicio no se
+  puede leer; en las dos se relee la de Google antes de escribir.
+- **Los dos filtros que lo habrían hecho desaparecer desde el día 2** miraban el `fin` de la
+  fila, que con una repetición es el del primer día: `traerEventos` (el evento se caía de
+  `/agenda` al día siguiente, vivo en cinco calendarios) y `revisarLaCasilla` (dejaba de
+  vigilarse, así que un borrado en Google ya no se detectaba). Los dos consideran ahora
+  `repite_hasta`, y es la razón de que la columna sea una fecha.
+- **Una ventana de más de 90 días no se repite y se avisa.** Es un año mal tipeado, y
+  repetirlo en cinco calendarios no se deshace solo. El 90 es el horizonte que `postergar`
+  ya usa, para que el sistema tenga uno solo; la ventana real más larga son 21 días.
+- **Una cerrada no se convierte en repetida, y una que se cierra a mitad se recorta.** El
+  evento de una orden cerrada no se toca —con la excepción del cierre anterior al inicio—,
+  y si la fila ya repetía, el cierre acorta `repite_hasta` al día del cierre: una 3108
+  cerrada el día 3 dejaría dieciocho días prometiendo trabajo hecho. **Nunca sobre un
+  evento divergido ni uno cuyo borrado falló**: un recorte escribe en Google y reafirmaría
+  el horario del SdG encima de lo que alguien cambió.
+- **La grilla dibuja un pedazo por aparición, cada uno entero, y dice cuál es** («día 3 de
+  5»), para que nadie lea cinco bloques como cinco órdenes. **El partido por medianoche y la
+  repetición son mecanismos distintos**: un evento repetido que cruzara la medianoche se
+  recorta a las 24:00 en cada aparición. Es inalcanzable hoy —una OT dura 90 minutos sobre
+  un apilado topeado a las 20:00, así que el fin no pasa de las 21:30— y lo defiende un
+  test, no un dato.
+
+### Dos riesgos asumidos
+
+- **Google puede desarmar una sola ocurrencia sin que el detector se entere.** `queDivergio`
+  compara contra lo que devuelve `leerEvento`, que para una serie es **el maestro**: borrar
+  la serie entera llega como `borrado` y se detecta, pero borrar una ocurrencia, arrastrarla
+  o editar «ésta y las siguientes» dejan el maestro intacto. Con ventanas largas, «el
+  domingo no vengo» es el caso probable. Se acepta: ampliar el contrato de divergencia a la
+  regla es un cambio de otro tamaño, y lo que se pierde es la detección de algo que la
+  persona quiso hacer.
+- **`postergar` no mueve `fecha_fin`.** Correr una OT con ventana más allá de su fin deja el
+  fin atrás del inicio nuevo, y por la regla de `alertas.ts` eso es dato sucio y vale «dura
+  un día»: la ventana **se colapsa a un día, en silencio**. Hoy no pasa —cero órdenes en ese
+  estado—, y pasará la primera vez que alguien posponga una de las abiertas. Arreglarlo es
+  decidir si posponer arrastra la ventana, y eso es de `postergar`, que es de Mantenimiento.
+
+### Lo que sólo se puede comprobar en la primera corrida real
+
+**`20261201083602_agenda_evento_repite_hasta.sql` ya está aplicada**, comprobado contra
+producción el 17/12/2026 leyendo la columna: un `select` de `repite_hasta` contesta 200.
+Lo que sigue queda escrito porque es lo que esa migración evita, y porque si alguna vez se
+la ve faltar en otra base, esto dice qué se rompe. La nombran **seis** `select`s:
+`elEventoSigueALaOT` (la sincronización OT→Agenda, por sus dos lecturas), `traerEventos`,
+la vigilancia de canales, el conteo de huecos de `mandarLaOT`, la cola de
+`reintentarPendientes` y `cargarEvento`. Así que con el código desplegado y sin la
+columna **la sincronización OT→Agenda se detiene entera y `/agenda` —que es transversal y
+la ven los catorce— muestra su cartel de error con cero eventos**, porque el `or` de
+`traerEventos` también contesta `42703`; mandar una OT al calendario deja de funcionar; la
+cola de pendientes deja de drenar; y —por `cargarEvento`, que es el único de los seis que
+no distingue si el evento es de una OT— **editar, borrar, destrabar o marcar como visto
+cualquier evento de la Agenda, también el que cargó una persona, contesta 500**. Degrada
+seguro y no corrompe nada, pero no corre, y el deploy es automático al pushear.
+(`ordenes_trabajo.fecha_fin` sí existe en producción.)
+
+**Qué va a pasar la primera corrida, y cómo se ve antes de que pase:**
+`npx tsx scripts/que-eventos-se-repetirian.mts` es de sólo lectura y **no lee `repite_hasta`
+a propósito**, para poder correrlo antes de aplicar la migración. Lista las órdenes
+abiertas con ventana que ya tienen evento —el 01/12/2026, las tres de arriba—, y cuenta
+aparte las cerradas (tres) y las ventanas no creíbles (cero). Su invariante: toda orden
+listada está abierta, tiene `fecha_fin` posterior a su inicio efectivo y una ventana de 90
+días o menos. **Lo que el script no dice**: de los 107 eventos de OT que hay en producción, la primera
+corrida **re-horaría 6 en el lugar** y **0 en grupos de dos o más**. Ese número salió de una
+consulta a producción hecha a mano durante la construcción —la tarea «La sincronización
+decide y escribe la ventana» de
+[el plan](superpowers/plans/2026-12-01-agenda-ot-con-ventana.md)— y **no lo imprime
+ningún script**; el ensayo en seco `mandar-las-ot-futuras.mts` proyecta eventos nuevos y no
+re-horaría una fila existente. Después
+de esa corrida, volver a correr el script no cambia nada y la sincronización siguiente tiene
+que dar «no tocar»: dos corridas seguidas que escriben lo mismo querrían decir que la
+idempotencia —`repite_hasta` guardado contra el calculado— no agarró.
+
+**Lo único que no se puede probar desde acá sin escribir en los calendarios de producción:
+que Google conserve el primer día cuando cae domingo y el `BYDAY` lo excluye.** El RFC 5545
+dice que el `DTSTART` es siempre la primera ocurrencia, pero las implementaciones varían.
+Hoy ninguna de las órdenes abiertas con ventana empieza en domingo, así que el caso es
+latente: aparece el día que alguien programe una así. Si Google no lo conservara, el plan B
+está en el spec: arrancar la regla el primer día hábil y dejar el domingo como un día
+suelto, **nunca perderlo**.
 
 ## Lo que se decidió no hacer, y lo que queda abierto
 

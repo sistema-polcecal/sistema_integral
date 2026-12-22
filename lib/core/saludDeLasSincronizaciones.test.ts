@@ -493,3 +493,14 @@ describe("rachaDeFallos", () => {
     expect(log).toHaveBeenCalled();
   });
 });
+
+describe("la revision de casillas de la Agenda", () => {
+  it("agenda/revision-de-casillas esta en el REGISTRO", () => {
+    const e = REGISTRO.find((x) => x.modulo === "agenda" && x.recursos.includes("revision-de-casillas"));
+    expect(e, "el cuarto paso del cron de la Agenda escribe y tiene que estar declarado").toBeDefined();
+    // El mismo número que `canales` y `barrido`, y por el mismo motivo: las
+    // tres las corre el mismo bucle del mismo cron, así que el silencio de una
+    // es el de la otra.
+    expect(e?.toleranciaHoras).toBe(50);
+  });
+});
