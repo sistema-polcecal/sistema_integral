@@ -1,4 +1,5 @@
 import type { Modulo } from "@/lib/core/types";
+import { NOMBRE_DEL_MODULO } from "@/lib/core/access";
 import type { EntradaCaida, SaludDelSistema } from "@/lib/core/saludDeLasSincronizaciones";
 import { hoyEnArgentina } from "@/lib/core/fechas";
 import type { Notificacion } from "./notificaciones";
@@ -292,14 +293,6 @@ export function avisosDeConteos(conteos: Partial<ConteosParaAvisos>): Notificaci
   });
 }
 
-const NOMBRE: Record<Modulo, string> = {
-  rrhh: "RRHH", mantenimiento: "Mantenimiento", remises: "Remises", compras: "Compras",
-  inventario: "Inventario", produccion: "Producción", despacho: "Despacho",
-  facturacion: "Facturación", cantera: "Cantera", calidad: "Calidad",
-  taller_vial: "Taller Vial", trituracion: "Trituración", seguridad_higiene: "Seguridad e Higiene",
-  ventas: "Ventas",
-};
-
 const HREF: Record<Modulo, string> = {
   rrhh: "/rrhh", mantenimiento: "/mantenimiento", remises: "/remises", compras: "/compras",
   inventario: "/inventario", produccion: "/produccion", despacho: "/despacho",
@@ -327,8 +320,8 @@ export function avisosDeRitmo(
     return [{
       id: `ritmo-${m}`,
       titulo: r.diasSinCargar === null
-        ? `${NOMBRE[m]}: nunca se cargó nada`
-        : `${NOMBRE[m]}: hace ${r.diasSinCargar} días que no se carga`,
+        ? `${NOMBRE_DEL_MODULO[m]}: nunca se cargó nada`
+        : `${NOMBRE_DEL_MODULO[m]}: hace ${r.diasSinCargar} días que no se carga`,
       cantidad: cantidadDelAviso(r.diasSinCargar, r.umbral),
       href: HREF[m],
     }];

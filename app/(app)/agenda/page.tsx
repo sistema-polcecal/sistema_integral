@@ -8,6 +8,7 @@ import { traerEventos } from "@/lib/agenda/listar";
 import { desdeParaLeer, leerDia, leerVista } from "@/lib/agenda/rango";
 import { leerLaSaludDeLaAgenda, lineasDeSalud } from "@/lib/agenda/avisosDeLaAgenda";
 import AgendaClient from "./AgendaClient";
+import PestanasDeLaAgenda from "./PestanasDeLaAgenda";
 import SaludDeLaAgenda from "./SaludDeLaAgenda";
 
 /**
@@ -122,6 +123,7 @@ export default async function AgendaPage({
 
   return (
     <div className="space-y-4">
+      <PestanasDeLaAgenda activa="/agenda" />
       {salud && <SaludDeLaAgenda lineas={lineasDeSalud(salud.corridas)} sinComprobar={salud.sinComprobar} />}
       {errorDeEventos && (
         <div className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-800" role="alert">

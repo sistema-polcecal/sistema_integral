@@ -3,6 +3,15 @@ import type { Modulo, Rol, UsuarioModulo } from "./types";
 // Orden canónico en que se muestran los módulos en la navegación.
 export const MODULOS_ORDEN: Modulo[] = ["rrhh", "mantenimiento", "remises", "compras", "inventario", "produccion", "despacho", "facturacion", "cantera", "calidad", "taller_vial", "trituracion", "seguridad_higiene", "ventas"];
 
+/** Cómo se le dice a cada módulo en pantalla. */
+export const NOMBRE_DEL_MODULO: Record<Modulo, string> = {
+  rrhh: "RRHH", mantenimiento: "Mantenimiento", remises: "Remises", compras: "Compras",
+  inventario: "Inventario", produccion: "Producción", despacho: "Despacho",
+  facturacion: "Facturación", cantera: "Cantera", calidad: "Calidad",
+  taller_vial: "Taller Vial", trituracion: "Trituración", seguridad_higiene: "Seguridad e Higiene",
+  ventas: "Ventas",
+};
+
 /**
  * Devuelve los módulos que un usuario puede ver, en orden canónico.
  * admin_sistema ve todo; el resto ve solo lo que tenga concedido en usuario_modulos.
