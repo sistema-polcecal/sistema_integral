@@ -81,6 +81,13 @@ describe("comoSeLlega", () => {
     expect(comoSeLlega("orden_trabajo", "la orden de trabajo N° 2983").nota).toMatch(/Abrí la orden de trabajo N° 2983/);
   });
 
+  it("la tarea abre su tarjeta y dice que la conversación está adentro", () => {
+    const { boton, nota } = comoSeLlega("tarea", "la tarea N° 5");
+    expect(boton).toMatch(/tarea/i);
+    expect(nota).toMatch(/la tarea N° 5/);
+    expect(nota).toMatch(/adentro/);
+  });
+
   it("lo que dice de cada enlace coincide con lo que hace `ruta` de la entidad", () => {
     // Lo que se afirma en pantalla se comprueba contra el registro, no contra una copia.
     expect(ENTIDADES.requerimiento.ruta("abc")).toMatch(/^\/mis-pedidos\?pedido=/);

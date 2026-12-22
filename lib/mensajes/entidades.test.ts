@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ENTIDADES, TIPOS_DE_ENTIDAD, queEs, quienesLoVen, quienesLoVenConDatos } from "./entidades";
@@ -11,18 +11,23 @@ import { ENTIDADES, TIPOS_DE_ENTIDAD, queEs, quienesLoVen, quienesLoVenConDatos 
  */
 type Usuario = { id: string; nombre: string; apellido: string; email: string | null; rol: string; activo: boolean };
 type Grant = { id: string; usuario_id: string; modulo: string; nivel: string };
+type Tarea = { id: string; numero: number };
 
 function falsoSupabase(
   usuarios: Usuario[],
   grants: Grant[],
-  { fallaUsuarios = false }: { fallaUsuarios?: boolean } = {}
+  { fallaUsuarios = false, tareas = [] }: { fallaUsuarios?: boolean; tareas?: Tarea[] } = {}
 ): SupabaseClient {
   const tabla = (nombre: string) => {
     const filtros: Record<string, unknown> = {};
+    let entre: [string, unknown[]] | null = null;
     const filas = (): Record<string, unknown>[] => {
-      const base = nombre === "usuarios" ? usuarios : grants;
-      return base.filter((f) =>
-        Object.entries(filtros).every(([c, v]) => (f as Record<string, unknown>)[c] === v)
+      const base: Record<string, unknown>[] =
+        nombre === "usuarios" ? usuarios : nombre === "tareas" ? tareas : grants;
+      return base.filter(
+        (f) =>
+          Object.entries(filtros).every(([c, v]) => f[c] === v) &&
+          (!entre || entre[1].includes(f[entre[0]]))
       );
     };
     const respuesta = (data: unknown) =>
@@ -32,6 +37,7 @@ function falsoSupabase(
     const b = {
       select: () => b,
       eq: (c: string, v: unknown) => { filtros[c] = v; return b; },
+      in: (c: string, v: unknown[]) => { entre = [c, v]; return b; },
       order: () => b,
       range: (desde: number, hasta: number) =>
         Promise.resolve(respuesta(filas().slice(desde, hasta + 1))),
@@ -56,11 +62,18 @@ describe("el registro de entidades", () => {
     // Si alguien agrega un tipo a la migración y no acá, la ruta no sabría a
     // quién dejar entrar. Se lee el archivo y no una copia de la lista: una
     // copia es otra cosa que mantener sincronizada.
-    const sql = readFileSync(
-      path.join(import.meta.dirname, "../../supabase/migrations/20261111110717_mensajes_pegados_a_su_registro.sql"),
-      "utf8"
-    );
-    const lista = /check \(entidad_tipo in \(([^)]*)\)\)/.exec(sql)?.[1];
+    //
+    // El `check` que rige es el de la **última** migración que lo declara: una
+    // migración aplicada no se edita, así que sumar un tipo es volver a crearlo
+    // en otra. Los nombres ordenan por fecha.
+    const carpeta = path.join(import.meta.dirname, "../../supabase/migrations");
+    const lista = readdirSync(carpeta)
+      .filter((f) => f.endsWith(".sql"))
+      .sort()
+      .flatMap((f) => [
+        ...readFileSync(path.join(carpeta, f), "utf8").matchAll(/check \(entidad_tipo in \(([^)]*)\)\)/g),
+      ])
+      .at(-1)?.[1];
     expect(lista).toBeTruthy();
     const delCheck = [...lista!.matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).sort();
     expect(delCheck.length).toBeGreaterThan(0);
@@ -118,6 +131,33 @@ describe("el registro de entidades", () => {
     await expect(ENTIDADES.condicion_insegura.puedeVerlo(sb, "beto")).rejects.toThrow(
       /Seguridad e Higiene.*la base no contesta/
     );
+  });
+});
+
+describe("la entidad tarea", () => {
+  it("la ve cualquiera con sesión, como el requerimiento", async () => {
+    const sinNingunModulo = falsoSupabase([u("beto")], []);
+    expect(await ENTIDADES.tarea.puedeVerlo(sinNingunModulo, "beto")).toBe(true);
+  });
+
+  it("lleva a la ficha abierta", () => {
+    expect(ENTIDADES.tarea.ruta("abc")).toBe("/agenda/tareas?tarea=abc");
+  });
+
+  it("trae el número de cada tarea, y la que ya no está no figura", async () => {
+    const sb = falsoSupabase([], [], {
+      tareas: [{ id: "a", numero: 7 }, { id: "b", numero: 8 }, { id: "c", numero: 9 }],
+    });
+    const numeros = await ENTIDADES.tarea.numeros(sb, ["a", "c", "borrada"]);
+    expect([...numeros]).toEqual([["a", 7], ["c", 9]]);
+  });
+
+  it("se nombra con su artículo y su número", () => {
+    expect(queEs("tarea", 5)).toBe("la tarea N° 5");
+  });
+
+  it("TIPOS_DE_ENTIDAD tiene los cuatro", () => {
+    expect(TIPOS_DE_ENTIDAD).toHaveLength(4);
   });
 });
 

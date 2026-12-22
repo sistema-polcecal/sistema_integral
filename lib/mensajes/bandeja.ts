@@ -80,7 +80,7 @@ export function agruparPorRegistro(menciones: MencionDeLaBandeja[]): RegistroCon
 
 /**
  * Qué hace el enlace de una tarjeta y qué hay que hacer después, **dicho como
- * es** para ese tipo. Los tres enlaces no llegan igual de lejos y un texto único
+ * es** para ese tipo. Los enlaces no llegan igual de lejos y un texto único
  * prometería lo que sólo uno cumple:
  *
  * - **El requerimiento** abre la conversación: `/mis-pedidos?pedido=<id>` la
@@ -91,7 +91,9 @@ export function agruparPorRegistro(menciones: MencionDeLaBandeja[]): RegistroCon
  *   conversación está dentro de la ficha, que ahora se abre sola.
  * - **La orden de trabajo** lleva a la lista de órdenes ya filtrada por el
  *   número (`?q=`): la conversación está dentro de la orden y hay que abrirla.
- *   Es el único de los tres que todavía no llega solo.
+ *   Es el único que todavía no llega solo.
+ * - **La tarea** abre su tarjeta: `/agenda/tareas?tarea=<id>`. Su nota dice que
+ *   la conversación está adentro y no promete que se vea desplegada.
  *
  * **Los dos primeros llegan hasta la conversación porque le pasan
  * `abiertoAlMontar` a `HiloDeMensajes`**, que desde el 12/11/2026 arranca
@@ -122,6 +124,11 @@ export function comoSeLlega(
       return {
         boton: "Abrir la condición",
         nota: `Te abre la ficha de ${titulo}; la conversación está adentro.`,
+      };
+    case "tarea":
+      return {
+        boton: "Abrir la tarea",
+        nota: `Te abre la tarjeta de ${titulo}; la conversación está adentro.`,
       };
   }
 }
