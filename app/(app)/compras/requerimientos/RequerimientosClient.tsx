@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { comoSeLlamaElProveedor } from "@/lib/compras/comoSeLlamaElProveedor";
 import { motivoPorElQueNoPasa } from "@/lib/compras/pasarAComparativa";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -47,6 +48,21 @@ type Persona = { id: string; nombre: string; apellido: string; alias: string | n
 /** Cómo se lo nombra: el alias de la planilla si lo tiene, si no el nombre. */
 function nombreCorto(p: Persona): string {
   return p.alias ?? p.nombre;
+}
+
+/**
+ * Como se nombra al proveedor de una fila del listado.
+ *
+ * Mira la tabla hija y NO `proveedor_id`, porque desde el 21/12/2026 esa
+ * columna es un reflejo que vale null cuando el pedido se le compro a varios:
+ * leerla sola mostraria un guion sobre 22 pedidos que SI tienen proveedor.
+ */
+function nombreDelProveedor(f: {
+  compras_requerimiento_proveedores?: { proveedores?: { nombre?: string | null } | null }[] | null;
+}) {
+  return comoSeLlamaElProveedor(
+    (f.compras_requerimiento_proveedores ?? []).map((h) => h.proveedores?.nombre)
+  );
 }
 
 export default function RequerimientosClient({
@@ -266,7 +282,11 @@ export default function RequerimientosClient({
       .from("compras_requerimientos")
       // `!empresa_id`: `compras_odoo_ordenes` abre un segundo camino hasta `empresas` (PGRST201).
       .select(
-        "*, compras_areas(nombre), empresas!empresa_id(nombre), proveedores!proveedor_id(nombre), compras_ubicaciones(nombre)",
+        // Los dos FK explicitos son obligatorios y por el mismo motivo: hay
+        // dos caminos hasta `proveedores` -el elegido y los de la tabla
+        // hija- y dos hasta `empresas`. Sin ellos PostgREST contesta 300
+        // PGRST201 y no anda NADA de esta pantalla.
+        "*, compras_areas(nombre), empresas!empresa_id(nombre), proveedores!proveedor_id(nombre), compras_ubicaciones(nombre), compras_requerimiento_proveedores(proveedores!compras_requerimiento_proveedores_proveedor_id_fkey(nombre))",
         { count: "exact" }
       );
 
@@ -901,7 +921,7 @@ export default function RequerimientosClient({
                       <td className="px-3 py-2 text-slate-600">{etiquetaEmpresa(f.empresas?.nombre, f.paga_ambas)}</td>
                       <td className="px-3 py-2"><Chip {...APROBACION_LABELS[f.estado_aprobacion]} /></td>
                       <td className="px-3 py-2"><Chip {...COMPRA_LABELS[f.estado_compra]} /></td>
-                      <td className="px-3 py-2 text-slate-600">{f.proveedores?.nombre ?? "—"}</td>
+                      <td className="px-3 py-2 text-slate-600">{nombreDelProveedor(f) || "—"}</td>
                       <td className="whitespace-nowrap px-3 py-2 text-right font-mono text-slate-700">
                         {moneda(f.costo_iva)}
                       </td>
@@ -1104,7 +1124,7 @@ function TarjetaRequerimiento({
           {f.cantidad ? ` · ${f.cantidad} u.` : ""}
         </div>
         <div>{etiquetaEmpresa(f.empresas?.nombre, f.paga_ambas)}</div>
-        {f.proveedores?.nombre && <div>{f.proveedores.nombre}</div>}
+        {nombreDelProveedor(f) && <div>{nombreDelProveedor(f)}</div>}
         {f.costo_iva !== null && (
           <div className="font-mono text-slate-700">{moneda(f.costo_iva)}</div>
         )}

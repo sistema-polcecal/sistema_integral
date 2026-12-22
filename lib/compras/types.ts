@@ -207,8 +207,21 @@ export interface Requerimiento {
 export interface RequerimientoConRelaciones extends Requerimiento {
   compras_areas: { nombre: string } | null;
   empresas: { nombre: string } | null;
+  /**
+   * El proveedor elegido, cuando hay uno solo. Es el embed de `proveedor_id`,
+   * que desde el 21/12/2026 es un **reflejo** de la tabla de abajo y vale null
+   * cuando el pedido se le compró a varios. Leer sólo esto muestra un hueco
+   * sobre pedidos que sí tienen proveedor: para nombrarlo en una pantalla va
+   * `comoSeLlamaElProveedor()`.
+   */
   proveedores: { nombre: string } | null;
   compras_ubicaciones: { nombre: string } | null;
+  /**
+   * A quiénes se le compró, que pueden ser varios. Opcional porque no todas
+   * las consultas lo traen: la que no lo pida recibe `undefined`, no una lista
+   * vacía, y eso es distinto de «no tiene proveedores».
+   */
+  compras_requerimiento_proveedores?: { proveedores: { nombre: string } | null }[] | null;
 }
 
 /**
