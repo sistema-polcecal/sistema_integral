@@ -30,6 +30,7 @@ import MandarAlCalendarioModal from "./MandarAlCalendarioModal";
 import FueUnCambioModal from "./FueUnCambioModal";
 import { fechaParaElCalendario, laOTEstaCerrada } from "@/lib/agenda/evento";
 import { pideJustificacion } from "@/lib/mantenimiento/notas";
+import { loQueSeEncontro } from "@/lib/mantenimiento/loQueSeEncontro";
 import { prioridadEfectiva } from "@/lib/mantenimiento/prioridad";
 import OrdenarTrabajo from "./OrdenarTrabajo";
 import PuntajeGut from "./PuntajeGut";
@@ -1271,6 +1272,34 @@ function OTDetail({
           <p className="text-sm text-slate-800 whitespace-pre-wrap">{o.cierre_justificacion}</p>
         </div>
       )}
+      {/* Lo que se escribió al registrar el trabajo. Hasta el 22/12/2026 este
+          bloque no existía y el texto no se veía en **ninguna** pantalla de una
+          orden: quedaba en `mantenimientos_ejecuciones` y en la columna W de la
+          planilla, así que quien lo escribía lo encontraba allá y no acá. Eran
+          32 de las 52 observaciones de la planilla.
+
+          El rótulo es palabra por palabra el del campo donde se escribe —en
+          «Registrar el trabajo»— para que quien lo busque reconozca el suyo; es
+          la vecina de la justificación de arriba, que comparte con ella esa
+          misma columna W.
+
+          La fecha se muestra **sólo cuando hay más de una**: con una sola
+          repetiría la fecha de cierre que ya está en la grilla de arriba, y lo
+          que importa entonces es el texto. Con varias es lo único que las
+          distingue, y la primera es la que la planilla tiene en su celda. */}
+      {loQueSeEncontro(o.mantenimientos_ejecuciones).map((e, i, todas) => (
+        <div key={i}>
+          {i === 0 && (
+            <p className="text-xs text-slate-500 font-medium mb-0.5">Qué se hizo y qué se encontró</p>
+          )}
+          <p className="text-sm text-slate-800 whitespace-pre-wrap">
+            {todas.length > 1 && e.cuando && (
+              <span className="text-xs text-slate-400">{fechaDeLaOT(e.cuando)} · </span>
+            )}
+            {e.texto}
+          </p>
+        </div>
+      ))}
       <div className="flex flex-wrap items-center gap-2">
         <button
           onClick={onVerRepuestos}

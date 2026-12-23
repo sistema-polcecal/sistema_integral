@@ -40,6 +40,11 @@ export interface UsuarioModulo {
   usuario_id: string;
   modulo: Modulo;
   nivel: NivelAcceso;
+  /**
+   * Secciones del módulo a las que se limita un permiso de `lectura`. `null` es
+   * el módulo entero; la base sólo admite una lista no vacía con nivel lectura.
+   */
+  secciones: string[] | null;
 }
 
 /**

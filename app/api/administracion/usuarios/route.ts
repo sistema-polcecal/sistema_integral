@@ -19,7 +19,7 @@ export async function GET() {
   const admin = createAdminClient();
   const { data: usuarios, error } = await admin
     .from("usuarios")
-    .select("id, email, nombre, apellido, rol, activo, puede_usar_asistente, usuario_modulos(id, modulo, nivel)")
+    .select("id, email, nombre, apellido, rol, activo, puede_usar_asistente, usuario_modulos(id, modulo, nivel, secciones)")
     .order("email");
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 

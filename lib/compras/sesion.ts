@@ -3,15 +3,10 @@ import { createClient } from "@/lib/supabase/server";
 import { usuarioActual } from "@/lib/core/sesion";
 import { nivelEnModulo } from "@/lib/core/access";
 import type { Rol, UsuarioModulo } from "@/lib/core/types";
-import type { PermisosCompras } from "./auth";
+import { rutaDelPedido } from "@/lib/core/rutaDelPedido";
+import { armarPermisosCompras, comprasLimitado, type PermisosCompras } from "./auth";
 
-const SIN_ACCESO: PermisosCompras = {
-  nivel: null,
-  puedeEditar: false,
-  puedeAprobar: false,
-  puedeAprobarOS: false,
-  tieneAcceso: false,
-};
+const SIN_ACCESO: PermisosCompras = armarPermisosCompras(null, false, false, false);
 
 /**
  * Los permisos de Compras de quien está mirando, una sola vez por request.
@@ -40,7 +35,7 @@ export const permisosComprasActuales = cache(async (): Promise<PermisosCompras> 
   const [{ data: usuario }, { data: grants }, { data: enLaLista }, { data: enLaDeOS }] =
     await Promise.all([
       supabase.from("usuarios").select("rol").eq("id", user.id).single(),
-      supabase.from("usuario_modulos").select("id, usuario_id, modulo, nivel").eq("usuario_id", user.id),
+      supabase.from("usuario_modulos").select("id, usuario_id, modulo, nivel, secciones").eq("usuario_id", user.id),
       // Aprobar es más estricto que el resto: exige estar en la lista, no un
       // nivel. Ser admin del sistema no alcanza.
       supabase.from("compras_aprobadores").select("usuario_id").eq("usuario_id", user.id).maybeSingle(),
@@ -51,13 +46,12 @@ export const permisosComprasActuales = cache(async (): Promise<PermisosCompras> 
 
   if (!usuario) return SIN_ACCESO;
 
-  const nivel = nivelEnModulo(usuario.rol as Rol, (grants ?? []) as UsuarioModulo[], "compras");
+  // La ruta del pedido: un permiso limitado a secciones tiene lectura dentro de
+  // las suyas y nada afuera. La regla que arma el resultado es la misma que la
+  // de las rutas de API (`armarPermisosCompras`), para que no se separen.
+  const rol = usuario.rol as Rol;
+  const lista = (grants ?? []) as UsuarioModulo[];
+  const nivel = nivelEnModulo(rol, lista, "compras", await rutaDelPedido());
 
-  return {
-    nivel,
-    puedeEditar: nivel === "edicion" || nivel === "admin",
-    puedeAprobar: Boolean(enLaLista),
-    puedeAprobarOS: Boolean(enLaDeOS),
-    tieneAcceso: nivel !== null,
-  };
+  return armarPermisosCompras(nivel, comprasLimitado(rol, lista), Boolean(enLaLista), Boolean(enLaDeOS));
 });

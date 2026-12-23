@@ -93,7 +93,7 @@ export async function quienPregunta(
   if (!usuario) return null;
   const { data: grants } = await supabase
     .from("usuario_modulos")
-    .select("id, usuario_id, modulo, nivel")
+    .select("id, usuario_id, modulo, nivel, secciones")
     .eq("usuario_id", userId);
   return { rol: usuario.rol as Rol, grants: (grants ?? []) as UsuarioModulo[] };
 }

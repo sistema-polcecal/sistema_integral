@@ -31,6 +31,14 @@ export interface NavItem {
   // Restringe a admin_sistema/admin global, sin importar el módulo (ej.
   // Usuarios: gestiona permisos de todos los módulos, no es RRHH-específico).
   soloAdminGlobal?: boolean;
+  /**
+   * La sección a la que pertenece la hoja. Si el permiso de lectura del usuario
+   * se limitó a algunas secciones del módulo, sólo ve las hojas cuya sección
+   * figure en la lista; una hoja sin `seccion` queda afuera.
+   */
+  seccion?: string;
+  /** La hoja no se ofrece como sección; un permiso limitado no la ve. */
+  sinSeccion?: true;
   children?: NavItem[];
 }
 
@@ -218,11 +226,11 @@ export const NAV: NavItem[] = [
     // circuito: se piden, se aprueban, se compran, se reciben.
     children: [
       { label: "Gráficos", href: "/compras", modulo: "compras" },
-      { label: "Tablero", href: "/compras/tablero", modulo: "compras" },
-      { label: "Requerimientos", href: "/compras/requerimientos", modulo: "compras" },
+      { label: "Tablero", href: "/compras/tablero", modulo: "compras", seccion: "tablero" },
+      { label: "Requerimientos", href: "/compras/requerimientos", modulo: "compras", seccion: "requerimientos" },
       // Después de Requerimientos, que es el orden del circuito: se piden, se
       // aprueban, se compran, se reciben.
-      { label: "Seguimiento", href: "/compras/seguimiento", modulo: "compras" },
+      { label: "Seguimiento", href: "/compras/seguimiento", modulo: "compras", sinSeccion: true },
       /**
        * Atajo a la sección de Mantenimiento, no una copia.
        *
@@ -244,8 +252,8 @@ export const NAV: NavItem[] = [
         href: "/mantenimiento/ordenes-servicio",
         modulo: "mantenimiento",
       },
-      { label: "Aprobaciones", href: "/compras/aprobaciones", modulo: "compras", soloAprobadorDeAlgo: true },
-      { label: "Para aprobar", href: "/compras/para-aprobar", modulo: "compras", soloAprobadorCompras: true },
+      { label: "Aprobaciones", href: "/compras/aprobaciones", modulo: "compras", soloAprobadorDeAlgo: true, sinSeccion: true },
+      { label: "Para aprobar", href: "/compras/para-aprobar", modulo: "compras", soloAprobadorCompras: true, sinSeccion: true },
       /*
        * Lo que Mantenimiento preguntó por un repuesto, y dónde se contesta.
        *
@@ -260,17 +268,28 @@ export const NAV: NavItem[] = [
        * se llega desde una notificación es una pantalla que no existe el día que la
        * notificación no sale —fuera de 7:00 a 21:00 no sale—.
        */
-      { label: "Consultas de repuestos", href: "/compras/consultas", modulo: "compras" },
+      { label: "Consultas de repuestos", href: "/compras/consultas", modulo: "compras", seccion: "consultas" },
       /*
        * Acá empieza lo que se consulta, después de las bandejas de trabajo.
        * Comparativas es la primera de las tres porque es la que se abre para
        * decidir algo —qué salió este repuesto la vez pasada— y no para
        * mantener un dato.
        */
-      { label: "Comparativas", href: "/compras/comparativas", modulo: "compras" },
-      { label: "Proveedores", href: "/compras/proveedores", modulo: "compras" },
-      { label: "Ubicaciones", href: "/compras/ubicaciones", modulo: "compras" },
-      { label: "Configuración", href: "/compras/configuracion", modulo: "compras", soloAdmin: true },
+      { label: "Comparativas", href: "/compras/comparativas", modulo: "compras", seccion: "comparativas" },
+      { label: "Proveedores", href: "/compras/proveedores", modulo: "compras", seccion: "proveedores" },
+      { label: "Ubicaciones", href: "/compras/ubicaciones", modulo: "compras", seccion: "ubicaciones" },
+      /*
+       * Último de los que se consultan y pegado a Configuración: es lo que se
+       * mira una vez por mes, no algo del día a día. Se llama igual y tiene la
+       * misma forma de URL que los de Cantera, Taller Vial y Trituración, que
+       * ya estaban.
+       *
+       * Va acá y no sólo como tarjeta del tablero porque el menú es por donde
+       * se entra a todo lo demás: tenerlo en una sola de las dos puntas lo dejó
+       * invisible para quien navega por la barra, que es casi todo el mundo.
+       */
+      { label: "Informe mensual", href: "/compras/informes", modulo: "compras", seccion: "informes" },
+      { label: "Configuración", href: "/compras/configuracion", modulo: "compras", soloAdmin: true, sinSeccion: true },
     ],
   },
   {
@@ -284,21 +303,21 @@ export const NAV: NavItem[] = [
     // la barra lateral entra directo, en vez de sólo desplegar.
     children: [
       { label: "Tablero", href: "/inventario", modulo: "inventario" },
-      { label: "Stock", href: "/inventario/stock", modulo: "inventario" },
+      { label: "Stock", href: "/inventario/stock", modulo: "inventario", seccion: "stock" },
       // Después del stock y no al final: es la lista corta que sale del stock
       // —los que faltan **y** se usan— y quien entra a mirar si hay algo es el
       // mismo que después pide. No lleva `soloAdmin`: pedir un material lo puede
       // hacer cualquier usuario activo, que es como lo dejó la 018 a propósito,
       // y quien nota que algo se acabó es el que está parado en el pañol.
-      { label: "Para reponer", href: "/inventario/reponer", modulo: "inventario" },
-      { label: "Cargar movimiento", href: "/inventario/movimientos/nuevo", modulo: "inventario" },
-      { label: "Movimientos", href: "/inventario/movimientos", modulo: "inventario" },
-      { label: "Artículos", href: "/inventario/articulos", modulo: "inventario", soloAdmin: true },
+      { label: "Para reponer", href: "/inventario/reponer", modulo: "inventario", sinSeccion: true },
+      { label: "Cargar movimiento", href: "/inventario/movimientos/nuevo", modulo: "inventario", sinSeccion: true },
+      { label: "Movimientos", href: "/inventario/movimientos", modulo: "inventario", sinSeccion: true },
+      { label: "Artículos", href: "/inventario/articulos", modulo: "inventario", soloAdmin: true, sinSeccion: true },
       // La lista del pañol no es soloAdmin: quien nota que falta un nombre es
       // quien está cargando el movimiento, y hacerlo esperar termina en que lo
       // carga con otro nombre parecido.
-      { label: "La lista del pañol", href: "/inventario/lista", modulo: "inventario" },
-      { label: "Reservas de Taller Vial", href: "/inventario/reservas-taller-vial", modulo: "inventario" },
+      { label: "La lista del pañol", href: "/inventario/lista", modulo: "inventario", sinSeccion: true },
+      { label: "Reservas de Taller Vial", href: "/inventario/reservas-taller-vial", modulo: "inventario", sinSeccion: true },
     ],
   },
   {
@@ -569,6 +588,11 @@ export interface ContextoNav {
   esAprobadorCompras: boolean;
   /** Está en `os_aprobadores`: puede aprobar o denegar una orden de servicio. */
   esAprobadorOS: boolean;
+  /**
+   * Módulos donde la lectura está limitada a algunas secciones (ver
+   * `seccionesLimitadas()`). Sin entrada, el módulo se ve entero.
+   */
+  secciones?: Partial<Record<Modulo, string[]>>;
 }
 
 /**
@@ -583,6 +607,14 @@ export interface ContextoNav {
  */
 export function puedeVerItem(item: NavItem, ctx: ContextoNav): boolean {
   if (item.modulo && !ctx.modulos.has(item.modulo)) return false;
+  // Un permiso de lectura limitado a secciones: la hoja pasa sólo si su sección
+  // está en la lista. Un grupo pasa si le queda algún hijo visible, para que no
+  // aparezca vacío.
+  const limitadas = item.modulo ? ctx.secciones?.[item.modulo] : undefined;
+  if (limitadas) {
+    if (item.children) return item.children.some((c) => puedeVerItem(c, ctx));
+    if (!item.seccion || !limitadas.includes(item.seccion)) return false;
+  }
   if (item.soloAdminGlobal) return ctx.esAdminGlobal;
   if (item.soloAprobadorDeAlgo) return ctx.esAprobadorCompras || ctx.esAprobadorOS;
   if (item.soloAprobadorCompras) return ctx.esAprobadorCompras;

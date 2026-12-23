@@ -34,7 +34,11 @@ function fila(p: Partial<FilaDeTrabado> = {}): FilaDeTrabado {
 }
 
 function recorte(p: Partial<RecorteDeMisPedidos> = {}): RecorteDeMisPedidos {
-  return { alcance: "todos", misAreas: [], busqueda: "", color: null, estado: null, ...p };
+  return {
+    alcance: "todos", misAreas: [], busqueda: "",
+    color: null, estado: null, entrega: null,
+    ...p,
+  };
 }
 
 /** La fila de la hoja cuya primera celda es ese rótulo. */

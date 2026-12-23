@@ -245,6 +245,8 @@ export default function DashboardClient({
           <Acceso href="/compras/comparativas" label="Comparativas" />
           <Acceso href="/compras/proveedores" label="Proveedores" />
           <Acceso href="/compras/ubicaciones" label="Ubicaciones" />
+          {/* Lo ve cualquiera con acceso al módulo: emitirlo pide editar, mirarlo no. */}
+          <Acceso href="/compras/informes" label="Informe mensual" />
           {/* La carga escribe: quien sólo mira no la ve. */}
           {puedeEditar && <Acceso href="/compras/presupuestos" label="Cargar respuesta de proveedor" />}
         </div>

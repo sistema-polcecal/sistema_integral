@@ -229,6 +229,7 @@ describe("quién recibe", () => {
     usuario_id,
     modulo: "mantenimiento",
     nivel,
+    secciones: null,
   });
   const grants = [
     g("francisco", "admin"),

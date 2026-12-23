@@ -1,5 +1,20 @@
 import { describe, it, expect } from "vitest";
-import { modulosVisibles, nivelEnModulo, esAdminDelNucleo, puedeUsarAsistente } from "./access";
+import {
+  modulosVisibles,
+  nivelEnModulo,
+  esAdminDelNucleo,
+  puedeUsarAsistente,
+  puedeVerSeccion,
+  seccionesLimitadas,
+  modulosConAccesoCompleto,
+  rutaDeModulo,
+  moduloDeRuta,
+  rutaPermitida,
+  primeraPagina,
+  decidirPorton,
+  SECCIONES,
+  APIS_ABIERTAS,
+} from "./access";
 import type { UsuarioModulo } from "./types";
 
 const grant = (modulo: UsuarioModulo["modulo"]): UsuarioModulo => ({
@@ -7,6 +22,42 @@ const grant = (modulo: UsuarioModulo["modulo"]): UsuarioModulo => ({
   usuario_id: "u",
   modulo,
   nivel: "lectura",
+  secciones: null,
+});
+
+describe("permisos limitados a secciones", () => {
+  const limitado: UsuarioModulo = { ...grant("inventario"), secciones: ["stock"] };
+
+  it("nivelEnModulo es null si el grant está limitado, y el nivel si es entero", () => {
+    expect(nivelEnModulo("operario", [limitado], "inventario")).toBeNull();
+    expect(nivelEnModulo("operario", [grant("inventario")], "inventario")).toBe("lectura");
+  });
+
+  it("puedeVerSeccion: secciones vacías cuenta como el módulo entero", () => {
+    expect(puedeVerSeccion("operario", [{ ...limitado, secciones: [] }], "inventario", "movimientos")).toBe(true);
+  });
+
+  it("puedeVerSeccion: limitado a stock ve stock y no movimientos", () => {
+    expect(puedeVerSeccion("operario", [limitado], "inventario", "stock")).toBe(true);
+    expect(puedeVerSeccion("operario", [limitado], "inventario", "movimientos")).toBe(false);
+  });
+
+  it("puedeVerSeccion: grant entero ve todo, sin grant nada, admin_sistema todo", () => {
+    expect(puedeVerSeccion("operario", [grant("inventario")], "inventario", "stock")).toBe(true);
+    expect(puedeVerSeccion("operario", [], "inventario", "stock")).toBe(false);
+    expect(puedeVerSeccion("admin_sistema", [], "inventario", "stock")).toBe(true);
+  });
+
+  it("un grant limitado hace visible el módulo pero no cuenta como acceso completo", () => {
+    expect(modulosVisibles("operario", [limitado])).toContain("inventario");
+    expect(modulosConAccesoCompleto("operario", [limitado])).not.toContain("inventario");
+    expect(modulosConAccesoCompleto("operario", [grant("inventario")])).toEqual(["inventario"]);
+  });
+
+  it("seccionesLimitadas devuelve sólo los módulos limitados", () => {
+    expect(seccionesLimitadas("operario", [limitado, grant("rrhh")])).toEqual({ inventario: ["stock"] });
+    expect(seccionesLimitadas("admin_sistema", [limitado])).toEqual({});
+  });
 });
 
 describe("modulosVisibles", () => {
@@ -136,5 +187,82 @@ describe("quién puede usar el asistente", () => {
     expect(puedeUsarAsistente({ rol: "operario" })).toBe(false);
     expect(puedeUsarAsistente({ rol: "operario", puede_usar_asistente: undefined })).toBe(false);
     expect(puedeUsarAsistente({ rol: "operario", puede_usar_asistente: null })).toBe(false);
+  });
+});
+
+describe("rutas de las secciones", () => {
+  const limitado = { id: "g", usuario_id: "u", modulo: "inventario", nivel: "lectura", secciones: ["stock"] } as UsuarioModulo;
+  const entero = { ...limitado, secciones: null };
+
+  it("rutaDeModulo y moduloDeRuta", () => {
+    expect(rutaDeModulo("taller_vial")).toBe("/taller-vial");
+    expect(moduloDeRuta("/seguridad-higiene/condiciones")).toBe("seguridad_higiene");
+    expect(moduloDeRuta("/api/inventario/articulos")).toBe("inventario");
+    expect(moduloDeRuta("/inventariox")).toBeNull();
+    expect(moduloDeRuta("/agenda")).toBeNull();
+  });
+
+  it("rutaPermitida respeta el prefijo entero", () => {
+    expect(rutaPermitida("inventario", ["stock"], "/inventario/stock")).toBe(true);
+    expect(rutaPermitida("inventario", ["stock"], "/inventario/stock/123")).toBe(true);
+    expect(rutaPermitida("inventario", ["stock"], "/inventario/stockviejo")).toBe(false);
+    expect(rutaPermitida("inventario", ["stock"], "/inventario")).toBe(false);
+    expect(rutaPermitida("inventario", ["stock"], "/api/inventario/articulos")).toBe(true);
+    expect(rutaPermitida("inventario", ["stock"], "/api/inventario/movimientos")).toBe(false);
+    expect(rutaPermitida("inventario", ["inexistente"], "/inventario/stock")).toBe(false);
+  });
+
+  it("primeraPagina", () => {
+    expect(primeraPagina("inventario", ["stock"])).toBe("/inventario/stock");
+    expect(primeraPagina("inventario", ["inexistente"])).toBeNull();
+  });
+
+  it("nivelEnModulo con ruta", () => {
+    expect(nivelEnModulo("operario", [limitado], "inventario")).toBeNull();
+    expect(nivelEnModulo("operario", [limitado], "inventario", "/inventario/stock")).toBe("lectura");
+    expect(nivelEnModulo("operario", [limitado], "inventario", "/inventario/movimientos")).toBeNull();
+    expect(nivelEnModulo("operario", [entero], "inventario", "/inventario/movimientos")).toBe("lectura");
+    expect(nivelEnModulo("admin_sistema", [limitado], "inventario", "/inventario/movimientos")).toBe("admin");
+  });
+
+  it("decidirPorton", () => {
+    expect(decidirPorton("operario", limitado, "/inventario/movimientos")).toEqual({ tipo: "redirigir", a: "/inventario/stock" });
+    expect(decidirPorton("operario", limitado, "/inventario")).toEqual({ tipo: "redirigir", a: "/inventario/stock" });
+    expect(decidirPorton("operario", limitado, "/api/inventario/movimientos")).toEqual({ tipo: "prohibido" });
+    expect(decidirPorton("operario", limitado, "/inventario/stock")).toEqual({ tipo: "pasa" });
+    expect(decidirPorton("operario", entero, "/inventario/movimientos")).toEqual({ tipo: "pasa" });
+    expect(decidirPorton("operario", null, "/inventario/movimientos")).toEqual({ tipo: "pasa" });
+    expect(decidirPorton("admin_sistema", limitado, "/inventario/movimientos")).toEqual({ tipo: "pasa" });
+    expect(decidirPorton("operario", { ...limitado, secciones: ["inexistente"] }, "/inventario/movimientos")).toEqual({ tipo: "redirigir", a: "/" });
+  });
+
+  it("decidirPorton: una API abierta pasa por igualdad exacta, no por prefijo", () => {
+    const abiertas = { inventario: ["/api/inventario/abierta"] };
+    expect(decidirPorton("operario", limitado, "/api/inventario/abierta", abiertas)).toEqual({ tipo: "pasa" });
+    expect(decidirPorton("operario", limitado, "/api/inventario/abierta/1", abiertas)).toEqual({ tipo: "prohibido" });
+    expect(decidirPorton("operario", limitado, "/api/inventario/abiertax", abiertas)).toEqual({ tipo: "prohibido" });
+  });
+
+  it("APIS_ABIERTAS de Compras: sólo rutas exactas, ningún subárbol", () => {
+    expect(APIS_ABIERTAS.compras).toEqual([
+      "/api/compras/requerimientos",
+      "/api/compras/requerimientos/reutilizar",
+      "/api/compras/mi-area",
+      "/api/compras/ubicaciones",
+      "/api/compras/mis-pedidos/reporte",
+    ]);
+  });
+
+  it("prefijos anidados: la ruta de b cuelga de a y pasa con cualquiera de las dos", () => {
+    const catalogo: typeof SECCIONES = {
+      inventario: [
+        { clave: "a", label: "A", paginas: ["/inventario/a"], apis: [] },
+        { clave: "b", label: "B", paginas: ["/inventario/a/b"], apis: [] },
+      ],
+    };
+    expect(rutaPermitida("inventario", ["a"], "/inventario/a/b/1", catalogo)).toBe(true);
+    expect(rutaPermitida("inventario", ["b"], "/inventario/a/b/1", catalogo)).toBe(true);
+    expect(rutaPermitida("inventario", ["b"], "/inventario/a/otra", catalogo)).toBe(false);
+    expect(primeraPagina("inventario", ["b"], catalogo)).toBe("/inventario/a/b");
   });
 });

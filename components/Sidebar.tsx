@@ -146,7 +146,10 @@ export function Sidebar({
   esAprobadorCompras,
   esAprobadorOS = false,
   esEmpleadoRemises = false,
+  secciones = {},
 }: {
+  /** Módulos con la lectura limitada a algunas secciones. */
+  secciones?: Partial<Record<Modulo, string[]>>;
   modulos: Modulo[];
   /** Módulos donde el usuario tiene nivel "admin" (no solo acceso) — gatea los ítems soloAdmin de cada módulo. */
   modulosAdmin: Modulo[];
@@ -162,7 +165,7 @@ export function Sidebar({
   const adminSet = new Set(modulosAdmin);
   const esAdminGlobal = esAdminDelNucleo(rol);
   const ctx = {
-    modulos: set, adminModulos: adminSet, esAdminGlobal, esAprobadorCompras, esAprobadorOS,
+    modulos: set, adminModulos: adminSet, esAdminGlobal, esAprobadorCompras, esAprobadorOS, secciones,
   };
   const pathname = usePathname();
   const search = useSearchParams().toString();

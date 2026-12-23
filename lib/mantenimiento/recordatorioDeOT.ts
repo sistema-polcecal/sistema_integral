@@ -281,7 +281,7 @@ export async function avisarDeLasOT(
       traerTodo<UsuarioModulo>((desde, hasta) =>
         admin
           .from("usuario_modulos")
-          .select("id, usuario_id, modulo, nivel")
+          .select("id, usuario_id, modulo, nivel, secciones")
           .eq("modulo", "mantenimiento")
           .order("id", { ascending: true })
           .range(desde, hasta)

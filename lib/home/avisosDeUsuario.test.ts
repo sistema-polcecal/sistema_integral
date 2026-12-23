@@ -217,6 +217,46 @@ describe("los avisos que termina recibiendo una persona", () => {
   });
 });
 
+/*
+ * Un permiso de lectura limitado a una sección (hoy, Stock de Inventario) deja
+ * ver esa pantalla, no el módulo: los avisos del módulo describen el módulo
+ * entero —movimientos que no llegaron a la planilla— y llevarían a pantallas
+ * a las que esa persona no entra.
+ */
+describe("un permiso limitado a una sección no recibe los avisos del módulo", () => {
+  const grantDe = (secciones: string[] | null): UsuarioModulo =>
+    ({ id: "g-inv", usuario_id: "x", modulo: "inventario", nivel: "lectura", secciones }) as UsuarioModulo;
+
+  const avisosDe = (secciones: string[] | null) =>
+    avisosDeUsuario(base.admin as unknown as SupabaseClient, {
+      id: "luis", rol: "encargado", grants: [grantDe(secciones)],
+    });
+
+  beforeEach(() => {
+    base.reiniciar({
+      inventario_movimientos: [{ id: "m1", sheets_pendiente: "falló" }],
+      notificaciones_descartes: [],
+      inicio_ritmo_modulos: [],
+    });
+  });
+
+  // El Supabase de mentira no sabe contar con `head`, así que el aviso en sí no
+  // sale nunca de acá: lo que se puede comprobar es si la consulta del módulo se
+  // arma. `contarSiTiene` devuelve 0 antes de armarla cuando no tiene el módulo.
+  it("limitado a stock: no se cuenta ni se avisa lo de Inventario", async () => {
+    const avisos = await avisosDe(["stock"]);
+
+    expect(avisos.map((a) => a.id)).not.toContain("inv-sin-planilla");
+    expect(base.estado.lecturas).not.toContain("inventario_movimientos");
+  });
+
+  it("con el módulo entero sí se cuenta", async () => {
+    await avisosDe(null);
+
+    expect(base.estado.lecturas).toContain("inventario_movimientos");
+  });
+});
+
 describe("sinLoQueNoPuedeAtender — Seguridad e Higiene", () => {
   const VENCIDAS = avisoDe("syhVencidas");
   const SIN_COMPLETAR = avisoDe("syhSinCompletar");

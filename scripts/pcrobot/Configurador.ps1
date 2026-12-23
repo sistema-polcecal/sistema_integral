@@ -88,6 +88,32 @@ function Nuevo-Renglon($estado, $texto) {
   return [pscustomobject]@{ Estado = $estado; Texto = $texto }
 }
 
+# De que carpeta corre la instalacion DE VERDAD, segun la tarea programada.
+#
+# Esta es la pregunta que no se podia contestar desde la ventana, y el
+# 22/12/2026 costo una vuelta entera: el informe decia "no hay
+# subir-zips.config.json" mirando SU carpeta, mientras la instalacion que
+# viene subiendo todos los dias vivia en otra. Las dos cosas eran ciertas al
+# mismo tiempo y juntas no se entendian.
+#
+# La tarea es la respuesta autoritativa porque es lo que de verdad corre a
+# las 22:00: su XML trae la ruta del .mjs y del .json que usa. Se lee de ahi
+# y no de una suposicion sobre donde "deberia" estar.
+function Get-CarpetaDeLaTarea {
+  try {
+    $crudo = & schtasks /query /tn $NOMBRE_TAREA /xml ONE 2>$null
+    if ($LASTEXITCODE -ne 0 -or -not $crudo) { return $null }
+    $x = [xml]($crudo -join "`n")
+    $ex = $x.Task.Actions.Exec
+    if ($ex.WorkingDirectory) { return $ex.WorkingDirectory.TrimEnd('\') }
+    # Sin WorkingDirectory, la carpeta sale del primer argumento, que es el
+    # .mjs: `"C:\...\subir-zips.mjs" "C:\...\subir-zips.config.json"`.
+    if ($ex.Arguments -match '"([^"]+\.mjs)"') { return (Split-Path $Matches[1] -Parent).TrimEnd('\') }
+    return $null
+  } catch { return $null }
+}
+$CarpetaDeLaTarea = $null   # se completa al empezar el diagnostico
+
 function Read-JsonSinBom($ruta) {
   # El BOM se saca siempre: la credencial es justo el archivo que alguien
   # copia a mano a una maquina nueva y abre con el Bloc de notas, que se lo
@@ -98,9 +124,13 @@ function Read-JsonSinBom($ruta) {
 
 function Get-DiagnosticoNode {
   $r = @()
+  # Lo mismo que en Get-DiagnosticoTarea: un nativo que escriba en stderr no
+  # puede tumbar el informe. Local a la funcion, se restaura al salir.
+  $ErrorActionPreference = "Continue"
   $node = Get-Command node -ErrorAction SilentlyContinue
   if ($node) {
-    $v = (& node --version) 2>&1
+    # Mismo motivo que en Get-DiagnosticoTarea: nada de `2>&1` sobre un nativo.
+    $v = (& node --version) 2>$null
     $r += Nuevo-Renglon "OK" "Node $v en $($node.Source)"
   } else {
     $r += Nuevo-Renglon "MAL" "No hay Node instalado. Sin Node no corre nada: instalarlo de nodejs.org (LTS)."
@@ -136,7 +166,17 @@ function Get-DiagnosticoVersion {
 function Get-DiagnosticoConfig {
   $r = @()
   if (-not (Test-Path -LiteralPath $RutaConfig)) {
-    $r += Nuevo-Renglon "MAL" "No hay subir-zips.config.json. Nunca se instalo en esta carpeta, o se borro."
+    $r += Nuevo-Renglon "MAL" "No hay subir-zips.config.json en esta carpeta ($Aca)."
+    if ($script:CarpetaDeLaTarea -and $script:CarpetaDeLaTarea -ne $Aca.TrimEnd('\')) {
+      # Las dos cosas son ciertas a la vez y por separado no se entienden:
+      # aca no hay configuracion Y hay una instalacion andando en otro lado.
+      $r += Nuevo-Renglon "MAL" "Pero la tarea programada corre desde OTRA carpeta: $($script:CarpetaDeLaTarea)"
+      $r += Nuevo-Renglon "NOTA" "O sea que descomprimiste el paquete aca y la instalacion de verdad esta alla."
+      $r += Nuevo-Renglon "NOTA" "Dos salidas: copiar estos archivos a esa carpeta y abrir la ventana desde ahi,"
+      $r += Nuevo-Renglon "NOTA" "o apretar Instalar o actualizar aca, que deja todo en esta carpeta y repunta la tarea."
+    } else {
+      $r += Nuevo-Renglon "NOTA" "Nunca se instalo aca, o se borro. Apreta Instalar o actualizar."
+    }
     return $r
   }
   try { $c = Read-JsonSinBom $RutaConfig }
@@ -217,8 +257,26 @@ function Get-DiagnosticoCarpetas {
 
 function Get-DiagnosticoTarea {
   $r = @()
-  $q = & schtasks /query /tn $NOMBRE_TAREA /fo LIST /v 2>&1
-  if ($LASTEXITCODE -ne 0) {
+  # Esta asignacion es la que hace que la funcion pueda contestar "no hay
+  # tarea" en vez de matar el informe entero.
+  #
+  # Con $ErrorActionPreference = "Stop" —que vale para todo este archivo— que
+  # un ejecutable nativo escriba en stderr levanta un NativeCommandError
+  # TERMINANTE, y `2>$null` no lo evita: probado el 22/12/2026, sigue
+  # saltando. Y schtasks escribe en stderr justo en el caso que esta funcion
+  # existe para contar: que la tarea no este. O sea que en una PC sin
+  # instalar —el estado normal la primera vez que alguien abre la ventana—
+  # el informe moria antes de llegar a decirlo. El `if` de abajo estaba
+  # escrito desde el primer dia y nunca se habia ejecutado ni una vez; lo
+  # ejercito borrar la tarea de la notebook.
+  #
+  # Asignar la preferencia DENTRO de la funcion crea una copia de alcance
+  # local, asi que se restaura sola al salir y el resto del archivo sigue en
+  # "Stop". No hace falta guardarla ni devolverla.
+  $ErrorActionPreference = "Continue"
+  $q = $null
+  try { $q = & schtasks /query /tn $NOMBRE_TAREA /fo LIST /v 2>$null } catch { $q = $null }
+  if (-not $q -or $LASTEXITCODE -ne 0) {
     $r += Nuevo-Renglon "MAL" "La tarea programada no existe. Nada va a subir solo: apreta Instalar o actualizar."
     return $r
   }
@@ -235,6 +293,14 @@ function Get-DiagnosticoTarea {
   $estado= Campo $q "Estado" "Status"
 
   $r += Nuevo-Renglon "OK" "La tarea existe. Estado: $estado"
+  if ($script:CarpetaDeLaTarea) {
+    if ($script:CarpetaDeLaTarea -eq $Aca.TrimEnd('\')) {
+      $r += Nuevo-Renglon "OK" "Corre desde esta misma carpeta."
+    } else {
+      $r += Nuevo-Renglon "MAL" "Corre desde OTRA carpeta: $($script:CarpetaDeLaTarea)"
+      $r += Nuevo-Renglon "NOTA" "Lo que ves arriba es de ESTA carpeta, no de la que corre todos los dias."
+    }
+  }
   if ($prox) { $r += Nuevo-Renglon "NOTA" "Proxima corrida:  $prox" }
   if ($ult)  { $r += Nuevo-Renglon "NOTA" "Ultima corrida:   $ult" }
   if ($null -ne $res) {
@@ -254,19 +320,63 @@ function Get-DiagnosticoLog {
     $r += Nuevo-Renglon "NOTA" "Todavia no hay log: nunca corrio en esta carpeta."
     return $r
   }
-  $lineas = @(Get-Content -LiteralPath $log -Tail 400 -ErrorAction SilentlyContinue)
-  $errores = @($lineas | Where-Object { $_ -match "ERROR " })
-  $subidas = @($lineas | Where-Object { $_ -match "^\S+ \+ " })
-  $ultima  = $lineas | Where-Object { $_ -match "Cuenta " } | Select-Object -Last 1
-  if ($ultima) { $r += Nuevo-Renglon "NOTA" ("Ultima corrida en el log: " + $ultima.Substring(0, [Math]::Min(19, $ultima.Length))) }
-  $r += Nuevo-Renglon "NOTA" "En las ultimas 400 lineas: $($subidas.Count) subidas y $($errores.Count) errores."
-  foreach ($e in ($errores | Select-Object -Last 5)) {
-    $r += Nuevo-Renglon "MAL" ("  " + $e.Substring([Math]::Min(25, $e.Length)))
+  # `-Encoding utf8` no es opcional: el log lo escribe node en UTF-8 y
+  # PowerShell 5.1 lee en la codepage ANSI si no se le dice. Sin esto un
+  # "sólo" sale "sÃ³lo" y un mensaje de error en castellano se lee como si
+  # el archivo estuviera corrupto, que es un susto encima del susto.
+  $lineas = @(Get-Content -LiteralPath $log -Tail 400 -Encoding utf8 -ErrorAction SilentlyContinue)
+  # Se mira SOLO la ultima corrida, no las ultimas 400 lineas.
+  #
+  # Esto costo dos vueltas el 22/12/2026, las dos iguales: el informe mostro
+  # en rojo cinco errores de la balanza que ya estaban arreglados, el usuario
+  # los leyo como el estado de ahora —con razon, porque decian MAL— y
+  # volvimos a diagnosticar un problema resuelto. Ponerles la fecha ayudo y
+  # no alcanzo: un renglon rojo se lee como "esto esta mal", y la fecha hay
+  # que ir a buscarla.
+  #
+  # Lo viejo no se tira, se baja de rango: los errores de corridas anteriores
+  # se cuentan en una sola linea gris. Cuantos hubo sigue siendo util; cuales
+  # fueron, cuando ya no estan pasando, es ruido que tapa lo que importa.
+  #
+  # Cada corrida empieza con la linea de la cuenta, asi que lo que va despues
+  # de la ultima de esas es la corrida mas reciente.
+  $iUltima = -1
+  for ($i = $lineas.Count - 1; $i -ge 0; $i--) {
+    if ($lineas[$i] -match "Cuenta ") { $iUltima = $i; break }
+  }
+  if ($iUltima -lt 0) {
+    $r += Nuevo-Renglon "NOTA" "El log no tiene ninguna corrida completa."
+    return $r
+  }
+  $ultima = $lineas[$iUltima]
+  $deLaUltima = @($lineas[$iUltima..($lineas.Count - 1)])
+  $erroresAhora = @($deLaUltima | Where-Object { $_ -match "ERROR " })
+  $subidasAhora = @($deLaUltima | Where-Object { $_ -match "^\S+ \+ " })
+  $erroresAntes = @($lineas[0..$iUltima] | Where-Object { $_ -match "ERROR " })
+
+  $r += Nuevo-Renglon "NOTA" ("Ultima corrida: " + $ultima.Substring(0, [Math]::Min(19, $ultima.Length)).Replace("T", " "))
+  if ($erroresAhora.Count -eq 0) {
+    $r += Nuevo-Renglon "OK" "Esa corrida: $($subidasAhora.Count) subidas y ningun error."
+  } else {
+    $r += Nuevo-Renglon "NOTA" "Esa corrida: $($subidasAhora.Count) subidas y $($erroresAhora.Count) errores."
+    foreach ($e in ($erroresAhora | Select-Object -First 5)) {
+      $texto = if ($e.Length -gt 25) { $e.Substring(25) } else { $e }
+      $r += Nuevo-Renglon "MAL" ("  " + $texto)
+    }
+    if ($erroresAhora.Count -gt 5) {
+      $r += Nuevo-Renglon "NOTA" "  (y $($erroresAhora.Count - 5) mas, estan en el log)"
+    }
+  }
+  if ($erroresAntes.Count -gt 0) {
+    $r += Nuevo-Renglon "NOTA" "De corridas anteriores hay $($erroresAntes.Count) errores en el log. Ya pasaron: mirar el log si interesa."
   }
   return $r
 }
 
 function Get-DiagnosticoCompleto {
+  # Se resuelve una sola vez y antes que nada, porque la seccion de la
+  # configuracion ya la necesita y corre antes que la de la tarea.
+  $script:CarpetaDeLaTarea = Get-CarpetaDeLaTarea
   $todo = @()
   $todo += Nuevo-Renglon "TITULO" "Node"
   $todo += Get-DiagnosticoNode

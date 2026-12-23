@@ -14,6 +14,7 @@ import InfoTip from "@/components/InfoTip";
 import { useConfirm } from "@/components/ConfirmProvider";
 import NuevoRequerimientoModal from "@/app/(app)/compras/requerimientos/NuevoRequerimientoModal";
 import TraerDeLaPlanilla from "../TraerDeLaPlanilla";
+import UltimaSincronizacion from "@/components/UltimaSincronizacion";
 import type { UltimaSync } from "@/lib/core/sincronizaciones";
 
 interface Articulo {
@@ -45,9 +46,15 @@ type Opcion = { id: string; nombre: string };
  * pantalla dice de cuándo es el número.
  */
 export default function StockClient({
-  puedeOperar, sync, areas, empresas, ubicaciones,
+  puedeOperar, puedePedir, sync, areas, empresas, ubicaciones,
 }: {
   puedeOperar: boolean;
+  /**
+   * Tiene el módulo entero. Falso para quien tiene un permiso de lectura
+   * limitado a Stock: ése sólo mira — no ve «Pedir», no trae de la planilla y
+   * la búsqueda no pide la marca de «ya pedido», que lee Compras y el kardex.
+   */
+  puedePedir: boolean;
   sync: UltimaSync | null;
   /** Catálogos del alta de Compras. Los usa el modal de «Pedir». */
   areas: Opcion[];
@@ -77,8 +84,9 @@ export default function StockClient({
     if (faltantes) params.set("faltantes", "1");
     // Que cada fila con faltante diga si ya tiene un pedido en curso. El otro
     // llamador de esta ruta —el buscador del formulario de movimiento— no lo
-    // pide, y por eso no lo paga.
-    params.set("pedidos", "1");
+    // pide, y por eso no lo paga. Quien no puede pedir tampoco: la marca está
+    // para avisar antes de pedir de nuevo.
+    if (puedePedir) params.set("pedidos", "1");
 
     const res = await fetch(`/api/inventario/articulos?${params}`);
     const body = await res.json().catch(() => ({}));
@@ -92,7 +100,7 @@ export default function StockClient({
       setError(`El stock está bien, pero no se pudo saber qué tiene pedido: ${body.errorPedidos}`);
     }
     setArticulos(body.data ?? []);
-  }, []);
+  }, [puedePedir]);
 
   /**
    * Pedir un artículo, tenga faltante o no.
@@ -128,7 +136,15 @@ export default function StockClient({
 
       {/* Después de traer, la lista se vuelve a pedir: el stock que muestra es
           justamente lo que la sincronización acaba de cambiar. */}
-      <TraerDeLaPlanilla sync={sync} onListo={() => buscar(q.trim(), soloFaltantes)} />
+      {puedePedir ? (
+        <TraerDeLaPlanilla sync={sync} onListo={() => buscar(q.trim(), soloFaltantes)} />
+      ) : (
+        // Sin el botón —sincronizar es del módulo entero y la ruta lo rechaza—
+        // pero con la fecha: el número que se ve es el de esa lectura.
+        <div className="flex justify-end">
+          <UltimaSincronizacion cuando={sync?.created_at} ok={sync?.ok ?? true} error={sync?.error} />
+        </div>
+      )}
 
       {/* Arriba y no en la fila: la lista se recarga al guardar y la fila que
           se pidió puede quedar fuera de la pantalla. */}
@@ -172,7 +188,9 @@ export default function StockClient({
         <p className="py-10 text-center text-sm text-slate-400">
           {q || soloFaltantes
             ? "Ningún artículo coincide."
-            : "Todavía no hay artículos. Traelos de la planilla."}
+            : puedePedir
+              ? "Todavía no hay artículos. Traelos de la planilla."
+              : "Todavía no hay artículos."}
         </p>
       ) : (
         <ul className="space-y-2">
@@ -246,14 +264,17 @@ export default function StockClient({
                         Y no mira `puedeOperar`: cargar un movimiento es operar
                         el inventario, pedir un material lo puede hacer
                         cualquier usuario activo. Quien nota que algo se va a
-                        acabar es el que está parado en el pañol. */}
-                    <button
-                      type="button"
-                      onClick={() => pedir(a)}
-                      className="min-h-9 rounded-lg border border-[var(--primary)] px-3 text-sm font-semibold text-[var(--primary)] hover:bg-[var(--primary-light)]"
-                    >
-                      Pedir
-                    </button>
+                        acabar es el que está parado en el pañol. La excepción
+                        es el permiso limitado a Stock, que sólo mira. */}
+                    {puedePedir && (
+                      <button
+                        type="button"
+                        onClick={() => pedir(a)}
+                        className="min-h-9 rounded-lg border border-[var(--primary)] px-3 text-sm font-semibold text-[var(--primary)] hover:bg-[var(--primary-light)]"
+                      >
+                        Pedir
+                      </button>
+                    )}
                     {puedeOperar && (
                       <Link
                         href={`/inventario/movimientos/nuevo?articulo=${a.id}`}

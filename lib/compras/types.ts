@@ -162,6 +162,16 @@ export interface Requerimiento {
   cantidad_recibida: number | null;
   /** Cuándo dijo Compras que llegaba. No es `fecha_necesidad`. */
   fecha_estimada_recepcion: string | null;
+  /** Lo que Compras tiene para decir sobre la entrega. Lo ve el solicitante. */
+  observaciones_compra: string | null;
+  /**
+   * Por qué este pedido no tiene fecha estimada.
+   *
+   * Columna propia y no un renglón de `observaciones_compra`: «sin fecha
+   * porque nadie la cargó» y «sin fecha, y acá está el motivo» son dos
+   * estados distintos, y la bandeja del seguimiento necesita separarlos.
+   */
+  fecha_estimada_omitida_motivo: string | null;
   cumplio_compras: Cumplio | null;
   cumplio_proveedor: Cumplio | null;
   seguimiento_fila: number | null;
@@ -197,8 +207,21 @@ export interface Requerimiento {
 export interface RequerimientoConRelaciones extends Requerimiento {
   compras_areas: { nombre: string } | null;
   empresas: { nombre: string } | null;
+  /**
+   * El proveedor elegido, cuando hay uno solo. Es el embed de `proveedor_id`,
+   * que desde el 21/12/2026 es un **reflejo** de la tabla de abajo y vale null
+   * cuando el pedido se le compró a varios. Leer sólo esto muestra un hueco
+   * sobre pedidos que sí tienen proveedor: para nombrarlo en una pantalla va
+   * `comoSeLlamaElProveedor()`.
+   */
   proveedores: { nombre: string } | null;
   compras_ubicaciones: { nombre: string } | null;
+  /**
+   * A quiénes se le compró, que pueden ser varios. Opcional porque no todas
+   * las consultas lo traen: la que no lo pida recibe `undefined`, no una lista
+   * vacía, y eso es distinto de «no tiene proveedores».
+   */
+  compras_requerimiento_proveedores?: { proveedores: { nombre: string } | null }[] | null;
 }
 
 /**

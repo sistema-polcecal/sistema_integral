@@ -90,7 +90,7 @@ posee el código:
 
 ---
 
-## Tarea 1: La migración
+### Task 1: La migración
 
 Va primera para que el usuario la pueda aplicar mientras se construye el resto.
 Nada de la Tarea 7 se puede verificar sin ella.
@@ -164,7 +164,7 @@ git commit -m "feat(compras): la tabla y el bucket del presupuesto que entra com
 
 ---
 
-## Tarea 2: Leer lo que mandó el proveedor
+### Task 2: Leer lo que mandó el proveedor
 
 **Archivos:**
 - Crear: `lib/compras/presupuestoLectura.ts`
@@ -289,7 +289,7 @@ git commit -m "feat(compras): leer el presupuesto que mandó el proveedor, sin i
 
 ---
 
-## Tarea 3: Sugerir sin enlazar
+### Task 3: Sugerir sin enlazar
 
 **Archivos:**
 - Crear: `lib/compras/sugerirDelPresupuesto.ts`
@@ -382,7 +382,7 @@ git commit -m "feat(compras): sugerir el proveedor y el renglón, y callarse ant
 
 ---
 
-## Tarea 4: La ruta que lee y no guarda
+### Task 4: La ruta que lee y no guarda
 
 **Archivos:**
 - Crear: `app/api/compras/requerimientos/[id]/presupuestos/leer/route.ts`
@@ -434,7 +434,7 @@ git commit -m "feat(compras): una ruta que lee el presupuesto y no guarda nada"
 
 ---
 
-## Tarea 5: La guarda numérica al guardar
+### Task 5: La guarda numérica al guardar
 
 **Archivos:**
 - Modificar: `app/api/compras/requerimientos/[id]/cotizaciones/route.ts`
@@ -493,7 +493,7 @@ git commit -m "fix(compras): un precio que no es un número se rechaza acá y no
 
 ---
 
-## Tarea 6: La pantalla
+### Task 6: La pantalla
 
 **Archivos:**
 - Crear: `app/(app)/compras/requerimientos/[id]/CargarPresupuesto.tsx`
@@ -551,7 +551,7 @@ git commit -m "feat(compras): cargar un presupuesto desde el pedido, tildando lo
 
 ---
 
-## Tarea 7: El archivo que vuelve
+### Task 7: El archivo que vuelve
 
 Necesita la migración de la Tarea 1 **aplicada**.
 
@@ -619,7 +619,7 @@ git commit -m "feat(compras): el mismo archivo en otro pedido se reconoce y dice
 
 ---
 
-## Tarea 8: La acción en lote
+### Task 8: La acción en lote
 
 Independiente de las siete anteriores.
 

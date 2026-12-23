@@ -1088,6 +1088,288 @@ consecuencias, que es donde están todas las decisiones de este trabajo:
 Y la que cierra el círculo: apretar de nuevo **«Buscar enlaces en Odoo»** y verificar
 que **ese enlace no se movió** y que el resultado lo cuenta en `respetadasAMano`.
 
+## La fecha de pedido y la fecha estimada (17/12/2026)
+
+Hasta acá `/mis-pedidos` sólo sabía mirar lo que espera a Compras. Un pedido
+que pasaba a `PEDIDO` desaparecía de los chips y quedaba indistinguible de uno
+recibido: el circuito se cortaba justo donde empieza a depender del proveedor.
+Y no se podía arreglar sólo con una franja más, porque el dato con el que se
+mide esa mitad **no se cargaba nunca**.
+
+Medido antes de empezar, sobre la base de producción: 413 requerimientos en
+`PEDIDO`; `fecha_pedido` **nula en los 2.386 requerimientos del sistema**;
+`fecha_estimada_recepcion` cargada en 6 de esos 413 —de las 1.557 que hay en
+la tabla, 1.546 son de RI ya recibidos y entraron importadas del libro de
+seguimiento—; y `sheets_fila` no nula en 413 de 413, o sea que **todos
+llegaron a `PEDIDO` por la planilla**. Eso último explica lo demás: el modal
+que pide la fecha estimada existía desde octubre y nunca corrió, porque el
+estado lo escribe la sincronización y no una persona apretando el botón.
+
+### Tres cosas que no se deducen del código
+
+**La fecha de pedido es el día en que el SdG se enteró, no el día en que se
+pidió.** La planilla no tiene columna de fecha de pedido, así que cuando el
+estado llega por ahí lo único que se sabe con certeza es cuándo se leyó. Y el
+`date_order` de la orden de Odoo no ayuda a desempatar: lo escribe el propio
+SdG con `fechaParaOdoo(contexto.ahora)` al crear la orden, así que es el mismo
+número. Por eso **no hay regla de «la fecha de Odoo le gana»** —se habló de
+ponerla y se descartó al medirlo—: serían dos nombres para el mismo dato.
+`fechaDePedidoDeLaFila` **no pisa** lo que ya hay, así que una fecha cargada a
+mano gana siempre.
+
+**`fecha_estimada_recepcion` se exporta y las dos columnas nuevas no.** Es la
+columna I del libro `SEGUIMIENTO DE COMPRA`, y por eso las dos puertas que la
+escriben —el modal de «Registrar el pedido» y el formulario del seguimiento—
+pasan por el `PATCH` de `/api/compras/requerimientos/[id]`, que llama a
+`exportarSeguimiento()` sin condición. `observaciones_compra` y
+`fecha_estimada_omitida_motivo` **no tienen columna allá y no hay que darles
+una**: son contexto para quien pidió, no datos del libro, y agregarles columna
+obligaría a que toda ruta que las toque exporte.
+
+**El backfill no se puede repetir con efecto.** `scripts/fecha-de-pedido-desde-la-orden.mts`
+escribe sólo donde `fecha_pedido` está en null, así que correrlo de nuevo no
+encuentra nada y una corrección a mano nunca se pisa. Se aplicó el 17/12/2026
+sobre **23 de los 413** —los que tenían orden de compra en Odoo—, y la fecha
+sale de `created_at` de `compras_odoo_ordenes` y no de una lectura de Odoo,
+porque el SdG escribe esa fila en el mismo request en que crea la orden.
+Comprobado después: los RI en `PEDIDO` con `fecha_pedido` son exactamente los
+que tienen fila ahí, 23 y 23.
+
+### Las dos que van a verse raras y están bien
+
+**390 pedidos quedan sin fecha de pedido, a propósito y para siempre.** No hay
+de dónde sacarla: la planilla no la tiene y esos RI no llegaron a una orden de
+compra. Se ordenan por antigüedad del requerimiento, que es el dato que sí
+existe. Inventarles una sería enlazar al que se le parece, que es lo que este
+sistema evita en todas partes.
+
+**No hay ámbar en el reloj de la entrega.** Son tres tramos —sin fecha, en
+fecha, atrasado— y el límite es duro. Un ámbar querría decir «llega pronto» o
+«se pasó hace poco», y las dos cosas piden un corte que hoy **no se puede
+medir**: no hay histórico de fechas prometidas contra fechas cumplidas,
+justamente porque esta fecha no se cargaba. Cuando haya un año de datos se
+podrá mirar si hay un tramo que valga la pena separar.
+
+Y una tercera que conviene saber antes de tocar la pantalla: **el reloj de la
+entrega es otro reloj y no el semáforo con otros cortes**. El semáforo mide
+días esperando a Compras y es un degradé con cortes de 30 y 90 medidos; éste
+mide una fecha prometida contra hoy. Son **poblaciones excluyentes** —lo que
+espera a Compras y lo que espera al proveedor—, así que elegir en una franja
+suelta la otra, los conteos de la entrega **no cruzan** con los otros siete, y
+el botón del reporte desaparece con un tramo puesto: ese `.xlsx` es de lo
+trabado en Compras.
+
+## El informe mensual (19/12/2026)
+
+`/compras/informes` lista los últimos doce meses y `/compras/informes/<año>-<mes>`
+es el informe de uno: los indicadores, el gasto por área, por sector, por
+empresa, el Pareto de proveedores, lo que entró de carbonilla y de envases, y
+los tres bloques de texto que escribe una persona. Se baja en PDF con el
+encabezado del informe de calidad. Reemplaza la planilla **ANÁLISIS MENSUAL
+GESTIÓN DE COMPRAS** y el documento que se armaba encima de ella a mano.
+
+**Se entra por dos puntas y hay que acordarse de las dos**, que es lo que
+faltó acá: el acceso del tablero (`DashboardClient.tsx`, bloque «Más») y el
+ítem del menú lateral, que vive en `NAV` de
+[lib/core/nav.ts](../lib/core/nav.ts). Del 19 al 22/12/2026 esta pantalla
+estuvo sólo en la primera, así que para quien navega por la barra —que es casi
+todo el mundo— no existía. No lo atrapó nada: la ruta andaba, el acceso del
+tablero andaba, `tsc`, el build y los tests pasaban, y ningún test preguntaba
+por el menú. Ahora sí lo pregunta `lib/core/nav-compras.test.ts`. Y ahí la
+`seccion` no es opcional: `puedeVerItem()` esconde de un permiso limitado todo
+ítem que no la declare, así que olvidarla lo borra del menú justo para quien
+más lo necesita como mapa.
+
+### Facturas cargadas contra facturas recibidas (22/12/2026)
+
+El informe lleva dos indicadores que miden **la misma cosa por dos caminos que
+no se tocan**, y el dato es la diferencia entre ellos, no cada número suelto:
+
+- **Facturas cargadas**: las que Odoo tiene con **fecha contable** en el mes
+  (`account.move`, `move_type = in_invoice`, todo estado menos `cancel`). Es
+  exactamente lo que el usuario mira en «Proveedores → Facturas» filtrando por
+  fecha contable, con las dos empresas.
+- **Facturas recibidas**: los archivos de la subcarpeta del mes en la carpeta
+  de Drive donde se descargan.
+
+Cinco cosas que no se deducen del código:
+
+**`date` y no `invoice_date`.** `date` es la fecha contable; `invoice_date` es
+la que trae impresa el papel del proveedor. Medido sobre noviembre de 2026 en
+staging: **249 contra 239**. Las dos son ciertas, contestan preguntas distintas
+y el conteo sale igual de prolijo con la equivocada — por eso el dominio vive
+separado de la llamada, en `lib/compras/facturasDelMes.ts`, y tiene tests.
+
+**Los borradores entran y las canceladas no.** La pantalla que mira el usuario
+muestra los borradores: son facturas cargadas que contabilidad todavía no
+cerró, y sacarlas daría menos de lo que él ve. Una cancelada no es trabajo
+hecho. En noviembre eran 4 borradores y 0 canceladas.
+
+**Las notas de crédito quedan afuera**, porque en Odoo son otra vista y él no
+las cuenta. Eran 5 ese mes: meterlas movería el número sin que el informe lo
+diga.
+
+**Se cuenta todo archivo que no sea carpeta, no sólo los PDF.** Noviembre de
+2026 tiene 328 PDF y 4 fotos, y las **332** son las que el usuario ya venía
+poniendo a mano en su informe — una factura sacada con el teléfono es una
+factura recibida igual. La carpeta madre además **no tiene sólo meses**: tiene
+una carpeta `2025` con los meses de ese año adentro, una `FACTURAS DE SERVICIO
+ELÉCTRICO` y PDFs sueltos, así que la del mes se busca por nombre exacto
+(`NOVIEMBRE 2026`) y nunca por la que se le parece.
+
+**Y `null` no es cero, en los dos lados.** Si Odoo no contesta, si falta la
+variable o si el mes no tiene carpeta, la pantalla dice que no se pudo leer. Un
+cero inventado al lado de «342 cargadas» se leería como un faltante de 342 que
+no existe — es la misma decisión que el costo por equipo de Mantenimiento. Por
+el mismo motivo la diferencia no se calcula si falta cualquiera de los dos.
+
+Lo que esto **no** hace, a propósito: no empareja un archivo con una factura.
+Los nombres los pone quien descarga —conviven `09-49342 LOGISTICA VW.pdf`,
+`polcecal 21-12 - JUAN WEI.pdf` y `20180252763_001_00002_00003049 (1)
+COPPERO.pdf`— así que cruzarlos sería «enlazar al que se le parece». El costo
+de esa honestidad: un archivo duplicado suma como recibido.
+
+Se comprueba con `npx tsx scripts/comprobar-facturas-del-mes.mts [AAAA-MM]`,
+que lleva los números de referencia adentro y llama a las mismas funciones que
+la pantalla. **Ojo con el lado de Odoo**: el `.env.local` apunta a staging, así
+que ahí da 249 donde producción da 342. El lado de Drive sí es el real.
+
+
+**Lo primero, para quien lo retome: ninguna pantalla se abrió todavía en un
+navegador.** Está detrás del login, que es lo que
+[CLAUDE.md](../CLAUDE.md) describe para casi todo el sistema. Lo que sí se
+verificó, y vale decirlo con precisión porque es lo que separa lo comprobado de
+lo supuesto: `npx next build` compila las tres rutas, `tsc` pasa, los 10.652
+tests pasan, y lo que el server component ejecuta —`informeParaPantalla()`— se
+corrió contra la base de producción, incluido un mes vacío. **Sin verificar
+quedan el aspecto de la pantalla y el PDF**, que es lo que hay que mirar
+primero al abrirla.
+
+Se comprueba con `npx tsx scripts/comprobar-informe-de-compras.mts [AAAA-MM]`,
+que corre **las mismas funciones** que la pantalla, no una copia.
+
+### Las cinco cosas que no se deducen del código
+
+**1. Un informe emitido se congela, y eso es el motivo de la tabla.** Medido el
+18/12/2026: noviembre de 2026 da **$69.439.868** calculado hoy, y el PDF que se
+publicó dice **$62.184.593**. No hay ningún error — se emitió antes de que seis
+pedidos más se cerraran. Un informe con número de revisión no puede decir cosas
+distintas según el día en que se abra, así que al emitirlo el cálculo entero se
+guarda en `compras_informes_mensuales.calculo` y a partir de ahí eso es lo que
+se muestra y lo que sale en el PDF. Volver a emitirlo **sube la revisión y no
+pisa la anterior**: `Rev. 00` deja de escribirse a mano.
+
+**2. Los números vienen de lo congelado y los textos del borrador, al revés uno
+del otro.** Es deliberado y es lo que hace al informe estable sin volverlo
+inmutable: lo que alguien está escribiendo para la próxima revisión se ve
+enseguida, mientras los números de la revisión publicada no se mueven. La
+asimetría vive en un solo lugar, `informeParaPantalla()`, que usan la pantalla y
+la ruta — **duplicar esa regla en los dos es lo que después dice cosas
+distintas según por dónde se mire el mismo informe**.
+
+**3. Lo que distingue un borrador de una emisión es que `calculo` esté en null,
+y no una columna `estado`.** Los dos checks de la tabla atan `revision = 0` con
+`calculo is null` y con `emitido_el is null` por las dos puntas, así que un
+borrador con números congelados o una emisión sin ellos no entran. El número de
+revisión sale de contar las que hay: dos personas emitiendo a la vez chocan
+contra el `unique (mes, revision)` y la segunda recibe un 409 — mejor un error
+que dos revisiones con el mismo número.
+
+**4. «El 80% del gasto se concentró en N proveedores» puede no tener N, y
+devolver «10» ahí dice lo contrario de lo que pasa.** En noviembre de 2026 el
+décimo proveedor llega a **77,3%** y **ninguno alcanza el 80%**: el gasto estuvo
+*más* repartido, no menos. `proveedoresHastaEl80()` devuelve `null` en ese caso
+y la pantalla escribe la otra frase. Es puro y lleva cinco tests, uno de ellos
+exactamente por este caso.
+
+**5. Los meses de la lista salen del calendario y no de la tabla.** Un mes sin
+emitir no tiene fila, así que una lista armada desde la tabla dejaría afuera
+justo el mes que hay que emitir.
+
+### Tres diferencias contra el informe hecho a mano
+
+Ninguna es un error del sistema ni de quien lo hacía; son definiciones que al
+escribirlas en código hubo que elegir, y están en el docstring de
+`informeMensual.ts`:
+
+- **El envío de noviembre no son $8.573 sino $43.572,74.** El informe a mano vio
+  un solo RI (el 2250, $8.572,73); hay tres más —2342, 2343 y 2344— con
+  $11.666,67 cada uno, que es un flete de $35.000 repartido. Verificados uno por
+  uno contra las pestañas de área: ninguno difiere.
+- **La comparación se rotula sola.** El informe a mano decía «vs. Septiembre»
+  mientras comparaba contra octubre. Acá el mes anterior se calcula y se nombra,
+  así que no se pueden separar.
+- **Un pedido ya `RECIBIDO` sigue contando como gestionado.** Es una decisión
+  propia: lo contrario haría bajar el número del mes a medida que los pedidos se
+  cierran, que es lo opuesto de lo que significa.
+
+### Un permiso limitado ve sólo sus áreas (22/12/2026)
+
+Desde el 22/12/2026 el informe tiene una **sección propia** en el catálogo de
+`lib/core/access.ts`, así que un permiso de Compras limitado a secciones puede
+incluirlo. Lo que ve entonces **no es el informe de la empresa**: se calcula
+sobre las áreas que tiene en `usuario_areas_compras`, y la pantalla lo dice
+arriba de todo.
+
+**Antes de esto no había ningún agujero, y conviene saberlo para no
+«arreglarlo» de nuevo.** La pantalla no mira `limitado` —se escribió antes de
+que ese permiso existiera— pero el portón de `lib/supabase/middleware.ts` ya la
+tapaba: las secciones de Compras son **de pantallas y no de áreas**, el acceso
+es cerrado por defecto, y una ruta que no está en el catálogo no la cubre
+ninguna. Medido con `decidirPorton()`, un limitado en `/compras/informes` salía
+redirigido a su primera sección y la API le contestaba `prohibido`. O sea que
+esto **abrió** algo que estaba cerrado; no cerró nada.
+
+Cuatro cosas que no se deducen del código:
+
+**1. El filtro va en la consulta y no sobre el resultado.** `informeDelMes()`
+recibe las áreas y lee sólo esos RI. Recortar al final dejaría el gasto total y
+las variaciones sumados sobre todas las áreas: dos números del mismo informe
+que no cierran entre sí. **El mes anterior va con el mismo filtro**, porque
+comparar las áreas de uno contra el total de la empresa da una variación que no
+significa nada.
+
+**2. A un limitado nunca se le sirve el informe congelado**, aunque el mes esté
+emitido, y por eso su pantalla queda marcada como provisoria. El congelado se
+calculó sobre todas las áreas y **desde su JSON no se puede recortar**: no trae
+los RI de vuelta, así que el gasto total seguiría siendo el de la empresa.
+
+**3. El Pareto de proveedores y el gasto por empresa se ocultan porque sobre un
+subconjunto dicen otra cosa que su título.** «Los diez proveedores más grandes»
+pasa a ser «los más grandes de lo mío» sin que el rótulo cambie, y quien lo lee
+no tiene cómo notarlo. Es el mismo criterio por el que
+`proveedoresHastaEl80()` devuelve null en vez de «10». **Carbonilla y envases
+también se ocultan, pero por otro motivo**: no se filtran por área —son compras
+de Calidad y sus números son de toda la planta—, así que dejarlos metería un
+dato sin recortar dentro de un informe recortado, y la carbonilla es el renglón
+más grande del mes.
+
+**4. Un limitado sin áreas cargadas ve cero, no todo.** No hay un «todas»
+implícito: filtrar por una lista vacía devuelve cero filas, que es lo correcto.
+Lo contrario —saltear el filtro cuando la lista viene vacía— le abriría el
+informe entero justamente a quien no tiene ningún área asignada, y eso no se
+nota mirando la pantalla de alguien que sí las tiene. Es el control que lleva
+el comprobador.
+
+Se comprueba con `npx tsx scripts/comprobar-informe-recortado.mts`. Medido el
+22/12/2026 contra producción, con un usuario de dos áreas: ve **66 RI y
+$13.669.402** donde el informe entero dice **154 y $69.439.868**, sus áreas son
+exactamente «Taller Vial» y «Almacén», y la carbonilla le queda en 0 contra las
+822,24 t del entero.
+
+**Hoy esto no le cambia nada a nadie: de los 9 grants de Compras, 0 tienen
+secciones acotadas.** Se construyó para que el día que se otorgue uno, el
+informe no haya que pensarlo de nuevo.
+
+### El relleno que hizo posible todo esto (17/12/2026)
+
+El informe no habría dado ningún número confiable sin el cambio del 17/12/2026
+en la sincronización, que está en
+[COMPRAS-SINCRONIZACION.md](COMPRAS-SINCRONIZACION.md): de los 154 RI de
+noviembre, **41 tenían el costo en la planilla y nada en la base** —$33.024.213,
+el 51% del gasto del mes— y los 41 tenían `editado_en_app`. Antes de eso, este
+informe habría dicho la mitad.
+
 ## Integración con el resto del SdG
 
 - **Proveedores viven en el núcleo**, no dentro de Compras. Mantenimiento ya
@@ -1175,3 +1457,78 @@ Ver [COMPRAS-SINCRONIZACION.md](COMPRAS-SINCRONIZACION.md).
 - 40 requerimientos sin estado quedan como `PENDIENTE`.
 - **El 68% de los RI está marcado `URGENTE`.** La prioridad perdió capacidad de
   discriminar; vale la pena revisar el criterio con los usuarios.
+
+## Un pedido se le puede comprar a varios proveedores
+
+Desde el 21/12/2026. Antes, `compras_requerimientos.proveedor_id` era una sola
+clave foránea: un pedido tenía un proveedor y punto. Cuando la compra se
+repartía, la única salida que le quedaba a quien cargaba era **crear un
+proveedor que se llamara como la lista** — y eso se nota recién cuando alguien
+pregunta cuánto se le compró a TORRACO y la respuesta está $58 millones corta.
+
+Hoy los proveedores de un pedido viven en `compras_requerimiento_proveedores`,
+una fila por proveedor **siempre**, incluso cuando es uno solo: si la tabla
+valiera sólo para el caso raro, el caso raro sería el que nadie prueba.
+
+**`proveedor_id` sigue existiendo y lo leen 119 archivos, pero es un reflejo**:
+el único proveedor cuando hay uno, `null` cuando hay varios o ninguno. Ninguno
+de esos 119 se tocó y ninguno puede mentir — muestran el proveedor cuando hay
+uno y nada cuando son varios. Es la regla de siempre: mejor null que un enlace
+equivocado, porque un enlace equivocado no se nota nunca.
+
+### Cuatro cosas que no se deducen del código
+
+**El primer tiempo se aplicó el 19/10/2026 y la tabla quedó dos meses sin que
+nadie la escribiera.** Su `insert` dentro de la migración fue la única
+escritura que hubo, así que era una foto de ese día: al 21/12 tenía 378 pedidos
+afuera, entre el 20/08 y el 17/12. Eso es lo que invirtió el orden del segundo
+tiempo — primero `scripts/filas-hijas-al-dia.mts` (379 filas, y deja 2.339 de
+2.339), después el trigger. **Un reflejo calculado sobre una tabla incompleta
+le borra el proveedor a los que falten, y lo hace en silencio.**
+
+**El nombre se parte con la regla de todos o ninguno.** Se parte por coma sólo
+si cada pedazo resuelve contra el catálogo; si alguno no resuelve, el texto
+entero vale como un nombre solo. El caso que lo justifica no es teórico:
+`claveProveedor()` saca los sufijos societarios, así que `"Torraco Pablo
+Javier, S.A."` se partiría en `TORRACO PABLO JAVIER` y `""`. El pedazo vacío no
+resuelve y la razón social queda entera. Medido el 21/12: los 22 nombres con
+coma del catálogo eran los 22 listas, y **21 de los 22 se parten limpio**. El
+único que no es `TORRACO, CT PROYECTOS`, porque `CT PROYECTOS` no figura en el
+catálogo — y por eso es el único proveedor-lista que quedó activo. El día que
+alguien lo cree, la sincronización parte ese nombre sola.
+
+**El catálogo crecía solo, y ahí era donde.** Lo creaba
+`asegurarProveedores()` al ver una combinación nueva en la planilla: de 19
+nombres-lista el 19/10 a 22 el 21/12, ninguno cargado a mano. El partidor va
+delante de esa creación, que es el punto exacto donde deja de crecer.
+
+**Hay un tercer trigger que el diseño de octubre no tenía**, y es el que vuelve
+reflejo a la columna de verdad: un `before update` que la pisa cuando el pedido
+tiene filas hijas. Sin él la columna se puede seguir escribiendo a mano, y el
+día que alguien lo haga sin tocar la tabla hija las dos formas dirían cosas
+distintas y ganaría la que corrió última, sin que nada avise. Sólo pisa cuando
+hay filas hijas, así que un pedido que nunca tuvo proveedor no se toca.
+
+### Lo que sí hay que seguir escribiendo
+
+La escritura de `proveedor_id` en el upsert de la sincronización **no sobra**.
+El trigger es un `before update`, y en el INSERT de un pedido nuevo todavía no
+hay filas hijas que mirar — se escriben después, porque antes no existe el id.
+En un alta ésa es la única escritura que pone el valor; en un update el trigger
+la pisa con lo mismo y queda de red.
+
+### Lo que esto NO arregla
+
+**Odoo.** `compras_odoo_ordenes` tiene `primary key (requerimiento_id,
+empresa_id)`, que asume una orden por requerimiento y empresa; una orden de
+compra de Odoo tiene **un** proveedor, así que un pedido repartido entre cuatro
+necesita cuatro órdenes y hoy no entran. Sigue sin frenar a nadie porque
+**ninguno de los 23 pedidos repartidos llegó nunca a Odoo** — pero la cola de
+órdenes que podría toparse con eso pasó de 9 el 19/10 a 86 el 21/12. Es otro
+riesgo y otro módulo.
+
+**El monto.** Queda en null en 19 de los 21, y va a quedar así mucho tiempo.
+**No se reparte en partes iguales**: un `$57.976.672` atribuido a TORRACO que
+nadie verificó se lee igual que uno medido. Lo que gana el modelo no es saber
+cuánto, es **saber que no lo sabe** en vez de contestar con un proveedor
+inventado.

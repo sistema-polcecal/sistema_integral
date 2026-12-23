@@ -64,7 +64,7 @@ export async function nivelSyhDe(
 
   const { data: grants, error: errorDeLosGrants } = await supabase
     .from("usuario_modulos")
-    .select("id, usuario_id, modulo, nivel")
+    .select("id, usuario_id, modulo, nivel, secciones")
     .eq("usuario_id", userId);
   if (errorDeLosGrants) return { ok: false, error: errorDeLosGrants.message };
 

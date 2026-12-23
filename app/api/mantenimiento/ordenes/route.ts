@@ -124,7 +124,29 @@ export async function GET(request: Request) {
   // `falla_causa` y `falla_detalle`, reabrir una OT y volver a cerrarla se la
   // borraría sin un solo error. Si alguna vez hay que acotar el select, esas
   // tres tienen que seguir estando.
-  let query = supabase.from("ordenes_trabajo").select("*", { count: "exact" });
+  //
+  // Y el embebido de las ejecuciones, que es lo que le da a la ficha **lo que
+  // se encontró al hacer el trabajo**. Ese texto se guarda acá y se escribe en
+  // la columna W de la planilla, pero hasta el 22/12/2026 esta pantalla nunca
+  // leyó `mantenimientos_ejecuciones`: quien lo escribía lo veía en la planilla
+  // y en ningún lado del sistema. Medido ese día sobre producción: 32 de las 52
+  // observaciones de la planilla venían de acá.
+  //
+  // Dos cosas que hacen que esto sea seguro y que conviene no romper:
+  //
+  //   · **Las dos tablas tienen la misma policy de SELECT**, `mant_puede_ver()`
+  //     —leído del catálogo de producción, no de la migración—, así que quien
+  //     ve la orden ve su ejecución. Si alguna vez se angostara la de
+  //     `mantenimientos_ejecuciones`, el embebido llegaría **vacío y sin
+  //     error**, que es como `/mis-avisos` terminó mostrando null a 6 de 14
+  //     personas; se mira con una sesión real y nunca con el cliente admin,
+  //     que saltea RLS.
+  //   · **Hay un solo FK entre las dos** (`work_order_id`), así que PostgREST
+  //     no tiene dos caminos que elegir. Un segundo FK haría que esto conteste
+  //     300 PGRST201 y la pantalla quedaría sin órdenes, no sin observaciones.
+  let query = supabase
+    .from("ordenes_trabajo")
+    .select("*, mantenimientos_ejecuciones(observations, executed_at)", { count: "exact" });
 
   // El orden es del servidor y no del cliente: son 2.264 filas paginadas de a
   // 50, y ordenar en el cliente ordenaría sólo la página que se está mirando —

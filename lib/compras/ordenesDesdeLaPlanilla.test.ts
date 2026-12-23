@@ -1,5 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
+  fechaDePedidoDeLaFila,
+  fechaDePedidoDeLasOrdenes,
   lasQuePasaronAPedido,
   lasQueNacenEsperando,
   loQueFaltaParaLaOrden,
@@ -212,5 +214,55 @@ describe("lasQueNacenEsperando", () => {
         antes([20])
       )
     ).toEqual([{ etiqueta: "RI 21", descripcion: "nueva" }]);
+  });
+});
+
+describe("la fecha de pedido que le toca a una fila", () => {
+  it("estrena la fecha cuando el RI entra a PEDIDO", () => {
+    expect(fechaDePedidoDeLaFila("PEDIDO", "APROBADO", null, "2026-12-17")).toBe("2026-12-17");
+  });
+
+  it("no escribe nada si ya estaba en PEDIDO", () => {
+    expect(fechaDePedidoDeLaFila("PEDIDO", "PEDIDO", null, "2026-12-17")).toBeNull();
+  });
+
+  it("no escribe nada si la fila no va a PEDIDO", () => {
+    expect(fechaDePedidoDeLaFila("EN_COMPARATIVA", "SIN_INICIAR", null, "2026-12-17")).toBeNull();
+  });
+
+  /*
+   * El RI que vuelve a pedirse: se compró, volvió a comparativa y se pidió de
+   * nuevo. Pisar la fecha diría que se pidió hoy algo que se pidió en
+   * septiembre. Es la misma regla que aplica la ruta con `!actual.fecha_pedido`.
+   */
+  it("no pisa la fecha de pedido que ya tenía", () => {
+    expect(fechaDePedidoDeLaFila("PEDIDO", "EN_COMPARATIVA", "2026-09-04", "2026-12-17")).toBeNull();
+  });
+
+  it("estrena la fecha cuando no había estado previo (el RI nace en PEDIDO)", () => {
+    expect(fechaDePedidoDeLaFila("PEDIDO", undefined, null, "2026-12-17")).toBe("2026-12-17");
+  });
+});
+
+describe("la fecha de pedido que dicen las órdenes de Odoo", () => {
+  it("devuelve el día de la orden, sin la hora", () => {
+    expect(fechaDePedidoDeLasOrdenes([{ created_at: "2026-10-09T14:23:11.004Z" }]))
+      .toBe("2026-10-09");
+  });
+
+  /*
+   * Un RI que pagan las dos empresas genera una orden en cada contabilidad, y
+   * se crean en el mismo request con segundos de diferencia. La primera es la
+   * que marca cuándo se pidió.
+   */
+  it("con dos órdenes toma la primera", () => {
+    expect(fechaDePedidoDeLasOrdenes([
+      { created_at: "2026-11-20T10:05:00Z" },
+      { created_at: "2026-11-20T10:04:58Z" },
+    ])).toBe("2026-11-20");
+  });
+
+  it("devuelve null si no hay órdenes", () => {
+    expect(fechaDePedidoDeLasOrdenes([])).toBeNull();
   });
 });

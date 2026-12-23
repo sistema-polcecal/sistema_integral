@@ -1,4 +1,5 @@
 import type { EstadoAprobacion, EstadoCompra, Prioridad } from "./types";
+import { fechaDePedidoDeLaFila } from "./ordenesDesdeLaPlanilla";
 
 /**
  * Qué se guarda cuando la planilla vuelve a traer un requerimiento que ya
@@ -71,6 +72,18 @@ export interface LoQueYaHabia {
   /** De qué OT nació el pedido. La planilla no lo trae nunca. */
   ot_id: string | null;
   ot_repuesto_id: string | null;
+  /**
+   * El día en que el SdG se enteró de que el pedido se hizo.
+   *
+   * La planilla tampoco trae esta columna, pero a diferencia de las otras
+   * **se puede estrenar acá**: cuando la fusión decide que el estado pasa a
+   * PEDIDO, ése es el momento en que el sistema se entera.
+   *
+   * Está en este tipo —y no como una clave suelta del literal del upsert—
+   * porque eso es lo que impide que se borre sola; el porqué está en el
+   * encabezado de `fusionarConLoQueYaHabia`.
+   */
+  fecha_pedido: string | null;
 }
 
 /**
@@ -80,9 +93,35 @@ export interface LoQueYaHabia {
  */
 export type Fusionado = LoQueYaHabia;
 
+/**
+ * Y por qué el juego de claves fijo no es cosmético: **si una fila del lote
+ * lleva una clave que otra no, el upsert borra esa columna en todas las
+ * demás.**
+ *
+ * `supabase-js` arma el parámetro `columns` del POST con la UNIÓN de las
+ * claves de todas las filas del lote (`PostgrestQueryBuilder.upsert`, un
+ * `reduce` sobre `Object.keys`), y no manda `Prefer: missing=default`, así que
+ * PostgREST rellena con NULL toda clave que figure en `columns` y falte en una
+ * fila. Con `resolution=merge-duplicates` ese NULL llega al `DO UPDATE SET`.
+ *
+ * Medido contra la base el 18/12/2026, sin escribir nada: dos filas reales,
+ * `fecha` en `columns` porque la traía la primera, omitida en la segunda. La
+ * respuesta fue `23502 null value`, y la fila que el error imprime es la
+ * segunda, con `fecha` en null. O sea que una clave condicional en el literal
+ * del upsert vacía esa columna en las otras 499 filas del lote, en silencio y
+ * sin un solo error.
+ *
+ * Por eso lo que la planilla puede no traer se decide **acá y no allá**: este
+ * tipo garantiza por construcción que todas las filas llevan las mismas
+ * claves. Es de la misma familia que el `PGRST201` de los embeds ambiguos:
+ * no lo ven `tsc` ni los tests, porque lo resuelve PostgREST del otro lado
+ * del cable.
+ */
 export function fusionarConLoQueYaHabia(
   dePlanilla: DeLaPlanilla,
-  previo: LoQueYaHabia | undefined
+  previo: LoQueYaHabia | undefined,
+  /** Hoy en Argentina, para estrenar `fecha_pedido`. */
+  hoy: string
 ): Fusionado {
   return {
     prioridad: dePlanilla.prioridad ?? previo?.prioridad ?? null,
@@ -142,5 +181,21 @@ export function fusionarConLoQueYaHabia(
     // `dePlanilla`; lo único que puede decir es lo que ya había.
     ot_id: previo?.ot_id ?? null,
     ot_repuesto_id: previo?.ot_repuesto_id ?? null,
+    /*
+     * La única que esta función puede **estrenar** en vez de sólo conservar.
+     *
+     * Se decide con el estado ya fusionado —el de dos líneas más arriba— y no
+     * con el que dijo la celda: quien decide qué estado queda guardado es esta
+     * misma función, y mirar la celda cruda escribiría la fecha de una
+     * transición que la fusión descartó. Es el motivo por el que vive acá
+     * adentro y no al lado de la llamada.
+     */
+    fecha_pedido:
+      fechaDePedidoDeLaFila(
+        dePlanilla.estado_compra ?? previo?.estado_compra ?? "SIN_INICIAR",
+        previo?.estado_compra,
+        previo?.fecha_pedido,
+        hoy
+      ) ?? previo?.fecha_pedido ?? null,
   };
 }

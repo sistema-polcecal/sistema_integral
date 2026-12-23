@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { modulosVisibles, nivelEnModulo, MODULOS_ORDEN } from "@/lib/core/access";
+import { modulosConAccesoCompleto, nivelEnModulo, MODULOS_ORDEN } from "@/lib/core/access";
 import { FILTRO_FALTA_ALGO } from "@/lib/seguridadHigiene/condicion";
 import { corteDeFotosAtascadas } from "@/lib/seguridadHigiene/respaldoDeFotos";
 import { puedeAprobarCompras, esConsultadoDeCompras } from "@/lib/compras/auth";
@@ -476,7 +476,7 @@ export async function avisosDeUsuario(
   quien: QuienMira
 ): Promise<Notificacion[]> {
   const [avisos, descartes, apruebaCompras, contestaConsultas] = await Promise.all([
-    avisosDeLosModulos(supabase, modulosVisibles(quien.rol, quien.grants), {
+    avisosDeLosModulos(supabase, modulosConAccesoCompleto(quien.rol, quien.grants), {
       usuarioId: quien.id,
       saludDelSistema: quien.rol === "admin_sistema",
     }),

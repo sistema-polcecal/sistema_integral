@@ -3,7 +3,7 @@ import Link from "next/link";
 import KpiCard from "@/components/KpiCard";
 import { createClient } from "@/lib/supabase/server";
 import { usuarioActual } from "@/lib/core/sesion";
-import { nivelInventarioDe } from "@/lib/inventario/auth";
+import { accesoInventarioDe } from "@/lib/inventario/auth";
 import { ultimaSincronizacionDe } from "@/lib/core/sincronizaciones";
 import { hoyEnArgentina, comoSeLee } from "@/lib/core/fechas";
 import TraerDeLaPlanilla from "./TraerDeLaPlanilla";
@@ -25,7 +25,10 @@ export default async function InventarioDashboardPage() {
   const user = await usuarioActual();
   if (!user) redirect("/login");
 
-  const nivel = await nivelInventarioDe(supabase, user.id);
+  // El tablero es del módulo entero: lee movimientos y pendientes, que el
+  // permiso limitado a Stock no tiene. El limitado ya no llega acá: el portón
+  // del proxy lo manda a Stock antes. Lo que queda es quien no tiene el módulo.
+  const { nivel } = await accesoInventarioDe(supabase, user.id);
   if (!nivel) redirect("/");
 
   const hoy = hoyEnArgentina();

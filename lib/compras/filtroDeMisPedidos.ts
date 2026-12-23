@@ -33,6 +33,7 @@ import {
   rangoDeColor,
   type ColorDelPedido,
 } from "@/lib/compras/semaforo";
+import { diaDe, type EstadoDeLaEntrega } from "@/lib/compras/relojDelPedido";
 
 /** Lo que una consulta de Supabase tiene que saber hacer para encadenar esto. */
 export interface Filtrable {
@@ -42,7 +43,13 @@ export interface Filtrable {
   or(filtro: string): Filtrable;
   gte(columna: string, valor: string): Filtrable;
   lt(columna: string, valor: string): Filtrable;
-  order(columna: string, o: { ascending: boolean }): Filtrable;
+  is(columna: string, valor: null): Filtrable;
+  /**
+   * `nullsFirst` es opcional porque sólo lo necesita el orden por fecha
+   * prometida: ahí los sin fecha son mayoría y sin mandarlos al fondo se
+   * adueñan de la página 1.
+   */
+  order(columna: string, o: { ascending: boolean; nullsFirst?: boolean }): Filtrable;
   range(desde: number, hasta: number): PromiseLike<{ data: unknown; count: number | null; error: { message: string } | null }>;
   then: PromiseLike<{ count: number | null }>["then"];
 }
@@ -66,6 +73,15 @@ export interface RecorteDeMisPedidos {
   busqueda: string;
   color: ColorDelPedido | null;
   estado: EstadoQueEspera | null;
+  /**
+   * El tramo del reloj de la entrega, para los que ya se pidieron.
+   *
+   * Es **otra población** y no otro filtro sobre la misma: `color` y `estado`
+   * recortan lo que espera a Compras, y esto recorta lo que espera al
+   * proveedor. Los dos conjuntos no se cruzan, y por eso la pantalla suelta
+   * uno al elegir el otro.
+   */
+  entrega: EstadoDeLaEntrega | null;
 }
 
 /**
@@ -144,13 +160,47 @@ export function conLoTrabado(q: Filtrable, r: RecorteDeMisPedidos, hoy: Date): F
 }
 
 /**
+ * Lo que ya se pidió y todavía no llegó, en el tramo que se pide.
+ *
+ * Es el gemelo de `conLoQueEspera` + `conColor` para la otra mitad del
+ * circuito. Tres diferencias con aquél, y ninguna es cosmética:
+ *
+ * - El estado es **uno solo** (`PEDIDO`) y va con `.eq()` y no con `.in()`.
+ * - `fecha_estimada_recepcion` es un `date`, así que el corte es una
+ *   comparación de fechas sin hora y no hace falta el `hastaExclusivo` que
+ *   `rangoDeColor` necesita para la `fecha` del requerimiento.
+ * - `sin_fecha` se filtra por el nulo y no por un rango: es el caso más
+ *   común —407 de 413 el día que esto se escribió— y es el único que esta
+ *   pantalla puede ayudar a resolver.
+ *
+ * El `.neq()` de las denegadas está acá por lo mismo que en `conLoQueEspera`:
+ * las dos columnas de estado son independientes, y un pedido que gerencia
+ * denegó no está esperando llegar aunque su `estado_compra` diga PEDIDO.
+ */
+export function conLoPedido(q: Filtrable, entrega: EstadoDeLaEntrega, hoy: Date): Filtrable {
+  const base = q.eq("estado_compra", "PEDIDO").neq("estado_aprobacion", "DENEGADA");
+  if (entrega === "sin_fecha") return base.is("fecha_estimada_recepcion", null);
+  const dia = diaDe(hoy);
+  return entrega === "atrasado"
+    ? base.lt("fecha_estimada_recepcion", dia)
+    : base.gte("fecha_estimada_recepcion", dia);
+}
+
+/**
  * Lo que muestra la lista de la pantalla.
  *
  * Sin color ni estado **no acota el conjunto**: esta pantalla también sirve
  * para buscar si alguien ya pidió lo mismo, y eso necesita ver los `RECIBIDO`.
  * En cuanto hay un filtro del semáforo, es lo mismo que `conLoTrabado`.
+ *
+ * **La entrega gana sobre el color y el estado**, y no se suma: son dos
+ * poblaciones excluyentes —lo que espera a Compras y lo que espera al
+ * proveedor—, así que aplicar las dos devolvería siempre una lista vacía. La
+ * pantalla ya suelta una al elegir la otra; esto es la red por si alguna vez
+ * llegaran las dos puestas, y elige mostrar algo antes que nada.
  */
 export function conElRecorte(q: Filtrable, r: RecorteDeMisPedidos, hoy: Date): Filtrable {
+  if (r.entrega) return conLoPedido(conAlcanceYBusqueda(q, r), r.entrega, hoy);
   if (!r.color && !r.estado) return conAlcanceYBusqueda(q, r);
   return conLoTrabado(q, r, hoy);
 }

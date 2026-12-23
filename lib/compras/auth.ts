@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { nivelEnModulo } from "@/lib/core/access";
+import { rutaDelPedido } from "@/lib/core/rutaDelPedido";
 import type { Rol, UsuarioModulo } from "@/lib/core/types";
 
 /**
@@ -18,23 +19,82 @@ import type { Rol, UsuarioModulo } from "@/lib/core/types";
  * usuario activo del sistema (ver 018_compras_rls.sql).
  */
 
+/**
+ * Un permiso de Compras **limitado a secciones**: lectura de unas hojas, nunca
+ * el módulo entero. Es pura y no mira la ruta: lo que decide es el grant.
+ *
+ * Existe porque hay cosas que no dependen de un nivel —aprobar es estar en una
+ * lista, elegir un presupuesto es ser el asignado— y por eso `nivelEnModulo` no
+ * las frena. Un limitado no las hace aunque figure en la lista.
+ */
+export function comprasLimitado(rol: Rol, grants: UsuarioModulo[]): boolean {
+  if (rol === "admin_sistema") return false;
+  const grant = grants.find((g) => g.modulo === "compras");
+  return Boolean(grant?.secciones && grant.secciones.length > 0);
+}
+
+/**
+ * El rol y los grants de Compras de una persona, o `null` si no existe. Es lo
+ * que necesitan las tres preguntas de abajo, que difieren sólo en la ruta.
+ *
+ * Si la lectura falla devuelve `"error"` en vez de «sin grants»: con los
+ * grants vacíos `esComprasLimitado` daría `false` y un aprobador limitado
+ * volvería a aprobar por la lista. No tira, porque `puedeAprobarCompras` la
+ * llama el layout de toda la app y un error pasajero tumbaría cada pantalla:
+ * cada pregunta de abajo elige su lado cerrado (sin nivel, o limitado).
+ */
+async function rolYGrants(
+  supabase: SupabaseClient,
+  userId: string
+): Promise<{ rol: Rol; grants: UsuarioModulo[] } | null | "error"> {
+  const [{ data: usuario, error: e1 }, { data: grants, error: e2 }] = await Promise.all([
+    supabase.from("usuarios").select("rol").eq("id", userId).maybeSingle(),
+    supabase
+      .from("usuario_modulos")
+      .select("id, usuario_id, modulo, nivel, secciones")
+      .eq("usuario_id", userId),
+  ]);
+  if (e1 || e2) return "error";
+  if (!usuario) return null;
+  return { rol: usuario.rol as Rol, grants: (grants ?? []) as UsuarioModulo[] };
+}
+
+/**
+ * El nivel en Compras **para la ruta del pedido en curso**: un limitado tiene
+ * `lectura` dentro de sus secciones y nada afuera. Fuera de un pedido
+ * (`rutaDelPedido()` da `undefined`) un limitado no tiene nada.
+ */
 export async function nivelComprasDe(
   supabase: SupabaseClient,
   userId: string
 ): Promise<UsuarioModulo["nivel"] | null> {
-  const { data: usuario } = await supabase
-    .from("usuarios")
-    .select("rol")
-    .eq("id", userId)
-    .single();
-  if (!usuario) return null;
+  const [datos, ruta] = await Promise.all([rolYGrants(supabase, userId), rutaDelPedido()]);
+  if (!datos || datos === "error") return null;
+  return nivelEnModulo(datos.rol, datos.grants, "compras", ruta);
+}
 
-  const { data: grants } = await supabase
-    .from("usuario_modulos")
-    .select("id, usuario_id, modulo, nivel")
-    .eq("usuario_id", userId);
+/**
+ * Si tiene el módulo Compras **entero**, sin importar la ruta: un limitado da
+ * `false` aunque esté parado en una de sus secciones. Es la guarda de lo que
+ * escribe desde una hoja que un limitado puede ver (contestar una consulta).
+ */
+export async function tieneComprasEntero(
+  supabase: SupabaseClient,
+  userId: string
+): Promise<boolean> {
+  const datos = await rolYGrants(supabase, userId);
+  if (!datos || datos === "error") return false;
+  return nivelEnModulo(datos.rol, datos.grants, "compras") !== null;
+}
 
-  return nivelEnModulo(usuario.rol as Rol, (grants ?? []) as UsuarioModulo[], "compras");
+/** Si el usuario tiene Compras limitado a secciones. Ver `comprasLimitado`. */
+export async function esComprasLimitado(
+  supabase: SupabaseClient,
+  userId: string
+): Promise<boolean> {
+  const datos = await rolYGrants(supabase, userId);
+  if (datos === "error") return true;
+  return datos ? comprasLimitado(datos.rol, datos.grants) : false;
 }
 
 export async function puedeEditarCompras(
@@ -59,13 +119,17 @@ export async function puedeAprobarCompras(
   supabase: SupabaseClient,
   userId: string
 ): Promise<boolean> {
-  const { data } = await supabase
-    .from("compras_aprobadores")
-    .select("usuario_id")
-    .eq("usuario_id", userId)
-    .maybeSingle();
+  const [{ data }, limitado] = await Promise.all([
+    supabase
+      .from("compras_aprobadores")
+      .select("usuario_id")
+      .eq("usuario_id", userId)
+      .maybeSingle(),
+    // Un permiso limitado a secciones no aprueba aunque esté en la lista.
+    esComprasLimitado(supabase, userId),
+  ]);
 
-  return Boolean(data);
+  return Boolean(data) && !limitado;
 }
 
 /**
@@ -89,13 +153,19 @@ export async function puedeAprobarOS(
   supabase: SupabaseClient,
   userId: string
 ): Promise<boolean> {
-  const { data } = await supabase
-    .from("os_aprobadores")
-    .select("usuario_id")
-    .eq("usuario_id", userId)
-    .maybeSingle();
+  const [{ data }, limitado] = await Promise.all([
+    supabase
+      .from("os_aprobadores")
+      .select("usuario_id")
+      .eq("usuario_id", userId)
+      .maybeSingle(),
+    // Igual que `puedeAprobarCompras`: un Compras limitado no aprueba. Importa
+    // porque el PATCH de `/api/mantenimiento/ordenes-servicio` deja decidir a
+    // quien está en esta lista aunque no tenga Mantenimiento.
+    esComprasLimitado(supabase, userId),
+  ]);
 
-  return Boolean(data);
+  return Boolean(data) && !limitado;
 }
 
 /**
@@ -270,26 +340,54 @@ export interface PermisosCompras {
   /** Está en `os_aprobadores`: decide sobre las órdenes de servicio. */
   puedeAprobarOS: boolean;
   tieneAcceso: boolean;
+  /**
+   * El grant de Compras está limitado a secciones. Con esto, `puedeAprobar` y
+   * `puedeAprobarOS` son `false` aunque esté en la lista.
+   */
+  limitado: boolean;
+}
+
+/**
+ * **La única regla** que arma los permisos de Compras. La usan las dos copias
+ * —`permisosComprasDe` para las rutas y `permisosComprasActuales` para las
+ * páginas—, que antes la repetían cada una por su lado.
+ */
+export function armarPermisosCompras(
+  nivel: UsuarioModulo["nivel"] | null,
+  limitado: boolean,
+  enLista: boolean,
+  enListaOS: boolean
+): PermisosCompras {
+  return {
+    nivel,
+    puedeEditar: nivel === "edicion" || nivel === "admin",
+    puedeAprobar: enLista && !limitado,
+    puedeAprobarOS: enListaOS && !limitado,
+    tieneAcceso: nivel !== null,
+    limitado,
+  };
 }
 
 export async function permisosComprasDe(
   supabase: SupabaseClient,
   userId: string
 ): Promise<PermisosCompras> {
-  const [nivel, puedeAprobar, aprobarOS] = await Promise.all([
-    nivelComprasDe(supabase, userId),
+  const [datos, ruta, { data: enLaLista }, { data: enLaDeOS }] = await Promise.all([
+    rolYGrants(supabase, userId),
+    rutaDelPedido(),
     // Van aparte porque la regla es más estricta: ver puedeAprobarCompras().
     // Y son dos listas distintas: un material y un servicio no los aprueba
     // necesariamente la misma persona.
-    puedeAprobarCompras(supabase, userId),
-    puedeAprobarOS(supabase, userId),
+    supabase.from("compras_aprobadores").select("usuario_id").eq("usuario_id", userId).maybeSingle(),
+    supabase.from("os_aprobadores").select("usuario_id").eq("usuario_id", userId).maybeSingle(),
   ]);
 
-  return {
-    nivel,
-    puedeEditar: nivel === "edicion" || nivel === "admin",
-    puedeAprobar,
-    puedeAprobarOS: aprobarOS,
-    tieneAcceso: nivel !== null,
-  };
+  if (!datos || datos === "error") return armarPermisosCompras(null, datos === "error", false, false);
+
+  return armarPermisosCompras(
+    nivelEnModulo(datos.rol, datos.grants, "compras", ruta),
+    comprasLimitado(datos.rol, datos.grants),
+    Boolean(enLaLista),
+    Boolean(enLaDeOS)
+  );
 }

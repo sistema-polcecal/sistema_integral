@@ -1,5 +1,45 @@
 import { describe, expect, it } from "vitest";
-import { NAV, estaDentroDe } from "./nav";
+import { SECCIONES, rutaDeModulo, rutaPermitida } from "./access";
+import { NAV, estaDentroDe, puedeVerItem, type ContextoNav, type NavItem } from "./nav";
+
+describe("el menú y el catálogo de secciones", () => {
+  function hojas(items: NavItem[]): NavItem[] {
+    return items.flatMap((i) => (i.children ? hojas(i.children) : [i]));
+  }
+  const todas = hojas(NAV);
+
+  for (const [modulo, secciones] of Object.entries(SECCIONES) as [
+    keyof typeof SECCIONES & string,
+    NonNullable<(typeof SECCIONES)[keyof typeof SECCIONES]>,
+  ][]) {
+    const delModulo = todas.filter(
+      (h) => h.modulo === modulo && h.href !== rutaDeModulo(modulo)
+    );
+
+    it(`${modulo}: toda pestaña está declarada, con sección o con sinSeccion`, () => {
+      const sueltas = delModulo
+        .filter((h) => !h.seccion && !h.sinSeccion)
+        .map((h) => `${h.label} (${h.href})`);
+      expect(sueltas, `hojas sin declarar: ${sueltas.join(", ")}`).toEqual([]);
+    });
+
+    it(`${modulo}: toda sección de una hoja existe en el catálogo`, () => {
+      const claves = secciones.map((s) => s.clave);
+      const huerfanas = delModulo
+        .filter((h) => h.seccion && !claves.includes(h.seccion))
+        .map((h) => `${h.label} (${h.href}) → ${h.seccion}`);
+      expect(huerfanas, `secciones que no existen: ${huerfanas.join(", ")}`).toEqual([]);
+    });
+
+    it(`${modulo}: la ruta de cada hoja con sección la deja pasar el catálogo`, () => {
+      const cerradas = delModulo
+        .filter((h) => h.seccion)
+        .filter((h) => !rutaPermitida(modulo, [h.seccion!], h.href.split("?")[0]))
+        .map((h) => `${h.label} (${h.href})`);
+      expect(cerradas, `rutas que su propia sección no cubre: ${cerradas.join(", ")}`).toEqual([]);
+    });
+  }
+});
 
 describe("estaDentroDe", () => {
   it("la raíz del módulo está dentro de sí misma", () => {
@@ -94,5 +134,32 @@ describe("las raíces del menú", () => {
       return igual ? [] : [i.label];
     });
     expect(desparejas).toEqual([]);
+  });
+});
+
+describe("permiso de lectura limitado a secciones", () => {
+  const base = {
+    modulos: new Set(["inventario"]) as ContextoNav["modulos"],
+    adminModulos: new Set() as ContextoNav["adminModulos"],
+    esAdminGlobal: false,
+    esAprobadorCompras: false,
+    esAprobadorOS: false,
+  };
+  const grupo = NAV.find((i) => i.label === "Inventario")!;
+  const hijos = (c: ContextoNav) => (grupo.children ?? []).filter((h) => puedeVerItem(h, c)).map((h) => h.href);
+
+  it("con ['stock'] de los hijos sólo pasa Stock, y el grupo se sigue viendo", () => {
+    const c = { ...base, secciones: { inventario: ["stock"] } };
+    expect(hijos(c)).toEqual(["/inventario/stock"]);
+    expect(puedeVerItem(grupo, c)).toBe(true);
+  });
+
+  it("sin secciones para el módulo pasan los mismos que hoy", () => {
+    expect(hijos({ ...base, secciones: {} })).toEqual(hijos(base));
+    expect(hijos(base)).toContain("/inventario");
+  });
+
+  it("un grupo sin ningún hijo visible no se muestra", () => {
+    expect(puedeVerItem(grupo, { ...base, secciones: { inventario: ["otra"] } })).toBe(false);
   });
 });
