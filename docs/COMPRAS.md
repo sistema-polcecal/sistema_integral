@@ -1180,10 +1180,12 @@ por el menú. Ahora sí lo pregunta `lib/core/nav-compras.test.ts`. Y ahí la
 ítem que no la declare, así que olvidarla lo borra del menú justo para quien
 más lo necesita como mapa.
 
-### Facturas cargadas contra facturas recibidas (22/12/2026)
+### Facturas cargadas contra facturas recibidas (22 y 23/12/2026)
 
 El informe lleva dos indicadores que miden **la misma cosa por dos caminos que
-no se tocan**, y el dato es la diferencia entre ellos, no cada número suelto:
+no se tocan**, y el dato es la diferencia entre ellos, no cada número suelto —
+pero esa diferencia **no es la resta pelada**, y por qué no es lo primero de la
+lista de abajo:
 
 - **Facturas cargadas**: las que Odoo tiene con **fecha contable** en el mes
   (`account.move`, `move_type = in_invoice`, todo estado menos `cancel`). Es
@@ -1192,7 +1194,37 @@ no se tocan**, y el dato es la diferencia entre ellos, no cada número suelto:
 - **Facturas recibidas**: los archivos de la subcarpeta del mes en la carpeta
   de Drive donde se descargan.
 
-Cinco cosas que no se deducen del código:
+Seis cosas que no se deducen del código:
+
+**Las dos cuentas no miden el mismo conjunto, y restarlas en crudo acusa de un
+error que no existe.** Es lo primero porque ya mordió, el día uno: el informe
+restaba `recibidas − cargadas` y llamaba **«9 cargadas de más»** a la
+diferencia. El usuario lo corrigió mirándolo: «no es que se cargaron de más,
+sino que quedaron pendientes del mes anterior». Y tiene razón por construcción
+— **Drive dice cuándo llegó el papel y Odoo a qué mes se imputó**, así que una
+factura de octubre cargada en noviembre está de un lado y no del otro. La
+comparación honesta descuenta primero el **arrastre**: `recibidas − (cargadas −
+arrastre)`. Con los números de producción del 23/12/2026 —341, 332 y 9— da
+cero, que es lo que él sabía y la pantalla negaba.
+
+El arrastre **se mide, no se supone**: es el mismo dominio del mes más
+`invoice_date < <primer día del mes>`, y vive en `dominioDeArrastre()`. Dos
+cosas de ahí que hay que saber antes de tocarlo. **No agrega ninguna condición
+más que la del papel** —tiene que ser un subconjunto exacto del total para que
+`total − arrastre` signifique «las de este mes», y hay un test que lo fija
+contando las condiciones—. Y **una factura sin `invoice_date` no cuenta como
+arrastre**: Odoo traduce el `<` a SQL y un nulo no es menor que nada, así que
+queda del lado del mes. No es un caso de laboratorio —noviembre tenía 4— y la
+lectura es conservadora a propósito: el arrastre nunca queda inflado por una
+fecha que nadie cargó, así que **es un piso y no una cuenta exacta**.
+
+De ahí salen las tres cosas que puede decir el pie, en `contrasteDeFacturas()`:
+**«coinciden con las del mes»**, **«N sin cargar»** —llegaron y nadie las
+cargó, que es la señal que el indicador vino a dar— y **«N sin archivo»**, que
+es lo que antes se llamaba «cargadas de más» y ahora significa algo: se
+cargaron más facturas **del mes** que archivos hay, o sea un PDF que no quedó
+guardado. Y **sin el arrastre no se resta nada**: un total sin él no alcanza
+para comparar, así que Odoo devuelve las dos cuentas juntas o ninguna.
 
 **`date` y no `invoice_date`.** `date` es la fecha contable; `invoice_date` es
 la que trae impresa el papel del proveedor. Medido sobre noviembre de 2026 en
@@ -1219,9 +1251,9 @@ ELÉCTRICO` y PDFs sueltos, así que la del mes se busca por nombre exacto
 
 **Y `null` no es cero, en los dos lados.** Si Odoo no contesta, si falta la
 variable o si el mes no tiene carpeta, la pantalla dice que no se pudo leer. Un
-cero inventado al lado de «342 cargadas» se leería como un faltante de 342 que
+cero inventado al lado de «341 cargadas» se leería como un faltante de 341 que
 no existe — es la misma decisión que el costo por equipo de Mantenimiento. Por
-el mismo motivo la diferencia no se calcula si falta cualquiera de los dos.
+el mismo motivo la diferencia no se calcula si falta cualquiera de los tres.
 
 Lo que esto **no** hace, a propósito: no empareja un archivo con una factura.
 Los nombres los pone quien descarga —conviven `09-49342 LOGISTICA VW.pdf`,
@@ -1232,7 +1264,7 @@ de esa honestidad: un archivo duplicado suma como recibido.
 Se comprueba con `npx tsx scripts/comprobar-facturas-del-mes.mts [AAAA-MM]`,
 que lleva los números de referencia adentro y llama a las mismas funciones que
 la pantalla. **Ojo con el lado de Odoo**: el `.env.local` apunta a staging, así
-que ahí da 249 donde producción da 342. El lado de Drive sí es el real.
+que ahí da 249 donde producción da 341. El lado de Drive sí es el real.
 
 
 **Lo primero, para quien lo retome: ninguna pantalla se abrió todavía en un

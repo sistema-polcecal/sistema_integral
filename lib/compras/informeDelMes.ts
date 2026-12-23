@@ -198,8 +198,10 @@ export interface InformeDelMes {
   /**
    * Cuántas facturas se procesaron, medido por dos caminos que no se tocan:
    * las que Odoo tiene con fecha contable en el mes y los archivos de la
-   * carpeta de Drive donde se descargan. Un `null` quiere decir «no se pudo
-   * leer», que no es cero — ver `facturasDelMes.ts`.
+   * carpeta de Drive donde se descargan. Va con el arrastre —cuántas de las de
+   * Odoo traen el papel de un mes anterior— porque sin él las dos cuentas no
+   * son comparables y la resta acusa de un error que no hubo. Un `null` quiere
+   * decir «no se pudo leer», que no es cero — ver `facturasDelMes.ts`.
    */
   facturas: FacturasDelMes;
   /** Cuándo se calculó. En un borrador cambia cada vez que alguien lo abre. */
@@ -252,7 +254,7 @@ export async function informeDelMes(
     proveedores_hasta_el_80: proveedoresHastaEl80(pareto),
     carbonilla,
     envases,
-    facturas: { odoo: facturasOdoo, drive: facturasDrive },
+    facturas: { odoo: facturasOdoo.total, drive: facturasDrive, arrastre: facturasOdoo.arrastre },
     calculado_el: new Date().toISOString(),
   };
 }

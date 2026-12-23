@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { InformeParaPantalla } from "@/lib/compras/informeDelMes";
 import type { FilaAgrupada } from "@/lib/compras/informeMensual";
+import { contrasteDeFacturas, type FacturasDelMes } from "@/lib/compras/facturasDelMes";
 
 /**
  * El informe mensual de Compras, en pantalla y en PDF.
@@ -72,23 +73,30 @@ function Indicador({ titulo, valor, pie }: { titulo: string; valor: string; pie?
 }
 
 /**
- * El pie de «Facturas recibidas»: la diferencia contra las cargadas.
+ * El pie de «Facturas recibidas»: qué dicen las dos cuentas juntas.
  *
  * Es el único lugar donde el indicador dice algo que ninguno de los dos
  * números dice solo, y por eso nombra de qué lado está el faltante en vez de
- * imprimir un signo. Con cualquiera de los dos en `null` no se resta nada: una
- * diferencia contra un dato que no se pudo leer es un número inventado.
+ * imprimir un signo. Con cualquiera de los datos en `null` no se resta nada:
+ * una diferencia contra algo que no se pudo leer es un número inventado.
+ *
+ * La decisión de qué comparar vive en `contrasteDeFacturas()` y no acá, porque
+ * es donde estaba el error: este pie restaba las dos cuentas y llamaba
+ * «cargadas de más» a la diferencia, que es una acusación de error sobre algo
+ * que es sólo arrastre del mes anterior. Esa regla ahora tiene tests.
  */
-function PieDeFacturas({ facturas }: { facturas: { odoo: number | null; drive: number | null } }) {
-  const { odoo, drive } = facturas;
-  if (drive === null) return <>no se pudo leer la carpeta</>;
-  if (odoo === null) return <>archivos en la carpeta del mes</>;
+function PieDeFacturas({ facturas }: { facturas: FacturasDelMes }) {
+  if (facturas.drive === null) return <>no se pudo leer la carpeta</>;
 
-  const d = drive - odoo;
-  if (d === 0) return <span style={{ color: "#15803D", fontWeight: 600 }}>coinciden</span>;
+  const c = contrasteDeFacturas(facturas);
+  if (c.tipo === "no_comparable") return <>archivos en la carpeta del mes</>;
+  if (c.tipo === "coinciden")
+    return <span style={{ color: "#15803D", fontWeight: 600 }}>coinciden con las del mes</span>;
   return (
     <span style={{ color: "#B45309", fontWeight: 600 }}>
-      {d > 0 ? `${miles(d)} sin cargar` : `${miles(-d)} cargadas de más`}
+      {c.tipo === "sin_cargar"
+        ? `${miles(c.cantidad)} sin cargar`
+        : `${miles(c.cantidad)} sin archivo`}
     </span>
   );
 }
@@ -411,7 +419,10 @@ export default function InformeClient({
             Las dos facturas van juntas y en este orden porque el dato es la
             comparación, no cada número suelto: «cargadas» es lo que Odoo tiene
             con fecha contable en el mes y «recibidas» lo que hay en la carpeta
-            de Drive. En un informe recortado no se muestran —no se reparten por
+            de Drive. Y no se comparan en crudo: de las cargadas sale primero el
+            arrastre —las que traen el papel de un mes anterior—, porque si no
+            la resta acusa de un error lo que es sólo una factura vieja cargada
+            tarde. En un informe recortado no se muestran —no se reparten por
             área, así que dirían el total del mes al lado de un gasto que no lo
             es—.
           */}
@@ -420,7 +431,13 @@ export default function InformeClient({
               <Indicador
                 titulo="Facturas cargadas"
                 valor={i.facturas.odoo === null ? "—" : miles(i.facturas.odoo)}
-                pie={i.facturas.odoo === null ? "no se pudo leer Odoo" : "con fecha contable del mes"}
+                pie={
+                  i.facturas.odoo === null
+                    ? "no se pudo leer Odoo"
+                    : i.facturas.arrastre
+                      ? `con fecha contable del mes · ${miles(i.facturas.arrastre)} de meses anteriores`
+                      : "con fecha contable del mes"
+                }
               />
               <Indicador
                 titulo="Facturas recibidas"

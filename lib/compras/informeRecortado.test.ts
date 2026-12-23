@@ -33,7 +33,7 @@ const base = (): InformeDelMes => ({
   proveedores_hasta_el_80: 1,
   carbonilla: { toneladas: 822.24, camiones: 44, por_carbon: [] },
   envases: { unidades: 31940, por_articulo: [] },
-  facturas: { odoo: 342, drive: 332 },
+  facturas: { odoo: 341, drive: 332, arrastre: 9 },
   calculado_el: "2026-12-22T10:00:00.000Z",
 });
 
@@ -95,13 +95,13 @@ describe("sinLoQueNoAplica", () => {
 
 /**
  * Las facturas se van por el mismo motivo que la carbonilla y los envases: son
- * conteos del mes entero que no se reparten por area. Dejarlas pondria «342
+ * conteos del mes entero que no se reparten por area. Dejarlas pondria «341
  * cargadas» arriba de un gasto que es el de dos areas, y el lector no tendria
  * como saber que una cosa esta recortada y la otra no.
  */
 describe("las facturas del mes", () => {
   it("no van en un informe recortado", () => {
     const r = sinLoQueNoAplica(base());
-    expect(r.facturas).toEqual({ odoo: null, drive: null });
+    expect(r.facturas).toEqual({ odoo: null, drive: null, arrastre: null });
   });
 });
