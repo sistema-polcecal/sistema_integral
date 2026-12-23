@@ -64,9 +64,11 @@ export default function TableroClient({ hoy, usuarios, yoId }: { hoy: string; us
       const res = await fetch("/api/tareas");
       const cuerpo = await res.json().catch(() => ({}));
       if (!vigente()) return;
-      if (!res.ok) setErrorDeLectura(cuerpo.error ?? "No se pudieron leer las tareas.");
+      // Con la sesión vencida el proxy redirige al login y `fetch` devuelve esa
+      // página con un 200: sin mirar `data`, el tablero se dibujaba vacío.
+      if (!res.ok || !Array.isArray(cuerpo.data)) setErrorDeLectura(cuerpo.error ?? "No se pudieron leer las tareas.");
       else {
-        setTareas(cuerpo.data ?? []);
+        setTareas(cuerpo.data);
         setErrorDeLectura("");
       }
     } catch {
@@ -86,7 +88,8 @@ export default function TableroClient({ hoy, usuarios, yoId }: { hoy: string; us
         body: JSON.stringify({ estado }),
       });
       const cuerpo = await res.json().catch(() => ({}));
-      if (!res.ok) setError(`No se pudo mover la tarea N° ${tarea.numero}. ${cuerpo.error ?? ""}`.trim());
+      // Sin `data` no se guardó nada, aunque el estado sea 200 (ver la lectura).
+      if (!res.ok || !cuerpo.data) setError(`No se pudo mover la tarea N° ${tarea.numero}. ${cuerpo.error ?? ""}`.trim());
       // La respuesta trae el estado y la fecha de cierre, que es lo que la ordena.
       else setTareas((todas) => todas.map((t) => (t.id === tarea.id ? { ...t, ...cuerpo.data } : t)));
     } catch {

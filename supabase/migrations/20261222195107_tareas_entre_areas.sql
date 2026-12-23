@@ -170,12 +170,40 @@ create policy tareas_pasos_borrar on tareas_pasos
 -- y es correcto porque la tarjeta la ven todos. Ese `else` se sostiene en este
 -- `check`, que es lo que impide que llegue un tipo inesperado; por eso se
 -- vuelve a crear en la misma migración que lo saca.
-alter table mensajes
-  drop constraint if exists mensajes_entidad_tipo_check;
+--
+-- No es un `drop constraint if exists`: el check original se declaró sin nombre,
+-- y si el nombre que se le supone no es el suyo ese drop no hace nada y no
+-- falla. Quedarían los dos, y todo mensaje sobre una tarjeta se rechazaría con
+-- la migración dada por buena. Por eso se lo busca en el catálogo y se cuenta.
+do $$
+declare
+  restriccion record;
+  cuantas     integer;
+begin
+  for restriccion in
+    select conname
+      from pg_constraint
+     where conrelid = 'public.mensajes'::regclass
+       and contype = 'c'
+       and pg_get_constraintdef(oid) like '%entidad_tipo%'
+  loop
+    execute format('alter table public.mensajes drop constraint %I', restriccion.conname);
+  end loop;
 
-alter table mensajes
-  add constraint mensajes_entidad_tipo_check
-  check (entidad_tipo in ('orden_trabajo', 'requerimiento', 'condicion_insegura', 'tarea'));
+  alter table mensajes
+    add constraint mensajes_entidad_tipo_check
+    check (entidad_tipo in ('orden_trabajo', 'requerimiento', 'condicion_insegura', 'tarea'));
+
+  select count(*) into cuantas
+    from pg_constraint
+   where conrelid = 'public.mensajes'::regclass
+     and contype = 'c'
+     and pg_get_constraintdef(oid) like '%entidad_tipo%';
+  if cuantas <> 1 then
+    raise exception 'mensajes tiene que quedar con un solo check sobre entidad_tipo y tiene %', cuantas;
+  end if;
+end;
+$$;
 
 comment on table mensajes is
   'Hilo de mensajes pegado a un registro (OT, requerimiento, condición insegura, tarea). Sin foreign key a entidad_id: apunta a varias tablas según entidad_tipo, y si se borra el registro el hilo queda huérfano. No se edita ni se borra.';

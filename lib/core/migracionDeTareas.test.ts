@@ -133,14 +133,22 @@ describe("la migración de tareas", () => {
     ]);
   });
 
-  it("no deja a mensajes sin su check", () => {
-    // Un `drop` suelto dejaría pegar un hilo a cualquier cosa, y la policy de
-    // `mensajes` abre su `else` contando con que este check no deja.
+  it("saca el check viejo de mensajes por su nombre real, no por uno deducido", () => {
+    // El original se declaró sin nombre. Con un `drop ... if exists` sobre un
+    // nombre mal deducido no falla nada: quedan los dos checks y todo mensaje
+    // sobre una tarjeta se rechaza.
+    expect(sql).not.toMatch(/drop constraint if exists/i);
     expect(sql).toMatch(
-      /alter table mensajes\s+drop constraint if exists mensajes_entidad_tipo_check\s*;/i,
+      /from pg_constraint\s+where conrelid = 'public\.mensajes'::regclass\s+and contype = 'c'\s+and pg_get_constraintdef\(oid\) like '%entidad_tipo%'\s+loop\s+execute format\('alter table public\.mensajes drop constraint %I',\s*\w+\.conname\);/i,
     );
+  });
+
+  it("vuelve a ponerlo y falla si no queda exactamente uno", () => {
+    // Sin el check, se puede pegar un hilo a cualquier cosa, y la policy de
+    // `mensajes` abre su `else` contando con que este check no deja. El orden
+    // importa: soltar, poner y recién ahí contar.
     expect(sql).toMatch(
-      /alter table mensajes\s+add constraint mensajes_entidad_tipo_check\s+check/i,
+      /drop constraint %I[\s\S]*alter table mensajes\s+add constraint mensajes_entidad_tipo_check\s+check[\s\S]*select count\(\*\) into (\w+)\s+from pg_constraint[\s\S]*if \1 <> 1 then\s+raise exception '[^']*%[^']*', \1;/i,
     );
   });
 
