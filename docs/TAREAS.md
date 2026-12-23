@@ -168,8 +168,13 @@ Es la mensajería interna, con un cuarto tipo (`tarea`). Lo que no se ve:
 
 Salió en las revisiones y no se arregló:
 
-- **Con la sesión vencida el tablero se ve vacío**: la lectura se redirige al
-  login, vuelve un 200 con HTML y se toma como «no hay tareas».
+- **La ficha no comprueba la forma de lo que recibe.** Sus cuatro `fetch`
+  miran sólo `res.ok`, así que con la sesión vencida les vuelve la página de
+  login como un 200. El tablero y el mover ya no caen en eso —se arregló
+  mirando que venga `data`—, y la ficha quedó afuera de esa ola a propósito:
+  ahí el cuerpo llega sin `data` sobre un camino que lo consume, o sea que se
+  rompe a la vista en lugar de mentir, que es lo que hacía el tablero. Lo que
+  puede pasar igual es que un guardado parezca haber andado.
 - **Una edición que no toca el estado reescribe igual las columnas del cierre**
   desde una lectura previa: si alguien cancela la tarjeta justo en el medio,
   queda cancelada sin motivo ni fecha.
