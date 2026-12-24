@@ -418,6 +418,13 @@ export const NAV: NavItem[] = [
           { label: "Límites", href: "/calidad/ensayos/limites", modulo: "calidad", soloAdmin: true },
         ],
       },
+      // Las no conformidades son las dos puntas de lo mismo: la interna, que
+      // es una muestra que superó un límite y se registra sola al cargarla, y
+      // la queja de un cliente, que la carga una persona. No cuelga de Ensayos
+      // porque la mitad externa no sale del laboratorio: la puede anotar quien
+      // atiende al cliente, y por eso su carga pide acceso a Calidad y no
+      // edición. Ver docs/CALIDAD-NO-CONFORMIDADES.md.
+      { label: "No conformidades", href: "/calidad/no-conformidades", modulo: "calidad" },
       // Lo de antes del SdG: los tres años que vivían en el Excel del
       // laboratorio. De sólo lectura, y la búsqueda encuentra también lo que
       // Ensayos carga hoy — quien atiende un reclamo no tiene por qué saber de
