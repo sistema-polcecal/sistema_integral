@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { leerLaRespuesta } from "@/lib/calidad/noConformidades/leerLaRespuesta";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Select from "@/components/Select";
@@ -33,13 +34,18 @@ export default function QuejaClient({
         descripcion,
       }),
     });
-    const datos = await r.json();
+    const leida = await leerLaRespuesta(r, "No se pudo guardar");
     setGuardando(false);
-    if (!r.ok) {
-      setProblemas(datos.problemas ?? [datos.error ?? "No se pudo guardar"]);
+    if (!leida.ok) {
+      // `validar()` informa todos los problemas juntos y ésa es la vara del
+      // repo, así que si la ruta mandó la lista se muestra entera. Cuando el
+      // cuerpo no era JSON —la sesión vencida— no hay lista y queda el
+      // mensaje, que es el que dice qué hacer.
+      const problemas = leida.datos?.problemas;
+      setProblemas(Array.isArray(problemas) && problemas.length > 0 ? (problemas as string[]) : [leida.error]);
       return;
     }
-    router.push(`/calidad/no-conformidades/${datos.id}`);
+    router.push(`/calidad/no-conformidades/${leida.datos.id as string}`);
   }
 
   return (

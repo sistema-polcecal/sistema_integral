@@ -291,6 +291,32 @@ viejas, y **las dos lo tenían roto** hasta la revisión del 24/12/2026:
   `res.ok`. Navegar igual dejaba al usuario creyendo que borró, viendo la fila
   en el listado, y concluyendo que el listado está desactualizado.
 
+## El tercer lado del mismo problema: `r.json()` sin guarda
+
+Lo encontró abrir las pantallas en un navegador, que es lo único que podía
+encontrarlo: no lo ve `tsc`, ni la suite, ni el build, ni ninguno de los seis
+scripts.
+
+**Con la sesión vencida el proxy redirige al login, `fetch` sigue el redirect,
+y la respuesta llega `ok`, 200 y HTML.** Ahí `await r.json()` tira
+`SyntaxError: Unexpected token '<'`; como el `await` estaba suelto, la promesa
+queda rechazada sin que nadie la agarre y el `setGuardando(false)` que venía
+después **no corre nunca**. El botón se queda en «Guardando…», deshabilitado y
+sin mensaje: para quien lo usa, el sistema se colgó.
+
+Los cuatro handlers de este módulo pasan por
+[leerLaRespuesta.ts](../lib/calidad/noConformidades/leerLaRespuesta.ts), que
+separa los dos casos a propósito —«se cerró la sesión» se arregla recargando y
+«el servidor contestó 502» no— y **conserva el cuerpo en el error**, porque
+`validar()` manda `problemas` con la lista entera y quedarse con el primero
+tiraría justo lo que esa decisión del repo compró.
+
+**Lo que esto NO arregla, y es lo que hay que saber: son 157 archivos de
+`app/` con el mismo `await r.json()` suelto**, medido el 24/12/2026. O sea que
+es la convención de la casa y no algo que este módulo haya roto; el ayudante
+vive acá y no en `lib/core/` por eso mismo, y es el candidato a promover el día
+que ese trabajo se haga.
+
 ## Lo que sólo se puede comprobar en la primera corrida real
 
 Lo verificado hasta acá es: los tests puros (46), `tsc`, el build completo con

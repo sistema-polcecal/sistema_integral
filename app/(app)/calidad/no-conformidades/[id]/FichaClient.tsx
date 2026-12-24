@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { comoSeLee } from "@/lib/core/fechas";
 import { elDiaDe } from "@/lib/calidad/noConformidades/correoDeLaNoConformidad";
+import { leerLaRespuesta } from "@/lib/calidad/noConformidades/leerLaRespuesta";
 
 interface NC {
   id: string;
@@ -58,12 +59,12 @@ export default function FichaClient({
     }
     setError(null);
     const r = await fetch(`/api/calidad/no-conformidades/${nc.id}/compartir`);
-    const datos = await r.json();
-    if (!r.ok) {
-      setError(datos.error ?? "No se pudo armar el correo");
+    const leida = await leerLaRespuesta(r, "No se pudo armar el correo");
+    if (!leida.ok) {
+      setError(leida.error);
       return;
     }
-    setCorreo(datos);
+    setCorreo(leida.datos as unknown as typeof correo);
   }
 
   async function enviar() {
@@ -75,13 +76,14 @@ export default function FichaClient({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ para }),
     });
-    const datos = await r.json();
+    const leida = await leerLaRespuesta(r, "No se pudo enviar");
     setGuardando(false);
-    if (!r.ok) {
-      setError(datos.error ?? "No se pudo enviar");
+    if (!leida.ok) {
+      setError(leida.error);
       return;
     }
-    setListo(`Enviado a ${datos.enviados} destinatario${datos.enviados === 1 ? "" : "s"}`);
+    const enviados = leida.datos.enviados as number;
+    setListo(`Enviado a ${enviados} destinatario${enviados === 1 ? "" : "s"}`);
     setCorreo(null);
     setPara("");
   }
@@ -95,10 +97,10 @@ export default function FichaClient({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(cuerpo),
     });
-    const datos = await r.json();
+    const leida = await leerLaRespuesta(r, "No se pudo guardar");
     setGuardando(false);
-    if (!r.ok) {
-      setError(datos.error ?? "No se pudo guardar");
+    if (!leida.ok) {
+      setError(leida.error);
       return;
     }
     setListo(exito);

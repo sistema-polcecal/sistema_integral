@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { leerLaRespuesta } from "@/lib/calidad/noConformidades/leerLaRespuesta";
 import Select from "@/components/Select";
 import { comoSeLee } from "@/lib/core/fechas";
 
@@ -65,10 +66,10 @@ export default function NoConformidadesClient({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ muestra_id: s.muestraId }),
     });
-    const datos = await r.json();
+    const leida = await leerLaRespuesta(r, "No se pudo registrar");
     setRegistrando(null);
-    if (!r.ok) {
-      setError(datos.error ?? "No se pudo registrar");
+    if (!leida.ok) {
+      setError(leida.error);
       return;
     }
     router.refresh();
