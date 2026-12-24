@@ -249,7 +249,9 @@ export function rutaPermitida(
     (s) =>
       secciones.includes(s.clave) &&
       [...s.paginas, ...s.apis].some((p) => cubre(p, ruta)) &&
-      !s.salvo?.some((p) => cubre(p, ruta))
+      // También `p.algo`: Next arma rutas internas así (`/curva.segments/…`), y
+      // sin esto pasarían como si colgaran de la sección de arriba.
+      !s.salvo?.some((p) => cubre(p, ruta) || ruta.startsWith(p + "."))
   );
 }
 

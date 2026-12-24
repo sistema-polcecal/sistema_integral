@@ -411,7 +411,9 @@ function ModuloCard({
         )}
       </div>
 
-      <LineaDeRitmo ritmo={ritmo} />
+      {/* La vista del ritmo corre con RLS: a un limitado le llega sin filas y la
+          línea diría «Nunca se cargó nada», que es falso. */}
+      {sinNumeros ? null : <LineaDeRitmo ritmo={ritmo} />}
 
       {sinNumeros ? null : secundarias === null ? (
         <div className="mt-auto flex divide-x border-t" style={{ borderColor: "var(--border)" }}>

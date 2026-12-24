@@ -42,8 +42,8 @@ de PostgREST en 1000 filas; `zod` es que valida el cuerpo con el helper.
 | secreto del cron | 21 |
 | secreto propio | 3 |
 | token contra la base | 1 |
-| permiso de módulo | 227 |
-| sesión | 43 |
+| permiso de módulo | 232 |
+| sesión | 38 |
 | el proxy | 55 |
 | **ABIERTA** | 0 |
 
@@ -92,7 +92,7 @@ de PostgREST en 1000 filas; `zod` es que valida el cuerpo con el helper.
 | `/api/calidad/alimentacion/planilla` | POST | permiso de módulo · `puedeEditarCalidad` | — | — |
 | `/api/calidad/carbonilleros` | GET, POST | permiso de módulo · `tieneAccesoCalidad` | `calidad_carbonilleros`, `calidad_odoo_sin_reconocer` | — |
 | `/api/calidad/conteos` | GET, POST | permiso de módulo · `tieneAccesoCalidad` | `calidad_conteos`, `calidad_movimientos` | — |
-| `/api/calidad/ensayos/curva/export` | POST | sesión | — | — |
+| `/api/calidad/ensayos/curva/export` | POST | permiso de módulo · `lecturaDeCalidad` | — | — |
 | `/api/calidad/ensayos/limites` | POST, DELETE | permiso de módulo · `esAdminCalidad` | `calidad_ensayos_limites` | — |
 | `/api/calidad/ensayos/muestras/[id]` | PATCH, DELETE | permiso de módulo · `puedeEditarCalidad` | `calidad_ensayos_muestras`, `calidad_ensayos_retenidos` | — |
 | `/api/calidad/ensayos/muestras` | POST | permiso de módulo · `puedeEditarCalidad` | `calidad_ensayos_muestras`, `calidad_ensayos_retenidos` | — |
@@ -263,32 +263,32 @@ de PostgREST en 1000 filas; `zod` es que valida el cuerpo con el helper.
 
 | Ruta | Métodos | Guarda | Tablas | Marcas |
 |---|---|---|---|---|
-| `/api/mantenimiento/analisis` | GET | sesión | `mant_reprogramaciones_ot`, `ordenes_trabajo`, `usuarios` | admin |
+| `/api/mantenimiento/analisis` | GET | permiso de módulo · `lecturaDeMantenimiento` | `mant_reprogramaciones_ot`, `ordenes_trabajo`, `usuarios` | admin |
 | `/api/mantenimiento/ausencias` | GET, POST, PATCH, DELETE | permiso de módulo · `esAdminMantenimiento` | `ausencias`, `liquidaciones`, `mant_personal_taller`, `usuarios` | admin · audita |
 | `/api/mantenimiento/avisos/desestimar` | POST, DELETE | permiso de módulo · `puedeEditarMantenimiento` | `avisos`, `usuarios` | admin |
-| `/api/mantenimiento/avisos/enlazar` | GET, POST, DELETE | permiso de módulo · `puedeEditarMantenimiento` | `avisos`, `ordenes_trabajo` | admin |
+| `/api/mantenimiento/avisos/enlazar` | GET, POST, DELETE | permiso de módulo · `lecturaDeMantenimiento` | `avisos`, `ordenes_trabajo` | admin |
 | `/api/mantenimiento/avisos/foto` | GET | sesión | `avisos`, `usuarios` | — |
 | `/api/mantenimiento/avisos` | POST | sesión | `avisos`, `compras_areas`, `usuario_areas_compras`, `usuarios` | admin · planilla |
 | `/api/mantenimiento/avisos/sync` | POST | permiso de módulo · `puedeEditarMantenimiento` | — | 300s |
 | `/api/mantenimiento/avisos/trabajo` | GET | sesión | `avisos`, `ordenes_trabajo` | admin · paginado |
-| `/api/mantenimiento/calendario` | GET | sesión | `ausencias`, `francos`, `mant_personal_taller` | admin · paginado |
+| `/api/mantenimiento/calendario` | GET | permiso de módulo · `lecturaDeMantenimiento` | `ausencias`, `francos`, `mant_personal_taller` | admin · paginado |
 | `/api/mantenimiento/ciclos/[id]/configuracion` | PATCH | permiso de módulo · `puedeEditarMantenimiento` | `mant_ciclos_de_ot`, `mant_tareas_preventivas` | admin |
 | `/api/mantenimiento/ciclos/[id]/reiniciar` | POST | permiso de módulo · `puedeEditarMantenimiento` | `mant_ciclos_de_ot`, `ordenes_trabajo`, `ordenes_trabajo_notas` | admin |
 | `/api/mantenimiento/ciclos/[id]` | GET, PATCH | permiso de módulo · `puedeEditarMantenimiento` | `mant_ciclos_de_ot`, `mant_tareas_preventivas` | admin |
 | `/api/mantenimiento/ciclos` | POST | permiso de módulo · `puedeEditarMantenimiento` | `mant_ciclos_de_ot`, `mant_tareas_preventivas` | admin |
-| `/api/mantenimiento/comparativas` | GET, POST, PATCH, DELETE | permiso de módulo · `puedeEditarMantenimiento` | `ordenes_servicio`, `os_comparativas` | admin · planilla |
+| `/api/mantenimiento/comparativas` | GET, POST, PATCH, DELETE | permiso de módulo · `lecturaDeMantenimiento` | `ordenes_servicio`, `os_comparativas` | admin · planilla |
 | `/api/mantenimiento/comparativas/sync` | POST | permiso de módulo · `puedeEditarMantenimiento` | — | 300s |
 | `/api/mantenimiento/cuaderno/excel` | POST | permiso de módulo · `puedeEditarMantenimiento` | `equipos`, `mant_contratista_lugares`, `mant_cuadernos`, `mant_cuadernos_fotos`, `mant_cuadernos_renglones`, `sectores` | admin · paginado · 60s |
 | `/api/mantenimiento/cuaderno/fotos` | POST | permiso de módulo · `puedeEditarMantenimiento` | `equipos`, `mant_contratista_lugares`, `mant_cuadernos`, `mant_cuadernos_fotos`, `mant_cuadernos_renglones`, `sectores` | admin · paginado · 300s |
 | `/api/mantenimiento/cuaderno/generar` | POST | permiso de módulo · `puedeEditarMantenimiento` | `equipos`, `mant_cuadernos`, `mant_cuadernos_renglones`, `ordenes_trabajo`, `sectores` | admin · audita · paginado · 300s |
 | `/api/mantenimiento/cuaderno/renglones/[id]` | DELETE | permiso de módulo · `puedeEditarMantenimiento` | `mant_cuadernos_renglones`, `usuarios` | admin · audita · paginado |
 | `/api/mantenimiento/cuaderno/renglones` | PATCH, POST, DELETE | permiso de módulo · `puedeEditarMantenimiento` | `mant_contratista_lugares`, `mant_cuadernos`, `mant_cuadernos_renglones` | admin · paginado |
-| `/api/mantenimiento/cuaderno/repetidos` | GET, DELETE | permiso de módulo · `puedeEditarMantenimiento` | `mant_cuadernos`, `mant_cuadernos_renglones` | admin · audita · paginado |
-| `/api/mantenimiento/cuaderno` | GET, POST, DELETE | permiso de módulo · `puedeEditarMantenimiento` | `mant_cuadernos`, `mant_cuadernos_fotos`, `mant_cuadernos_renglones`, `proveedores` | admin · paginado |
+| `/api/mantenimiento/cuaderno/repetidos` | GET, DELETE | permiso de módulo · `lecturaDeMantenimiento` | `mant_cuadernos`, `mant_cuadernos_renglones` | admin · audita · paginado |
+| `/api/mantenimiento/cuaderno` | GET, POST, DELETE | permiso de módulo · `lecturaDeMantenimiento` | `mant_cuadernos`, `mant_cuadernos_fotos`, `mant_cuadernos_renglones`, `proveedores` | admin · paginado |
 | `/api/mantenimiento/ejecuciones` | POST | sesión | `mantenimientos_ejecuciones`, `mantenimientos_programados`, `ordenes_trabajo` | — |
 | `/api/mantenimiento/equipos-y-sectores` | GET | sesión | `equipos` | — |
-| `/api/mantenimiento/equipos/[id]/componentes` | GET, POST, DELETE | permiso de módulo · `puedeEditarMantenimiento` | `equipos_componentes` | admin |
-| `/api/mantenimiento/equipos/[id]/repuestos` | GET, POST, DELETE | permiso de módulo · `puedeEditarMantenimiento` | `equipos_repuestos` | admin |
+| `/api/mantenimiento/equipos/[id]/componentes` | GET, POST, DELETE | permiso de módulo · `lecturaDeMantenimiento` | `equipos_componentes` | admin |
+| `/api/mantenimiento/equipos/[id]/repuestos` | GET, POST, DELETE | permiso de módulo · `lecturaDeMantenimiento` | `equipos_repuestos` | admin |
 | `/api/mantenimiento/equipos/[id]` | PATCH | permiso de módulo · `puedeEditarMantenimiento` | `equipos`, `equipos_status_log` | admin |
 | `/api/mantenimiento/equipos/export` | POST | sesión | — | — |
 | `/api/mantenimiento/equipos/import` | POST | permiso de módulo · `puedeEditarMantenimiento` | `empresas`, `equipos`, `equipos_componentes`, `equipos_tipos`, `sectores` | admin · 300s |
@@ -304,12 +304,12 @@ de PostgREST en 1000 filas; `zod` es que valida el cuerpo con el helper.
 | `/api/mantenimiento/ordenes/[id]/gut` | PATCH | permiso de módulo · `puedeEditarMantenimiento` | `ordenes_trabajo` | admin · audita · zod |
 | `/api/mantenimiento/ordenes/[id]/notas` | GET, POST, DELETE | permiso de módulo · `puedeVerMantenimiento` | `ordenes_trabajo`, `ordenes_trabajo_notas`, `ordenes_trabajo_repuestos` | admin · audita |
 | `/api/mantenimiento/ordenes/[id]/postergar` | POST | permiso de módulo · `puedeEditarMantenimiento` | `mant_razones_de_postergacion`, `mant_reprogramaciones_ot`, `ordenes_trabajo`, `ordenes_trabajo_notas`, `usuarios` | admin · audita |
-| `/api/mantenimiento/ordenes/[id]/repuestos` | GET, POST, PUT, DELETE | permiso de módulo · `puedeEditarMantenimiento` | `compras_requerimientos`, `inventario_articulos`, `inventario_movimientos`, `ordenes_trabajo_repuestos` | admin |
-| `/api/mantenimiento/ordenes/justificadas` | GET | sesión | `ordenes_trabajo_notas` | — |
+| `/api/mantenimiento/ordenes/[id]/repuestos` | GET, POST, PUT, DELETE | permiso de módulo · `lecturaDeMantenimiento` | `compras_requerimientos`, `inventario_articulos`, `inventario_movimientos`, `ordenes_trabajo_repuestos` | admin |
+| `/api/mantenimiento/ordenes/justificadas` | GET | permiso de módulo · `lecturaDeMantenimiento` | `ordenes_trabajo_notas` | — |
 | `/api/mantenimiento/ordenes/link` | POST | permiso de módulo · `puedeEditarMantenimiento` | `ordenes_trabajo` | admin |
 | `/api/mantenimiento/ordenes/orden` | POST, DELETE | permiso de módulo · `puedeEditarMantenimiento` | `ordenes_trabajo` | admin |
-| `/api/mantenimiento/ordenes/reutilizar` | GET | sesión | `ordenes_trabajo`, `ordenes_trabajo_repuestos` | — |
-| `/api/mantenimiento/ordenes` | GET, POST, PATCH | permiso de módulo · `puedeEditarMantenimiento` | `avisos`, `mant_reprogramaciones_ot`, `ordenes_trabajo`, `ordenes_trabajo_notas`, `ordenes_trabajo_repuestos`, `usuarios` | admin · zod · 300s |
+| `/api/mantenimiento/ordenes/reutilizar` | GET | permiso de módulo · `lecturaDeMantenimiento` | `ordenes_trabajo`, `ordenes_trabajo_repuestos` | — |
+| `/api/mantenimiento/ordenes` | GET, POST, PATCH | permiso de módulo · `lecturaDeMantenimiento` | `avisos`, `mant_reprogramaciones_ot`, `ordenes_trabajo`, `ordenes_trabajo_notas`, `ordenes_trabajo_repuestos`, `usuarios` | admin · zod · 300s |
 | `/api/mantenimiento/ordenes/sync` | POST | permiso de módulo · `puedeEditarMantenimiento` | — | 300s |
 | `/api/mantenimiento/partes-contratista/generar` | POST | permiso de módulo · `puedeEditarMantenimiento` | `equipos`, `mant_partes_contratista_renglones`, `ordenes_trabajo`, `proveedores`, `sectores` | admin · 300s |
 | `/api/mantenimiento/partes-contratista` | GET, POST, PUT, DELETE | permiso de módulo · `puedeEditarMantenimiento` | `mant_contratista_lugares`, `mant_partes_contratista`, `mant_partes_contratista_renglones` | admin · paginado |
@@ -317,8 +317,8 @@ de PostgREST en 1000 filas; `zod` es que valida el cuerpo con el helper.
 | `/api/mantenimiento/planificacion/[id]/calendario` | POST | permiso de módulo · `puedeEditarMantenimiento` | `agenda_eventos`, `agenda_invitados`, `ordenes_trabajo`, `planificacion_diaria`, `planificacion_diaria_items` | admin · zod · 300s |
 | `/api/mantenimiento/planificacion/[id]/operarios` | GET, POST, DELETE | permiso de módulo · `puedeEditarMantenimiento` | `planificacion_diaria_operarios` | — |
 | `/api/mantenimiento/planificacion/[id]` | GET, PATCH, DELETE | permiso de módulo · `puedeEditarMantenimiento` | `planificacion_diaria`, `planificacion_diaria_items` | — |
-| `/api/mantenimiento/planificacion` | GET, POST | permiso de módulo · `puedeEditarMantenimiento` | `planificacion_diaria` | — |
-| `/api/mantenimiento/produccion` | GET, PUT | permiso de módulo · `puedeEditarMantenimiento` | `produccion_semanal` | admin |
+| `/api/mantenimiento/planificacion` | GET, POST | permiso de módulo · `lecturaDeMantenimiento` | `planificacion_diaria` | — |
+| `/api/mantenimiento/produccion` | GET, PUT | permiso de módulo · `lecturaDeMantenimiento` | `produccion_semanal` | admin |
 | `/api/mantenimiento/programacion/pisadas` | POST, DELETE | permiso de módulo · `esAdminMantenimiento` | `mant_personal_taller`, `mant_programacion_pisadas` | admin |
 | `/api/mantenimiento/programacion/referencia` | GET, POST, PUT | permiso de módulo · `esAdminMantenimiento` | `empleados`, `mant_personal_taller`, `mant_programacion_referencia`, `usuarios` | admin · audita · paginado |
 | `/api/mantenimiento/programacion` | GET | permiso de módulo · `esAdminMantenimiento` | `ausencias`, `francos`, `mant_personal_taller`, `mant_programacion_pisadas`, `mant_programacion_referencia` | admin |
@@ -331,7 +331,7 @@ de PostgREST en 1000 filas; `zod` es que valida el cuerpo con el helper.
 | `/api/mantenimiento/sectores/status` | PATCH | permiso de módulo · `puedeEditarMantenimiento` | `sectores`, `sectores_status_log` | admin |
 | `/api/mantenimiento/sheets/webhook` | POST | secreto propio · `SHEETS_WEBHOOK_SECRET` | — | 300s |
 | `/api/mantenimiento/taller-del-mes` | GET | permiso de módulo · `esAdminMantenimiento` | `ausencias`, `francos`, `mant_personal_taller`, `mant_programacion_pisadas`, `mant_programacion_referencia`, `operarios` | admin · paginado |
-| `/api/mantenimiento/tareas-preventivas` | GET, POST, DELETE | permiso de módulo · `puedeEditarMantenimiento` | `equipos_componentes`, `mant_tareas_preventivas`, `ordenes_trabajo` | admin |
+| `/api/mantenimiento/tareas-preventivas` | GET, POST, DELETE | permiso de módulo · `lecturaDeMantenimiento` | `equipos_componentes`, `mant_tareas_preventivas`, `ordenes_trabajo` | admin |
 | `/api/mantenimiento/tarifa-hora` | GET, POST, DELETE | permiso de módulo · `esAdminMantenimiento` | `mantenimiento_tarifas_hora` | admin |
 | `/api/mantenimiento/tipos` | GET, PATCH, POST | permiso de módulo · `esAdminMantenimiento` | `equipos_tipos` | admin |
 

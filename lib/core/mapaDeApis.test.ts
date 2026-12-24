@@ -119,6 +119,14 @@ describe("guardaDe", () => {
     expect(guarda.detalle).toBe("tieneAccesoCantera");
   });
 
+  it("`lecturaDeX()`, la de los permisos por sección, también", () => {
+    const guarda = guardaDe(`
+      const user = await usuarioActual();
+      const lectura = await lecturaDeCalidad(supabase, user.id);
+    `);
+    expect(guarda).toEqual({ clase: "permiso", detalle: "lecturaDeCalidad" });
+  });
+
   it("`esAdminX()` sola también", () => {
     const fuente = `if (!(await esAdminVentas(supabase, user.id))) return noAutorizado();`;
     const guarda = guardaDe(fuente);

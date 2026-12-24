@@ -376,6 +376,7 @@ describe("rutas de las secciones", () => {
     expect(abre("/calidad/ensayos/3f0c2a4e-1111-4222-8333-444455556666")).toBe(true);
     for (const r of ["nueva", "alimentacion", "indicadores", "curva", "reporte", "productos", "limites"]) {
       expect(abre(`/calidad/ensayos/${r}`), r).toBe(false);
+      expect(abre(`/calidad/ensayos/${r}.segments/_tree.segment.rsc`), r).toBe(false);
     }
   });
 

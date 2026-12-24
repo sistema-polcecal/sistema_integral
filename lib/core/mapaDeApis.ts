@@ -97,8 +97,10 @@ export function guardaDe(fuente: string): Guarda {
   // sí matchea es un comentario que nombre la función con paréntesis, y eso ya
   // pasaba con `puede*` — es la misma limitación conocida que hace que
   // `/api/mantenimiento/ordenes/[id]/gut` figure como que audita sin auditar.
+  // `lecturaDe*` es la de los permisos por sección: comprueba el permiso y
+  // devuelve con qué cliente leer.
   const permiso = fuente.match(
-    /\b(puede[A-Z][A-Za-z]*|tieneAcceso[A-Z][A-Za-z]*|esAdmin[A-Z][A-Za-z]*|nivelEnModulo|nivel[A-Z][A-Za-z]*De|es_admin_check)\s*\(/,
+    /\b(puede[A-Z][A-Za-z]*|tieneAcceso[A-Z][A-Za-z]*|esAdmin[A-Z][A-Za-z]*|lecturaDe[A-Z][A-Za-z]*|nivelEnModulo|nivel[A-Z][A-Za-z]*De|es_admin_check)\s*\(/,
   );
   if (permiso) return { clase: "permiso", detalle: permiso[1] };
 
