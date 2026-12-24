@@ -136,6 +136,8 @@ export default function InicioClient({
                   ]
                 : null
             }
+            // Un permiso limitado a secciones no trae números: ver Inventario.
+            sinNumeros={resumen !== null && resumen.mantenimiento === null}
           />
         )}
 
@@ -161,6 +163,8 @@ export default function InicioClient({
                   ]
                 : null
             }
+            // Un permiso limitado a secciones no trae números: ver Inventario.
+            sinNumeros={resumen !== null && resumen.compras === null}
           />
         )}
 
@@ -200,6 +204,8 @@ export default function InicioClient({
             ritmo={resumen?.ritmo.produccion}
             hero={resumen?.produccion ? { label: "Partes sin cargar (7 días)", valor: resumen.produccion.partesFaltantes } : null}
             secundarias={resumen?.produccion ? [] : null}
+            // Un permiso limitado a secciones no trae números: ver Inventario.
+            sinNumeros={resumen !== null && resumen.produccion === null}
           />
         )}
 

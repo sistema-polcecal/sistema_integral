@@ -407,14 +407,16 @@ export default function ParteClient({
       {pendienteAlCargar && !resultado && (
         <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
           Este parte no llegó a la planilla: <strong>{pendienteAlCargar}</strong>.{" "}
-          <button
-            type="button"
-            onClick={reintentarPlanilla}
-            disabled={reintentando}
-            className="font-semibold underline hover:text-amber-900 disabled:opacity-50"
-          >
-            {reintentando ? "Reintentando…" : "Reintentar"}
-          </button>
+          {puedeEditar && (
+            <button
+              type="button"
+              onClick={reintentarPlanilla}
+              disabled={reintentando}
+              className="font-semibold underline hover:text-amber-900 disabled:opacity-50"
+            >
+              {reintentando ? "Reintentando…" : "Reintentar"}
+            </button>
+          )}
         </div>
       )}
 
