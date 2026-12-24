@@ -1538,6 +1538,56 @@ ROMPE 0 y el informe de noviembre se calculó contra producción y se contrastó
 número por número con el documento a mano.
 
 
+## El seguimiento se había quedado con una quinta parte (24/12/2026)
+
+`SEGUIMIENTO DE COMPRA` es de donde mira quien no entra al sistema, y el
+24/12/2026, medido contra producción, le faltaba la mayor parte de lo que
+tenía que mostrar: **de 558 pedidos abiertos, 106 tenían fila**. Sumando lo
+recibido, **606 RI en `PEDIDO` o `RECIBIDO` no tenían `seguimiento_fila`**.
+
+Lo que vuelve esto distinto de un atraso, y es lo que hay que entender antes
+de tocarlo: **ninguno estaba en la cola.** `seguimiento_pendiente` tenía una
+sola entrada en todo el sistema, y era de otra cosa («COMPRAS ALMACÉN: Fecha
+de Aplicación (es una fórmula en la planilla)»). La cola reintenta lo que
+falló alguna vez; a estos 606 nadie los intentó, así que no iban a escribirse
+nunca. Un seguimiento incompleto que además no tiene pendientes **se ve sano
+desde adentro**: no hay error que mirar.
+
+**Ojo con qué columna se mira para saber si algo está en cola.** La de este
+libro es `seguimiento_pendiente`. `sheets_pendiente` existe y es de otro
+circuito; preguntarle a ella da **0 pendientes** y la respuesta parece
+confirmar que todo está bien, que es justo la conclusión equivocada. Pasó
+midiendo esto.
+
+Se completa con `npx tsx scripts/completar-seguimiento.mts`, que sin
+`--confirmar` lista y no escribe —escribir ahí es producción—, y acepta
+`--dias`, `--limite` y `--respiro`. Tres cosas que no se deducen del código:
+
+- **La caché compartida no es una optimización, es la corrección.**
+  `ubicarFila()` avanza `ultimaTomada` en memoria, así que pasarle el mismo
+  objeto de caché a toda la corrida es lo que hace que cada RI tome la fila
+  siguiente. Sin ella, los 199 calculan la misma «primera fila libre» y se
+  pisan entre sí.
+- **Muchos de los que «no tenían fila» ya estaban en la planilla.** De los
+  tres primeros que se escribieron, dos fueron a filas que ya existían —el
+  1603 a la 2233 y el 1830 a la 2156— porque `ubicarFila()` busca el RI por su
+  número en la columna A antes de tomar una libre. Lo que faltaba no era la
+  fila sino el vínculo: la base había perdido el `seguimiento_fila`. Por eso
+  esto **no infla la planilla** y correrlo dos veces no duplica nada.
+- **La ventana se mide con el historial y no con `fecha_pedido`.** «Se marcó
+  como pedido en las últimas dos semanas» da **208 RI** mirando
+  `compras_historial` (el cambio de `estado_compra` a `PEDIDO` o `RECIBIDO`) y
+  sólo **48** mirando `fecha_pedido`, porque ese campo está cargado en 68 de
+  2.367 — es el día en que el SdG se enteró y casi nunca se completa. Cortar
+  por ahí dejaría afuera 160 que sí se marcaron.
+
+Lo que **no** hace y se decidió así: no borra ni reordena. La pestaña tenía
+**2.267 filas de datos** contra 1.761 que la base reconocía como suyas, o sea
+unas 506 de antes de que el sistema llevara el vínculo; ésas quedan. Borrar
+habría perdido además la columna `MAIL_ENVIADO`, que la estampa un Apps
+Script de la planilla y no existe en la base, así que no se puede reescribir.
+
+
 ## Integración con el resto del SdG
 
 - **Proveedores viven en el núcleo**, no dentro de Compras. Mantenimiento ya
