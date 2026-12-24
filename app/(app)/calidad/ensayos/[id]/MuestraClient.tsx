@@ -1,6 +1,7 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import FormularioDeMuestra, { type ValoresDeLaMuestra } from "../FormularioDeMuestra";
 import type { Limite, Muestra, ProductoDeEnsayo, Retenido } from "@/lib/calidad/ensayos/types";
 
@@ -40,6 +41,13 @@ export default function MuestraClient({
   actualizadoPor: string | null;
 }) {
   const router = useRouter();
+  // El aviso llega por dos caminos: en el `?aviso=` con el que la carga
+  // navega hasta acá, y en la respuesta del PATCH. Es el mismo texto y se
+  // muestra en el mismo lugar.
+  const avisoDeLaCarga = useSearchParams().get("aviso");
+  const [aviso, setAviso] = useState<string | null>(null);
+  const [errorDeBorrado, setErrorDeBorrado] = useState<string | null>(null);
+  const loQueHayQueAvisar = aviso ?? avisoDeLaCarga;
   const producto = productos.find((p) => p.id === muestra.producto_id);
 
   const inicial: ValoresDeLaMuestra = {
@@ -65,12 +73,25 @@ export default function MuestraClient({
       body: JSON.stringify(v),
     });
     if (!res.ok) return (await res.json()).error ?? "No se pudo guardar.";
+    // La muestra se guardó pero el registro de su no conformidad puede haber
+    // fallado. No es un error del guardado, así que no se devuelve como tal:
+    // se muestra arriba, donde se ve.
+    const { aviso } = await res.json();
+    setAviso(aviso ?? null);
     router.refresh();
     return null;
   }
 
   async function borrar() {
-    await fetch(`/api/calidad/ensayos/muestras/${muestra.id}`, { method: "DELETE" });
+    const res = await fetch(`/api/calidad/ensayos/muestras/${muestra.id}`, { method: "DELETE" });
+    if (!res.ok) {
+      // El 409 del `on delete restrict` trae el número de la no conformidad
+      // adentro, que es lo único que deja encontrarla para borrarla primero.
+      // Navegar igual dejaba al usuario creyendo que borró, viendo la fila en
+      // el listado, y concluyendo que el listado está desactualizado.
+      setErrorDeBorrado((await res.json()).error ?? "No se pudo borrar la muestra.");
+      return;
+    }
     router.push("/calidad/ensayos");
   }
 
@@ -91,6 +112,21 @@ export default function MuestraClient({
           {actualizadoPor && <>Modificada por última vez por {actualizadoPor}.</>}
         </p>
       </div>
+
+      {loQueHayQueAvisar && (
+        <div
+          className="card text-sm"
+          style={{ borderColor: "#fcd34d", color: "#b45309" }}
+        >
+          {loQueHayQueAvisar}
+        </div>
+      )}
+
+      {errorDeBorrado && (
+        <div className="card text-sm" style={{ borderColor: "#fca5a5", color: "#b91c1c" }}>
+          {errorDeBorrado}
+        </div>
+      )}
 
       {puedeEditar ? (
         <FormularioDeMuestra

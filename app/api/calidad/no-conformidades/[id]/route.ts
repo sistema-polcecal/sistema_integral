@@ -5,6 +5,7 @@ import { cuerpoJson } from "@/lib/core/cuerpo";
 import { errorDeValidacion } from "@/lib/core/validar";
 import { auditar, nombreParaAuditoria } from "@/lib/core/auditoria";
 import { puedeEditarCalidad } from "@/lib/calidad/auth";
+import { pisaLaIntervencion } from "@/lib/calidad/noConformidades/intervencion";
 import { traerNoConformidad } from "@/lib/calidad/noConformidades/consultas";
 import {
   validarCierre,
@@ -63,11 +64,42 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   const cuerpo = await cuerpoJson<{ accion?: string }>(request);
 
   if (cuerpo.accion === "cerrar") {
+    // Cerrar una ya cerrada volvería a estampar `cerrada_el` y `cerrada_por`,
+    // que son justo los dos campos cuya permanencia es el argumento para NO
+    // auditar el cierre. La pantalla no ofrece ese camino; la ruta tampoco.
+    if (antes.estado === "cerrada") {
+      return NextResponse.json({ error: "Ya está cerrada" }, { status: 400 });
+    }
+
     // El `que_se_hizo` que ya estaba alcanza: no hay que volver a tipearlo.
     const validado = validarCierre(
       "que_se_hizo" in cuerpo ? cuerpo : { que_se_hizo: antes.que_se_hizo }
     );
     if (!validado.ok) return errorDeValidacion(validado.errores);
+
+    // Cerrar con un texto distinto del que había destruye la intervención
+    // igual que corregirla, así que se audita igual. Que esta guarda viviera
+    // sólo en la rama de abajo era el agujero: el mismo destrozo dejaba
+    // rastro por un botón y no por el otro.
+    if (pisaLaIntervencion(antes.que_se_hizo, validado.cierre.que_se_hizo)) {
+      const registro = await auditar(supabase, {
+        modulo: "calidad",
+        entidad: "calidad_no_conformidades",
+        entidadId: id,
+        accion: "corregir",
+        usuario: await quienEs(supabase, user.id),
+        valorAnterior: antes.que_se_hizo,
+        valorNuevo: validado.cierre.que_se_hizo,
+        motivo: `Se reescribió qué se hizo al cerrar la no conformidad N° ${antes.numero}`,
+        contexto: { numero: antes.numero, origen: antes.origen },
+      });
+      if (!registro.ok) {
+        return NextResponse.json(
+          { error: `No se pudo registrar la corrección: ${registro.error}` },
+          { status: 500 }
+        );
+      }
+    }
 
     const { error } = await supabase
       .from("calidad_no_conformidades")
@@ -132,14 +164,26 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   if (!validado.ok) return errorDeValidacion(validado.errores);
   const { correccion } = validado;
 
+  // Una cerrada no puede quedarse sin «qué se hizo»: lo frena el check
+  // `nc_cierre_dice_que_se_hizo` de la tabla, pero ahí llega como un mensaje
+  // de Postgres en inglés que nadie entiende. Y hay una razón más fuerte para
+  // atajarlo acá arriba: **el registro de auditoría va antes del UPDATE**, así
+  // que si el UPDATE revienta después, queda una fila diciendo que se pisó
+  // una intervención que sigue intacta. Un registro que afirma lo que no pasó
+  // es peor que no tenerlo.
+  if (
+    antes.estado === "cerrada" &&
+    correccion.que_se_hizo !== undefined &&
+    correccion.que_se_hizo === null
+  ) {
+    return errorDeValidacion([
+      "Esta no conformidad está cerrada, así que no puede quedarse sin decir qué se hizo. Reabrila primero.",
+    ]);
+  }
+
   // Sólo cuando se pisa un texto que ya estaba. Escribirlo por primera vez no
   // destruye nada, así que no se audita.
-  const pisaLaIntervencion =
-    correccion.que_se_hizo !== undefined &&
-    antes.que_se_hizo !== null &&
-    correccion.que_se_hizo !== antes.que_se_hizo;
-
-  if (pisaLaIntervencion) {
+  if (pisaLaIntervencion(antes.que_se_hizo, correccion.que_se_hizo)) {
     const registro = await auditar(supabase, {
       modulo: "calidad",
       entidad: "calidad_no_conformidades",

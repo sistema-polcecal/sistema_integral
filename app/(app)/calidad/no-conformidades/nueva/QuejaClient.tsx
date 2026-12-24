@@ -56,7 +56,7 @@ export default function QuejaClient({
       </div>
 
       {problemas.length > 0 && (
-        <div className="card border-red-300 text-sm" style={{ color: "#b91c1c" }}>
+        <div className="card text-sm" style={{ borderColor: "#fca5a5", color: "#b91c1c" }}>
           <ul className="space-y-1">
             {problemas.map((p) => (
               <li key={p}>{p}</li>

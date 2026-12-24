@@ -3,7 +3,8 @@ import { createClient } from "@/lib/supabase/server";
 import { usuarioActual } from "@/lib/core/sesion";
 import { cuerpoJson } from "@/lib/core/cuerpo";
 import { enviarCorreo, estaConfigurado } from "@/lib/core/correo";
-import { tieneAccesoCalidad } from "@/lib/calidad/auth";
+import { puedeEditarCalidad, tieneAccesoCalidad } from "@/lib/calidad/auth";
+import { leerDestinatarios } from "@/lib/calidad/noConformidades/destinatarios";
 import { traerProductos } from "@/lib/calidad/ensayos/consultas";
 import { traerNoConformidad } from "@/lib/calidad/noConformidades/consultas";
 import { correoDeLaNoConformidad } from "@/lib/calidad/noConformidades/correoDeLaNoConformidad";
@@ -48,23 +49,28 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   return NextResponse.json({ ...texto, configurado: estaConfigurado() });
 }
 
+/**
+ * **El POST pide `puedeEditarCalidad`, no sólo acceso.**
+ *
+ * Ver el texto es leer; mandarlo sale del sistema, con el cuerpo de la no
+ * conformidad adentro y la firma del SdG abajo. Que eso pidiera menos permiso
+ * que cerrarla era al revés de como tiene que ser — y la excepción de la
+ * carga de quejas, que sí la hace cualquiera con acceso, es para **anotar**
+ * lo que un cliente reclamó, no para mandar correo en nombre de la empresa.
+ */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const supabase = await createClient();
   const user = await usuarioActual();
   if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
-  if (!(await tieneAccesoCalidad(supabase, user.id))) {
-    return NextResponse.json({ error: "Sin acceso a Calidad" }, { status: 403 });
+  if (!(await puedeEditarCalidad(supabase, user.id))) {
+    return NextResponse.json({ error: "Sin permiso para mandar este correo" }, { status: 403 });
   }
 
   const { para } = await cuerpoJson<{ para?: string }>(request);
-  const destinatarios = (para ?? "")
-    .split(/[,;\s]+/)
-    .map((d) => d.trim())
-    .filter(Boolean);
-  if (destinatarios.length === 0) {
-    return NextResponse.json({ error: "Falta a quién mandárselo" }, { status: 400 });
-  }
+  const quienes = leerDestinatarios(para);
+  if (!quienes.ok) return NextResponse.json({ error: quienes.error }, { status: 400 });
+  const { destinatarios } = quienes;
 
   const texto = await textoDe(supabase, id);
   if (!texto) return NextResponse.json({ error: "No existe" }, { status: 404 });

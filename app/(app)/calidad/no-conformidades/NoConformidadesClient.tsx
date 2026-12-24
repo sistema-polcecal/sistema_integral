@@ -89,15 +89,19 @@ export default function NoConformidadesClient({
               : `${sinLimite} de ${totalProductos} productos no tienen ningún límite cargado`}
           </p>
         </div>
-        {puedeEditar && (
-          <Link href="/calidad/no-conformidades/nueva" className="btn-primary">
-            Cargar una queja
-          </Link>
-        )}
+        {/* NO va detrás de `puedeEditar`. El POST de una queja usa el cliente
+            admin justamente para que la cargue cualquiera con acceso a
+            Calidad —esta pantalla existe como soporte a Ventas—, y esconderle
+            el botón a esa gente dejaba el costo de esa decisión sin su
+            beneficio: sólo se llegaba tipeando la URL. Quien ve esta pantalla
+            ya pasó por `nivelCalidadDe`, así que puede cargarla. */}
+        <Link href="/calidad/no-conformidades/nueva" className="btn-primary">
+          Cargar una queja
+        </Link>
       </div>
 
       {error && (
-        <div className="card border-red-300 text-sm" style={{ color: "#b91c1c" }}>
+        <div className="card text-sm" style={{ borderColor: "#fca5a5", color: "#b91c1c" }}>
           {error}
         </div>
       )}

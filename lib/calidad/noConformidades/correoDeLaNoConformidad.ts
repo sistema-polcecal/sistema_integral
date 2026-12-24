@@ -1,5 +1,20 @@
-import { comoSeLee } from "@/lib/core/fechas";
+import { comoSeLee, fechaEnArgentina } from "@/lib/core/fechas";
 import type { NoConformidad } from "./types";
+
+/**
+ * El día de un `timestamptz`, leído en Argentina.
+ *
+ * **`cerrada_el` no es una fecha, es un instante**, y PostgREST lo devuelve
+ * con hora: `comoSeLee()` parte por guiones y sobre
+ * `"2026-11-12T14:03:11.123+00:00"` imprime `12T14:03:11.123+00:00/11/2026`.
+ *
+ * Y no alcanza con recortar los diez primeros caracteres, que es lo que hace
+ * el resto del repo: a las 22:00 de Argentina el UTC ya es el día siguiente,
+ * así que algo cerrado el 12 a la noche saldría como 13.
+ */
+export function elDiaDe(instante: string): string {
+  return comoSeLee(fechaEnArgentina(new Date(instante)));
+}
 
 /**
  * El texto del correo con el que se comparte una no conformidad.
@@ -40,7 +55,7 @@ export function correoDeLaNoConformidad(
   renglones.push(
     "",
     nc.estado === "cerrada" && nc.cerrada_el
-      ? `Estado: cerrada el ${comoSeLee(nc.cerrada_el)}`
+      ? `Estado: cerrada el ${elDiaDe(nc.cerrada_el)}`
       : `Estado: ${nc.estado}`
   );
   if (nc.que_se_hizo) renglones.push(`Qué se hizo: ${nc.que_se_hizo}`);

@@ -126,6 +126,7 @@ export default async function CalidadPage() {
     ultimoDia,
     productosEnsayo,
     limites,
+    noConformidadesAbiertas,
   ] = await Promise.all([
     supabase
       .from("calidad_movimientos")
@@ -155,6 +156,9 @@ export default async function CalidadPage() {
       .maybeSingle(),
     contar(supabase.from("calidad_ensayos_productos").select("id", SOLO_CONTAR).eq("activo", true)),
     contar(supabase.from("calidad_ensayos_limites").select("id", SOLO_CONTAR)),
+    contar(
+      supabase.from("calidad_no_conformidades").select("id", SOLO_CONTAR).eq("estado", "abierta")
+    ),
   ]);
 
   const fechaUltimoConsumo = ultimoConsumo.data?.fecha ?? null;
@@ -298,6 +302,18 @@ export default async function CalidadPage() {
             value={n(muestras30)}
             sub="muestras del período corto"
             href="/calidad/ensayos/indicadores"
+          />
+          {/* El tablero es la puerta del módulo: sin esta tarjeta, las tres
+              pantallas de no conformidades sólo se encuentran por el menú, y
+              quien entra por acá no sabe que existen. Lleva el número de
+              abiertas porque es un pendiente, no un archivo. */}
+          <KpiCard
+            color={ENSAYOS}
+            icon={<IconTamiz />}
+            label="No conformidades"
+            value={n(noConformidadesAbiertas)}
+            sub="abiertas, de ensayo y de cliente"
+            href="/calidad/no-conformidades"
           />
           {/* Lo de antes del SdG. No lleva número: es un buscador, y cuántas
               filas tiene el histórico no le dice nada a nadie. */}

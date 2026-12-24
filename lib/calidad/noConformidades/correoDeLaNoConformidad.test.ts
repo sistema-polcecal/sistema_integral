@@ -66,11 +66,35 @@ describe("correoDeLaNoConformidad", () => {
     expect(correoDeLaNoConformidad(base, "Filler 1").cuerpo).toContain("Estado: abierta");
 
     const cerrada = correoDeLaNoConformidad(
-      { ...base, estado: "cerrada", cerrada_el: "2026-11-12", que_se_hizo: "Se reprocesó el lote" },
+      {
+        ...base,
+        estado: "cerrada",
+        // `cerrada_el` es `timestamptz`, así que PostgREST la devuelve CON
+        // hora. La forma se copia del contrato y no se inventa: con
+        // `"2026-11-12"` este test pasaba en verde mientras la pantalla
+        // imprimía «12T14:03:11.123+00:00/11/2026».
+        cerrada_el: "2026-11-12T14:03:11.123+00:00",
+        que_se_hizo: "Se reprocesó el lote",
+      },
       "Filler 1"
     );
     expect(cerrada.cuerpo).toContain("Estado: cerrada el 12/11/2026");
     expect(cerrada.cuerpo).toContain("Qué se hizo: Se reprocesó el lote");
+  });
+
+  // 22:00 en Argentina ya es el día siguiente en UTC: recortar los diez
+  // primeros caracteres diría el 13 de algo que se cerró el 12.
+  it("una cerrada de noche no se adelanta un día", () => {
+    const cerrada = correoDeLaNoConformidad(
+      {
+        ...base,
+        estado: "cerrada",
+        cerrada_el: "2026-11-13T01:30:00.000+00:00",
+        que_se_hizo: "x",
+      },
+      "Filler 1"
+    );
+    expect(cerrada.cuerpo).toContain("Estado: cerrada el 12/11/2026");
   });
 
   it("abierta y sin intervención no inventa el renglón de qué se hizo", () => {

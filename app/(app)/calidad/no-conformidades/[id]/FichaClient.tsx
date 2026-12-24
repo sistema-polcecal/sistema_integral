@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { comoSeLee } from "@/lib/core/fechas";
+import { elDiaDe } from "@/lib/calidad/noConformidades/correoDeLaNoConformidad";
 
 interface NC {
   id: string;
@@ -116,13 +117,20 @@ export default function FichaClient({
             className="ml-3 text-base font-normal"
             style={{ color: nc.estado === "abierta" ? "#b45309" : "#15803d" }}
           >
-            {nc.estado === "abierta" ? "Abierta" : `Cerrada el ${comoSeLee(nc.cerrada_el ?? "")}`}
+            {/* `cerrada_el` es timestamptz y no una fecha: va por `elDiaDe`,
+                que lo lee en Argentina. `comoSeLee` solo imprimiría
+                «12T14:03:11.123+00:00/11/2026». */}
+            {nc.estado === "abierta"
+              ? "Abierta"
+              : nc.cerrada_el
+                ? `Cerrada el ${elDiaDe(nc.cerrada_el)}`
+                : "Cerrada"}
           </span>
         </h1>
       </div>
 
       {error && (
-        <div className="card border-red-300 text-sm" style={{ color: "#b91c1c" }}>
+        <div className="card text-sm" style={{ borderColor: "#fca5a5", color: "#b91c1c" }}>
           {error}
         </div>
       )}
@@ -277,14 +285,23 @@ export default function FichaClient({
                 placeholder="nombre@polcecal.com"
               />
             </label>
-            <button
-              type="button"
-              className="btn-primary"
-              disabled={guardando || !correo.configurado}
-              onClick={enviar}
-            >
-              {guardando ? "Enviando…" : "Enviar"}
-            </button>
+            {/* Ver el texto es leer; mandarlo sale del sistema, así que pide
+                el mismo permiso que cerrar. Sin él no se ofrece un botón que
+                va a dar 403. */}
+            {puedeEditar ? (
+              <button
+                type="button"
+                className="btn-primary"
+                disabled={guardando || !correo.configurado}
+                onClick={enviar}
+              >
+                {guardando ? "Enviando…" : "Enviar"}
+              </button>
+            ) : (
+              <p className="text-sm text-slate-600">
+                Para mandarlo hace falta permiso de edición en Calidad.
+              </p>
+            )}
           </div>
         )}
       </div>

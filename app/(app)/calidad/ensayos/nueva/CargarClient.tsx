@@ -27,8 +27,12 @@ export default function CargarClient({
 
     if (!res.ok) return (await res.json()).error ?? "No se pudo guardar la muestra.";
 
-    const { id } = await res.json();
-    router.push(`/calidad/ensayos/${id}`);
+    const { id, aviso } = await res.json();
+    // La muestra se guardó, así que quedarse acá invitaría a guardarla de
+    // nuevo; pero si el registro de la no conformidad falló, eso tiene que
+    // verse. Viaja a la ficha, que lo muestra: un fallo que no se distingue
+    // de un éxito no es un registro.
+    router.push(`/calidad/ensayos/${id}${aviso ? `?aviso=${encodeURIComponent(aviso)}` : ""}`);
     return null;
   }
 
