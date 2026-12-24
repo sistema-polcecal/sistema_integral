@@ -41,6 +41,12 @@ import { bordesDelMes, mesAnterior, nombreDelMes } from "@/lib/compras/mes";
 import { contarFacturasDeOdoo, type FacturasDelMes } from "@/lib/compras/facturasDelMes";
 import { contarFacturasEnDrive } from "@/lib/compras/carpetaDeFacturas";
 import { analisisPorArea, type AreasDelInforme } from "@/lib/compras/analisisPorArea";
+import {
+  normalizarCarbonilla,
+  normalizarEnvases,
+  type FilaDeCarbonilla,
+  type FilaDeEnvase,
+} from "@/lib/compras/tablasAMano";
 export type { FacturasDelMes };
 
 /**
@@ -287,6 +293,16 @@ export interface InformeParaPantalla {
   recomendaciones: string;
   nuevos_proveedores: string;
   observaciones_por_area: Record<string, string>;
+  /*
+   * Las dos tablas que no salen del sistema y carga una persona: carbonilla
+   * por proveedor con su precio por tonelada, y el $/u ponderado de cada
+   * envase. Van con los textos y no con el cálculo, porque eso es lo que son
+   * —lo que alguien escribió—, y por lo mismo siguen la regla de los textos:
+   * se leen del borrador. El porqué de cada una está en
+   * `lib/compras/tablasAMano.ts`.
+   */
+  carbonilla_por_proveedor: FilaDeCarbonilla[];
+  envases_precios: FilaDeEnvase[];
   revisiones: { revision: number; emitido_el: string | null }[];
   /**
    * Calculado sólo sobre las áreas de quien mira, porque tiene Compras
@@ -327,7 +343,10 @@ export async function informeParaPantalla(
 ): Promise<InformeParaPantalla> {
   const { data } = await supabase
     .from("compras_informes_mensuales")
-    .select("revision, calculo, recomendaciones, nuevos_proveedores, observaciones_por_area, emitido_el")
+    .select(
+      "revision, calculo, recomendaciones, nuevos_proveedores, observaciones_por_area, " +
+        "carbonilla_por_proveedor, envases_precios, emitido_el"
+    )
     .eq("mes", `${mes}-01`)
     .order("revision", { ascending: false });
 
@@ -337,6 +356,8 @@ export async function informeParaPantalla(
     recomendaciones: string | null;
     nuevos_proveedores: string | null;
     observaciones_por_area: Record<string, string> | null;
+    carbonilla_por_proveedor: unknown;
+    envases_precios: unknown;
     emitido_el: string | null;
   }[];
 
@@ -372,6 +393,16 @@ export async function informeParaPantalla(
     recomendaciones: textos?.recomendaciones ?? "",
     nuevos_proveedores: textos?.nuevos_proveedores ?? "",
     observaciones_por_area: textos?.observaciones_por_area ?? {},
+    /*
+     * A un limitado se le mandan vacías aunque su pantalla no las muestre:
+     * son del mes entero y no se reparten por área, igual que las facturas,
+     * así que viajar en el payload sería darle por el cable lo que la pantalla
+     * le esconde.
+     */
+    carbonilla_por_proveedor: limitadoDe
+      ? []
+      : normalizarCarbonilla(textos?.carbonilla_por_proveedor),
+    envases_precios: limitadoDe ? [] : normalizarEnvases(textos?.envases_precios),
     revisiones: filas
       .filter((f) => f.revision > 0)
       .map((f) => ({ revision: f.revision, emitido_el: f.emitido_el })),

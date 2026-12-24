@@ -1461,14 +1461,42 @@ generador distinto, que es otro trabajo. Lo que sí se conserva es lo que el
 membrete dice — y la revisión ya **no se escribe a mano**: el documento de
 noviembre decía «Página 1 de 14» en un archivo de trece.
 
-**Dos tablas del documento a mano no se pueden replicar, y la pantalla lo dice
-en vez de dejarlas a medias.** Medido el 24/12/2026 contra producción:
-`calidad_movimientos` **no guarda precio** y su `proveedor_id` está en null en
-los **44 camiones** de noviembre, así que la tabla de carbonilla por proveedor
-con su $/ton no existe — el total sí, y da **822,24 t**, que es exactamente lo
-que dice el PDF. Lo mismo con envases: no hay precio unitario en
-`calidad_envases_movimientos`, así que va la cantidad sola. Y las **salidas de
-almacén por sector** del punto 3.2.3 son de Inventario, no de Compras.
+**Dos tablas del documento a mano no salen de ningún dato, y las carga una
+persona.** Medido el 24/12/2026 contra producción: `calidad_movimientos` **no
+guarda precio** y su `proveedor_id` está en null en los **44 camiones** de
+noviembre, así que la carbonilla por proveedor con su $/ton no existe — el
+total sí, y da **822,24 t**, que es exactamente lo que dice el PDF. Lo mismo
+con envases: no hay precio unitario en `calidad_envases_movimientos`. Las
+**salidas de almacén por sector** del punto 3.2.3, en cambio, son de
+Inventario y no de Compras, así que ésa no está.
+
+Las columnas para las dos existían desde la migración original
+(`20261218094605`), que las llamó «las tres tablas sin fuente todavía», y la
+ruta ya las aceptaba: lo único que faltaba era **dónde escribirlas**. Están en
+[lib/compras/tablasAMano.ts](../lib/compras/tablasAMano.ts) y hay tres cosas
+que no se deducen del código:
+
+- **Las dos tablas se tratan distinto a propósito.** En envases el sistema
+  sabe las cantidades —son movimientos—, así que precarga los renglones y la
+  persona pone sólo el precio; pedirle la cantidad sería pedirle un número que
+  el sistema ya tiene, y dos lugares diciendo lo mismo se separan. En
+  carbonilla no puede precargar nada, porque si supiera quién trajo cada
+  camión no habría tabla a mano.
+- **Lo que justifica cargarla acá y no en un Word es que el sistema sabe el
+  total.** Las toneladas salen de los movimientos aunque el precio no, así que
+  lo cargado se contrasta con lo medido y se avisa que falta un camión. La
+  tolerancia es **media tonelada**: los movimientos traen dos decimales y
+  quien copia de un remito redondea, pero un camión promedia 18,7 t, que es el
+  error que ese control existe para encontrar. Con la tabla vacía **no dice
+  nada**, porque «faltan 822,24 t» arriba de una tabla en blanco es ruido el
+  día que la pantalla se abre; y no sale en el PDF, porque es una ayuda para
+  cargar y no un renglón del documento.
+- **Un envase cargado a mano que el sistema no vio no se borra** —puede haber
+  entrado sin movimiento—, y una fila sin nombre no se guarda, que es el
+  renglón que alguien agregó y no llegó a completar. Al revés, la **cantidad**
+  de un envase la manda siempre el sistema y nunca lo guardado: ése sí es un
+  dato, y dejar que lo pise lo escrito a mano es cómo las dos cifras se
+  separan sin que nadie se entere.
 
 Y una diferencia de datos que conviene mirar: el código de envase `00014` da
 **340 unidades** en el sistema donde el informe a mano escribió **150** para

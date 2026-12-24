@@ -5,6 +5,14 @@ import { useRouter } from "next/navigation";
 import type { InformeParaPantalla } from "@/lib/compras/informeDelMes";
 import { contrasteDeFacturas, type FacturasDelMes } from "@/lib/compras/facturasDelMes";
 import type { AnalisisDeArea } from "@/lib/compras/analisisPorArea";
+import {
+  controlDeToneladas,
+  envasesParaEditar,
+  totalDeCarbonilla,
+  totalDeEnvases,
+  type FilaDeCarbonilla,
+  type FilaDeEnvase,
+} from "@/lib/compras/tablasAMano";
 
 /**
  * El informe mensual de Compras, en pantalla y en PDF.
@@ -314,6 +322,196 @@ function Tabla({
 }
 
 /**
+ * El contraste entre las toneladas que alguien cargó y las que el sistema
+ * midió.
+ *
+ * Es lo único que esta pantalla puede aportar sobre escribir la tabla en un
+ * Word: el precio no está en ningún lado, pero las toneladas salen de los
+ * movimientos del mes, así que se puede decir que falta un camión. Con la
+ * tabla vacía no dice nada —«faltan 822,24 t» arriba de una tabla en blanco es
+ * ruido el día que la pantalla se abre—, y **no sale en el PDF del informe que
+ * se emite**: es una ayuda para cargar, no un renglón del documento. Por eso
+ * se esconde cuando ya coincide y cuando quien mira no puede editar.
+ */
+function ControlDeCarbonilla({
+  filas,
+  medidas,
+}: {
+  filas: FilaDeCarbonilla[];
+  medidas: number;
+}) {
+  const c = controlDeToneladas(filas, medidas);
+  if (c.tipo === "sin_cargar" || c.tipo === "coinciden") return null;
+  const dif = Math.round(c.diferencia * 100) / 100;
+  return (
+    <p style={{ fontSize: 10.5, color: "#B45309", marginTop: 4 }}>
+      La tabla suma {miles(Math.round(c.cargadas * 100) / 100)} t y el sistema midió{" "}
+      {miles(Math.round(c.medidas * 100) / 100)} t en los movimientos del mes:{" "}
+      {c.tipo === "faltan" ? `faltan ${miles(dif)} t` : `sobran ${miles(dif)} t`}.
+    </p>
+  );
+}
+
+/** Lee un campo de una fila por su nombre, que `TablaAMano` maneja como texto. */
+function valorDe<T>(fila: T, campo: string): unknown {
+  return (fila as Record<string, unknown>)[campo];
+}
+
+/**
+ * Una tabla que se completa a mano dentro del informe.
+ *
+ * Se ve igual que las otras y por eso lleva las mismas clases: la diferencia
+ * entre un número que el sistema midió y uno que alguien escribió no tiene que
+ * notarse en el PDF, que es un documento y no una pantalla de carga. Lo que sí
+ * cambia es que en modo lectura —un informe que mira quien no puede editar, o
+ * cualquiera después de imprimirlo— los campos no están: va el valor pelado.
+ *
+ * El ancho de cada campo va en el `<td>` y nunca en el `input`: `.input`
+ * declara `width: 100%` fuera de toda capa y le gana a cualquier `w-*` que se
+ * le ponga al lado. Está explicado en CLAUDE.md y costó dos días de cargar
+ * repuestos a ciegas.
+ */
+function TablaAMano<T>({
+  columnas,
+  filas,
+  onChange,
+  nueva,
+  total,
+  soloLectura,
+  color = VERDE,
+}: {
+  columnas: {
+    rotulo: string;
+    /*
+     * El nombre del campo en la fila, o uno inventado cuando la columna es
+     * `derivado` —el total de un renglón no vive en los datos, se calcula—.
+     * Por eso es `string` y no `keyof T`: atarlo a las claves de la fila
+     * obligaría a inventar propiedades que después habría que recordar no
+     * guardar.
+     */
+    campo: string;
+    tipo: "texto" | "numero";
+    /** Lo calcula la fila y no se edita, como el total de un renglón. */
+    derivado?: (f: T) => React.ReactNode;
+    ancho?: number;
+  }[];
+  filas: T[];
+  onChange: (filas: T[]) => void;
+  nueva: () => T;
+  total?: React.ReactNode[];
+  soloLectura: boolean;
+  color?: string;
+}) {
+  function cambiar(i: number, campo: string, v: string, tipo: "texto" | "numero") {
+    const copia = [...filas];
+    // Una coma decimal es lo que tipea cualquiera acá, y `Number("1,5")` es
+    // NaN. Se cambia por punto antes de convertir; un campo vacío vale cero y
+    // no NaN, para que el total no se vuelva «$NaN» mientras se escribe.
+    const valor = tipo === "numero" ? Number(v.replace(",", ".")) || 0 : v;
+    copia[i] = { ...copia[i], [campo]: valor };
+    onChange(copia);
+  }
+
+  return (
+    <div className="overflow-x-auto">
+      <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11.5, minWidth: 320 }}>
+        <thead>
+          <tr>
+            {columnas.map((c) => (
+              <th
+                key={c.campo}
+                style={celda({
+                  background: color,
+                  color: "#FFFFFF",
+                  textAlign: "center",
+                  fontWeight: 700,
+                })}
+              >
+                {c.rotulo}
+              </th>
+            ))}
+            {!soloLectura && <th style={celda({ background: color, width: 34 })} />}
+          </tr>
+        </thead>
+        <tbody>
+          {filas.map((f, i) => (
+            <tr key={i} style={{ background: i % 2 ? VERDE_FILA : undefined }}>
+              {columnas.map((c) => (
+                <td
+                  key={c.campo}
+                  style={celda({
+                    textAlign: c.tipo === "numero" || c.derivado ? "right" : "left",
+                    width: c.ancho,
+                  })}
+                >
+                  {c.derivado ? (
+                    c.derivado(f)
+                  ) : soloLectura ? (
+                    c.tipo === "numero" ? (
+                      miles(Number(valorDe(f, c.campo)))
+                    ) : (
+                      String(valorDe(f, c.campo) ?? "")
+                    )
+                  ) : (
+                    <input
+                      className="input"
+                      style={{ fontSize: 11.5, padding: "1px 4px", border: "none", background: "transparent" }}
+                      value={String(valorDe(f, c.campo) ?? "")}
+                      inputMode={c.tipo === "numero" ? "decimal" : undefined}
+                      onChange={(e) => cambiar(i, c.campo, e.target.value, c.tipo)}
+                    />
+                  )}
+                </td>
+              ))}
+              {!soloLectura && (
+                <td style={celda({ textAlign: "center", padding: 0 })}>
+                  <button
+                    type="button"
+                    onClick={() => onChange(filas.filter((_, k) => k !== i))}
+                    title="Sacar este renglón"
+                    style={{
+                      border: "none",
+                      background: "transparent",
+                      cursor: "pointer",
+                      color: "#B91C1C",
+                      fontSize: 14,
+                      lineHeight: 1,
+                      padding: "2px 6px",
+                    }}
+                  >
+                    ×
+                  </button>
+                </td>
+              )}
+            </tr>
+          ))}
+          {total && (
+            <tr style={{ background: VERDE_TOTAL, fontWeight: 700 }}>
+              {total.map((v, j) => (
+                <td key={j} style={celda({ textAlign: j === 0 ? "left" : "right" })}>
+                  {v}
+                </td>
+              ))}
+              {!soloLectura && <td style={celda({ background: VERDE_TOTAL })} />}
+            </tr>
+          )}
+        </tbody>
+      </table>
+      {!soloLectura && (
+        <button
+          type="button"
+          className="btn-secondary"
+          style={{ marginTop: 4 }}
+          onClick={() => onChange([...filas, nueva()])}
+        >
+          Agregar renglón
+        </button>
+      )}
+    </div>
+  );
+}
+
+/**
  * El capítulo de un área: la ficha, sus sectores y su propio Pareto.
  *
  * El Pareto se corta en los proveedores que juntan el 80% **más uno**, que es
@@ -472,6 +670,24 @@ export default function InformeClient({
   const [observaciones, setObservaciones] = useState<Record<string, string>>(
     inicial.observaciones_por_area
   );
+  /*
+   * Las dos tablas que carga una persona. Los envases arrancan de lo que el
+   * sistema midió y de lo guardado se conserva sólo el precio; la carbonilla
+   * arranca de lo guardado, porque ahí el sistema no sabe ni quién trajo cada
+   * camión. `envasesParaEditar` explica por qué.
+   */
+  const [carbonilla, setCarbonilla] = useState<FilaDeCarbonilla[]>(
+    inicial.carbonilla_por_proveedor
+  );
+  const [envases, setEnvases] = useState<FilaDeEnvase[]>(() =>
+    envasesParaEditar(
+      inicial.envases_precios,
+      inicial.informe.envases.por_articulo.map((a) => ({
+        codigo: a.codigo,
+        unidades: a.unidades,
+      }))
+    )
+  );
   const [guardando, setGuardando] = useState(false);
   const [emitiendo, setEmitiendo] = useState(false);
   const [generando, setGenerando] = useState(false);
@@ -488,10 +704,15 @@ export default function InformeClient({
           recomendaciones,
           nuevos_proveedores: nuevosProveedores,
           observaciones_por_area: observaciones,
+          // Las filas sin nombre no se guardan: son los renglones que alguien
+          // agregó y no llegó a completar, y guardarlas las trae de vuelta
+          // vacías la próxima vez.
+          carbonilla_por_proveedor: carbonilla.filter((f) => f.proveedor.trim() !== ""),
+          envases_precios: envases.filter((f) => f.codigo.trim() !== ""),
         }),
       });
       const j = await r.json();
-      setAviso(r.ok ? "Texto guardado." : j.error ?? "No se pudo guardar.");
+      setAviso(r.ok ? "Guardado." : j.error ?? "No se pudo guardar.");
     } catch {
       setAviso("No se pudo guardar: no hubo respuesta del servidor.");
     } finally {
@@ -864,49 +1085,104 @@ export default function InformeClient({
             </Titulo>
             {/*
               El informe a mano desglosa acá por PROVEEDOR, con toneladas,
-              precio por tonelada y total. El sistema no puede: `calidad_movimientos`
-              no guarda precio y su `proveedor_id` está en null en los 44
-              camiones de noviembre de 2026. Así que se dice lo que sí se sabe
-              —el total y el desglose por tipo de carbón— y se nombra lo que
-              falta, en vez de dejar una tabla a medias que parezca completa.
+              precio por tonelada y total, y el sistema no lo puede sacar:
+              `calidad_movimientos` no guarda precio y su `proveedor_id` está
+              en null en los 44 camiones de noviembre de 2026. Así que la
+              tabla la carga una persona — pero el total de toneladas SÍ sale
+              de los movimientos, y por eso abajo hay un control que contrasta
+              una cosa con la otra. Ése es el motivo por el que esto se carga
+              acá y no en un Word: el sistema no sabe el precio, pero sabe
+              cuántas toneladas entraron y puede avisar que falta un camión.
             */}
             <p style={{ fontSize: 12, textAlign: "justify", marginBottom: 6 }}>
               Entraron{" "}
               <strong>{miles(Math.round(i.carbonilla.toneladas * 100) / 100)} toneladas</strong>{" "}
-              en {i.carbonilla.camiones} camiones.
+              en {i.carbonilla.camiones} camiones
+              {i.carbonilla.por_carbon.length > 1 && (
+                <>
+                  {" ("}
+                  {i.carbonilla.por_carbon
+                    .map((c) => `${c.nombre}: ${miles(Math.round(c.toneladas * 100) / 100)} t`)
+                    .join(" · ")}
+                  {")"}
+                </>
+              )}
+              .
             </p>
-            {i.carbonilla.por_carbon.length > 0 && (
-              <Tabla
-                columnas={["Carbón", "Camiones", "Toneladas"]}
-                filas={i.carbonilla.por_carbon.map((c) => [
-                  c.nombre,
-                  miles(c.camiones),
-                  miles(Math.round(c.toneladas * 100) / 100),
-                ])}
-                total={[
-                  "TOTAL",
-                  miles(i.carbonilla.camiones),
-                  miles(Math.round(i.carbonilla.toneladas * 100) / 100),
-                ]}
-              />
-            )}
-            <p style={{ fontSize: 10.5, color: GRIS_TEXTO, marginTop: 4 }}>
-              El desglose por proveedor y el precio por tonelada no salen del sistema: las
-              entradas de carbonilla no guardan precio y no tienen proveedor cargado.
-            </p>
+            <TablaAMano<FilaDeCarbonilla>
+              soloLectura={!puedeEditar}
+              filas={carbonilla}
+              onChange={setCarbonilla}
+              nueva={() => ({ proveedor: "", toneladas: 0, precio_por_tonelada: 0 })}
+              columnas={[
+                { rotulo: "Proveedor", campo: "proveedor", tipo: "texto" },
+                { rotulo: "Toneladas", campo: "toneladas", tipo: "numero", ancho: 90 },
+                {
+                  rotulo: "Precio $/ton",
+                  campo: "precio_por_tonelada",
+                  tipo: "numero",
+                  ancho: 110,
+                },
+                {
+                  rotulo: "Total",
+                  campo: "total",
+                  tipo: "numero",
+                  derivado: (f) => pesos(f.toneladas * f.precio_por_tonelada),
+                },
+              ]}
+              total={[
+                "TOTAL",
+                miles(Math.round(carbonilla.reduce((s, f) => s + f.toneladas, 0) * 100) / 100),
+                "",
+                pesos(totalDeCarbonilla(carbonilla)),
+              ]}
+            />
+            <ControlDeCarbonilla filas={carbonilla} medidas={i.carbonilla.toneladas} />
 
             <Titulo nivel={2}>
               3.{i.areas.analizadas.length + 3} Compra de envases
             </Titulo>
-            <Tabla
-              columnas={["Envase", "Cantidad"]}
-              filas={i.envases.por_articulo.map((a) => [a.codigo, miles(a.unidades)])}
-              total={["TOTAL", miles(i.envases.unidades)]}
+            {/*
+              Acá el sistema sí sabe las cantidades —son movimientos— y lo
+              único que falta es el precio, así que los renglones vienen
+              puestos y de lo guardado se conserva sólo esa columna. Pedirle la
+              cantidad a una persona sería pedirle un número que el sistema ya
+              tiene, y dos lugares diciendo lo mismo se separan.
+            */}
+            <TablaAMano<FilaDeEnvase>
+              soloLectura={!puedeEditar}
+              filas={envases}
+              onChange={setEnvases}
+              nueva={() => ({ codigo: "", unidades: 0, precio_unitario: 0 })}
+              columnas={[
+                { rotulo: "Envase", campo: "codigo", tipo: "texto" },
+                { rotulo: "Cantidad", campo: "unidades", tipo: "numero", ancho: 100 },
+                {
+                  rotulo: "$/u ponderado sin IVA",
+                  campo: "precio_unitario",
+                  tipo: "numero",
+                  ancho: 140,
+                },
+                {
+                  rotulo: "Costo total",
+                  campo: "costo",
+                  tipo: "numero",
+                  derivado: (f) => pesos(f.unidades * f.precio_unitario),
+                },
+              ]}
+              total={[
+                "TOTAL",
+                miles(envases.reduce((s, f) => s + f.unidades, 0)),
+                "",
+                pesos(totalDeEnvases(envases)),
+              ]}
             />
-            <p style={{ fontSize: 10.5, color: GRIS_TEXTO, marginTop: 4 }}>
-              El precio unitario ponderado no sale del sistema: los movimientos de envases no
-              guardan precio.
-            </p>
+            {envases.some((f) => f.precio_unitario === 0) && puedeEditar && (
+              <p style={{ fontSize: 10.5, color: GRIS_TEXTO, marginTop: 4 }}>
+                Las cantidades salen de los movimientos del mes; el precio no está en el
+                sistema y va a mano.
+              </p>
+            )}
           </>
         )}
 
