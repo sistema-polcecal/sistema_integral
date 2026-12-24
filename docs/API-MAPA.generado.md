@@ -4,7 +4,7 @@
 > Lo escrito a mano —para qué sirve cada módulo, cómo está armada una ruta y
 > las trampas— está en [API.md](API.md). Acá sólo hay lo que sale del código.
 
-Al 2026-12-23: **350 rutas** y **543 handlers** en 26 carpetas.
+Al 2026-12-24: **350 rutas** y **543 handlers** en 26 carpetas.
 
 ## Cómo leer la columna «guarda»
 
@@ -42,8 +42,8 @@ de PostgREST en 1000 filas; `zod` es que valida el cuerpo con el helper.
 | secreto del cron | 21 |
 | secreto propio | 3 |
 | token contra la base | 1 |
-| permiso de módulo | 231 |
-| sesión | 39 |
+| permiso de módulo | 228 |
+| sesión | 42 |
 | el proxy | 55 |
 | **ABIERTA** | 0 |
 
@@ -263,7 +263,7 @@ de PostgREST en 1000 filas; `zod` es que valida el cuerpo con el helper.
 
 | Ruta | Métodos | Guarda | Tablas | Marcas |
 |---|---|---|---|---|
-| `/api/mantenimiento/analisis` | GET | permiso de módulo · `puedeVerMantenimiento` | `mant_reprogramaciones_ot`, `ordenes_trabajo`, `usuarios` | admin |
+| `/api/mantenimiento/analisis` | GET | sesión | `mant_reprogramaciones_ot`, `ordenes_trabajo`, `usuarios` | admin |
 | `/api/mantenimiento/ausencias` | GET, POST, PATCH, DELETE | permiso de módulo · `esAdminMantenimiento` | `ausencias`, `liquidaciones`, `mant_personal_taller`, `usuarios` | admin · audita |
 | `/api/mantenimiento/avisos/desestimar` | POST, DELETE | permiso de módulo · `puedeEditarMantenimiento` | `avisos`, `usuarios` | admin |
 | `/api/mantenimiento/avisos/enlazar` | GET, POST, DELETE | permiso de módulo · `puedeEditarMantenimiento` | `avisos`, `ordenes_trabajo` | admin |
@@ -271,7 +271,7 @@ de PostgREST en 1000 filas; `zod` es que valida el cuerpo con el helper.
 | `/api/mantenimiento/avisos` | POST | sesión | `avisos`, `compras_areas`, `usuario_areas_compras`, `usuarios` | admin · planilla |
 | `/api/mantenimiento/avisos/sync` | POST | permiso de módulo · `puedeEditarMantenimiento` | — | 300s |
 | `/api/mantenimiento/avisos/trabajo` | GET | sesión | `avisos`, `ordenes_trabajo` | admin · paginado |
-| `/api/mantenimiento/calendario` | GET | permiso de módulo · `puedeVerMantenimiento` | `ausencias`, `francos`, `mant_personal_taller` | admin · paginado |
+| `/api/mantenimiento/calendario` | GET | sesión | `ausencias`, `francos`, `mant_personal_taller` | admin · paginado |
 | `/api/mantenimiento/ciclos/[id]/configuracion` | PATCH | permiso de módulo · `puedeEditarMantenimiento` | `mant_ciclos_de_ot`, `mant_tareas_preventivas` | admin |
 | `/api/mantenimiento/ciclos/[id]/reiniciar` | POST | permiso de módulo · `puedeEditarMantenimiento` | `mant_ciclos_de_ot`, `ordenes_trabajo`, `ordenes_trabajo_notas` | admin |
 | `/api/mantenimiento/ciclos/[id]` | GET, PATCH | permiso de módulo · `puedeEditarMantenimiento` | `mant_ciclos_de_ot`, `mant_tareas_preventivas` | admin |
@@ -304,8 +304,8 @@ de PostgREST en 1000 filas; `zod` es que valida el cuerpo con el helper.
 | `/api/mantenimiento/ordenes/[id]/gut` | PATCH | permiso de módulo · `puedeEditarMantenimiento` | `ordenes_trabajo` | admin · audita · zod |
 | `/api/mantenimiento/ordenes/[id]/notas` | GET, POST, DELETE | permiso de módulo · `puedeVerMantenimiento` | `ordenes_trabajo`, `ordenes_trabajo_notas`, `ordenes_trabajo_repuestos` | admin · audita |
 | `/api/mantenimiento/ordenes/[id]/postergar` | POST | permiso de módulo · `puedeEditarMantenimiento` | `mant_razones_de_postergacion`, `mant_reprogramaciones_ot`, `ordenes_trabajo`, `ordenes_trabajo_notas`, `usuarios` | admin · audita |
-| `/api/mantenimiento/ordenes/[id]/repuestos` | GET, POST, PUT, DELETE | permiso de módulo · `puedeEditarMantenimiento` | `compras_requerimientos`, `inventario_movimientos`, `ordenes_trabajo_repuestos` | admin |
-| `/api/mantenimiento/ordenes/justificadas` | GET | permiso de módulo · `puedeVerMantenimiento` | `ordenes_trabajo_notas` | — |
+| `/api/mantenimiento/ordenes/[id]/repuestos` | GET, POST, PUT, DELETE | permiso de módulo · `puedeEditarMantenimiento` | `compras_requerimientos`, `inventario_articulos`, `inventario_movimientos`, `ordenes_trabajo_repuestos` | admin |
+| `/api/mantenimiento/ordenes/justificadas` | GET | sesión | `ordenes_trabajo_notas` | — |
 | `/api/mantenimiento/ordenes/link` | POST | permiso de módulo · `puedeEditarMantenimiento` | `ordenes_trabajo` | admin |
 | `/api/mantenimiento/ordenes/orden` | POST, DELETE | permiso de módulo · `puedeEditarMantenimiento` | `ordenes_trabajo` | admin |
 | `/api/mantenimiento/ordenes/reutilizar` | GET | sesión | `ordenes_trabajo`, `ordenes_trabajo_repuestos` | — |
@@ -703,7 +703,7 @@ tabla puede tocar seis a través de un módulo compartido.
 | `/api/mantenimiento/cuaderno/renglones` | `lib/core/cuerpo`, `lib/core/paginado`, `lib/mantenimiento/auth`, `lib/mantenimiento/cuadernoGrupos`, `lib/mantenimiento/partesDeContratista`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/mantenimiento/cuaderno/repetidos` | `lib/core/cuerpo`, `lib/core/paginado`, `lib/mantenimiento/auth`, `lib/mantenimiento/cuadernoRepetidos`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/mantenimiento/cuaderno` | `lib/core/cuerpo`, `lib/core/paginado`, `lib/mantenimiento/auth`, `lib/supabase/admin`, `lib/supabase/server` |
-| `/api/mantenimiento/ejecuciones` | `lib/core/cuerpo`, `lib/core/fechas`, `lib/mantenimiento/vencimiento`, `lib/supabase/server` |
+| `/api/mantenimiento/ejecuciones` | `lib/core/cuerpo`, `lib/core/fechas`, `lib/mantenimiento/auth`, `lib/mantenimiento/vencimiento`, `lib/supabase/server` |
 | `/api/mantenimiento/equipos-y-sectores` | `lib/core/paginado`, `lib/mantenimiento/sectores`, `lib/supabase/server` |
 | `/api/mantenimiento/equipos/[id]/componentes` | `lib/mantenimiento/auth`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/mantenimiento/equipos/[id]/repuestos` | `lib/mantenimiento/auth`, `lib/supabase/admin`, `lib/supabase/server` |
@@ -726,16 +726,16 @@ tabla puede tocar seis a través de un módulo compartido.
 | `/api/mantenimiento/ordenes/justificadas` | `lib/mantenimiento/auth`, `lib/supabase/server` |
 | `/api/mantenimiento/ordenes/link` | `lib/core/cuerpo`, `lib/mantenimiento/auth`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/mantenimiento/ordenes/orden` | `lib/mantenimiento/auth`, `lib/supabase/admin`, `lib/supabase/server` |
-| `/api/mantenimiento/ordenes/reutilizar` | `lib/supabase/server` |
-| `/api/mantenimiento/ordenes` | `lib/agenda/alNacerLaOT`, `lib/core/cuerpo`, `lib/core/fechas`, `lib/core/paginado`, `lib/core/validar`, `lib/mantenimiento/alertas`, `lib/mantenimiento/altaDeOT`, `lib/mantenimiento/auth`, `lib/mantenimiento/avisarDeLaCarga`, `lib/mantenimiento/avisoYaTieneOrden`, `lib/mantenimiento/avisos`, `lib/mantenimiento/cancelacion`, `lib/mantenimiento/cierreAnteriorAlInicio`, `lib/mantenimiento/cierreDeOT`, `lib/mantenimiento/claveDeCarga`, `lib/mantenimiento/fallas`, `lib/mantenimiento/filtrosOt`, `lib/mantenimiento/formulario`, `lib/mantenimiento/gut`, `lib/mantenimiento/marcarElAviso`, `lib/mantenimiento/notas`, `lib/mantenimiento/ordenes`, `lib/mantenimiento/pendienteDeLaOT`, `lib/mantenimiento/planillaDeOT`, `lib/mantenimiento/prioridad`, `lib/mantenimiento/reintentoDePendientes`, `lib/mantenimiento/reprogramaciones`, `lib/mantenimiento/repuestosDeLaOT`, `lib/mantenimiento/sincronizar`, `lib/supabase/admin`, `lib/supabase/server` |
+| `/api/mantenimiento/ordenes/reutilizar` | `lib/mantenimiento/auth`, `lib/supabase/server` |
+| `/api/mantenimiento/ordenes` | `lib/agenda/alNacerLaOT`, `lib/core/cuerpo`, `lib/core/fechas`, `lib/core/paginado`, `lib/core/validar`, `lib/mantenimiento/alertas`, `lib/mantenimiento/altaDeOT`, `lib/mantenimiento/auth`, `lib/mantenimiento/avisarDeLaCarga`, `lib/mantenimiento/avisoYaTieneOrden`, `lib/mantenimiento/avisos`, `lib/mantenimiento/cancelacion`, `lib/mantenimiento/cierreAnteriorAlInicio`, `lib/mantenimiento/cierreDeOT`, `lib/mantenimiento/claveDeCarga`, `lib/mantenimiento/fallas`, `lib/mantenimiento/filtrosOt`, `lib/mantenimiento/formulario`, `lib/mantenimiento/gut`, `lib/mantenimiento/loQueVeElLimitado`, `lib/mantenimiento/marcarElAviso`, `lib/mantenimiento/notas`, `lib/mantenimiento/ordenes`, `lib/mantenimiento/pendienteDeLaOT`, `lib/mantenimiento/planillaDeOT`, `lib/mantenimiento/prioridad`, `lib/mantenimiento/reintentoDePendientes`, `lib/mantenimiento/reprogramaciones`, `lib/mantenimiento/repuestosDeLaOT`, `lib/mantenimiento/sincronizar`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/mantenimiento/ordenes/sync` | `lib/mantenimiento/auth`, `lib/mantenimiento/sincronizar`, `lib/supabase/server` |
 | `/api/mantenimiento/partes-contratista/generar` | `lib/agenda/alNacerLaOT`, `lib/core/cuerpo`, `lib/core/paginado`, `lib/mantenimiento/auth`, `lib/mantenimiento/cierreDeOT`, `lib/mantenimiento/formulario`, `lib/mantenimiento/ordenes`, `lib/mantenimiento/partesDeContratista`, `lib/mantenimiento/planillaDeOT`, `lib/mantenimiento/prioridad`, `lib/mantenimiento/reintentoDePendientes`, `lib/mantenimiento/sincronizar`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/mantenimiento/partes-contratista` | `lib/core/cuerpo`, `lib/core/paginado`, `lib/mantenimiento/auth`, `lib/mantenimiento/partesDeContratista`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/mantenimiento/personal` | `lib/core/auditoria`, `lib/core/fechas`, `lib/mantenimiento/auth`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/mantenimiento/planificacion/[id]/calendario` | `lib/agenda/evento`, `lib/agenda/mandarLaOT`, `lib/agenda/sesion`, `lib/core/fechas`, `lib/core/paginado`, `lib/core/validar`, `lib/mantenimiento/auth`, `lib/mantenimiento/planAlCalendario`, `lib/mantenimiento/programacion`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/mantenimiento/planificacion/[id]/operarios` | `lib/core/cuerpo`, `lib/mantenimiento/auth`, `lib/mantenimiento/operariosDelParte`, `lib/supabase/server` |
-| `/api/mantenimiento/planificacion/[id]` | `lib/core/cuerpo`, `lib/mantenimiento/auth`, `lib/supabase/server` |
-| `/api/mantenimiento/planificacion` | `lib/core/cuerpo`, `lib/mantenimiento/auth`, `lib/supabase/server` |
+| `/api/mantenimiento/planificacion/[id]` | `lib/core/cuerpo`, `lib/mantenimiento/auth`, `lib/mantenimiento/loQueVeElLimitado`, `lib/supabase/server` |
+| `/api/mantenimiento/planificacion` | `lib/core/cuerpo`, `lib/mantenimiento/auth`, `lib/mantenimiento/loQueVeElLimitado`, `lib/supabase/server` |
 | `/api/mantenimiento/produccion` | `lib/mantenimiento/auth`, `lib/mantenimiento/produccion`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/mantenimiento/programacion/pisadas` | `lib/core/fechas`, `lib/mantenimiento/auth`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/mantenimiento/programacion/referencia` | `lib/core/auditoria`, `lib/core/cuerpo`, `lib/core/fechas`, `lib/mantenimiento/auth`, `lib/mantenimiento/disponibilidad`, `lib/mantenimiento/programacion`, `lib/supabase/admin`, `lib/supabase/server` |
