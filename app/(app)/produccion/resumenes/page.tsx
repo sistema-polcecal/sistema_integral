@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { hoyEnArgentina, rangoDelMes, esMesValido } from "@/lib/core/fechas";
-import { nivelProduccionDe } from "@/lib/produccion/auth";
+import { lecturaDeProduccion } from "@/lib/produccion/auth";
 import { armarElMes } from "@/lib/produccion/consultas";
 import ResumenesClient from "./ResumenesClient";
 
@@ -27,11 +27,13 @@ export default async function ResumenesPage({
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const nivel = await nivelProduccionDe(supabase, user.id);
-  if (!nivel) redirect("/");
+  // `db` es para las tablas de Producción: la sesión, o el cliente admin para un
+  // permiso limitado a esta sección.
+  const lectura = await lecturaDeProduccion(supabase, user.id);
+  if (!lectura) redirect("/");
 
   const { primerDia, ultimoDia } = rangoDelMes(mes);
-  const { renglonesDePapel, dias } = await armarElMes(supabase, primerDia, ultimoDia);
+  const { renglonesDePapel, dias } = await armarElMes(lectura.db, primerDia, ultimoDia);
 
   return <ResumenesClient mes={mes} renglonesDePapel={renglonesDePapel} dias={dias} />;
 }

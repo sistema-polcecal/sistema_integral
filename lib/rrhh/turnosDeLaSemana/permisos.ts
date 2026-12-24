@@ -39,7 +39,10 @@ import type { Rol, UsuarioModulo } from "@/lib/core/types";
 
 const LOS_DOS_MODULOS = ["rrhh", "produccion"] as const;
 
-/** Cualquier nivel en `rrhh` o en `produccion`. Es la llave de la pantalla. */
+/**
+ * Cualquier nivel en `rrhh` o en `produccion`, con el módulo entero: un permiso
+ * limitado a secciones no entra. Es la llave de la pantalla.
+ */
 export function puedeVerLosTurnos(rol: Rol, grants: UsuarioModulo[]): boolean {
   return LOS_DOS_MODULOS.some((modulo) => nivelEnModulo(rol, grants, modulo) !== null);
 }

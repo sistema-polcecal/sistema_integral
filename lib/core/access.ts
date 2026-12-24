@@ -28,6 +28,11 @@ export interface Seccion {
   label: string;
   /** Prefijos de página que abre. Una ruta queda cubierta si es el prefijo o cuelga de él. */
   paginas: string[];
+  /**
+   * Prefijos que cuelgan de los suyos y son de **otra** sección: ésta no los
+   * abre. La que los declara en `paginas` los abre igual.
+   */
+  salvo?: string[];
   /** Prefijos de API que abre, con la misma regla. */
   apis: string[];
 }
@@ -136,6 +141,25 @@ export const SECCIONES: Partial<Record<Modulo, Seccion[]>> = {
       apis: [],
     },
   ],
+  /*
+   * Producción: como Mantenimiento, la base cierra el módulo entero al limitado
+   * (migración 20261224103559) y para él lee el servidor, con
+   * `lecturaDeProduccion()`. Las APIs no se listan: ninguna de estas pantallas
+   * lee por API, y las que escriben piden edición. «Renglones del parte» es sólo
+   * de administradores y no se ofrece.
+   */
+  produccion: [
+    { clave: "dia", label: "El día", paginas: ["/produccion/dia", "/produccion/parte"], apis: [] },
+    { clave: "resumenes", label: "Resúmenes", paginas: ["/produccion/resumenes"], apis: [] },
+    {
+      clave: "molinos", label: "Molinos",
+      paginas: ["/produccion/molinos"],
+      salvo: ["/produccion/molinos/mes", "/produccion/molinos/sin-explicar"],
+      apis: [],
+    },
+    { clave: "molinos-mes", label: "Molinos del mes", paginas: ["/produccion/molinos/mes"], apis: [] },
+    { clave: "sin-explicar", label: "Paradas sin explicar", paginas: ["/produccion/molinos/sin-explicar"], apis: [] },
+  ],
 };
 
 /** La ruta base de un módulo: `taller_vial` → `/taller-vial`. */
@@ -160,7 +184,8 @@ export function moduloDeRuta(ruta: string): Modulo | null {
 /**
  * ¿Alguna de las `secciones` cubre esta ruta? Cada sección declara prefijos de
  * página y de API; vale la regla del prefijo entero, así `/inventario/stockviejo`
- * no cuelga de `/inventario/stock`. Una clave que no está en el catálogo no cubre
+ * no cuelga de `/inventario/stock`. Lo que una sección pone en `salvo` no lo abre
+ * ella, aunque cuelgue de sus prefijos. Una clave que no está en el catálogo no cubre
  * nada (cerrado por defecto).
  */
 export function rutaPermitida(
@@ -170,7 +195,10 @@ export function rutaPermitida(
   catalogo: Partial<Record<Modulo, Seccion[]>> = SECCIONES
 ): boolean {
   return (catalogo[modulo] ?? []).some(
-    (s) => secciones.includes(s.clave) && [...s.paginas, ...s.apis].some((p) => cubre(p, ruta))
+    (s) =>
+      secciones.includes(s.clave) &&
+      [...s.paginas, ...s.apis].some((p) => cubre(p, ruta)) &&
+      !s.salvo?.some((p) => cubre(p, ruta))
   );
 }
 

@@ -31,6 +31,11 @@ describe("puedeVerLosTurnos", () => {
   it("deja entrar a admin_sistema sin ningún grant", () => {
     expect(puedeVerLosTurnos(ADMIN_SISTEMA, [])).toBe(true);
   });
+
+  it("un permiso de Producción limitado a secciones no entra", () => {
+    const limitado = { ...grant("produccion", "lectura"), secciones: ["dia"] };
+    expect(puedeVerLosTurnos(ENCARGADO, [limitado])).toBe(false);
+  });
 });
 
 describe("puedeCargarLosTurnos", () => {

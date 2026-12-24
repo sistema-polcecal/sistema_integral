@@ -332,14 +332,14 @@ export const NAV: NavItem[] = [
     // Cantera e Inventario.
     children: [
       { label: "Tablero", href: "/produccion", modulo: "produccion" },
-      { label: "El día", href: "/produccion/dia", modulo: "produccion" },
-      { label: "Resúmenes", href: "/produccion/resumenes", modulo: "produccion" },
+      { label: "El día", href: "/produccion/dia", modulo: "produccion", seccion: "dia" },
+      { label: "Resúmenes", href: "/produccion/resumenes", modulo: "produccion", seccion: "resumenes" },
       // Lo que midió el PC Robot en los molinos: no es el parte de fábrica de las
       // dos de arriba (aquel cuenta producto terminado, éste lo que se muele).
-      { label: "Molinos", href: "/produccion/molinos", modulo: "produccion" },
-      { label: "Molinos del mes", href: "/produccion/molinos/mes", modulo: "produccion" },
-      { label: "Paradas sin explicar", href: "/produccion/molinos/sin-explicar", modulo: "produccion" },
-      { label: "Renglones del parte", href: "/produccion/productos", modulo: "produccion", soloAdmin: true },
+      { label: "Molinos", href: "/produccion/molinos", modulo: "produccion", seccion: "molinos" },
+      { label: "Molinos del mes", href: "/produccion/molinos/mes", modulo: "produccion", seccion: "molinos-mes" },
+      { label: "Paradas sin explicar", href: "/produccion/molinos/sin-explicar", modulo: "produccion", seccion: "sin-explicar" },
+      { label: "Renglones del parte", href: "/produccion/productos", modulo: "produccion", soloAdmin: true, sinSeccion: true },
     ],
   },
   {
@@ -554,7 +554,7 @@ export const NAV: NavItem[] = [
   { label: "Disponibilidad", href: "/disponibilidad" },
   // Sin `modulo`, pero no por el motivo de los de arriba: acá la llave no es
   // «ninguno» sino **dos**. Entra cualquier nivel de `rrhh` **o** de
-  // `produccion` —la regla vive en `lib/rrhh/turnosDeLaSemana/permisos.ts`— y
+  // `produccion`, con el módulo entero —la regla vive en `lib/rrhh/turnosDeLaSemana/permisos.ts`— y
   // un ítem sólo sabe nombrar un módulo. Con `modulo: "rrhh"` quedarían afuera
   // del menú las cinco personas de Producción que el permiso habilita, que son
   // justo las que pidieron la pantalla; con `modulo: "produccion"`, la oficina

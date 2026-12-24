@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { hoyEnArgentina } from "@/lib/core/fechas";
-import { nivelProduccionDe } from "@/lib/produccion/auth";
+import { lecturaDeProduccion } from "@/lib/produccion/auth";
 import { parteAnterior, TURNOS } from "@/lib/produccion/turnos";
 import { traerRenglonesDePapel, traerParte, traerDepositoDe } from "@/lib/produccion/consultas";
 import { totalesDeDespacho, roturaTotal } from "@/lib/produccion/despachos";
@@ -46,8 +46,11 @@ export default async function ProduccionPage({
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const nivel = await nivelProduccionDe(supabase, user.id);
-  if (!nivel) redirect("/");
+  // `db` es para las tablas de Producción: la sesión, o el cliente admin para un
+  // permiso limitado a esta sección.
+  const lectura = await lecturaDeProduccion(supabase, user.id);
+  if (!lectura) redirect("/");
+  const { db, nivel } = lectura;
 
   /*
    * Todo lo que falta se pide **de una vez**, no en cascada.
@@ -70,12 +73,12 @@ export default async function ProduccionPage({
    * si el parte existe— es justamente la cascada que se está sacando.
    */
   const [renglonesDePapel, porTurno] = await Promise.all([
-    traerRenglonesDePapel(supabase),
+    traerRenglonesDePapel(db),
     Promise.all(
       TURNOS.map(async (turno) => {
         const [completo, anterior] = await Promise.all([
-          traerParte(supabase, { fecha, turno }),
-          traerDepositoDe(supabase, parteAnterior({ fecha, turno })),
+          traerParte(db, { fecha, turno }),
+          traerDepositoDe(db, parteAnterior({ fecha, turno })),
         ]);
         return { turno, completo, anterior };
       })

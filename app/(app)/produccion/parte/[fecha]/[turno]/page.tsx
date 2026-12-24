@@ -1,6 +1,6 @@
 import { redirect, notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { nivelProduccionDe } from "@/lib/produccion/auth";
+import { lecturaDeProduccion } from "@/lib/produccion/auth";
 import { esTurno, parteAnterior, comoSeLeeElTurno } from "@/lib/produccion/turnos";
 import {
   traerRenglonesDePapel,
@@ -27,8 +27,11 @@ export default async function PartePage({
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const nivel = await nivelProduccionDe(supabase, user.id);
-  if (!nivel) redirect("/");
+  // `db` es para las tablas de Producción: la sesión, o el cliente admin para un
+  // permiso limitado a esta sección.
+  const lectura = await lecturaDeProduccion(supabase, user.id);
+  if (!lectura) redirect("/");
+  const { db, nivel } = lectura;
 
   const [renglonesDePapel, completo, depositoAnterior, empleados, kgPorRenglon] = await Promise.all([
     // Catálogo completo, no sólo activos: un producto que se desactiva entre
@@ -36,9 +39,9 @@ export default async function PartePage({
     // — es lo que borraba el POST cuando el cliente sólo recorría los activos.
     // `ParteClient` decide qué mostrar (los activos, más un inactivo que ya
     // tiene un valor en este parte) y qué reenviar.
-    traerRenglonesDePapel(supabase, { soloActivos: false }),
-    traerParte(supabase, { fecha, turno }),
-    traerDepositoDe(supabase, parteAnterior({ fecha, turno })),
+    traerRenglonesDePapel(db, { soloActivos: false }),
+    traerParte(db, { fecha, turno }),
+    traerDepositoDe(db, parteAnterior({ fecha, turno })),
     // Apellido y nombre, y sólo activos: el capataz elige de una lista de
     // gente que trabaja hoy, y con nombres repetidos el apellido es lo que
     // distingue a un Fabricio de otro. El orden es el mismo que usa el resto
@@ -46,7 +49,7 @@ export default async function PartePage({
     supabase.from("empleados").select("id, nombre, apellido").eq("activo", true).order("apellido").order("nombre"),
     // Los kilos por unidad salen de los productos enlazados a cada renglón, no
     // del renglón: ver `kgPorRenglonDePapel`.
-    kgPorRenglonDePapel(supabase),
+    kgPorRenglonDePapel(db),
   ]);
 
   return (

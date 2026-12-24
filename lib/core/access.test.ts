@@ -307,4 +307,47 @@ describe("rutas de las secciones", () => {
     expect(rutaPermitida("inventario", ["b"], "/inventario/a/otra", catalogo)).toBe(false);
     expect(primeraPagina("inventario", ["b"], catalogo)).toBe("/inventario/a/b");
   });
+
+  it("las secciones de Producción, en el orden del menú", () => {
+    expect(SECCIONES.produccion?.map((s) => [s.clave, s.label])).toEqual([
+      ["dia", "El día"],
+      ["resumenes", "Resúmenes"],
+      ["molinos", "Molinos"],
+      ["molinos-mes", "Molinos del mes"],
+      ["sin-explicar", "Paradas sin explicar"],
+    ]);
+    expect((SECCIONES.produccion ?? []).flatMap((s) => s.apis)).toEqual([]);
+  });
+
+  it("las tres de molinos se dan por separado aunque sus rutas se aniden", () => {
+    const abre = (secciones: string[]) =>
+      ["/produccion/molinos", "/produccion/molinos/mes", "/produccion/molinos/sin-explicar"].filter((r) =>
+        rutaPermitida("produccion", secciones, r)
+      );
+    expect(abre(["molinos"])).toEqual(["/produccion/molinos"]);
+    expect(abre(["molinos-mes"])).toEqual(["/produccion/molinos/mes"]);
+    expect(abre(["sin-explicar"])).toEqual(["/produccion/molinos/sin-explicar"]);
+    expect(abre(["molinos", "molinos-mes"])).toEqual(["/produccion/molinos", "/produccion/molinos/mes"]);
+    expect(decidirPorton("operario", { ...grant("produccion"), secciones: ["molinos"] }, "/produccion/molinos/mes"))
+      .toEqual({ tipo: "redirigir", a: "/produccion/molinos" });
+  });
+
+  it("«El día» abre el parte de un turno, y no los resúmenes", () => {
+    expect(rutaPermitida("produccion", ["dia"], "/produccion/parte/2026-12-24/manana")).toBe(true);
+    expect(rutaPermitida("produccion", ["dia"], "/produccion/resumenes")).toBe(false);
+  });
+
+  it("ninguna sección de Producción abre la raíz ni los renglones del parte", () => {
+    const todas = (SECCIONES.produccion ?? []).map((s) => s.clave);
+    expect(rutaPermitida("produccion", todas, "/produccion")).toBe(false);
+    expect(rutaPermitida("produccion", todas, "/produccion/productos")).toBe(false);
+  });
+
+  it("`salvo` corta también lo que cuelga, y sólo por prefijo entero", () => {
+    const catalogo: typeof SECCIONES = {
+      inventario: [{ clave: "a", label: "A", paginas: ["/inventario/a"], salvo: ["/inventario/a/b"], apis: [] }],
+    };
+    expect(rutaPermitida("inventario", ["a"], "/inventario/a/b/1", catalogo)).toBe(false);
+    expect(rutaPermitida("inventario", ["a"], "/inventario/a/bc", catalogo)).toBe(true);
+  });
 });
