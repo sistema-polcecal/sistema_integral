@@ -490,6 +490,23 @@ describe("public/sw.js", () => {
     }
   });
 
+  it("proxy.ts saltea las imágenes de la raíz y no las rutas de un módulo", () => {
+    // Si el matcher saltea una ruta de módulo, ahí el portón no corre y el
+    // encabezado `x-sdg-ruta` lo pone quien pide.
+    const proxy = readFileSync(join(process.cwd(), "proxy.ts"), "utf8");
+    const literal = proxy.match(/"(\/\(\(\?!.*)",/)?.[1];
+    expect(literal).toBeTypeOf("string");
+    // El texto del archivo trae las barras dobles de un string de JS.
+    const comoNext = new RegExp(`^${JSON.parse(`"${literal}"`)}$`);
+
+    for (const ruta of ["/logo.png", "/icon-192.png", "/apple-touch-icon.png"]) {
+      expect(comoNext.test(ruta)).toBe(false);
+    }
+    for (const ruta of ["/mantenimiento/equipos/x.png", "/api/mantenimiento/x.png"]) {
+      expect(comoNext.test(ruta)).toBe(true);
+    }
+  });
+
   it("los archivos que el service worker importa existen donde dice", () => {
     /*
      * NADA MÁS LO VERIFICA, y por eso este test existe. `tsc` no mira

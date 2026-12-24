@@ -42,8 +42,8 @@ import { esquemaDelHilo, esquemaDelMensaje, parametrosDeLaUrl } from "@/lib/mens
  * Higiene y nadie más**, porque `nivelSyhDe` devuelve `{ ok, error }` y su
  * adaptador de `lib/mensajes/entidades.ts` lanza, y la ruta lo convierte en 503.
  *
- * `nivelMantenimientoDe` (`lib/mantenimiento/auth.ts`) **descarta el `error` de
- * sus dos lecturas**, así que una caída de la base le da `null` → `puedeVerlo`
+ * `nivelMantenimientoDe` (`lib/mantenimiento/auth.ts`) mira el `error` de sus
+ * lecturas y devuelve `null`, así que una caída de la base da `puedeVerlo`
  * falso → **403**, no 503. El `requerimiento` ni siquiera pregunta: es `true`
  * fijo. Está escrito acá en vez de arreglado a propósito: esa función es de otro
  * módulo y la llaman decenas de rutas, y cambiarle la firma desde la mensajería

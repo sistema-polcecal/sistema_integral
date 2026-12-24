@@ -259,7 +259,40 @@ describe("rutas de las secciones", () => {
       "/api/mantenimiento/avisos",
       "/api/mantenimiento/avisos/trabajo",
       "/api/mantenimiento/fotos",
+      "/api/mantenimiento/avisos/foto",
     ]);
+  });
+
+  it("las secciones de Mantenimiento, en el orden del menú", () => {
+    expect(SECCIONES.mantenimiento?.map((s) => [s.clave, s.label])).toEqual([
+      ["equipos", "Equipos"],
+      ["mtbf", "MTBF"],
+      ["costos", "Costos"],
+      ["avisos", "Avisos"],
+      ["ordenes", "Órdenes de trabajo"],
+      ["tareas-preventivas", "Tareas preventivas"],
+      ["mantenimientos", "Mantenimientos programados"],
+      ["ordenes-servicio", "Órdenes de servicio"],
+      ["partes-contratista", "Partes de contratista"],
+      ["planificacion", "Programación"],
+      ["analisis", "Análisis"],
+      ["produccion", "Producción"],
+      ["historial", "Historial"],
+    ]);
+    const prefijos = (SECCIONES.mantenimiento ?? []).flatMap((s) => [...s.paginas, ...s.apis]);
+    expect(prefijos.filter((p) => !/^(\/api)?\/mantenimiento\//.test(p))).toEqual([]);
+  });
+
+  it("«ordenes» no abre «ordenes-servicio», ni al revés", () => {
+    expect(rutaPermitida("mantenimiento", ["ordenes"], "/mantenimiento/ordenes")).toBe(true);
+    expect(rutaPermitida("mantenimiento", ["ordenes"], "/mantenimiento/ordenes-servicio")).toBe(false);
+    expect(rutaPermitida("mantenimiento", ["ordenes"], "/api/mantenimiento/ordenes-servicio")).toBe(false);
+    expect(rutaPermitida("mantenimiento", ["ordenes-servicio"], "/mantenimiento/ordenes")).toBe(false);
+  });
+
+  it("Programación abre la hoja de impresión de las órdenes, no las órdenes", () => {
+    expect(rutaPermitida("mantenimiento", ["planificacion"], "/mantenimiento/ordenes/imprimir")).toBe(true);
+    expect(rutaPermitida("mantenimiento", ["planificacion"], "/mantenimiento/ordenes")).toBe(false);
   });
 
   it("prefijos anidados: la ruta de b cuelga de a y pasa con cualquiera de las dos", () => {

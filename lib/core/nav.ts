@@ -131,16 +131,16 @@ export const NAV: NavItem[] = [
     // que se hace y lo que se planifica.
     children: [
       { label: "Tablero", href: "/mantenimiento", modulo: "mantenimiento" },
-      { label: "Equipos", href: "/mantenimiento/equipos", modulo: "mantenimiento" },
-      { label: "MTBF", href: "/mantenimiento/mtbf", modulo: "mantenimiento" },
+      { label: "Equipos", href: "/mantenimiento/equipos", modulo: "mantenimiento", seccion: "equipos" },
+      { label: "MTBF", href: "/mantenimiento/mtbf", modulo: "mantenimiento", seccion: "mtbf" },
       // Al lado de MTBF porque son el par: cada cuánto falla una máquina y
       // cuánto cuesta. Las dos se miran por equipo y se leen juntas.
-      { label: "Costos", href: "/mantenimiento/costos", modulo: "mantenimiento" },
-      { label: "Avisos", href: "/mantenimiento/avisos", modulo: "mantenimiento" },
-      { label: "Órdenes de trabajo", href: "/mantenimiento/ordenes", modulo: "mantenimiento" },
+      { label: "Costos", href: "/mantenimiento/costos", modulo: "mantenimiento", seccion: "costos" },
+      { label: "Avisos", href: "/mantenimiento/avisos", modulo: "mantenimiento", seccion: "avisos" },
+      { label: "Órdenes de trabajo", href: "/mantenimiento/ordenes", modulo: "mantenimiento", seccion: "ordenes" },
       // Debajo de las órdenes porque sale de ellas: el catálogo se propone con
       // lo que esas órdenes dicen que ya se viene haciendo.
-      { label: "Tareas preventivas", href: "/mantenimiento/tareas-preventivas", modulo: "mantenimiento" },
+      { label: "Tareas preventivas", href: "/mantenimiento/tareas-preventivas", modulo: "mantenimiento", seccion: "tareas-preventivas" },
       /*
        * «Mantenimientos programados» VUELVE AL MENÚ EL 25/11/2026.
        *
@@ -157,7 +157,7 @@ export const NAV: NavItem[] = [
        * también la enlaza, pero esa pantalla es de administradores y ésta la
        * ve cualquiera con el módulo.
        */
-      { label: "Mantenimientos programados", href: "/mantenimiento/mantenimientos", modulo: "mantenimiento" },
+      { label: "Mantenimientos programados", href: "/mantenimiento/mantenimientos", modulo: "mantenimiento", seccion: "mantenimientos" },
       /*
        * ACÁ VIVÍA «Cargar sin señal», Y SE SACÓ EL 02/11/2026.
        *
@@ -176,11 +176,11 @@ export const NAV: NavItem[] = [
        * Higiene y no Mantenimiento **no veía ningún link** a la única pantalla
        * desde la que se podía cargar una condición insegura.
        */
-      { label: "Órdenes de servicio", href: "/mantenimiento/ordenes-servicio", modulo: "mantenimiento" },
+      { label: "Órdenes de servicio", href: "/mantenimiento/ordenes-servicio", modulo: "mantenimiento", seccion: "ordenes-servicio" },
       // Debajo de las órdenes de servicio porque es lo mismo visto por el otro
       // lado: allá se le pide un trabajo a un tercero, acá se carga el papel
       // con el que un tercero dice qué hizo cada día.
-      { label: "Partes de contratista", href: "/mantenimiento/partes-contratista", modulo: "mantenimiento" },
+      { label: "Partes de contratista", href: "/mantenimiento/partes-contratista", modulo: "mantenimiento", seccion: "partes-contratista" },
       /*
        * LOS DOS RÓTULOS DE ABAJO NO COINCIDEN CON SU RUTA, Y ES A PROPÓSITO.
        *
@@ -198,18 +198,19 @@ export const NAV: NavItem[] = [
        * ruta — que es justamente lo que hace fácil escribir el nombre viejo sin
        * darse cuenta.
        */
-      { label: "Programación", href: "/mantenimiento/planificacion", modulo: "mantenimiento" },
+      { label: "Programación", href: "/mantenimiento/planificacion", modulo: "mantenimiento", seccion: "planificacion" },
       // La ve sólo el admin de Mantenimiento, que es el encargado del taller: la
       // semana de turnos y quién falta. No es una pantalla de consulta general.
-      { label: "Asignación RR.HH", href: "/mantenimiento/programacion", modulo: "mantenimiento", soloAdmin: true },
-      { label: "Análisis", href: "/mantenimiento/analisis", modulo: "mantenimiento" },
-      { label: "Producción", href: "/mantenimiento/produccion", modulo: "mantenimiento" },
-      { label: "Historial", href: "/mantenimiento/historial", modulo: "mantenimiento" },
+      { label: "Asignación RR.HH", href: "/mantenimiento/programacion", modulo: "mantenimiento", soloAdmin: true, sinSeccion: true },
+      { label: "Análisis", href: "/mantenimiento/analisis", modulo: "mantenimiento", seccion: "analisis" },
+      { label: "Producción", href: "/mantenimiento/produccion", modulo: "mantenimiento", seccion: "produccion" },
+      { label: "Historial", href: "/mantenimiento/historial", modulo: "mantenimiento", seccion: "historial" },
       {
         label: "Configuración",
         href: "/mantenimiento/configuracion",
         modulo: "mantenimiento",
         soloAdmin: true,
+        sinSeccion: true,
       },
     ],
   },
@@ -251,6 +252,7 @@ export const NAV: NavItem[] = [
         label: "Órdenes de servicio",
         href: "/mantenimiento/ordenes-servicio",
         modulo: "mantenimiento",
+        seccion: "ordenes-servicio",
       },
       { label: "Aprobaciones", href: "/compras/aprobaciones", modulo: "compras", soloAprobadorDeAlgo: true, sinSeccion: true },
       { label: "Para aprobar", href: "/compras/para-aprobar", modulo: "compras", soloAprobadorCompras: true, sinSeccion: true },

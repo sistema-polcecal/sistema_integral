@@ -62,6 +62,80 @@ export const SECCIONES: Partial<Record<Modulo, Seccion[]>> = {
      */
     { clave: "informes", label: "Informe mensual", paginas: ["/compras/informes"], apis: ["/api/compras/informes"] },
   ],
+  /*
+   * Mantenimiento: la base cierra el módulo entero al limitado (migración
+   * 20261224094442) y para él lee el servidor, con `lecturaDeMantenimiento()`.
+   * Las APIs que se listan son las que sus pantallas llaman; el cuaderno es de
+   * «partes-contratista», y la hoja de impresión de las órdenes, de
+   * «planificacion». Asignación RR.HH y Configuración no se ofrecen.
+   */
+  mantenimiento: [
+    {
+      clave: "equipos", label: "Equipos",
+      paginas: ["/mantenimiento/equipos"],
+      apis: ["/api/mantenimiento/equipos"],
+    },
+    {
+      clave: "mtbf", label: "MTBF",
+      paginas: ["/mantenimiento/mtbf"],
+      apis: [],
+    },
+    {
+      clave: "costos", label: "Costos",
+      paginas: ["/mantenimiento/costos"],
+      apis: [],
+    },
+    {
+      clave: "avisos", label: "Avisos",
+      paginas: ["/mantenimiento/avisos"],
+      apis: ["/api/mantenimiento/avisos"],
+    },
+    {
+      clave: "ordenes", label: "Órdenes de trabajo",
+      paginas: ["/mantenimiento/ordenes"],
+      apis: ["/api/mantenimiento/ordenes", "/api/mantenimiento/repuestos", "/api/mantenimiento/inventario"],
+    },
+    {
+      clave: "tareas-preventivas", label: "Tareas preventivas",
+      paginas: ["/mantenimiento/tareas-preventivas"],
+      apis: ["/api/mantenimiento/tareas-preventivas"],
+    },
+    {
+      clave: "mantenimientos", label: "Mantenimientos programados",
+      paginas: ["/mantenimiento/mantenimientos"],
+      apis: [],
+    },
+    {
+      clave: "ordenes-servicio", label: "Órdenes de servicio",
+      paginas: ["/mantenimiento/ordenes-servicio"],
+      apis: ["/api/mantenimiento/comparativas"],
+    },
+    {
+      clave: "partes-contratista", label: "Partes de contratista",
+      paginas: ["/mantenimiento/partes-contratista"],
+      apis: ["/api/mantenimiento/cuaderno"],
+    },
+    {
+      clave: "planificacion", label: "Programación",
+      paginas: ["/mantenimiento/planificacion", "/mantenimiento/ordenes/imprimir"],
+      apis: ["/api/mantenimiento/calendario", "/api/mantenimiento/planificacion"],
+    },
+    {
+      clave: "analisis", label: "Análisis",
+      paginas: ["/mantenimiento/analisis"],
+      apis: ["/api/mantenimiento/analisis"],
+    },
+    {
+      clave: "produccion", label: "Producción",
+      paginas: ["/mantenimiento/produccion"],
+      apis: ["/api/mantenimiento/produccion"],
+    },
+    {
+      clave: "historial", label: "Historial",
+      paginas: ["/mantenimiento/historial"],
+      apis: [],
+    },
+  ],
 };
 
 /** La ruta base de un módulo: `taller_vial` → `/taller-vial`. */
@@ -165,6 +239,9 @@ export const APIS_ABIERTAS: Partial<Record<Modulo, string[]>> = {
     "/api/mantenimiento/avisos",
     "/api/mantenimiento/avisos/trabajo",
     "/api/mantenimiento/fotos",
+    // `/mis-avisos` muestra las fotos de los avisos. La ruta pide sesión y
+    // usuario activo, y lee el aviso con la sesión (policy `avisos_read`).
+    "/api/mantenimiento/avisos/foto",
   ],
 };
 

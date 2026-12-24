@@ -65,6 +65,9 @@ export const config = {
    * string JS y un `\.` a secas se evalúa como `.` y no escapa nada.
    */
   matcher: [
-    "/((?!_next/static|_next/image|pdfjs|cola/|favicon.ico|manifest\\.webmanifest|sw\\.js|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+    // Las imágenes públicas están sólo en la raíz de `public/`, así que la
+    // excepción por extensión es de un solo tramo: con `.*`, una url como
+    // `/mantenimiento/equipos/x.png` se salteaba el portón.
+    "/((?!_next/static|_next/image|pdfjs|cola/|favicon.ico|manifest\\.webmanifest|sw\\.js|[^/]+\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
   ],
 };
