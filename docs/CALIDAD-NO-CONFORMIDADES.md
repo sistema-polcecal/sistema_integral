@@ -86,6 +86,25 @@ escribió— y tampoco abre uno segundo.
 **Una muestra que se corrige y queda adentro conserva su registro.** Pasó de
 verdad; borrarlo sería decir que no pasó. Se cierra, no se borra.
 
+**Y lo que eso cuesta, que conviene saber antes de tocarlo**: como el upsert
+nunca actualiza, corregir una muestra **no corrige la no conformidad que esa
+muestra abrió**. Tres casos concretos:
+
+- Se cierra la N° 12 por «Humedad: 38,2 (máx 37)»; después se corrige la
+  muestra y la humedad real era 50. El registro queda cerrado afirmando 38,2,
+  y **el desvío grande no existe para el conteo del mes**. Es el que más
+  duele de los tres.
+- Un error de tipeo en el número queda fosilizado en la `descripcion`, aunque
+  la muestra ya se haya corregido. La única salida es borrar la no
+  conformidad, que sí se audita.
+- Si la corrección cambia el `producto_id`, la fila queda bajo el producto
+  viejo y el filtro por producto del listado la esconde.
+
+Son consecuencias conocidas de preferir no pisar nunca un `que_se_hizo`
+escrito a mano. Si alguna empieza a molestar, el arreglo no es sacar
+`ignoreDuplicates` —eso pisaría la intervención— sino actualizar sólo
+`descripcion` y `producto_id` cuando la no conformidad siga abierta.
+
 **`detectada_el` es la fecha de la muestra y no la de hoy.** El desvío pasó el
 día que se midió. Con la fecha de carga, una muestra vieja corregida hoy
 contaría en el mes equivocado.
@@ -183,6 +202,21 @@ Muestra el texto tal cual va a salir antes de mandarlo, como
 `estaConfigurado()` da false, la pantalla lo dice en vez de ofrecer un botón
 que falla al apretarlo.
 
+**Ver el texto pide acceso; mandarlo pide `puede_editar_calidad`.** Mandar
+sale del sistema, con el cuerpo de la no conformidad adentro y la firma del
+SdG abajo; que eso pidiera menos permiso que cerrarla estaba al revés. La
+excepción de la carga de quejas —que sí la hace cualquiera con acceso— es para
+**anotar** lo que un cliente reclamó, no para mandar correo en nombre de la
+empresa.
+
+Y los destinatarios no van tal cual vienen: pasan por
+[destinatarios.ts](../lib/calidad/noConformidades/destinatarios.ts), que
+revisa la forma, saca repetidos y pone un tope de 10. El tope no es contra un
+ataque —quien llega ahí tiene sesión— sino contra pegar una lista entera sin
+querer. **Qué dominios pueden recibir lo sigue decidiendo el Apps Script**,
+que es el que tiene la lista: repetirla acá serían dos listas que se van a
+separar.
+
 **Y el correo de respuesta al cliente lo manda otro**, también del usuario:
 «estoy de acuerdo con registrar si hubo una respuesta pero el correo lo manda
 otro». Por eso `respondida_el` es una fecha que alguien anota y no un envío.
@@ -193,8 +227,20 @@ Sigue la línea de `seguridad-higiene/condiciones/[id]`, que es el caso más
 parecido del sistema: **lo que `auditar()` cubre en este repo es lo que no
 tiene vuelta atrás**, no todo lo que parece importante.
 
-**Cerrar NO se audita.** Escribe `que_se_hizo`, `cerrada_el` y `cerrada_por`:
-tres datos nuevos. No destruye nada y se deshace reabriendo.
+**Cerrar NO se audita** —mientras no destruya nada—. Escribe `que_se_hizo`,
+`cerrada_el` y `cerrada_por`: tres datos nuevos, y se deshace reabriendo.
+
+**Pero cerrar con un `que_se_hizo` distinto del que había sí se audita, igual
+que corregirlo.** La regla es una sola y vive en
+[intervencion.ts](../lib/calidad/noConformidades/intervencion.ts), porque las
+dos ramas del PATCH la necesitan. Que viviera sólo en la de corregir fue un
+bug encontrado en la revisión: el mismo destrozo dejaba rastro apretando
+«Guardar» y no apretando «Cerrar».
+
+Y **no se puede cerrar una ya cerrada**: volvería a estampar `cerrada_el` y
+`cerrada_por`, que son justo los dos campos cuya permanencia es el argumento
+para no auditar el cierre. Si ese argumento se cae, la decisión de no auditar
+se cae con él.
 
 **Las tres que sí:**
 
@@ -228,6 +274,23 @@ de muestras lo traduce **con el número adentro**: «No se puede borrar: esta
 muestra tiene una no conformidad registrada (N° 12)». El número es lo único
 que deja encontrar la fila para cerrarla o borrarla primero.
 
+## Las dos respuestas que las pantallas de Ensayos tienen que leer
+
+Esto no está en `lib/calidad/noConformidades` sino en las dos pantallas
+viejas, y **las dos lo tenían roto** hasta la revisión del 24/12/2026:
+
+- **El `aviso`.** El POST y el PATCH de muestras devuelven `{ aviso }` cuando
+  la muestra se guardó pero su no conformidad no se pudo registrar. Es un
+  aviso y no un error —la muestra está guardada—, así que no puede volver por
+  el camino del error. La carga lo pasa a la ficha en el `?aviso=` y la ficha
+  lo muestra arriba. Si nadie lo lee, **la mitad automática del módulo puede
+  estar sin registrar nada durante semanas** sin que ninguna pantalla lo diga:
+  es exactamente lo que pasaba, y es la regla de siempre —un fallo que no se
+  distingue de un éxito no es un registro—.
+- **El 409 del borrado.** El botón «Borrar» de una muestra tiene que mirar
+  `res.ok`. Navegar igual dejaba al usuario creyendo que borró, viendo la fila
+  en el listado, y concluyendo que el listado está desactualizado.
+
 ## Lo que sólo se puede comprobar en la primera corrida real
 
 Lo verificado hasta acá es: los tests puros (46), `tsc`, el build completo con
@@ -241,3 +304,12 @@ porque la migración la corre una persona a mano:
 - las tres pantallas en un navegador, incluido a 375 px.
 
 Son lo primero que hay que mirar cuando esto se use por primera vez.
+
+**Y hay una ventana entre el push y la migración.** El deploy es automático y
+el SQL lo corre una persona, así que mientras la tabla no exista: la pantalla
+`/calidad/no-conformidades` da 500 —a propósito: mostrar un registro vacío
+sería peor—, la tarjeta del tablero dice «—» en vez de un número (`contar()`
+devuelve null y `n()` lo dice), y **una muestra fuera de límite se guarda
+igual pero la ficha avisa que no se pudo registrar**. Eso último es raro hoy
+—con 9 límites cargados, 1 de 240 muestras está fuera— pero es visible. Lo
+ordenado es correr la migración antes de que el deploy llegue a producción.
