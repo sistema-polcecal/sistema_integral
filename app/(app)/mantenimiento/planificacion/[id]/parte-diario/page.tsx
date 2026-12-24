@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { redirect, notFound } from "next/navigation";
 import { lecturaDeMantenimiento, nivelMantenimientoDe } from "@/lib/mantenimiento/auth";
+import { sinCostos } from "@/lib/mantenimiento/loQueVeElLimitado";
 import { semanaDe } from "@/lib/core/fechas";
 import {
   comoReferencia,
@@ -32,15 +33,16 @@ export default async function ParteDiarioPage({ params }: { params: Promise<{ id
     nivelMantenimientoDe(supabase, user.id),
   ]);
   if (!lectura) redirect("/");
-  const { db } = lectura;
+  const { db, limitado } = lectura;
 
-  const { data: plan } = await db
+  const { data } = await db
     .from("planificacion_diaria")
     .select("id, fecha, titulo, planificacion_diaria_items(id, ot_number, sector_raw, equipo_raw, descripcion, repuesto, orden)")
     .eq("id", id)
     .single();
 
-  if (!plan) notFound();
+  if (!data) notFound();
+  const plan = limitado ? sinCostos(data) : data;
 
   /*
    * La gente del taller con el turno que el ciclo le da esa semana, para que el

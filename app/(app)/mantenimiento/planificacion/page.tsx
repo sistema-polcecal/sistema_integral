@@ -1,7 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import { lecturaDeMantenimiento, nivelMantenimientoDe } from "@/lib/mantenimiento/auth";
-import { sinPersonas } from "@/lib/mantenimiento/loQueVeElLimitado";
+import { sinCostos, sinPersonas } from "@/lib/mantenimiento/loQueVeElLimitado";
 import PlanificacionClient from "./PlanificacionClient";
 
 export default async function PlanificacionPage() {
@@ -25,5 +25,5 @@ export default async function PlanificacionPage() {
     .order("fecha", { ascending: false })
     .limit(30);
 
-  return <PlanificacionClient plans={limitado ? sinPersonas(plans ?? []) : plans ?? []} canEdit={canEdit} />;
+  return <PlanificacionClient plans={limitado ? sinCostos(sinPersonas(plans ?? [])) : plans ?? []} canEdit={canEdit} />;
 }

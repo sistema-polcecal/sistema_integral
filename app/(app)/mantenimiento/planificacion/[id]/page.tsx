@@ -3,7 +3,7 @@ import { redirect, notFound } from "next/navigation";
 import {
   lecturaDeMantenimiento, nivelMantenimientoDe, usuariosConAccesoMantenimiento,
 } from "@/lib/mantenimiento/auth";
-import { sinPersonas } from "@/lib/mantenimiento/loQueVeElLimitado";
+import { sinCostos, sinPersonas } from "@/lib/mantenimiento/loQueVeElLimitado";
 import PlanDetalle from "./PlanDetalle";
 import { sectoresDePlanta } from "@/lib/mantenimiento/sectores";
 
@@ -46,7 +46,7 @@ export default async function PlanPage({ params }: { params: Promise<{ id: strin
 
   return (
     <PlanDetalle
-      plan={limitado ? sinPersonas(plan) : plan}
+      plan={limitado ? sinCostos(sinPersonas(plan)) : plan}
       pendingOTs={pendingOTs ?? []}
       usuarios={usuarios}
       sectores={sectores}

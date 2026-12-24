@@ -11,10 +11,9 @@ import { lecturaDeMantenimiento } from "@/lib/mantenimiento/auth";
  * decide `lib/mantenimiento/reutilizarOT.ts`, que es puro y tiene los tests;
  * acá sólo se busca y se devuelve.
  *
- * **Va con el cliente del usuario y no con el admin, a propósito.** Así quien
- * no puede ver una orden tampoco la puede copiar: RLS contesta "no existe", y
- * no hay que escribir un chequeo de permisos aparte que después se desincronice
- * del de la pantalla.
+ * **Va con el cliente del usuario y no con el admin**, y antes comprueba el
+ * permiso: pide el módulo entero, y a un permiso limitado a secciones le
+ * contesta 403 porque no puede cargar órdenes.
  *
  * Sólo lee.
  */

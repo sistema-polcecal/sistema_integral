@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { lecturaDeMantenimiento, puedeEditarMantenimiento } from "@/lib/mantenimiento/auth";
-import { sinPersonas } from "@/lib/mantenimiento/loQueVeElLimitado";
+import { sinCostos, sinPersonas } from "@/lib/mantenimiento/loQueVeElLimitado";
 import { cuerpoJson } from "@/lib/core/cuerpo";
 
 type Params = { params: Promise<{ id: string }> };
@@ -34,7 +34,7 @@ export async function GET(_: Request, { params }: Params) {
     .select("*, created_by_user:created_by(nombre, apellido), planificacion_diaria_items(*, assigned_user:assigned_to(nombre, apellido))")
     .eq("id", id).single();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ data: limitado ? sinPersonas(plan) : plan });
+  return NextResponse.json({ data: limitado ? sinCostos(sinPersonas(plan)) : plan });
 }
 
 // PATCH — agregar/quitar/editar ítems, o actualizar cabecera del plan

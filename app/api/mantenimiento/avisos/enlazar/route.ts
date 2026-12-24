@@ -30,8 +30,8 @@ import {
  * GET: qué dice la OT de ese número, para poder mirarla antes de enlazar.
  *
  * **Va con el cliente del usuario y no con el admin**, igual que
- * `ordenes/reutilizar`: quien no puede ver una orden tampoco la puede enlazar,
- * y lo contesta RLS en vez de un chequeo aparte que después se desincronice.
+ * `ordenes/reutilizar`, y antes comprueba el permiso: pide el módulo entero, y
+ * a un permiso limitado a secciones le contesta 403 porque no puede enlazar.
  *
  * Sólo lee. Devuelve también lo que hay que mirar —equipo distinto, la orden
  * ya es de otro aviso— con la misma función que corre la pantalla.

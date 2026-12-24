@@ -27,6 +27,7 @@ function cliente(quien: "sesion" | "admin") {
       pedidos.push({ quien, tabla, columnas });
       return cadena;
     };
+    cadena.single = async () => ({ data: data[0] ?? null, error: null });
     cadena.then = (ok: (r: unknown) => unknown) =>
       Promise.resolve({ data, error: null, count: data.length }).then(ok);
     return cadena;
@@ -53,6 +54,7 @@ const ordenes = await import("@/app/api/mantenimiento/ordenes/route");
 const repuestos = await import("@/app/api/mantenimiento/ordenes/[id]/repuestos/route");
 const reutilizar = await import("@/app/api/mantenimiento/ordenes/reutilizar/route");
 const planes = await import("@/app/api/mantenimiento/planificacion/route");
+const plan = await import("@/app/api/mantenimiento/planificacion/[id]/route");
 
 const seccionesDeVerdad = SECCIONES.mantenimiento;
 const con = (secciones: string[] | null) =>
@@ -79,7 +81,7 @@ beforeEach(() => {
 afterEach(() => { SECCIONES.mantenimiento = seccionesDeVerdad; });
 
 describe("GET /api/mantenimiento/ordenes", () => {
-  const OT = { id: "ot-1", ot_number: 1, costo: 240000, repuesto: "Empalme ($240.000)" };
+  const OT = { id: "ot-1", ot_number: 1, costo: 240000, repuesto: "Empalme ($240,000.00)" };
   const leer = () => ordenes.GET(pedir("/api/mantenimiento/ordenes"));
 
   it("un limitado lee por el admin y no recibe el costo en ningún lado", async () => {
@@ -151,5 +153,24 @@ describe("GET /api/mantenimiento/planificacion", () => {
     con(null);
     filasDe.sesion.planificacion_diaria = [PLAN];
     expect((await (await leer()).json()).data).toEqual([PLAN]);
+  });
+});
+
+describe("GET /api/mantenimiento/planificacion/[id]", () => {
+  const PLAN = { id: "p-1", planificacion_diaria_items: [{ id: "i-1", repuesto: "Empalme ($680000)" }] };
+  const leer = () =>
+    plan.GET(pedir("/api/mantenimiento/planificacion/p-1"), { params: Promise.resolve({ id: "p-1" }) });
+
+  it("un limitado recibe los ítems sin el monto del repuesto", async () => {
+    con(["planificacion"]);
+    filasDe.admin.planificacion_diaria = [PLAN];
+    expect((await (await leer()).json()).data.planificacion_diaria_items)
+      .toEqual([{ id: "i-1", repuesto: "Empalme" }]);
+  });
+
+  it("con el módulo entero, el texto completo", async () => {
+    con(null);
+    filasDe.sesion.planificacion_diaria = [PLAN];
+    expect((await (await leer()).json()).data).toEqual(PLAN);
   });
 });

@@ -1,5 +1,3 @@
-import { repuestoSinElCosto } from "./costoEnRepuesto";
-
 /**
  * Lo que se le saca a un permiso de Mantenimiento limitado a secciones.
  *
@@ -9,16 +7,46 @@ import { repuestoSinElCosto } from "./costoEnRepuesto";
  */
 
 /**
- * Una orden sin lo que costó. El monto está en dos lugares: la columna `costo`
- * y el texto de `repuesto`, donde lo escribe el cuaderno del contratista.
- *
- * Un monto tipeado a mano en `repuesto` no se saca: no se distingue con certeza
- * de un repuesto, y recortar de más borraría lo que alguien escribió.
+ * Un monto con su signo adelante: `$240,000.00`, `$1.142.000`, `$ 240.000`,
+ * `$680000`, `$1 142 000`, `U$S 500`. Sin el signo no se toca nada: `200` en
+ * «parches de 200» es una medida.
  */
-export function otSinCosto<T extends Record<string, unknown>>(orden: T): Omit<T, "costo"> {
-  const { costo, ...resto } = orden;
-  if (typeof resto.repuesto !== "string" || costo === null || costo === undefined) return resto;
-  return { ...resto, repuesto: repuestoSinElCosto(Number(costo), resto.repuesto) };
+const MONTO = /(?:U\$S|US\$|\$)\s*(?:\d{1,3}(?: \d{3}\b)+|\d+)(?:[.,]\d+)*/gi;
+
+/**
+ * Un texto sin los montos que tenga escritos, o `null` si no decía otra cosa.
+ *
+ * No usa `repuestoSinElCosto`, que sólo reconoce el formato que escribe el
+ * sistema y necesita saber el costo: medido el 24/12/2026, 62 órdenes tienen
+ * un monto en `repuesto`, casi todas tipeadas a mano y con `costo` en null.
+ */
+export function sinMontos(texto: string): string | null {
+  const recortado = texto.replace(MONTO, "");
+  if (recortado === texto) return texto;
+  return recortado
+    .replace(/\(\s*\)/g, "")
+    .replace(/\(\s+/g, "(")
+    .replace(/\s+\)/g, ")")
+    .replace(/[ \t]{2,}/g, " ")
+    .trim() || null;
+}
+
+/**
+ * Lo mismo, sin lo que costó cada orden: ni la columna `costo` ni los montos
+ * escritos en `repuesto`. Entra en lo embebido, porque los ítems de un plan
+ * diario llevan su propia copia de `repuesto`.
+ *
+ * No va en Órdenes de servicio ni en Partes de contratista: ahí la plata es el
+ * contenido de la pantalla.
+ */
+export function sinCostos<T>(valor: T): T {
+  if (Array.isArray(valor)) return valor.map(sinCostos) as T;
+  if (valor === null || typeof valor !== "object") return valor;
+  return Object.fromEntries(
+    Object.entries(valor)
+      .filter(([k]) => k !== "costo")
+      .map(([k, v]) => [k, k === "repuesto" && typeof v === "string" ? sinMontos(v) : sinCostos(v)])
+  ) as T;
 }
 
 /** Con qué nombre embeben `usuarios` las consultas de Mantenimiento. */

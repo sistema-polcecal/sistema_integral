@@ -1,7 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { redirect, notFound } from "next/navigation";
 import { lecturaDeMantenimiento } from "@/lib/mantenimiento/auth";
-import { sinPersonas } from "@/lib/mantenimiento/loQueVeElLimitado";
+import { sinCostos, sinPersonas } from "@/lib/mantenimiento/loQueVeElLimitado";
 import ImprimirClient from "./ImprimirClient";
 
 export default async function ImprimirPage({ params }: { params: Promise<{ id: string }> }) {
@@ -24,7 +24,7 @@ export default async function ImprimirPage({ params }: { params: Promise<{ id: s
     .eq("id", id).single();
 
   if (!data) notFound();
-  const plan = limitado ? sinPersonas(data) : data;
+  const plan = limitado ? sinCostos(sinPersonas(data)) : data;
   const items = [...(plan.planificacion_diaria_items ?? [])].sort((a: any, b: any) => a.orden - b.orden);
   return <ImprimirClient plan={plan} items={items} />;
 }

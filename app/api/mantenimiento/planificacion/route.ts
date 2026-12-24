@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { lecturaDeMantenimiento, puedeEditarMantenimiento } from "@/lib/mantenimiento/auth";
-import { sinPersonas } from "@/lib/mantenimiento/loQueVeElLimitado";
+import { sinCostos, sinPersonas } from "@/lib/mantenimiento/loQueVeElLimitado";
 import { cuerpoJson } from "@/lib/core/cuerpo";
 
 // GET — listar planes
@@ -22,7 +22,7 @@ export async function GET(request: Request) {
     .order("fecha", { ascending: false })
     .limit(limit);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ data: limitado ? sinPersonas(data) : data });
+  return NextResponse.json({ data: limitado ? sinCostos(sinPersonas(data)) : data });
 }
 
 // POST — crear plan

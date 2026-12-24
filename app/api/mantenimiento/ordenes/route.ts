@@ -2,7 +2,7 @@ import { NextResponse, after } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { lecturaDeMantenimiento, puedeEditarMantenimiento } from "@/lib/mantenimiento/auth";
-import { otSinCosto } from "@/lib/mantenimiento/loQueVeElLimitado";
+import { sinCostos } from "@/lib/mantenimiento/loQueVeElLimitado";
 import { altaEnLaPlanilla } from "@/lib/mantenimiento/formulario";
 import { escribirEnLaFilaDeLaOT, type FilaDeOT } from "@/lib/mantenimiento/planillaDeOT";
 import {
@@ -311,7 +311,7 @@ export async function GET(request: Request) {
 
   // Un permiso limitado ve las órdenes y no lo que costaron: se saca acá, en el
   // servidor, y no en la pantalla, que igual no lo muestra.
-  const filas = limitado ? (data ?? []).map(otSinCosto) : data;
+  const filas = limitado ? sinCostos(data) : data;
   return NextResponse.json({ data: filas, count, movimientos });
 }
 
