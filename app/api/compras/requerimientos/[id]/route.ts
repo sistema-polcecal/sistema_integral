@@ -7,6 +7,7 @@ import { PRIORIDADES } from "@/lib/compras/constants";
 import type { EstadoCompra } from "@/lib/compras/types";
 import { exportarRequerimiento } from "@/lib/compras/sheets";
 import { exportarSeguimiento } from "@/lib/compras/seguimientoSheets";
+import { esPendientePermanente } from "@/lib/compras/seguimiento";
 import { costosParaElPedido } from "@/lib/compras/comparativa";
 import { puedeAprobarLaCompra, esAprobacionNueva } from "@/lib/compras/aprobarCompra";
 import { hayCredencialesOdoo } from "@/lib/odoo/client";
@@ -603,8 +604,19 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   try {
     const motivo = await exportarSeguimiento(id);
     if (motivo) {
+      // «Se reintenta solo» sólo si de verdad se reintenta. Una celda que es
+      // fórmula, o una columna que no está, no cambian porque el cron vuelva a
+      // pasar: prometer el reintento hace que nadie vaya a mirar la planilla, y
+      // ésa es la única forma de que eso se arregle. El caso medido el
+      // 24/12/2026 es `COMPRAS ALMACÉN`, donde `Fecha de Aplicación` es `=J` en
+      // las 980 celdas —copia la fecha de recepción—, así que ahí lo que se ve
+      // en la planilla es correcto y lo que no entra es una fecha de aplicación
+      // distinta de la de recepción.
+      const cola = esPendientePermanente(motivo)
+        ? "Eso no se arregla reintentando: hay que tocarlo en la planilla."
+        : "Se reintenta solo.";
       avisoSheets = (avisoSheets ? avisoSheets + " " : "") +
-        `El seguimiento no se pudo escribir en la planilla: ${motivo}. Se reintenta solo.`;
+        `El seguimiento no se pudo escribir en la planilla: ${motivo}. ${cola}`;
     }
   } catch (e) {
     console.error(`No se pudo escribir el seguimiento del RI ${id}:`, e);

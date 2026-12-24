@@ -32,6 +32,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { leerValores, escribirCeldas, leerFormulasDeRango, listarPestanas } from "@/lib/core/sheets";
 import {
   entraEnElSeguimiento, filaDeSeguimiento, celdasDeAplicacion,
+  esPendientePermanente, PORQUE_NO_ESTA_LA_PESTANA,
   type DatosDeSeguimiento,
 } from "@/lib/compras/seguimiento";
 import type { Cumplio } from "@/lib/compras/types";
@@ -167,7 +168,7 @@ async function exportarAplicacionEnPestana(
 
   try {
     const info = await datosDePestana(pestana, cache);
-    if (!info) return [`${pestana}: la pestaña no existe`];
+    if (!info) return [`${pestana}: ${PORQUE_NO_ESTA_LA_PESTANA}`];
 
     const fila = ubicarFilaEnPestana(nroRi, info.columnaA);
     if (fila === null) {
@@ -336,6 +337,22 @@ export async function exportarSeguimiento(
  * minuto y un 429 anotado como rechazo hace pensar que la planilla no quiso.
  * Comparten un único `CacheDeSeguimiento`: la columna A se lee una vez para
  * los cinco, no cinco veces.
+ *
+ * **Los irreparables quedan afuera.** Un pendiente que pide que alguien toque
+ * la planilla —una celda que es fórmula, una columna o una pestaña que no
+ * están— no cambia porque se lo reintente, y los cinco cupos son por corrida:
+ * dejarlos adentro hace que tapen a los que sí se iban a resolver. **El
+ * pendiente no se borra**, que es lo que lo deja visible en la ficha y
+ * sostiene la regla de que lo que no se exportó deja rastro; lo único que
+ * cambia es que el cron no gasta un cupo en él. El día que alguien saque la
+ * fórmula, se reescribe desde la pantalla, que es el mismo camino por el que
+ * entró.
+ *
+ * El filtro va **en memoria y no en el `select`**: la condición es «todos sus
+ * motivos son permanentes», que se decide partiendo el texto, y eso no se
+ * escribe como un `like` sin volverlo frágil. Se traen hasta 200 —al
+ * 24/12/2026 hay 1 en toda la tabla— y la cuenta de `intentados` es la de los
+ * que de verdad se intentaron.
  */
 export async function reintentarSeguimiento(): Promise<{ intentados: number; resueltos: number }> {
   if (!haySeguimiento()) return { intentados: 0, resueltos: 0 };
@@ -343,14 +360,18 @@ export async function reintentarSeguimiento(): Promise<{ intentados: number; res
   const admin = createAdminClient();
   const { data } = await admin
     .from("compras_requerimientos")
-    .select("id")
+    .select("id, seguimiento_pendiente")
     .not("seguimiento_pendiente", "is", null)
-    .limit(5);
+    .limit(200);
+
+  const reintentables = (data ?? [])
+    .filter((r) => !esPendientePermanente(r.seguimiento_pendiente as string | null))
+    .slice(0, 5);
 
   const cache: CacheDeSeguimiento = {};
   let resueltos = 0;
-  for (const { id } of data ?? []) {
+  for (const { id } of reintentables) {
     if ((await exportarSeguimiento(id as string, cache)) === null) resueltos++;
   }
-  return { intentados: (data ?? []).length, resueltos };
+  return { intentados: reintentables.length, resueltos };
 }

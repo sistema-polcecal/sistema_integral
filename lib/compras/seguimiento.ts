@@ -280,6 +280,52 @@ export function tiempoEnStock(
 /** Cómo se escribe la aplicación en la planilla. "Si" sin tilde, como está allá. */
 export const ETIQUETA_APLICADO: Record<string, string> = { SI: "Si", NO: "No" };
 
+/**
+ * Los motivos que **no se arreglan reintentando**.
+ *
+ * Los tres piden que una persona toque la planilla: ninguno cambia porque el
+ * cron lo vuelva a intentar. Están acá como constantes y no sueltos en el
+ * texto porque los usan dos lugares que tienen que coincidir —quien arma el
+ * mensaje y quien decide si reintentar— y dos copias de la misma frase se
+ * separan en cuanto alguien corrige una tilde.
+ *
+ * El caso que los trajo, el 24/12/2026: en `COMPRAS ALMACÉN` la columna
+ * `Fecha de Aplicación` es `=J` en **las 980 celdas** —copia la fecha de
+ * recepción—, así que el sistema no la pisa. El aviso decía «Se reintenta
+ * solo», que era falso: una fórmula no deja de ser fórmula, y ese pedido
+ * quedaba en la cola para siempre. El barrido toma cinco por corrida, así que
+ * los irreparables terminan tapando a los que sí se iban a resolver.
+ */
+export const PORQUE_ES_FORMULA = "es una fórmula en la planilla";
+export const PORQUE_NO_ESTA_LA_COLUMNA = "la pestaña no tiene esa columna";
+export const PORQUE_NO_ESTA_LA_PESTANA = "la pestaña no existe";
+
+const PERMANENTES = [
+  PORQUE_ES_FORMULA,
+  PORQUE_NO_ESTA_LA_COLUMNA,
+  PORQUE_NO_ESTA_LA_PESTANA,
+] as const;
+
+/**
+ * Si este pendiente es de los que no se arreglan solos.
+ *
+ * Un pendiente puede traer **varios motivos juntos**, unidos por `"; "`, y
+ * ahí la respuesta es que sí sólo si lo son **todos**: alcanza con que uno sea
+ * transitorio —una cuota, un FILTER que todavía no bajó— para que valga la
+ * pena volver a intentarlo, y en ese reintento se reescribe el pendiente
+ * entero, así que el permanente no se pierde.
+ *
+ * Se compara por `includes` y no por igualdad porque el motivo viaja
+ * prefijado: `"COMPRAS ALMACÉN: Fecha de Aplicación (es una fórmula en la
+ * planilla)"`.
+ */
+export function esPendientePermanente(motivo: string | null | undefined): boolean {
+  if (!motivo) return false;
+  const partes = motivo.split(";").map((p) => p.trim()).filter(Boolean);
+  if (partes.length === 0) return false;
+  return partes.every((parte) => PERMANENTES.some((frase) => parte.includes(frase)));
+}
+
 /** Cómo puede venir escrito cada encabezado de la aplicación. */
 const ALIAS_APLICACION = {
   se_aplico: { nombre: "Se aplicó?", variantes: ["SE APLICO?", "SE APLICO", "APLICADO"] },
@@ -335,11 +381,11 @@ export function celdasDeAplicacion(
     const { nombre, variantes } = ALIAS_APLICACION[clave];
     const columna = ubicar(variantes);
     if (columna < 0) {
-      salteadas.push(`${nombre} (la pestaña no tiene esa columna)`);
+      salteadas.push(`${nombre} (${PORQUE_NO_ESTA_LA_COLUMNA})`);
       return;
     }
     if (conFormula.includes(columna)) {
-      salteadas.push(`${nombre} (es una fórmula en la planilla)`);
+      salteadas.push(`${nombre} (${PORQUE_ES_FORMULA})`);
       return;
     }
     aEscribir.push({ columna, valor });
