@@ -94,7 +94,7 @@ el código.
 
 ---
 
-### Tarea 1: La migración
+### Task 1: La migración
 
 **Files:**
 - Create: `supabase/migrations/<timestamp>_calidad_no_conformidades.sql`
@@ -153,7 +153,7 @@ puras y siguen igual.
 
 ---
 
-### Tarea 2: Tipos y el resumen del desvío
+### Task 2: Tipos y el resumen del desvío
 
 **Files:**
 - Create: `lib/calidad/noConformidades/types.ts`
@@ -235,7 +235,7 @@ git commit -m "feat(calidad): de una muestra evaluada a qué se fue de límite"
 
 ---
 
-### Tarea 3: La ventana de muestras cercanas
+### Task 3: La ventana de muestras cercanas
 
 **Files:**
 - Create: `lib/calidad/noConformidades/muestrasCercanas.ts`
@@ -301,7 +301,7 @@ git commit -m "feat(calidad): la ventana de muestras alrededor de una queja"
 
 ---
 
-### Tarea 4: La validación de lo que llega
+### Task 4: La validación de lo que llega
 
 **Files:**
 - Create: `lib/calidad/noConformidades/cuerpoDeLaNoConformidad.ts`
@@ -367,7 +367,7 @@ git commit -m "feat(calidad): validacion del cuerpo de una no conformidad"
 
 ---
 
-### Tarea 5: Las consultas
+### Task 5: Las consultas
 
 **Files:**
 - Create: `lib/calidad/noConformidades/consultas.ts`
@@ -412,7 +412,7 @@ git commit -m "feat(calidad): las lecturas de no conformidades"
 
 ---
 
-### Tarea 6: Las rutas
+### Task 6: Las rutas
 
 **Files:**
 - Create: `app/api/calidad/no-conformidades/route.ts`
@@ -468,7 +468,7 @@ git commit -m "feat(calidad): alta, correccion, cierre y borrado de una no confo
 
 ---
 
-### Tarea 7: La detección automática
+### Task 7: La detección automática
 
 **Files:**
 - Modify: `app/api/calidad/ensayos/muestras/route.ts` (el POST)
@@ -542,7 +542,7 @@ git commit -m "feat(calidad): una muestra fuera de limite abre su no conformidad
 
 ---
 
-### Tarea 8: El listado, la ficha y la carga de una queja
+### Task 8: El listado, la ficha y la carga de una queja
 
 **Files:**
 - Create: `app/(app)/calidad/no-conformidades/page.tsx` + `NoConformidadesClient.tsx`
@@ -603,7 +603,7 @@ git commit -m "feat(calidad): las pantallas de no conformidades"
 
 ---
 
-### Tarea 9: Compartir por correo
+### Task 9: Compartir por correo
 
 **Files:**
 - Create: `lib/calidad/noConformidades/correoDeLaNoConformidad.ts`
@@ -662,7 +662,7 @@ git commit -m "feat(calidad): compartir una no conformidad por correo, a pedido"
 
 ---
 
-### Tarea 10: Documentación y cierre
+### Task 10: Documentación y cierre
 
 **Files:**
 - Create: `docs/CALIDAD-NO-CONFORMIDADES.md`
