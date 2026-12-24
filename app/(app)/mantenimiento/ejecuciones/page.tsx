@@ -1,6 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
-import { nivelMantenimientoDe } from "@/lib/mantenimiento/auth";
+import { tieneMantenimientoEntero } from "@/lib/mantenimiento/auth";
 import EjecucionesClient from "./EjecucionesClient";
 
 export default async function EjecucionesPage() {
@@ -24,8 +24,8 @@ export default async function EjecucionesPage() {
       .limit(50),
   ]);
 
-  const nivel = await nivelMantenimientoDe(supabase, user.id);
-  const canExecute = nivel !== null;
+  // Cualquier nivel registra, pero del módulo entero: es lo que pide la ruta.
+  const canExecute = await tieneMantenimientoEntero(supabase, user.id);
 
   return (
     <EjecucionesClient

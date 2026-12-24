@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { cuerpoJson } from "@/lib/core/cuerpo";
+import { tieneMantenimientoEntero } from "@/lib/mantenimiento/auth";
 import { proximaFecha } from "@/lib/mantenimiento/vencimiento";
 import { hoyEnArgentina } from "@/lib/core/fechas";
 
@@ -8,6 +9,15 @@ export async function POST(request: Request) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  // Alcanza con `lectura`, pero del módulo entero: un permiso limitado a
+  // secciones mira y no registra.
+  if (!(await tieneMantenimientoEntero(supabase, user.id))) {
+    return NextResponse.json(
+      { error: "Registrar una ejecución requiere acceso al módulo Mantenimiento completo" },
+      { status: 403 }
+    );
+  }
 
   const body = await cuerpoJson(request);
 

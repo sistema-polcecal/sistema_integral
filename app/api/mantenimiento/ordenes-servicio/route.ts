@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { puedeEditarMantenimiento } from "@/lib/mantenimiento/auth";
+import { esMantenimientoLimitado, puedeEditarMantenimiento } from "@/lib/mantenimiento/auth";
 import { puedeAprobarOS } from "@/lib/compras/auth";
 import {
   leerValores, escribirCeldas, letraDeColumna, textoParaLaCelda,
@@ -167,10 +167,20 @@ export async function PATCH(request: Request) {
   // quien está en `os_aprobadores`, que puede no tener nada que ver con el
   // módulo. Quien sólo aprueba entra, pero nada más que a decidir: eso se
   // comprueba abajo, campo por campo.
-  const [puedeEditar, aprobador] = await Promise.all([
+  const [puedeEditar, aprobador, limitado] = await Promise.all([
     puedeEditarMantenimiento(supabase, user.id),
     puedeAprobarOS(supabase, user.id),
+    esMantenimientoLimitado(supabase, user.id),
   ]);
+
+  // Un Mantenimiento limitado a secciones mira y no decide, aunque esté en la
+  // lista. `puedeAprobarOS` no lo cubre: mira si está limitado en Compras.
+  if (limitado) {
+    return NextResponse.json(
+      { error: "Tu permiso de Mantenimiento es de sólo lectura de algunas secciones: no alcanza para cambiar una orden de servicio" },
+      { status: 403 }
+    );
+  }
 
   if (!puedeEditar && !aprobador) {
     return NextResponse.json(

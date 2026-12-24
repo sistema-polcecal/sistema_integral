@@ -144,6 +144,10 @@ export function nivelEnModulo(
  *
  * - Son rutas que llaman pantallas de fuera del módulo, sobre todo
  *   `NuevoRequerimientoModal` desde Mis pedidos (decisión del usuario del 18/12/2026).
+ *   Las de Mantenimiento son dar un aviso y ver los propios, y elegir el equipo
+ *   en un pedido.
+ * - **La lista no mira el método**: una ruta con un GET sin guarda no entra aunque
+ *   de afuera se use sólo su POST. Por eso no está `/api/mantenimiento/ordenes`.
  * - Van exactas, nunca como prefijo: un prefijo abriría todo el subárbol.
  * - Cada una tiene que llevar su propio chequeo en la ruta, porque el portón
  *   deja de cubrirla.
@@ -155,6 +159,12 @@ export const APIS_ABIERTAS: Partial<Record<Modulo, string[]>> = {
     "/api/compras/mi-area",
     "/api/compras/ubicaciones",
     "/api/compras/mis-pedidos/reporte",
+  ],
+  mantenimiento: [
+    "/api/mantenimiento/equipos-y-sectores",
+    "/api/mantenimiento/avisos",
+    "/api/mantenimiento/avisos/trabajo",
+    "/api/mantenimiento/fotos",
   ],
 };
 

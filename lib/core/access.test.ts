@@ -253,6 +253,15 @@ describe("rutas de las secciones", () => {
     ]);
   });
 
+  it("APIS_ABIERTAS de Mantenimiento: lo que usan avisar y pedir un material", () => {
+    expect(APIS_ABIERTAS.mantenimiento).toEqual([
+      "/api/mantenimiento/equipos-y-sectores",
+      "/api/mantenimiento/avisos",
+      "/api/mantenimiento/avisos/trabajo",
+      "/api/mantenimiento/fotos",
+    ]);
+  });
+
   it("prefijos anidados: la ruta de b cuelga de a y pasa con cualquiera de las dos", () => {
     const catalogo: typeof SECCIONES = {
       inventario: [
