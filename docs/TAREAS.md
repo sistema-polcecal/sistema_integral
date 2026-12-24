@@ -15,19 +15,41 @@ palabra ya quiere decir pantalla de resumen con indicadores.
 
 ## Lo primero, para quien despliegue
 
-**La migración `20261222195107_tareas_entre_areas.sql` va antes del código, y al
-22/12/2026 no está aplicada** (`GET /rest/v1/tareas` contesta `PGRST205`). Si ya
-pasó tiempo, se le pregunta a la base y no a este renglón.
+**La migración `20261222195107_tareas_entre_areas.sql` va antes del código y se
+aplicó el 24/12/2026.** Si alguien lee esto en otra base, que se lo pregunte a
+la base y no a este renglón: sin ella el tablero dice que no pudo leer las
+tareas, la campana **calla sin error** (el conteo cae en 0) y la Agenda no
+cambia.
 
-Sin ella, por el código: el tablero dice que no pudo leer las tareas; la campana
-**calla sin error** (el conteo cae en 0); y la Agenda no cambia.
+**Lo que se comprobó contra Postgres ese día**, que hasta entonces estaba
+deducido y es lo que no podía ver ningún test —los tests usan el Supabase de
+mentira o leen el SQL como texto—:
 
-Y **nada de esto se probó contra Postgres**. Los tests usan el Supabase de
-mentira o leen el SQL como texto. Al aplicarla, comprobar: que `GET /api/tareas`
-resuelva los dos embebidos (`tareas_responsable_id_fkey` y
-`tareas_creado_por_fkey` son los nombres que Postgres pone por defecto:
-deducidos, no vistos), que los pasos vengan ordenados, y que un mensaje sobre una
-tarjeta entre.
+- Las dos tablas contestan con todas las columnas que el código nombra.
+- **Los dos embebidos resuelven, y los nombres de clave foránea eran los
+  correctos**: `tareas_responsable_id_fkey` y `tareas_creado_por_fkey` estaban
+  **deducidos** de la convención de Postgres, y un nombre errado habría dado un
+  400, o un `300 PGRST201` si el embebido no los nombrara.
+- El `order` sobre el alias embebido (`pasos.order=orden`) anda. Si no, el
+  tablero contestaba 400 entero.
+- **El `check` de `mensajes.entidad_tipo` acepta `tarea` y sigue rechazando un
+  tipo inventado**, con un `23514` que nombra `mensajes_entidad_tipo_check`: o
+  sea que quedó **una sola** restricción y es la nueva. Las dos mitades hacen
+  falta — si el bloque hubiera borrado la vieja sin reponerla, el tipo
+  inventado también habría entrado. Se probó creando una fila sin autor ni
+  menciones (así no sale ningún correo) y borrándola; `mensajes` volvió a cero,
+  que es donde estaba: **esa tabla no tenía ni una fila**, así que ese `check`
+  no lo había ejercido nunca nadie.
+- Con la clave pública y sin sesión, las dos tablas devuelven vacío: las
+  policies son `to authenticated`.
+
+**Lo que sigue sin probarse**, y conviene no confundirlo con lo de arriba:
+**nada se abrió en un navegador** —el modal y su borrador, las columnas en 343
+px, el enlace `?tarea=` y que abrir el hilo marque la mención como leída—;
+**el trigger de `creado_por` no se ejerció**; y las policies se miraron por las
+dos puntas extremas (servicio y anónimo), **no con una sesión real**, que es el
+único camino por el que entra la gente. Nada se creó todavía desde la propia
+aplicación.
 
 ## Qué no es, y por qué no duplica lo que ya hay
 
