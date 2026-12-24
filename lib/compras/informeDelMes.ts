@@ -41,6 +41,7 @@ import { bordesDelMes, mesAnterior, nombreDelMes } from "@/lib/compras/mes";
 import { contarFacturasDeOdoo, type FacturasDelMes } from "@/lib/compras/facturasDelMes";
 import { contarFacturasEnDrive } from "@/lib/compras/carpetaDeFacturas";
 import { analisisPorArea, type AreasDelInforme } from "@/lib/compras/analisisPorArea";
+import { completarCongelado, faltanLosCapitulosPorArea } from "@/lib/compras/congelado";
 import {
   normalizarCarbonilla,
   normalizarEnvases,
@@ -309,6 +310,13 @@ export interface InformeParaPantalla {
    * limitado a secciones. La pantalla lo dice y esconde lo que no aplica.
    */
   recortado: boolean;
+  /**
+   * La revisión que se está mirando se emitió antes de que el informe tuviera
+   * capítulos por área, así que su cálculo congelado no los trae. La pantalla
+   * lo dice en lugar de mostrar la sección vacía, que se leería como «este mes
+   * no tuvo áreas». Ver `lib/compras/congelado.ts`.
+   */
+  sin_capitulos_por_area: boolean;
 }
 
 /**
@@ -378,9 +386,17 @@ export async function informeParaPantalla(
    * Por eso también queda `provisorio` para él — el número que ve no es el de
    * ninguna revisión publicada, y decir lo contrario sería mentirle.
    */
+  /*
+   * El congelado se completa antes de salir de acá: su JSON tiene la forma del
+   * día en que se emitió, y la pantalla lee la de hoy. Sin esto, una revisión
+   * anterior a un capítulo nuevo rompe la pantalla entera — pasó el
+   * 24/12/2026 con `areas`.
+   */
   const informe = limitadoDe
     ? sinLoQueNoAplica(await informeDelMes(supabase, mes, await areasDelUsuario(supabase, limitadoDe)))
-    : emitida?.calculo ?? (await informeDelMes(supabase, mes));
+    : emitida?.calculo
+      ? completarCongelado(emitida.calculo)
+      : await informeDelMes(supabase, mes);
 
   return {
     mes,
@@ -389,6 +405,8 @@ export async function informeParaPantalla(
     emitido_el: emitida?.emitido_el ?? null,
     informe,
     recortado: !!limitadoDe,
+    // A un limitado se le calcula en vivo, así que su informe nunca es viejo.
+    sin_capitulos_por_area: !limitadoDe && faltanLosCapitulosPorArea(emitida?.calculo),
     provisorio: !emitida || !!limitadoDe,
     recomendaciones: textos?.recomendaciones ?? "",
     nuevos_proveedores: textos?.nuevos_proveedores ?? "",

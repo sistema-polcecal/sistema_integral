@@ -1502,6 +1502,28 @@ Y una diferencia de datos que conviene mirar: el código de envase `00014` da
 **340 unidades** en el sistema donde el informe a mano escribió **150** para
 BOLSÓN 1-40.
 
+**Un cálculo congelado tiene la forma del día en que se emitió, y eso rompió
+la pantalla el mismo día.** Diciembre se emitió a las 12:01 UTC del
+24/12/2026 y unas horas más tarde el informe ganó los capítulos por área; al
+abrirlo, `i.areas` era `undefined` y se caía la pantalla entera con un
+`TypeError`, no la sección nueva. Es la contracara exacta de congelar: la
+tabla existe para que una revisión publicada diga siempre lo mismo, así que
+su JSON **no se migra** y el que lo lee es el código de hoy.
+
+El relleno vive en [lib/compras/congelado.ts](../lib/compras/congelado.ts), en
+un solo lugar y no como un `?.` por campo en la pantalla: el que agrega un
+capítulo nuevo mira ese archivo, y el `?.` que se olvida no avisa hasta que
+alguien abre una revisión vieja. Dos cosas que no se deducen del código:
+**no recalcula** —volver a correr las cuentas para completar lo que falta
+convertiría una revisión publicada en un número que cambia, que es justo lo
+que la tabla impide—, y **pregunta por la presencia de la clave y no por su
+contenido**, porque `areas` con las dos listas vacías es un resultado
+legítimo —un mes repartido, donde ninguna llegó al umbral— y confundirlo con
+un cálculo viejo le diría a quien mira que su informe está desactualizado
+cuando está bien. Por eso la pantalla dice «esta revisión se emitió antes de
+que el informe tuviera el análisis por área» en vez de mostrar el capítulo
+vacío, que se leería como «este mes no tuvo áreas».
+
 Se comprueba con `npx tsx scripts/comprobar-analisis-por-area.mts [AAAA-MM]`,
 que lleva los números de referencia adentro y tiene dos controles que valen
 para cualquier mes: que las áreas sumen el gasto del mes y que el desglose de

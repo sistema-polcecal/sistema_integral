@@ -1031,11 +1031,25 @@ export default function InformeClient({
         )}
 
         <Titulo>3. Análisis por área</Titulo>
-        {i.areas.analizadas.length === 0 && (
+        {/*
+          Un informe emitido guarda su cálculo con la forma del día en que se
+          emitió, así que una revisión anterior a este capítulo no lo trae. Se
+          dice, en vez de mostrar la sección vacía: «ninguna área llegó al 5%»
+          arriba de un informe viejo es una afirmación falsa sobre ese mes.
+        */}
+        {inicial.sin_capitulos_por_area ? (
           <p style={{ fontSize: 12, color: GRIS_TEXTO }}>
-            Ninguna área llegó al 5% del gasto del mes, así que todas figuran abajo, en las de
-            bajo volumen. No es un error: es un mes repartido.
+            Esta revisión se emitió antes de que el informe tuviera el análisis por área, así
+            que su cálculo no lo incluye — y no se recalcula, porque una revisión publicada no
+            puede cambiar de números. Al emitir la próxima, el capítulo entra.
           </p>
+        ) : (
+          i.areas.analizadas.length === 0 && (
+            <p style={{ fontSize: 12, color: GRIS_TEXTO }}>
+              Ninguna área llegó al 5% del gasto del mes, así que todas figuran abajo, en las de
+              bajo volumen. No es un error: es un mes repartido.
+            </p>
+          )
         )}
         {i.areas.analizadas.map((a, k) => (
           <div key={a.nombre}>
