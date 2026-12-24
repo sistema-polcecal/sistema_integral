@@ -43,6 +43,47 @@ export default function FichaClient({
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [listo, setListo] = useState<string | null>(null);
+  const [correo, setCorreo] = useState<{
+    asunto: string;
+    cuerpo: string;
+    configurado: boolean;
+  } | null>(null);
+  const [para, setPara] = useState("");
+
+  async function abrirElCorreo() {
+    if (correo) {
+      setCorreo(null);
+      return;
+    }
+    setError(null);
+    const r = await fetch(`/api/calidad/no-conformidades/${nc.id}/compartir`);
+    const datos = await r.json();
+    if (!r.ok) {
+      setError(datos.error ?? "No se pudo armar el correo");
+      return;
+    }
+    setCorreo(datos);
+  }
+
+  async function enviar() {
+    setGuardando(true);
+    setError(null);
+    setListo(null);
+    const r = await fetch(`/api/calidad/no-conformidades/${nc.id}/compartir`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ para }),
+    });
+    const datos = await r.json();
+    setGuardando(false);
+    if (!r.ok) {
+      setError(datos.error ?? "No se pudo enviar");
+      return;
+    }
+    setListo(`Enviado a ${datos.enviados} destinatario${datos.enviados === 1 ? "" : "s"}`);
+    setCorreo(null);
+    setPara("");
+  }
 
   async function mandar(cuerpo: Record<string, unknown>, exito: string) {
     setGuardando(true);
@@ -197,6 +238,53 @@ export default function FichaClient({
                 Reabrir
               </button>
             )}
+          </div>
+        )}
+      </div>
+
+      {/* A pedido y nunca solo: no hay push ni correo automático en este
+          módulo. El texto se muestra tal cual va a salir antes de mandarlo,
+          como en /rrhh/correo-novedades. */}
+      <div className="card space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-medium">Compartir por correo</h2>
+          <button type="button" className="btn-secondary" onClick={abrirElCorreo}>
+            {correo ? "Ocultar" : "Ver el texto"}
+          </button>
+        </div>
+
+        {correo && (
+          <div className="space-y-3">
+            {!correo.configurado && (
+              <p className="text-sm" style={{ color: "#b45309" }}>
+                El correo no está configurado en este entorno, así que no se puede enviar.
+              </p>
+            )}
+            <div className="text-sm">
+              <div className="font-medium">{correo.asunto}</div>
+              <pre className="mt-2 whitespace-pre-wrap font-sans text-slate-700">
+                {correo.cuerpo}
+              </pre>
+            </div>
+            <label className="block">
+              <span className="mb-1 block text-sm text-slate-600">
+                A quién — separá varios con comas
+              </span>
+              <input
+                className="input"
+                value={para}
+                onChange={(e) => setPara(e.target.value)}
+                placeholder="nombre@polcecal.com"
+              />
+            </label>
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={guardando || !correo.configurado}
+              onClick={enviar}
+            >
+              {guardando ? "Enviando…" : "Enviar"}
+            </button>
           </div>
         )}
       </div>
