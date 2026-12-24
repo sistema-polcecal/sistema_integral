@@ -4,7 +4,7 @@
 > Lo escrito a mano —para qué sirve cada módulo, cómo está armada una ruta y
 > las trampas— está en [API.md](API.md). Acá sólo hay lo que sale del código.
 
-Al 2026-12-21: **346 rutas** y **536 handlers** en 25 carpetas.
+Al 2026-12-23: **350 rutas** y **543 handlers** en 26 carpetas.
 
 ## Cómo leer la columna «guarda»
 
@@ -43,7 +43,7 @@ de PostgREST en 1000 filas; `zod` es que valida el cuerpo con el helper.
 | secreto propio | 3 |
 | token contra la base | 1 |
 | permiso de módulo | 231 |
-| sesión | 35 |
+| sesión | 39 |
 | el proxy | 55 |
 | **ABIERTA** | 0 |
 
@@ -494,6 +494,15 @@ de PostgREST en 1000 filas; `zod` es que valida el cuerpo con el helper.
 | `/api/taller-vial/services` | GET, POST, DELETE | permiso de módulo · `tieneAccesoTallerVial` | `taller_vial_services` | — |
 | `/api/taller-vial/sync` | POST | permiso de módulo · `tieneAccesoTallerVial` | — | 60s |
 
+## tareas (4)
+
+| Ruta | Métodos | Guarda | Tablas | Marcas |
+|---|---|---|---|---|
+| `/api/tareas/[id]/pasos/[pasoId]` | PATCH, DELETE | sesión | `tareas_pasos` | zod |
+| `/api/tareas/[id]/pasos` | POST | sesión | `tareas_pasos` | zod |
+| `/api/tareas/[id]` | PATCH, DELETE | sesión | `tareas` | admin · zod |
+| `/api/tareas` | GET, POST | sesión | `tareas` | admin · paginado · zod |
+
 ## trituracion (3)
 
 | Ruta | Métodos | Guarda | Tablas | Marcas |
@@ -606,7 +615,7 @@ tabla puede tocar seis a través de un módulo compartido.
 | `/api/compras/requerimientos/[id]/odoo/pdf` | `lib/compras/auth`, `lib/core/descarga`, `lib/odoo/client`, `lib/odoo/pdfDeOrden`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/compras/requerimientos/[id]/odoo` | `lib/compras/auth`, `lib/odoo/client`, `lib/odoo/pushOrden`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/compras/requerimientos/[id]/presupuestos/leer` | `lib/compras/archivoYaUsado`, `lib/compras/auth`, `lib/compras/presupuestoArchivo`, `lib/compras/presupuestoLectura`, `lib/compras/sugerirDelPresupuesto`, `lib/core/paginado`, `lib/supabase/admin`, `lib/supabase/server` |
-| `/api/compras/requerimientos/[id]` | `lib/compras/aprobarCompra`, `lib/compras/auth`, `lib/compras/comparativa`, `lib/compras/constants`, `lib/compras/denegacion`, `lib/compras/devolucion`, `lib/compras/enlazarSugerida`, `lib/compras/historiaDeComparativas`, `lib/compras/registrarElPedido`, `lib/compras/seguimientoSheets`, `lib/compras/sheets`, `lib/compras/types`, `lib/core/auditoria`, `lib/core/fechas`, `lib/odoo/client`, `lib/odoo/pushOrden`, `lib/supabase/admin`, `lib/supabase/server` |
+| `/api/compras/requerimientos/[id]` | `lib/compras/aprobarCompra`, `lib/compras/auth`, `lib/compras/comparativa`, `lib/compras/constants`, `lib/compras/denegacion`, `lib/compras/devolucion`, `lib/compras/enlazarSugerida`, `lib/compras/escribirLasFilasHijas`, `lib/compras/historiaDeComparativas`, `lib/compras/registrarElPedido`, `lib/compras/seguimientoSheets`, `lib/compras/sheets`, `lib/compras/types`, `lib/core/auditoria`, `lib/core/fechas`, `lib/odoo/client`, `lib/odoo/pushOrden`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/compras/requerimientos/lote` | `lib/compras/lote`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/compras/requerimientos/pasar-a-comparativa` | `lib/compras/auth`, `lib/compras/pasarAComparativa`, `lib/compras/seguimientoSheets`, `lib/compras/sheets`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/compras/requerimientos/reutilizar` | `lib/supabase/server` |
@@ -857,6 +866,10 @@ tabla puede tocar seis a través de un módulo compartido.
 | `/api/taller-vial/repuestos` | `lib/core/cuerpo`, `lib/supabase/server`, `lib/tallerVial/auth`, `lib/tallerVial/consultas` |
 | `/api/taller-vial/services` | `lib/core/cuerpo`, `lib/supabase/server`, `lib/tallerVial/auth`, `lib/tallerVial/consultas`, `lib/tallerVial/service` |
 | `/api/taller-vial/sync` | `lib/supabase/server`, `lib/tallerVial/auth`, `lib/tallerVial/importar` |
+| `/api/tareas/[id]/pasos/[pasoId]` | `lib/core/validar`, `lib/supabase/server`, `lib/tareas/pedido` |
+| `/api/tareas/[id]/pasos` | `lib/core/validar`, `lib/supabase/server`, `lib/tareas/pedido` |
+| `/api/tareas/[id]` | `lib/core/auth-links`, `lib/core/validar`, `lib/supabase/admin`, `lib/supabase/server`, `lib/tareas/enviarAvisoDeAsignacion`, `lib/tareas/pedido` |
+| `/api/tareas` | `lib/core/auth-links`, `lib/core/paginado`, `lib/core/validar`, `lib/supabase/admin`, `lib/supabase/server`, `lib/tareas/enviarAvisoDeAsignacion`, `lib/tareas/pedido` |
 | `/api/trituracion/informes/export` | `lib/supabase/server`, `lib/trituracion/auth`, `lib/trituracion/consultas`, `lib/trituracion/informeExcel`, `lib/trituracion/informeMensual` |
 | `/api/trituracion/partes` | `lib/supabase/server`, `lib/trituracion/auth`, `lib/trituracion/cantidades`, `lib/trituracion/consultas`, `lib/trituracion/espejo`, `lib/trituracion/vocabulario` |
 | `/api/trituracion/plantas` | `lib/supabase/server`, `lib/trituracion/auth`, `lib/trituracion/consultas` |

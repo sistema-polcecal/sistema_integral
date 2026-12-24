@@ -162,6 +162,22 @@ export const ENTIDADES: Record<TipoDeEntidad, Entidad> = {
         sb.from("syh_condiciones").select("id, numero").in("id", lote)
       ),
   },
+
+  tarea: {
+    tabla: "tareas",
+    comoSeLlama: "la tarea",
+    // Cualquiera con sesión, por lo mismo que el requerimiento y no por olvido:
+    // el tablero es entre áreas y una tarjeta la ven los catorce, no hay módulo
+    // que mirar. Las policies de `mensajes` dicen lo mismo con su `else true`.
+    puedeVerlo: async () => true,
+    // La tarjeta abierta. El parámetro `?tarea=` es el contrato con la pantalla
+    // del tablero: el correo de una mención llega por acá.
+    ruta: (id) => `/agenda/tareas?tarea=${id}`,
+    numeros: (sb, ids) =>
+      numerosDe(ids, "numero", (lote) =>
+        sb.from("tareas").select("id, numero").in("id", lote)
+      ),
+  },
 };
 
 /** Los tipos que el registro conoce, para validar lo que entra. */

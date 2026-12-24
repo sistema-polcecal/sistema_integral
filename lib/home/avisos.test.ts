@@ -414,6 +414,29 @@ describe("el aviso de menciones sin leer", () => {
   });
 });
 
+describe("el aviso de las tareas propias vencidas", () => {
+  it("sale con id propio y lleva al tablero", () => {
+    expect(avisosDeConteos({ tareasMiasVencidas: 2 })).toEqual([
+      {
+        id: "tareas-mias-vencidas",
+        titulo: "Tareas tuyas vencidas",
+        cantidad: 2,
+        href: "/agenda/tareas",
+      },
+    ]);
+  });
+
+  // El número depende de quién mira: fuera de esta lista, el resumen diario lo
+  // compararía contra la foto global y anunciaría el total todas las mañanas.
+  it("es por persona", () => {
+    expect(ES_POR_PERSONA.has("tareas-mias-vencidas")).toBe(true);
+  });
+
+  it("con cero no avisa", () => {
+    expect(avisosDeConteos({ tareasMiasVencidas: 0 })).toEqual([]);
+  });
+});
+
 describe("avisosDeCiclos", () => {
   it("un aviso por ciclo, con id propio y enlace a la ficha del equipo", () => {
     expect(avisosDeCiclos([

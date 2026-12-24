@@ -312,3 +312,34 @@ describe("el `insert` y el `upsert` de varias filas, y el `alActualizar`", () =>
     expect(b.estado.tablas.t[1].k).toBe(2);
   });
 });
+
+describe(".lt y el conteo", () => {
+  interface Contable extends PromiseLike<{ data: unknown; count?: number | null }> {
+    select(columnas: string, opciones?: { count: "exact"; head?: boolean }): Contable;
+    lt(columna: string, valor: unknown): Contable;
+  }
+  const filas = () => base.admin.from("t") as unknown as Contable;
+
+  beforeEach(() => {
+    base.reiniciar({
+      t: [
+        { id: "a", vence: "2026-01-01" },
+        { id: "b", vence: "2026-02-01" },
+        { id: "c", vence: null },
+        { id: "d" },
+      ],
+    });
+  });
+
+  // Como en SQL: la igual no es menor, y un nulo no es menor que nada.
+  it("deja afuera la igual, la mayor y las nulas", async () => {
+    const r = await filas().select("id").lt("vence", "2026-02-01");
+    expect(r.data).toEqual([{ id: "a" }]);
+  });
+
+  it("con head devuelve el número filtrado y ninguna fila", async () => {
+    const r = await filas().select("id", { count: "exact", head: true }).lt("vence", "2026-03-01");
+    expect(r.count).toBe(2);
+    expect(r.data).toBeNull();
+  });
+});

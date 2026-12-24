@@ -27,7 +27,7 @@ import { paraUnAsunto } from "./asuntoDeCorreo";
  * distintas con el mismo nombre en `lib/core` es cómo se confunden después.
  */
 
-export type TipoDeEntidad = "orden_trabajo" | "requerimiento" | "condicion_insegura";
+export type TipoDeEntidad = "orden_trabajo" | "requerimiento" | "condicion_insegura" | "tarea";
 
 export interface Destinatario {
   usuarioId: string;

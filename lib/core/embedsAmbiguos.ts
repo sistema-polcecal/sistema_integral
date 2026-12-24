@@ -64,6 +64,14 @@ export const AMBIGUOS: ParAmbiguo[] = [
     fk: "mensajes_creado_por_fkey",
     porque: "`mensajes_menciones` es el segundo camino: a quiénes nombra el mensaje.",
   },
+  {
+    origen: "tareas",
+    destino: "usuarios",
+    fk: "tareas_responsable_id_fkey",
+    porque:
+      "Son dos foreign keys directos: quién la hace (`responsable_id`) y quién la pidió " +
+      "(`creado_por`, que es `tareas_creado_por_fkey`).",
+  },
 ];
 
 /** Hasta dónde se mira después de un `.from()` para encontrar su `.select()`. */
