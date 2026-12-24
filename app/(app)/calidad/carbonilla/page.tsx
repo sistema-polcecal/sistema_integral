@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { usuarioActual } from "@/lib/core/sesion";
-import { nivelCalidadDe } from "@/lib/calidad/auth";
+import { lecturaDeCalidad } from "@/lib/calidad/auth";
 import { ultimaSincronizacionDe } from "@/lib/core/sincronizaciones";
 import {
   saldoCorrido,
@@ -28,13 +28,16 @@ export default async function CalidadPage() {
   const user = await usuarioActual();
   if (!user) redirect("/login");
 
-  const nivel = await nivelCalidadDe(supabase, user.id);
-  if (!nivel) redirect("/");
+  // `db` es para las tablas de Calidad: la sesión, o el cliente admin para un
+  // permiso limitado a esta sección.
+  const lectura = await lecturaDeCalidad(supabase, user.id);
+  if (!lectura) redirect("/");
+  const { db, nivel } = lectura;
 
   const [stock, bandeja, carbonilleros, sync] = await Promise.all([
-    traerElStock(supabase),
-    traerBandeja(supabase),
-    traerCarbonilleros(supabase),
+    traerElStock(db),
+    traerBandeja(db),
+    traerCarbonilleros(db),
     ultimaSincronizacionDe(supabase, "calidad", "carbonilla-odoo"),
   ]);
 

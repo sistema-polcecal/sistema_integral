@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { usuarioActual } from "@/lib/core/sesion";
-import { nivelCalidadDe } from "@/lib/calidad/auth";
+import { lecturaDeCalidad } from "@/lib/calidad/auth";
 import {
   traerLimites,
   traerMuestrasDelDia,
@@ -41,18 +41,21 @@ export default async function ReportePage({
   const user = await usuarioActual();
   if (!user) redirect("/login");
 
-  const nivel = await nivelCalidadDe(supabase, user.id);
-  if (!nivel) redirect("/");
+  // `db` es para las tablas de Calidad: la sesión, o el cliente admin para un
+  // permiso limitado a esta sección.
+  const lectura = await lecturaDeCalidad(supabase, user.id);
+  if (!lectura) redirect("/");
+  const { db } = lectura;
 
   const hoy = hoyEnArgentina();
   const fecha = /^\d{4}-\d{2}-\d{2}$/.test(pedida ?? "")
     ? pedida!
-    : (await ultimoDiaConMuestras(supabase)) ?? hoy;
+    : (await ultimoDiaConMuestras(db)) ?? hoy;
 
   const [productos, limites, muestras] = await Promise.all([
-    traerProductos(supabase),
-    traerLimites(supabase),
-    traerMuestrasDelDia(supabase, fecha),
+    traerProductos(db),
+    traerLimites(db),
+    traerMuestrasDelDia(db, fecha),
   ]);
 
   // Los retenidos de esas muestras y de ninguna otra. Son pocas —un día son
@@ -60,7 +63,7 @@ export default async function ReportePage({
   // PostgREST rechaza.
   let retenidos: Retenido[] = [];
   if (muestras.length > 0) {
-    const { data } = await supabase
+    const { data } = await db
       .from("calidad_ensayos_retenidos")
       .select("muestra_id, malla, retenido_g")
       .in(

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { usuarioActual } from "@/lib/core/sesion";
-import { nivelCalidadDe } from "@/lib/calidad/auth";
+import { lecturaDeCalidad } from "@/lib/calidad/auth";
 import { traerMuestrasConRetenidos, traerProductos } from "@/lib/calidad/ensayos/consultas";
 import type {
   GrupoParaPromediar,
@@ -166,9 +166,11 @@ export async function POST(request: Request) {
   const supabase = await createClient();
   const user = await usuarioActual();
   if (!user) return problema("No autorizado", 401);
-  if (!(await nivelCalidadDe(supabase, user.id))) {
-    return problema("Sin acceso al módulo Calidad", 403);
-  }
+  // Quien tiene sólo la sección de la curva también baja su Excel: se le lee con
+  // el cliente admin.
+  const lectura = await lecturaDeCalidad(supabase, user.id);
+  if (!lectura) return problema("Sin acceso al módulo Calidad", 403);
+  const { db } = lectura;
 
   let formulario: FormData;
   try {
@@ -223,8 +225,8 @@ export async function POST(request: Request) {
   // entero son 23 filas (medido el 25/11/2026), y antes esto era un
   // `maybeSingle()` adentro del bucle.
   const [traidas, productos] = await Promise.all([
-    traerMuestrasConRetenidos(supabase, todosLosIds),
-    traerProductos(supabase),
+    traerMuestrasConRetenidos(db, todosLosIds),
+    traerProductos(db),
   ]);
   // Acá una muestra que falta es un error y no se saltea, al revés que en la
   // pantalla: el informe diría que compara N muestras y traería menos, sin

@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { usuarioActual } from "@/lib/core/sesion";
-import { nivelCalidadDe } from "@/lib/calidad/auth";
+import { lecturaDeCalidad } from "@/lib/calidad/auth";
 import { traerEnsayos } from "@/lib/calidad/alimentacion/consultas";
 import { losSeisPorMolino, MOLINOS, tablaDeUnMolino } from "@/lib/calidad/alimentacion/pantalla";
 import { hoyEnArgentina } from "@/lib/core/fechas";
@@ -21,10 +21,13 @@ export default async function AlimentacionPage() {
   const user = await usuarioActual();
   if (!user) redirect("/login");
 
-  const nivel = await nivelCalidadDe(supabase, user.id);
-  if (!nivel) redirect("/");
+  // `db` es para las tablas de Calidad: la sesión, o el cliente admin para un
+  // permiso limitado a esta sección.
+  const lectura = await lecturaDeCalidad(supabase, user.id);
+  if (!lectura) redirect("/");
+  const { db, nivel } = lectura;
 
-  const ensayos = await traerEnsayos(supabase);
+  const ensayos = await traerEnsayos(db);
 
   return (
     <AlimentacionClient

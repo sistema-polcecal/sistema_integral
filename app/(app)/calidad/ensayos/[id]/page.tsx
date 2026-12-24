@@ -2,7 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { usuarioActual } from "@/lib/core/sesion";
-import { nivelCalidadDe } from "@/lib/calidad/auth";
+import { lecturaDeCalidad } from "@/lib/calidad/auth";
 import { traerLimites, traerMuestra, traerProductos } from "@/lib/calidad/ensayos/consultas";
 import MuestraClient from "./MuestraClient";
 
@@ -14,13 +14,16 @@ export default async function MuestraPage({ params }: { params: Promise<{ id: st
   const user = await usuarioActual();
   if (!user) redirect("/login");
 
-  const nivel = await nivelCalidadDe(supabase, user.id);
-  if (!nivel) redirect("/");
+  // `db` es para las tablas de Calidad: la sesión, o el cliente admin para un
+  // permiso limitado a esta sección.
+  const lectura = await lecturaDeCalidad(supabase, user.id);
+  if (!lectura) redirect("/");
+  const { db, nivel } = lectura;
 
   const [datos, productos, limites] = await Promise.all([
-    traerMuestra(supabase, id),
-    traerProductos(supabase),
-    traerLimites(supabase),
+    traerMuestra(db, id),
+    traerProductos(db),
+    traerLimites(db),
   ]);
 
   if (!datos) notFound();
@@ -38,7 +41,7 @@ export default async function MuestraPage({ params }: { params: Promise<{ id: st
   // poder hacer su trabajo. Se arregla igual porque es el mismo defecto, no
   // porque duela lo mismo.
   //
-  // El permiso lo pone esta página, que ya redirigió a quien no tenga Calidad.
+  // El permiso lo pone esta página, que ya redirigió a quien no tenga Calidad o esta sección.
   // Y se piden sólo los dos ids que la muestra ya nombra, no el padrón.
   const { data: quienes } = await createAdminClient()
     .from("usuarios")

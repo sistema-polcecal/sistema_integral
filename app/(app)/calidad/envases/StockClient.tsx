@@ -33,10 +33,12 @@ export interface ArticuloEnPantalla {
  * última lectura va arriba — un número sin fecha se lee como si fuera de ahora.
  */
 export default function StockClient({
-  articulos, puedeOperar, sync,
+  articulos, puedeOperar, puedeSincronizar, sync,
 }: {
   articulos: ArticuloEnPantalla[];
   puedeOperar: boolean;
+  /** `false` para un permiso limitado a secciones: la ruta le contesta 403. */
+  puedeSincronizar: boolean;
   sync: UltimaSync | null;
 }) {
   const [q, setQ] = useState("");
@@ -100,7 +102,7 @@ export default function StockClient({
         )}
       </div>
 
-      <TraerDeLaPlanilla sync={sync} />
+      <TraerDeLaPlanilla sync={sync} puedeSincronizar={puedeSincronizar} />
 
       <div className="flex flex-wrap items-center gap-3">
         <input

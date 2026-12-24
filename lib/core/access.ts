@@ -160,6 +160,57 @@ export const SECCIONES: Partial<Record<Modulo, Seccion[]>> = {
     { clave: "molinos-mes", label: "Molinos del mes", paginas: ["/produccion/molinos/mes"], apis: [] },
     { clave: "sin-explicar", label: "Paradas sin explicar", paginas: ["/produccion/molinos/sin-explicar"], apis: [] },
   ],
+  /*
+   * Calidad: como Producción, la base cierra el módulo entero al limitado
+   * (migración 20261224110204) y para él lee el servidor, con
+   * `lecturaDeCalidad()`. La única API es el Excel de la curva, que sólo lee; las
+   * demás escriben, y traer la planilla de envases tampoco es de un limitado. No
+   * se ofrecen el tablero, «Cargar muestra» ni los catálogos de administradores.
+   *
+   * Una página nueva debajo de `/calidad/ensayos` o `/calidad/envases` va en el
+   * `salvo` de esa raíz: lo comprueba `access.test.ts`.
+   */
+  calidad: [
+    { clave: "carbonilla", label: "Carbonilla: stock", paginas: ["/calidad/carbonilla"], apis: [] },
+    { clave: "carbonilla-movimientos", label: "Carbonilla: movimientos", paginas: ["/calidad/movimientos"], apis: [] },
+    { clave: "conciliacion", label: "Carbonilla: conciliación", paginas: ["/calidad/conciliacion"], apis: [] },
+    {
+      clave: "envases", label: "Envases: stock",
+      paginas: ["/calidad/envases"],
+      salvo: [
+        "/calidad/envases/movimientos",
+        "/calidad/envases/periodo",
+        "/calidad/envases/proveedores",
+      ],
+      apis: [],
+    },
+    { clave: "envases-movimientos", label: "Envases: movimientos", paginas: ["/calidad/envases/movimientos"], apis: [] },
+    { clave: "envases-periodo", label: "Envases: por período", paginas: ["/calidad/envases/periodo"], apis: [] },
+    { clave: "envases-proveedores", label: "Envases: proveedores", paginas: ["/calidad/envases/proveedores"], apis: [] },
+    {
+      clave: "ensayos", label: "Ensayos: muestras",
+      paginas: ["/calidad/ensayos"],
+      salvo: [
+        "/calidad/ensayos/nueva",
+        "/calidad/ensayos/alimentacion",
+        "/calidad/ensayos/indicadores",
+        "/calidad/ensayos/curva",
+        "/calidad/ensayos/reporte",
+        "/calidad/ensayos/productos",
+        "/calidad/ensayos/limites",
+      ],
+      apis: [],
+    },
+    { clave: "alimentacion", label: "Ensayos: alimentación F1 y F2", paginas: ["/calidad/ensayos/alimentacion"], apis: [] },
+    { clave: "indicadores", label: "Ensayos: indicadores", paginas: ["/calidad/ensayos/indicadores"], apis: [] },
+    {
+      clave: "curva", label: "Ensayos: curva granulométrica",
+      paginas: ["/calidad/ensayos/curva"],
+      apis: ["/api/calidad/ensayos/curva/export"],
+    },
+    { clave: "reporte", label: "Ensayos: reporte del día", paginas: ["/calidad/ensayos/reporte"], apis: [] },
+    { clave: "historico", label: "Histórico", paginas: ["/calidad/historico"], apis: [] },
+  ],
 };
 
 /** La ruta base de un módulo: `taller_vial` → `/taller-vial`. */

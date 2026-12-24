@@ -362,7 +362,7 @@ export const NAV: NavItem[] = [
     //
     // Ver docs/CALIDAD.md, docs/CALIDAD-ENVASES.md y docs/CALIDAD-ENSAYOS.md.
     children: [
-      { label: "Tablero", href: "/calidad", modulo: "calidad" },
+      { label: "Tablero", href: "/calidad", modulo: "calidad", sinSeccion: true },
       {
         label: "Carbonilla",
         href: "/calidad/carbonilla",
@@ -371,13 +371,13 @@ export const NAV: NavItem[] = [
         // el consumo del día, que es lo que se hace 224 de 256 días. El libro
         // entero y los catálogos se miran después, no durante.
         children: [
-          { label: "El stock", href: "/calidad/carbonilla", modulo: "calidad" },
-          { label: "Movimientos", href: "/calidad/movimientos", modulo: "calidad" },
+          { label: "El stock", href: "/calidad/carbonilla", modulo: "calidad", seccion: "carbonilla" },
+          { label: "Movimientos", href: "/calidad/movimientos", modulo: "calidad", seccion: "carbonilla-movimientos" },
           // Desde el 13/10/2026 Odoo no mueve el stock: controla. Ésta es la
           // única pantalla que dice que un camión entró sin orden de compra.
-          { label: "Conciliación", href: "/calidad/conciliacion", modulo: "calidad" },
-          { label: "Carbonilleros", href: "/calidad/carbonilleros", modulo: "calidad", soloAdmin: true },
-          { label: "Productos", href: "/calidad/productos", modulo: "calidad", soloAdmin: true },
+          { label: "Conciliación", href: "/calidad/conciliacion", modulo: "calidad", seccion: "conciliacion" },
+          { label: "Carbonilleros", href: "/calidad/carbonilleros", modulo: "calidad", soloAdmin: true, sinSeccion: true },
+          { label: "Productos", href: "/calidad/productos", modulo: "calidad", soloAdmin: true, sinSeccion: true },
         ],
       },
       {
@@ -385,10 +385,10 @@ export const NAV: NavItem[] = [
         href: "/calidad/envases",
         modulo: "calidad",
         children: [
-          { label: "Stock", href: "/calidad/envases", modulo: "calidad" },
-          { label: "Movimientos", href: "/calidad/envases/movimientos", modulo: "calidad" },
-          { label: "Por período", href: "/calidad/envases/periodo", modulo: "calidad" },
-          { label: "Proveedores", href: "/calidad/envases/proveedores", modulo: "calidad" },
+          { label: "Stock", href: "/calidad/envases", modulo: "calidad", seccion: "envases" },
+          { label: "Movimientos", href: "/calidad/envases/movimientos", modulo: "calidad", seccion: "envases-movimientos" },
+          { label: "Por período", href: "/calidad/envases/periodo", modulo: "calidad", seccion: "envases-periodo" },
+          { label: "Proveedores", href: "/calidad/envases/proveedores", modulo: "calidad", seccion: "envases-proveedores" },
         ],
       },
       {
@@ -408,14 +408,14 @@ export const NAV: NavItem[] = [
         //
         // Ver docs/CALIDAD-ENSAYOS.md.
         children: [
-          { label: "Las muestras", href: "/calidad/ensayos", modulo: "calidad" },
-          { label: "Cargar muestra", href: "/calidad/ensayos/nueva", modulo: "calidad" },
-          { label: "Alimentación F1 y F2", href: "/calidad/ensayos/alimentacion", modulo: "calidad" },
-          { label: "Indicadores", href: "/calidad/ensayos/indicadores", modulo: "calidad" },
-          { label: "Curva granulométrica", href: "/calidad/ensayos/curva", modulo: "calidad" },
-          { label: "Reporte del día", href: "/calidad/ensayos/reporte", modulo: "calidad" },
-          { label: "Productos", href: "/calidad/ensayos/productos", modulo: "calidad", soloAdmin: true },
-          { label: "Límites", href: "/calidad/ensayos/limites", modulo: "calidad", soloAdmin: true },
+          { label: "Las muestras", href: "/calidad/ensayos", modulo: "calidad", seccion: "ensayos" },
+          { label: "Cargar muestra", href: "/calidad/ensayos/nueva", modulo: "calidad", sinSeccion: true },
+          { label: "Alimentación F1 y F2", href: "/calidad/ensayos/alimentacion", modulo: "calidad", seccion: "alimentacion" },
+          { label: "Indicadores", href: "/calidad/ensayos/indicadores", modulo: "calidad", seccion: "indicadores" },
+          { label: "Curva granulométrica", href: "/calidad/ensayos/curva", modulo: "calidad", seccion: "curva" },
+          { label: "Reporte del día", href: "/calidad/ensayos/reporte", modulo: "calidad", seccion: "reporte" },
+          { label: "Productos", href: "/calidad/ensayos/productos", modulo: "calidad", soloAdmin: true, sinSeccion: true },
+          { label: "Límites", href: "/calidad/ensayos/limites", modulo: "calidad", soloAdmin: true, sinSeccion: true },
         ],
       },
       // Las no conformidades son las dos puntas de lo mismo: la interna, que
@@ -429,7 +429,7 @@ export const NAV: NavItem[] = [
       // laboratorio. De sólo lectura, y la búsqueda encuentra también lo que
       // Ensayos carga hoy — quien atiende un reclamo no tiene por qué saber de
       // qué año es el dato antes de buscarlo. Ver docs/CALIDAD-HISTORICO.md.
-      { label: "Histórico", href: "/calidad/historico", modulo: "calidad" },
+      { label: "Histórico", href: "/calidad/historico", modulo: "calidad", seccion: "historico" },
     ],
   },
   {

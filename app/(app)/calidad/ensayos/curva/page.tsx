@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { usuarioActual } from "@/lib/core/sesion";
-import { nivelCalidadDe } from "@/lib/calidad/auth";
+import { lecturaDeCalidad } from "@/lib/calidad/auth";
 import {
   traerMuestrasConRetenidos,
   traerMuestrasDeProductos,
@@ -56,8 +56,11 @@ export default async function CurvaPage({
   const user = await usuarioActual();
   if (!user) redirect("/login");
 
-  const nivel = await nivelCalidadDe(supabase, user.id);
-  if (!nivel) redirect("/");
+  // `db` es para las tablas de Calidad: la sesión, o el cliente admin para un
+  // permiso limitado a esta sección.
+  const lectura = await lecturaDeCalidad(supabase, user.id);
+  if (!lectura) redirect("/");
+  const { db } = lectura;
 
   const productoPedido = unico(crudos.producto);
   const pedidas = leerMuestrasPedidas(crudos);
@@ -70,8 +73,8 @@ export default async function CurvaPage({
   const todosLosIds = [...new Set([...pedidas, ...grupos.flat()])];
 
   const [productos, traidas] = await Promise.all([
-    traerProductos(supabase),
-    traerMuestrasConRetenidos(supabase, todosLosIds),
+    traerProductos(db),
+    traerMuestrasConRetenidos(db, todosLosIds),
   ]);
 
   const nombreDelProducto = new Map(productos.map((p) => [p.id, p.nombre]));
@@ -121,7 +124,7 @@ export default async function CurvaPage({
   // ver `traerMuestrasDeProductos`.
   const comparten = productoId ? losQueComparten(productos, productoId) : [];
   const delSelector = productoId
-    ? await traerMuestrasDeProductos(supabase, [productoId, ...comparten.map((p) => p.id)])
+    ? await traerMuestrasDeProductos(db, [productoId, ...comparten.map((p) => p.id)])
     : [];
 
   return (

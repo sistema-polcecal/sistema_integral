@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { usuarioActual } from "@/lib/core/sesion";
-import { nivelCalidadDe } from "@/lib/calidad/auth";
+import { lecturaDeCalidad } from "@/lib/calidad/auth";
 import { buscar } from "@/lib/calidad/historico/consultas";
 import HistoricoClient from "./HistoricoClient";
 
@@ -37,7 +37,12 @@ export default async function HistoricoPage({
 
   const user = await usuarioActual();
   if (!user) redirect("/login");
-  if (!(await nivelCalidadDe(supabase, user.id))) redirect("/");
+
+  // `db` es para las tablas de Calidad: la sesión, o el cliente admin para un
+  // permiso limitado a esta sección.
+  const lectura = await lecturaDeCalidad(supabase, user.id);
+  if (!lectura) redirect("/");
+  const { db } = lectura;
 
   const params = await searchParams;
   const inicial = arranque();
@@ -51,7 +56,7 @@ export default async function HistoricoPage({
   let filas: Awaited<ReturnType<typeof buscar>> = [];
   let error: string | null = null;
   try {
-    filas = await buscar(supabase, { texto, desde, hasta });
+    filas = await buscar(db, { texto, desde, hasta });
   } catch (e) {
     error = e instanceof Error ? e.message : String(e);
   }

@@ -9,8 +9,10 @@ import { sincronizarEnvases } from "@/lib/calidad/envases/sincronizar";
  * Es la misma función que corre la carga inicial: la primera vez trae los
  * artículos y el kardex entero, y de ahí en adelante refresca.
  *
- * Alcanza con tener acceso al módulo: traer de la planilla no cambia lo que la
- * planilla dice —sólo lo copia— así que no es una operación de edición.
+ * Alcanza con tener el módulo entero, con cualquier nivel: traer de la planilla
+ * no cambia lo que la planilla dice —sólo lo copia— así que no es una operación
+ * de edición. Un permiso limitado a secciones no la dispara: reescribe las tablas
+ * de todo Envases, y ninguna sección incluye esta ruta.
  */
 export async function POST() {
   const supabase = await createClient();

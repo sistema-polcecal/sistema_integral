@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { usuarioActual } from "@/lib/core/sesion";
-import { nivelCalidadDe } from "@/lib/calidad/auth";
+import { lecturaDeCalidad } from "@/lib/calidad/auth";
 import { avisoDeCredencialesFaltantes, hayCredencialesOdoo } from "@/lib/odoo/client";
 import { controlarContraOdoo } from "@/lib/calidad/sincronizar";
 import { traerCarbonilleros } from "@/lib/calidad/consultas";
@@ -31,8 +31,11 @@ export default async function ConciliacionPage() {
   const user = await usuarioActual();
   if (!user) redirect("/login");
 
-  const nivel = await nivelCalidadDe(supabase, user.id);
-  if (!nivel) redirect("/");
+  // `db` es para las tablas de Calidad: la sesión, o el cliente admin para un
+  // permiso limitado a esta sección.
+  const lectura = await lecturaDeCalidad(supabase, user.id);
+  if (!lectura) redirect("/");
+  const { db } = lectura;
 
   if (!hayCredencialesOdoo()) {
     return <ConciliacionClient error={avisoDeCredencialesFaltantes()} />;
@@ -40,14 +43,14 @@ export default async function ConciliacionPage() {
 
   let control;
   try {
-    control = await controlarContraOdoo(supabase);
+    control = await controlarContraOdoo(db);
   } catch (e) {
     return <ConciliacionClient error={e instanceof Error ? e.message : String(e)} />;
   }
 
   // `sinOrden` trae el partner de Odoo y no el nombre: el nombre vive en el
   // catálogo de carbonilleros, que es de donde se saca para mostrarlo.
-  const carbonilleros = await traerCarbonilleros(supabase);
+  const carbonilleros = await traerCarbonilleros(db);
   const nombreDelPartner = new Map(
     carbonilleros.map((c) => [c.odoo_partner_id, c.nombre_planilla])
   );

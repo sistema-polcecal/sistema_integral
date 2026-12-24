@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { usuarioActual } from "@/lib/core/sesion";
-import { nivelCalidadDe } from "@/lib/calidad/auth";
+import { lecturaDeCalidad } from "@/lib/calidad/auth";
 import {
   traerLimites,
   traerMuestras,
@@ -29,16 +29,19 @@ export default async function EnsayosPage() {
   const user = await usuarioActual();
   if (!user) redirect("/login");
 
-  const nivel = await nivelCalidadDe(supabase, user.id);
-  if (!nivel) redirect("/");
+  // `db` es para las tablas de Calidad: la sesión, o el cliente admin para un
+  // permiso limitado a esta sección.
+  const lectura = await lecturaDeCalidad(supabase, user.id);
+  if (!lectura) redirect("/");
+  const { db, nivel } = lectura;
 
   const desde = diaEnArgentina(-DIAS);
 
   const [productos, limites, muestras, retenidos] = await Promise.all([
-    traerProductos(supabase),
-    traerLimites(supabase),
-    traerMuestras(supabase, desde),
-    traerRetenidos(supabase, desde),
+    traerProductos(db),
+    traerLimites(db),
+    traerMuestras(db, desde),
+    traerRetenidos(db, desde),
   ]);
 
   const porId = new Map(productos.map((p) => [p.id, p]));

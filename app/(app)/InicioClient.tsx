@@ -292,6 +292,8 @@ export default function InicioClient({
             ritmo={resumen?.ritmo.calidad}
             hero={resumen?.calidad ? { label: "Envases bajo el mínimo", valor: resumen.calidad.envasesBajoMinimo } : null}
             secundarias={resumen?.calidad ? [{ label: "Sin llegar a la planilla", valor: resumen.calidad.sinLlegarALaPlanilla }] : null}
+            // Un permiso limitado a secciones no trae números: ver Inventario.
+            sinNumeros={resumen !== null && resumen.calidad === null}
           />
         )}
 

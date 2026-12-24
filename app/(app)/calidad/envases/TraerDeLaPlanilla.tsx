@@ -15,8 +15,15 @@ import type { UltimaSync } from "@/lib/core/sincronizaciones";
  * resumen que sólo dice "listo" esconde justo lo que hay que arreglar: los
  * artículos sin grupo, los que tienen el grupo en disputa y los proveedores que
  * no engancharon con el catálogo del núcleo.
+ *
+ * Sin `puedeSincronizar` queda sólo la fecha: es parte de leer el stock.
  */
-export default function TraerDeLaPlanilla({ sync }: { sync: UltimaSync | null }) {
+export default function TraerDeLaPlanilla({
+  sync, puedeSincronizar,
+}: {
+  sync: UltimaSync | null;
+  puedeSincronizar: boolean;
+}) {
   const router = useRouter();
   const [sincronizando, setSincronizando] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -65,13 +72,15 @@ export default function TraerDeLaPlanilla({ sync }: { sync: UltimaSync | null })
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-3">
         <UltimaSincronizacion cuando={sync?.created_at} ok={sync?.ok ?? true} error={sync?.error} />
-        <button
-          onClick={sincronizar}
-          disabled={sincronizando}
-          className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
-        >
-          {sincronizando ? "Trayendo…" : "Traer de la planilla"}
-        </button>
+        {puedeSincronizar && (
+          <button
+            onClick={sincronizar}
+            disabled={sincronizando}
+            className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          >
+            {sincronizando ? "Trayendo…" : "Traer de la planilla"}
+          </button>
+        )}
       </div>
       {aviso && (
         <div

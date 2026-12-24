@@ -1,4 +1,6 @@
 import { describe, it, expect } from "vitest";
+import { existsSync, readdirSync } from "node:fs";
+import path from "node:path";
 import {
   modulosVisibles,
   nivelEnModulo,
@@ -341,6 +343,78 @@ describe("rutas de las secciones", () => {
     const todas = (SECCIONES.produccion ?? []).map((s) => s.clave);
     expect(rutaPermitida("produccion", todas, "/produccion")).toBe(false);
     expect(rutaPermitida("produccion", todas, "/produccion/productos")).toBe(false);
+  });
+
+  it("las secciones de Calidad, en el orden del menú", () => {
+    expect(SECCIONES.calidad?.map((s) => [s.clave, s.label])).toEqual([
+      ["carbonilla", "Carbonilla: stock"],
+      ["carbonilla-movimientos", "Carbonilla: movimientos"],
+      ["conciliacion", "Carbonilla: conciliación"],
+      ["envases", "Envases: stock"],
+      ["envases-movimientos", "Envases: movimientos"],
+      ["envases-periodo", "Envases: por período"],
+      ["envases-proveedores", "Envases: proveedores"],
+      ["ensayos", "Ensayos: muestras"],
+      ["alimentacion", "Ensayos: alimentación F1 y F2"],
+      ["indicadores", "Ensayos: indicadores"],
+      ["curva", "Ensayos: curva granulométrica"],
+      ["reporte", "Ensayos: reporte del día"],
+      ["historico", "Histórico"],
+    ]);
+  });
+
+  it("cada sección de Calidad abre su página y ninguna otra", () => {
+    const paginas = (SECCIONES.calidad ?? []).flatMap((s) => s.paginas);
+    expect(paginas).toHaveLength(13);
+    for (const s of SECCIONES.calidad ?? []) {
+      expect(paginas.filter((p) => rutaPermitida("calidad", [s.clave], p))).toEqual(s.paginas);
+    }
+  });
+
+  it("«Ensayos: muestras» abre la ficha de una muestra y ninguna de las siete que cuelgan", () => {
+    const abre = (r: string) => rutaPermitida("calidad", ["ensayos"], r);
+    expect(abre("/calidad/ensayos/3f0c2a4e-1111-4222-8333-444455556666")).toBe(true);
+    for (const r of ["nueva", "alimentacion", "indicadores", "curva", "reporte", "productos", "limites"]) {
+      expect(abre(`/calidad/ensayos/${r}`), r).toBe(false);
+    }
+  });
+
+  it("el Excel de la curva lo baja sólo quien tiene la curva", () => {
+    const con = (SECCIONES.calidad ?? [])
+      .map((s) => s.clave)
+      .filter((c) => rutaPermitida("calidad", [c], "/api/calidad/ensayos/curva/export"));
+    expect(con).toEqual(["curva"]);
+  });
+
+  it("ninguna sección de Calidad abre lo que no se ofrece, ni la sincronización de envases", () => {
+    const todas = (SECCIONES.calidad ?? []).map((s) => s.clave);
+    const cerradas = [
+      "/calidad",
+      "/calidad/carbonilleros",
+      "/calidad/productos",
+      "/calidad/ensayos/nueva",
+      "/calidad/ensayos/productos",
+      "/calidad/ensayos/limites",
+      "/api/calidad/envases/sync",
+    ];
+    expect(cerradas.filter((r) => rutaPermitida("calidad", todas, r))).toEqual([]);
+    expect(decidirPorton("operario", { ...grant("calidad"), secciones: todas }, "/api/calidad/envases/sync"))
+      .toEqual({ tipo: "prohibido" });
+  });
+
+  /*
+   * Se lee del disco: una pestaña nueva que cuelgue de la raíz le quedaría
+   * abierta a quien sólo tiene la raíz, sin que nada avise.
+   */
+  it.each(["ensayos", "envases"])("toda página que cuelga de /calidad/%s está en el salvo de su raíz", (clave) => {
+    const raiz = path.join(process.cwd(), "app", "(app)", "calidad", clave);
+    const cuelgan = (readdirSync(raiz, { recursive: true }) as string[])
+      .map((r) => r.split(path.sep).join("/"))
+      .filter((r) => existsSync(path.join(raiz, r, "page.tsx")))
+      .filter((r) => !r.startsWith("["));
+    expect(cuelgan.length).toBeGreaterThan(0);
+    const sinDeclarar = cuelgan.filter((r) => rutaPermitida("calidad", [clave], `/calidad/${clave}/${r}`));
+    expect(sinDeclarar, `faltan en el salvo de «${clave}»: ${sinDeclarar.join(", ")}`).toEqual([]);
   });
 
   it("`salvo` corta también lo que cuelga, y sólo por prefijo entero", () => {

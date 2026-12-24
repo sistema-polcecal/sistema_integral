@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { usuarioActual } from "@/lib/core/sesion";
-import { nivelCalidadDe } from "@/lib/calidad/auth";
+import { lecturaDeCalidad } from "@/lib/calidad/auth";
 import {
   primerDiaConMuestras,
   traerLimites,
@@ -39,18 +39,21 @@ export default async function IndicadoresPage({
   const user = await usuarioActual();
   if (!user) redirect("/login");
 
-  const nivel = await nivelCalidadDe(supabase, user.id);
-  if (!nivel) redirect("/");
+  // `db` es para las tablas de Calidad: la sesión, o el cliente admin para un
+  // permiso limitado a esta sección.
+  const lectura = await lecturaDeCalidad(supabase, user.id);
+  if (!lectura) redirect("/");
+  const { db } = lectura;
 
   const hoy = hoyEnArgentina();
   const periodo = periodoDeLaUrl(await searchParams, hoy);
 
   const [productos, limites, muestras, retenidos, primera] = await Promise.all([
-    traerProductos(supabase),
-    traerLimites(supabase),
-    traerMuestras(supabase, periodo.desde, periodo.hasta),
-    traerRetenidos(supabase, periodo.desde, periodo.hasta),
-    primerDiaConMuestras(supabase),
+    traerProductos(db),
+    traerLimites(db),
+    traerMuestras(db, periodo.desde, periodo.hasta),
+    traerRetenidos(db, periodo.desde, periodo.hasta),
+    primerDiaConMuestras(db),
   ]);
 
   // Agrupar una vez y buscar en el mapa: un `filter` por muestra sobre la lista

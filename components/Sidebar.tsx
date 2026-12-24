@@ -394,9 +394,13 @@ export function Sidebar({
           // Cantera era así. Era falso: medido, los catorce grupos lo eran.
 
           // Colapsado: sin lugar para desplegar sub-ítems, un click entra
-          // directo a la primera página del sector, que es su portada.
+          // directo a la primera página del sector, que es su portada. El nieto
+          // también se filtra: a un permiso limitado a secciones el primero de la
+          // lista puede no corresponderle.
           if (colapsado) {
-            const primerHref = hijosVisibles[0]?.children?.[0]?.href ?? hijosVisibles[0]?.href ?? item.href;
+            const primerHijo = hijosVisibles[0];
+            const primerNieto = primerHijo?.children?.find((n) => puedeVerItem(n, ctx));
+            const primerHref = primerNieto?.href ?? primerHijo?.href ?? item.href;
             return (
               <Link key={item.href} href={primerHref} title={item.label} className={`nav-link justify-center ${hijoActivo ? "active" : ""}`}>
                 <Icon />
