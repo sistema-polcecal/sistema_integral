@@ -4,7 +4,9 @@ import { usuarioActual } from "@/lib/core/sesion";
 import { cuerpoJson } from "@/lib/core/cuerpo";
 import { puedeEditarCalidad } from "@/lib/calidad/auth";
 import { validarMuestra, type MuestraQueLlega } from "@/lib/calidad/ensayos/cuerpoDeLaMuestra";
-import { materiasQueDeclara } from "@/lib/calidad/ensayos/consultas";
+import { materiasQueDeclara, traerLimites } from "@/lib/calidad/ensayos/consultas";
+import type { Muestra } from "@/lib/calidad/ensayos/types";
+import { abrirLaNoConformidad } from "@/lib/calidad/noConformidades/registrarElDesvio";
 
 /**
  * Cargar una muestra con sus retenidos.
@@ -57,5 +59,16 @@ export async function POST(request: Request) {
     }
   }
 
-  return NextResponse.json({ id: data.id });
+  // Una muestra fuera de límite abre su no conformidad sola: no es una
+  // opinión sobre la muestra, es la muestra. Un fallo acá no revienta el alta
+  // —la muestra ya está guardada— pero sale en la respuesta como aviso.
+  const { aviso } = await abrirLaNoConformidad(
+    supabase,
+    { ...validado.muestra, id: data.id } as Muestra,
+    validado.retenidos.map((r) => ({ ...r, muestra_id: data.id })),
+    await traerLimites(supabase),
+    user.id
+  );
+
+  return NextResponse.json({ id: data.id, ...(aviso ? { aviso } : {}) });
 }

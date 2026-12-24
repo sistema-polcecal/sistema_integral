@@ -4,7 +4,9 @@ import { usuarioActual } from "@/lib/core/sesion";
 import { cuerpoJson } from "@/lib/core/cuerpo";
 import { puedeEditarCalidad } from "@/lib/calidad/auth";
 import { validarMuestra, type MuestraQueLlega } from "@/lib/calidad/ensayos/cuerpoDeLaMuestra";
-import { materiasQueDeclara } from "@/lib/calidad/ensayos/consultas";
+import { materiasQueDeclara, traerLimites } from "@/lib/calidad/ensayos/consultas";
+import type { Muestra } from "@/lib/calidad/ensayos/types";
+import { abrirLaNoConformidad } from "@/lib/calidad/noConformidades/registrarElDesvio";
 
 /**
  * Corregir o borrar una muestra.
@@ -71,7 +73,19 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     }
   }
 
-  return NextResponse.json({ ok: true });
+  // Corregir una muestra puede meterla fuera de límite, así que acá también
+  // se mira. `ignoreDuplicates` hace que una que YA tenía registro no se pise
+  // —se perdería el `que_se_hizo`— ni abra uno segundo, y una que se corrige y
+  // queda adentro conserva el suyo: pasó de verdad.
+  const { aviso } = await abrirLaNoConformidad(
+    supabase,
+    { ...validado.muestra, id } as Muestra,
+    validado.retenidos.map((r) => ({ ...r, muestra_id: id })),
+    await traerLimites(supabase),
+    user.id
+  );
+
+  return NextResponse.json({ ok: true, ...(aviso ? { aviso } : {}) });
 }
 
 export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -83,8 +97,30 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
     return NextResponse.json({ error: "Sin permiso para borrar muestras" }, { status: 403 });
   }
 
-  // Los retenidos se van solos: la FK es `on delete cascade`.
+  // Los retenidos se van solos: la FK es `on delete cascade`. La de la no
+  // conformidad NO: es `on delete restrict`, a propósito, porque borrar la
+  // muestra dejaría un registro que afirma un desvío sin el dato que lo
+  // probaba. Postgres frena eso con un 23503 que nadie entiende, así que acá
+  // se dice en castellano y con el número adentro, que es lo único que deja
+  // encontrar la fila para cerrarla o borrarla primero.
   const { error } = await supabase.from("calidad_ensayos_muestras").delete().eq("id", id);
-  if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+  if (error) {
+    if (error.code === "23503") {
+      const { data } = await supabase
+        .from("calidad_no_conformidades")
+        .select("numero")
+        .eq("muestra_id", id)
+        .maybeSingle();
+      return NextResponse.json(
+        {
+          error: data
+            ? `No se puede borrar: esta muestra tiene una no conformidad registrada (N° ${data.numero}). Borrá primero la no conformidad.`
+            : `No se puede borrar: algo más del sistema depende de esta muestra.`,
+        },
+        { status: 409 }
+      );
+    }
+    return NextResponse.json({ error: error.message }, { status: 400 });
+  }
   return NextResponse.json({ ok: true });
 }
