@@ -1,6 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { redirect, notFound } from "next/navigation";
-import { nivelMantenimientoDe } from "@/lib/mantenimiento/auth";
+import { lecturaDeMantenimiento, nivelMantenimientoDe } from "@/lib/mantenimiento/auth";
 import { semanaDe } from "@/lib/core/fechas";
 import {
   comoReferencia,
@@ -27,10 +27,14 @@ export default async function ParteDiarioPage({ params }: { params: Promise<{ id
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const nivel = await nivelMantenimientoDe(supabase, user.id);
-  if (!nivel) redirect("/");
+  const [lectura, nivel] = await Promise.all([
+    lecturaDeMantenimiento(supabase, user.id),
+    nivelMantenimientoDe(supabase, user.id),
+  ]);
+  if (!lectura) redirect("/");
+  const { db } = lectura;
 
-  const { data: plan } = await supabase
+  const { data: plan } = await db
     .from("planificacion_diaria")
     .select("id, fecha, titulo, planificacion_diaria_items(id, ot_number, sector_raw, equipo_raw, descripcion, repuesto, orden)")
     .eq("id", id)
@@ -49,6 +53,10 @@ export default async function ParteDiarioPage({ params }: { params: Promise<{ id
    *
    * Sin referencia cargada —que es el estado de hoy— nadie tiene turno y todos
    * caen en «los demás», que `repartirPorTurno` ya resuelve.
+   *
+   * Las dos van con la sesión y no con `db`: son sólo de administradores del
+   * módulo (`mant_es_admin()`), así que a quien tiene lectura entera ya le
+   * llegan vacías. Con el cliente admin un permiso limitado vería más que él.
    */
   const dia = String(plan.fecha).slice(0, 10);
   const lunes = semanaDe(dia)[0];

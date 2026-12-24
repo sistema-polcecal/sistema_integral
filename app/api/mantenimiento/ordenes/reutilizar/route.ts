@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { lecturaDeMantenimiento } from "@/lib/mantenimiento/auth";
 
 /**
  * Una OT vieja, para cargar otra igual.
@@ -21,6 +22,13 @@ export async function GET(request: Request) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
+
+  // Copiar es el primer paso de cargar una orden, que pide edición. Un permiso
+  // limitado no carga, y `repuesto` puede llevar el costo escrito adentro.
+  const lectura = await lecturaDeMantenimiento(supabase, user.id);
+  if (!lectura || lectura.limitado) {
+    return NextResponse.json({ error: "Sin acceso a Mantenimiento" }, { status: 403 });
+  }
 
   const numero = Number(new URL(request.url).searchParams.get("numero") ?? "");
   if (!Number.isSafeInteger(numero) || numero <= 0) {

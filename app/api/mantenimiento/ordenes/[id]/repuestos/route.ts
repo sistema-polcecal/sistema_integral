@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { puedeEditarMantenimiento } from "@/lib/mantenimiento/auth";
+import { lecturaDeMantenimiento, puedeEditarMantenimiento } from "@/lib/mantenimiento/auth";
 import { traerTodo } from "@/lib/core/paginado";
 import { risDelRepuesto, type RiPosible } from "@/lib/mantenimiento/riDelRepuesto";
 import type { SalidaDelPanol } from "@/lib/inventario/salidasDelRepuesto";
@@ -19,6 +20,29 @@ import {
 
 type Params = { params: Promise<{ id: string }> };
 
+/**
+ * Los renglones con el cliente admin y su artículo con la sesión. Quien no
+ * puede leer Inventario recibe `articulo: null`, igual que con el embebido.
+ */
+async function losRenglonesDelLimitado(db: SupabaseClient, sesion: SupabaseClient, id: string) {
+  const { data, error } = await db
+    .from("ordenes_trabajo_repuestos")
+    .select("*")
+    .eq("work_order_id", id)
+    .order("created_at");
+  if (error || !data) return { data, error };
+
+  const ids = [...new Set(data.map((r) => r.articulo_id as string | null).filter((a) => a !== null))];
+  const { data: articulos } = ids.length
+    ? await sesion.from("inventario_articulos").select("id, codigo, descripcion").in("id", ids)
+    : { data: [] };
+  const porId = new Map((articulos ?? []).map((a) => [a.id as string, a]));
+  return {
+    data: data.map((r) => ({ ...r, articulo: porId.get(r.articulo_id) ?? null })),
+    error: null,
+  };
+}
+
 /** GET — los repuestos de la orden. */
 export async function GET(_request: Request, { params }: Params) {
   const { id } = await params;
@@ -26,13 +50,22 @@ export async function GET(_request: Request, { params }: Params) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
 
-  const { data, error } = await supabase
-    .from("ordenes_trabajo_repuestos")
-    // El artículo del pañol que una persona eligió para el renglón, si eligió:
-    // de ahí sale qué se busca en el inventario y qué se le pide a Compras.
-    .select("*, articulo:inventario_articulos(id, codigo, descripcion)")
-    .eq("work_order_id", id)
-    .order("created_at");
+  const lectura = await lecturaDeMantenimiento(supabase, user.id);
+  if (!lectura) return NextResponse.json({ error: "Sin acceso a Mantenimiento" }, { status: 403 });
+  const { db, limitado } = lectura;
+
+  // El artículo del pañol que una persona eligió para el renglón, si eligió:
+  // de ahí sale qué se busca en el inventario y qué se le pide a Compras.
+  //
+  // Con un permiso limitado `db` es el cliente admin, y embebido traería el
+  // artículo salteando la policy de Inventario: ahí se lee aparte, con la sesión.
+  const { data, error } = limitado
+    ? await losRenglonesDelLimitado(db, supabase, id)
+    : await supabase
+        .from("ordenes_trabajo_repuestos")
+        .select("*, articulo:inventario_articulos(id, codigo, descripcion)")
+        .eq("work_order_id", id)
+        .order("created_at");
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
@@ -68,7 +101,7 @@ export async function GET(_request: Request, { params }: Params) {
   // tiene Mantenimiento y no Inventario le devuelve `null` sin ningún error —la
   // misma forma que el valor hora de RRHH, que le da 0 a quien no tiene el
   // módulo—, y el renglón vinculado se leería como «sin movimiento». Los
-  // renglones se leen arriba con la sesión (ahí RLS es el permiso: quien llegó
+  // renglones se leen arriba con el cliente que le toca a quien mira (quien llegó
   // hasta acá puede ver esta orden) y los movimientos, por los ids que esos
   // renglones ya trajeron, con el cliente admin.
   //

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { puedeVerMantenimiento } from "@/lib/mantenimiento/auth";
+import { lecturaDeMantenimiento } from "@/lib/mantenimiento/auth";
 
 /**
  * Cuáles de estas órdenes ya tienen una justificación.
@@ -24,9 +24,9 @@ export async function GET(request: Request) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
 
-  if (!(await puedeVerMantenimiento(supabase, user.id))) {
-    return NextResponse.json({ error: "Sin permisos" }, { status: 403 });
-  }
+  const lectura = await lecturaDeMantenimiento(supabase, user.id);
+  if (!lectura) return NextResponse.json({ error: "Sin acceso a Mantenimiento" }, { status: 403 });
+  const { db } = lectura;
 
   const crudo = new URL(request.url).searchParams.get("ordenes") ?? "";
   const ordenes = [...new Set(crudo.split(",").map((x) => x.trim()).filter(Boolean))];
@@ -40,7 +40,7 @@ export async function GET(request: Request) {
   const conJustificacion = new Set<string>();
 
   for (let i = 0; i < ordenes.length; i += 200) {
-    const { data, error } = await supabase
+    const { data, error } = await db
       .from("ordenes_trabajo_notas")
       .select("orden_id")
       .in("orden_id", ordenes.slice(i, i + 200));

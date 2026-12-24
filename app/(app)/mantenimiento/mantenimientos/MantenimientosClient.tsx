@@ -52,12 +52,14 @@ function nombreCompleto(u: { nombre?: string; apellido?: string } | null | undef
   return `${u.nombre ?? ""} ${u.apellido ?? ""}`.trim() || "—";
 }
 
-export default function MantenimientosClient({ schedules, equipos, users, linkedOts, canEdit }: {
+export default function MantenimientosClient({ schedules, equipos, users, linkedOts, canEdit, limitado }: {
   schedules: any[];
   equipos: any[];
   users: any[];
   linkedOts: any[];
   canEdit: boolean;
+  /** Permiso limitado a secciones: «Vincular OT» lista las órdenes, que son otra. */
+  limitado: boolean;
 }) {
   const router = useRouter();
   const confirm = useConfirm();
@@ -599,7 +601,7 @@ export default function MantenimientosClient({ schedules, equipos, users, linked
         </Modal>
       )}
 
-      {linkModal && (
+      {linkModal && !limitado && (
         <LinkOTModal
           schedule={linkModal}
           busy={otBusy === linkModal.id}

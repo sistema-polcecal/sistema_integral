@@ -1,7 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { ultimaSincronizacionDe } from "@/lib/core/sincronizaciones";
 import { redirect } from "next/navigation";
-import { nivelMantenimientoDe } from "@/lib/mantenimiento/auth";
+import { lecturaDeMantenimiento, nivelMantenimientoDe } from "@/lib/mantenimiento/auth";
 import { traerTodo } from "@/lib/core/paginado";
 import type { OrdenServicio } from "@/lib/mantenimiento/types";
 import OrdenesServicioClient from "./OrdenesServicioClient";
@@ -17,11 +17,16 @@ export default async function OrdenesServicioPage() {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const nivel = await nivelMantenimientoDe(supabase, user.id);
+  const [lectura, nivel] = await Promise.all([
+    lecturaDeMantenimiento(supabase, user.id),
+    nivelMantenimientoDe(supabase, user.id),
+  ]);
+  if (!lectura) redirect("/");
+  const { db } = lectura;
   const puedeEditar = nivel === "edicion" || nivel === "admin";
 
   const ordenes = await traerTodo<OrdenServicio>((desde, hasta) =>
-    supabase
+    db
       .from("ordenes_servicio")
       .select("*, equipos(name, code), sectores(nombre)")
       .order("os_number", { ascending: false })
@@ -30,7 +35,7 @@ export default async function OrdenesServicioPage() {
 
   // Cuántas cotizaciones tiene cada OS, para no abrir una comparativa vacía.
   const cotizaciones = await traerTodo<{ os_number: number | null }>((desde, hasta) =>
-    supabase.from("os_comparativas").select("os_number").range(desde, hasta)
+    db.from("os_comparativas").select("os_number").range(desde, hasta)
   );
 
   const cotizacionesPorOS: Record<number, number> = {};

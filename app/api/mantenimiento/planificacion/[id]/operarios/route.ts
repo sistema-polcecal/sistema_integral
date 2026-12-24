@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { puedeEditarMantenimiento } from "@/lib/mantenimiento/auth";
+import { lecturaDeMantenimiento, puedeEditarMantenimiento } from "@/lib/mantenimiento/auth";
 import { cuerpoJson } from "@/lib/core/cuerpo";
 import { TURNOS_DEL_PARTE, type TurnoDelParte } from "@/lib/mantenimiento/operariosDelParte";
 
@@ -18,7 +18,7 @@ import { TURNOS_DEL_PARTE, type TurnoDelParte } from "@/lib/mantenimiento/operar
  * El porqué está en el encabezado de la migración `20261113080216`.
  *
  * El permiso es el mismo que el de la planificación: nivel de edición en
- * Mantenimiento. Para leer alcanza con la sesión, como el resto del plan.
+ * Mantenimiento. Para leer alcanza con ver Programación, como el resto del plan.
  */
 
 type Params = { params: Promise<{ id: string }> };
@@ -45,12 +45,16 @@ export async function GET(request: Request, { params }: Params) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
 
+  const lectura = await lecturaDeMantenimiento(supabase, user.id);
+  if (!lectura) return NextResponse.json({ error: "Sin acceso a Mantenimiento" }, { status: 403 });
+  const { db } = lectura;
+
   const turno = new URL(request.url).searchParams.get("turno");
   if (!esTurnoDelParte(turno)) {
     return NextResponse.json({ error: "El turno tiene que ser 4_12, 12_20 o todo_el_dia" }, { status: 400 });
   }
 
-  const { data, error } = await supabase
+  const { data, error } = await db
     .from("planificacion_diaria_operarios")
     .select("empleado_id, empleados(nombre, apellido)")
     .eq("plan_id", id)

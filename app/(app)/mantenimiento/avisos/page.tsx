@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { ultimaSincronizacionDe } from "@/lib/core/sincronizaciones";
-import { nivelMantenimientoDe } from "@/lib/mantenimiento/auth";
+import { lecturaDeMantenimiento, nivelMantenimientoDe } from "@/lib/mantenimiento/auth";
 import { traerTodo } from "@/lib/core/paginado";
 import { areaPorDefecto } from "@/lib/compras/areaDelUsuario";
 import { sectoresDePlanta, type SectorDePlanta } from "@/lib/mantenimiento/sectores";
@@ -15,11 +15,15 @@ export default async function AvisosPage() {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const nivel = await nivelMantenimientoDe(supabase, user.id);
-  if (!nivel) redirect("/");
+  const [lectura, nivel] = await Promise.all([
+    lecturaDeMantenimiento(supabase, user.id),
+    nivelMantenimientoDe(supabase, user.id),
+  ]);
+  if (!lectura) redirect("/");
+  const { db } = lectura;
 
   const avisos = await traerTodo<Aviso>((desde, hasta) =>
-    supabase
+    db
       .from("avisos")
       .select("*, equipos(name, code), sectores(nombre), ordenes_trabajo(ot_number, estado, fecha_cierre)")
       .order("fecha", { ascending: false, nullsFirst: false })
@@ -43,7 +47,7 @@ export default async function AvisosPage() {
   const [sectores, equipos] = await Promise.all([
     sectoresDePlanta<SectorDePlanta>(supabase),
     traerTodo<EquipoDelAviso>((desde, hasta) =>
-      supabase
+      db
         .from("equipos")
         .select("id, name, code, sector_id")
         .eq("is_active", true)

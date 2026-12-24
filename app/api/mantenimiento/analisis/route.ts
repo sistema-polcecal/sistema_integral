@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { puedeVerMantenimiento } from "@/lib/mantenimiento/auth";
+import { lecturaDeMantenimiento } from "@/lib/mantenimiento/auth";
 import { hoyEnArgentina, sumarDias } from "@/lib/core/fechas";
 import { traerTodo } from "@/lib/core/paginado";
 import {
@@ -46,9 +46,9 @@ export async function GET(req: Request) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
 
-  if (!(await puedeVerMantenimiento(supabase, user.id))) {
-    return NextResponse.json({ error: "Sin acceso a Mantenimiento" }, { status: 403 });
-  }
+  const lectura = await lecturaDeMantenimiento(supabase, user.id);
+  if (!lectura) return NextResponse.json({ error: "Sin acceso a Mantenimiento" }, { status: 403 });
+  const { db } = lectura;
 
   const hoy = hoyEnArgentina();
   const pedida = new URL(req.url).searchParams.get("semana");
@@ -65,7 +65,7 @@ export async function GET(req: Request) {
     // se calcularía sobre un tercio de la base sin avisar. El orden por id
     // hace estable la paginación.
     const ordenes = await traerTodo<OrdenParaAnalisis>((desde, hasta) =>
-      supabase
+      db
         .from("ordenes_trabajo")
         .select(
           "id, ot_number, sector_raw, equipo_raw, tipo, descripcion, fecha_ejecucion, fecha_cierre, estado, app_created, reprogramada_veces",
@@ -88,7 +88,7 @@ export async function GET(req: Request) {
     // eso `traerTodo`, con `id` de desempate para que la paginación no repita
     // ni saltee filas que comparten `creado_en`.
     const deLaSemana = await traerTodo<{ ot_id: string }>((desde, hasta) =>
-      supabase
+      db
         .from("mant_reprogramaciones_ot")
         .select("ot_id")
         .gte("creado_en", desdeInstante)
@@ -116,7 +116,7 @@ export async function GET(req: Request) {
       const lote = ids.slice(i, i + 200);
       historial.push(
         ...(await traerTodo<Reprogramacion>((desde, hasta) =>
-          supabase
+          db
             .from("mant_reprogramaciones_ot")
             .select(
               "id, ot_id, fecha_anterior, fecha_nueva, origen, razon, razon_etiqueta, justificacion, creado_por, creado_en",

@@ -1,7 +1,8 @@
 import { NextResponse, after } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { puedeEditarMantenimiento } from "@/lib/mantenimiento/auth";
+import { lecturaDeMantenimiento, puedeEditarMantenimiento } from "@/lib/mantenimiento/auth";
+import { otSinCosto } from "@/lib/mantenimiento/loQueVeElLimitado";
 import { altaEnLaPlanilla } from "@/lib/mantenimiento/formulario";
 import { escribirEnLaFilaDeLaOT, type FilaDeOT } from "@/lib/mantenimiento/planillaDeOT";
 import {
@@ -71,6 +72,10 @@ export async function GET(request: Request) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
+
+  const lectura = await lecturaDeMantenimiento(supabase, user.id);
+  if (!lectura) return NextResponse.json({ error: "Sin acceso a Mantenimiento" }, { status: 403 });
+  const { db, limitado } = lectura;
 
   const { searchParams } = new URL(request.url);
   const search       = searchParams.get("q");
@@ -144,7 +149,7 @@ export async function GET(request: Request) {
   //   · **Hay un solo FK entre las dos** (`work_order_id`), así que PostgREST
   //     no tiene dos caminos que elegir. Un segundo FK haría que esto conteste
   //     300 PGRST201 y la pantalla quedaría sin órdenes, no sin observaciones.
-  let query = supabase
+  let query = db
     .from("ordenes_trabajo")
     .select("*, mantenimientos_ejecuciones(observations, executed_at)", { count: "exact" });
 
@@ -287,7 +292,7 @@ export async function GET(request: Request) {
     let filas: Reprogramacion[];
     try {
       filas = await traerTodo<Reprogramacion>((desde, hasta) =>
-        supabase
+        db
           .from("mant_reprogramaciones_ot")
           .select("*")
           .in("ot_id", lote)
@@ -304,7 +309,10 @@ export async function GET(request: Request) {
     for (const f of filas) (movimientos[f.ot_id] ??= []).push(f);
   }
 
-  return NextResponse.json({ data, count, movimientos });
+  // Un permiso limitado ve las órdenes y no lo que costaron: se saca acá, en el
+  // servidor, y no en la pantalla, que igual no lo muestra.
+  const filas = limitado ? (data ?? []).map(otSinCosto) : data;
+  return NextResponse.json({ data: filas, count, movimientos });
 }
 
 /** Qué estados valen, dicho en el error: adivinarlos es la parte lenta. */

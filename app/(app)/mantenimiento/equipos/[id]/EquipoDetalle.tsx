@@ -56,13 +56,16 @@ function nombreCompleto(u: { nombre?: string; apellido?: string } | null | undef
   return `${u.nombre ?? ""} ${u.apellido ?? ""}`.trim() || "—";
 }
 
-export default function EquipoDetalle({ equipo, sectores, historial, canEdit, costo, confiabilidad, fallas, ciclo }: {
+export default function EquipoDetalle({ equipo, sectores, historial, canEdit, limitado, costo, confiabilidad, fallas, ciclo }: {
   equipo: any;
   sectores: any[];
   historial: any[];
   canEdit: boolean;
+  /** Permiso limitado a secciones: sin costos y sin las órdenes del equipo. */
+  limitado: boolean;
   ciclo: CicloDeLaFicha | null;
-  costo: Omit<CostoDelEquipoProps, "equipoId">;
+  /** `null` con un permiso limitado: el bloque no se monta. */
+  costo: Omit<CostoDelEquipoProps, "equipoId"> | null;
   confiabilidad: ConfiabilidadProps;
   fallas: FallaContada[];
 }) {
@@ -73,11 +76,14 @@ export default function EquipoDetalle({ equipo, sectores, historial, canEdit, co
 
   const [workOrders, setWorkOrders] = useState<any[]>([]);
   useEffect(() => {
+    // Las órdenes son otra sección: al limitado esa ruta le contesta 403. Sin
+    // filas, el bloque de abajo no se dibuja, ni su título.
+    if (limitado) return;
     fetch(`/api/mantenimiento/ordenes?equipment_id=${equipo.id}&page=1`)
       .then(r => r.json())
       .then(d => setWorkOrders(d.data ?? []))
       .catch(() => {});
-  }, [equipo.id]);
+  }, [equipo.id, limitado]);
 
   const [statusModal, setStatusModal] = useState(false);
 
@@ -346,7 +352,7 @@ export default function EquipoDetalle({ equipo, sectores, historial, canEdit, co
         </section>
       )}
 
-      <CostoDelEquipo equipoId={equipo.id} {...costo} />
+      {costo && <CostoDelEquipo equipoId={equipo.id} {...costo} />}
 
       {statusModal && (
         <CambiarEstadoDelEquipo

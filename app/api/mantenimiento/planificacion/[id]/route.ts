@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { puedeEditarMantenimiento } from "@/lib/mantenimiento/auth";
+import { lecturaDeMantenimiento, puedeEditarMantenimiento } from "@/lib/mantenimiento/auth";
+import { sinPersonas } from "@/lib/mantenimiento/loQueVeElLimitado";
 import { cuerpoJson } from "@/lib/core/cuerpo";
 
 type Params = { params: Promise<{ id: string }> };
@@ -24,12 +25,16 @@ export async function GET(_: Request, { params }: Params) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
 
-  const { data: plan, error } = await supabase
+  const lectura = await lecturaDeMantenimiento(supabase, user.id);
+  if (!lectura) return NextResponse.json({ error: "Sin acceso a Mantenimiento" }, { status: 403 });
+  const { db, limitado } = lectura;
+
+  const { data: plan, error } = await db
     .from("planificacion_diaria")
     .select("*, created_by_user:created_by(nombre, apellido), planificacion_diaria_items(*, assigned_user:assigned_to(nombre, apellido))")
     .eq("id", id).single();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ data: plan });
+  return NextResponse.json({ data: limitado ? sinPersonas(plan) : plan });
 }
 
 // PATCH — agregar/quitar/editar ítems, o actualizar cabecera del plan

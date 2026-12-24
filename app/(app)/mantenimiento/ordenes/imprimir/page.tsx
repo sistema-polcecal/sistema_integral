@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { nivelMantenimientoDe } from "@/lib/mantenimiento/auth";
+import { lecturaDeMantenimiento, nivelMantenimientoDe } from "@/lib/mantenimiento/auth";
 import { hoyEnArgentina } from "@/lib/core/fechas";
 import { armarElCalendario } from "@/lib/mantenimiento/calendarioDeOT";
 import { ordenesDelRango } from "@/lib/mantenimiento/ordenesDelRango";
@@ -45,8 +45,12 @@ export default async function ImprimirOrdenesPage({
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const nivel = await nivelMantenimientoDe(supabase, user.id);
-  if (!nivel) redirect("/");
+  const [lectura, nivel] = await Promise.all([
+    lecturaDeMantenimiento(supabase, user.id),
+    nivelMantenimientoDe(supabase, user.id),
+  ]);
+  if (!lectura) redirect("/");
+  const { db } = lectura;
 
   const crudos = await searchParams;
   const params = new URLSearchParams();
@@ -63,7 +67,7 @@ export default async function ImprimirOrdenesPage({
   const hoy = hoyEnArgentina();
   let dias;
   try {
-    const ordenes = await ordenesDelRango(supabase, pedido.desde, pedido.hasta);
+    const ordenes = await ordenesDelRango(db, pedido.desde, pedido.hasta);
     dias = armarElCalendario(ordenes, pedido.desde, pedido.hasta, SIN_GENTE, hoy);
   } catch (e) {
     return <ImprimirClient error={e instanceof Error ? e.message : String(e)} />;

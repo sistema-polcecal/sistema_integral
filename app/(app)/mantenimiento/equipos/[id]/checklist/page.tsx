@@ -1,6 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { redirect, notFound } from "next/navigation";
-import { nivelMantenimientoDe } from "@/lib/mantenimiento/auth";
+import { lecturaDeMantenimiento, nivelMantenimientoDe } from "@/lib/mantenimiento/auth";
 import ChecklistEditor from "./ChecklistEditor";
 
 export default async function ChecklistPage({ params }: { params: Promise<{ id: string }> }) {
@@ -12,12 +12,17 @@ export default async function ChecklistPage({ params }: { params: Promise<{ id: 
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const nivel = await nivelMantenimientoDe(supabase, user.id);
+  const [lectura, nivel] = await Promise.all([
+    lecturaDeMantenimiento(supabase, user.id),
+    nivelMantenimientoDe(supabase, user.id),
+  ]);
+  if (!lectura) redirect("/");
+  const { db } = lectura;
   const canEdit = nivel === "edicion" || nivel === "admin";
 
   const [{ data: equipo }, { data: checklist }] = await Promise.all([
-    supabase.from("equipos").select("id, name, code").eq("id", id).single(),
-    supabase
+    db.from("equipos").select("id, name, code").eq("id", id).single(),
+    db
       .from("equipos_checklists")
       .select("*")
       .eq("equipment_id", id)

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { puedeEditarMantenimiento } from "@/lib/mantenimiento/auth";
+import { lecturaDeMantenimiento, puedeEditarMantenimiento } from "@/lib/mantenimiento/auth";
 import { cuerpoJson } from "@/lib/core/cuerpo";
 import { traerTodo } from "@/lib/core/paginado";
 
@@ -27,13 +27,16 @@ export async function GET(request: Request) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
 
+  const lectura = await lecturaDeMantenimiento(supabase, user.id);
+  if (!lectura) return NextResponse.json({ error: "Sin acceso a Mantenimiento" }, { status: 403 });
+  const { db } = lectura;
+
   const id = new URL(request.url).searchParams.get("id");
 
   try {
-    // Con el cliente de sesión: RLS ya filtra por `mant_puede_ver()`.
     if (!id) {
       const cargas = await traerTodo((d, h) =>
-        supabase
+        db
           .from("mant_cuadernos")
           .select("id, proveedor_id, estado, created_at, proveedores(nombre), mant_cuadernos_fotos(id, orden, ruta, fallo)")
           .order("created_at", { ascending: false })
@@ -42,7 +45,7 @@ export async function GET(request: Request) {
       return NextResponse.json({ data: cargas });
     }
 
-    const { data: carga, error } = await supabase
+    const { data: carga, error } = await db
       .from("mant_cuadernos")
       .select("id, proveedor_id, estado, created_at, proveedores(nombre), mant_cuadernos_fotos(id, orden, ruta, fallo)")
       .eq("id", id)
@@ -54,7 +57,7 @@ export async function GET(request: Request) {
     // cruzar cargas, y sin él todas las claves quedarían `undefined|tarea` y el
     // corte entre cargas dejaría de existir sin que nadie lo notara.
     const renglones = await traerTodo((d, h) =>
-      supabase
+      db
         .from("mant_cuadernos_renglones")
         .select(
           "id, cuaderno_id, foto_id, linea, fecha, fecha_hasta, tarea, lugar_raw, sector_id, sector_propuesto, equipo_id, " +

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { puedeVerMantenimiento } from "@/lib/mantenimiento/auth";
+import { lecturaDeMantenimiento } from "@/lib/mantenimiento/auth";
 import { esFechaIso, hoyEnArgentina, sumarDias } from "@/lib/core/fechas";
 import { traerTodo } from "@/lib/core/paginado";
 import type { Grupo, Oficio } from "@/lib/mantenimiento/programacion";
@@ -52,7 +52,8 @@ export async function GET(request: Request) {
    * recibiría las tres vacías y la grilla diría «no hay nadie» sin error. De acá
    * sale sólo cuántas personas hay por oficio —ni quién, ni el motivo—.
    */
-  if (!(await puedeVerMantenimiento(supabase, user.id))) {
+  const lectura = await lecturaDeMantenimiento(supabase, user.id);
+  if (!lectura) {
     return NextResponse.json({ error: "Sin acceso a Mantenimiento" }, { status: 403 });
   }
 
@@ -72,7 +73,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: ERROR_DE_RANGO_LARGO }, { status: 400 });
   }
 
-  // ── Las órdenes, con el cliente de la sesión para que corran las policies ──
+  // ── Las órdenes, con el cliente que le toca a quien mira ──────────────────
   /*
    * Dos `.or()` que se combinan con AND dan un superconjunto de lo que cruza el
    * rango: empieza antes del final del rango Y (termina, o empieza, después del
@@ -84,7 +85,7 @@ export async function GET(request: Request) {
    */
   let ordenes: OrdenDelCalendario[];
   try {
-    ordenes = await ordenesDelRango(supabase, desde, hasta);
+    ordenes = await ordenesDelRango(lectura.db, desde, hasta);
   } catch (e) {
     return NextResponse.json({ error: (e as Error).message }, { status: 500 });
   }

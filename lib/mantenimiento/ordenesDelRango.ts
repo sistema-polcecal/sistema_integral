@@ -9,9 +9,10 @@
  * que le faltan órdenes que la pantalla sí muestra, que es exactamente lo que
  * no se nota mirándola.
  *
- * **Se lee con el cliente de la sesión**, nunca con el admin: `ordenes_trabajo`
- * está cerrada con `mant_puede_ver()` y saltearla acá le mostraría la hoja
- * entera a quien la policy deja afuera.
+ * **El cliente lo elige `lecturaDeMantenimiento`, nunca quien llama por su
+ * cuenta**: con el módulo entero es el de la sesión, y `ordenes_trabajo` está
+ * cerrada con `mant_puede_ver()`. Pasar el admin sin esa comprobación le
+ * mostraría la hoja entera a quien la policy deja afuera.
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { traerTodo } from "@/lib/core/paginado";

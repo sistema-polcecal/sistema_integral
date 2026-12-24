@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { lecturaDeMantenimiento } from "@/lib/mantenimiento/auth";
 import { traerTodo } from "@/lib/core/paginado";
 import { hoyEnArgentina } from "@/lib/core/fechas";
 import { hayCredencialesOdoo, avisoDeCredencialesFaltantes } from "@/lib/odoo/client";
@@ -41,6 +42,12 @@ export default async function CostosPage({
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
+  // Antes que nada: el gasto sale de Odoo con la credencial del servidor, así
+  // que acá no hay RLS que cubra la falta de permiso.
+  const lectura = await lecturaDeMantenimiento(supabase, user.id);
+  if (!lectura) redirect("/");
+  const { db } = lectura;
+
   const { desde, hasta } = periodoDeCostos(await searchParams, hoyEnArgentina());
 
   if (!hayCredencialesOdoo()) {
@@ -48,7 +55,7 @@ export default async function CostosPage({
   }
 
   const equiposDb = await traerTodo<{ code: string | null; name: string | null }>((de, a) =>
-    supabase.from("equipos").select("code, name").order("code").range(de, a)
+    db.from("equipos").select("code, name").order("code").range(de, a)
   );
 
   const equipos = equiposDb

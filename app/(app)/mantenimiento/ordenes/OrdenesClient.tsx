@@ -78,9 +78,11 @@ function fechaDeLaOT(valor: string | null | undefined): string | null {
 }
 
 export default function OrdenesClient({
-  canEdit, sectores, equipos, contratistas, areas, empresas, ubicaciones, sync
+  canEdit, limitado, sectores, equipos, contratistas, areas, empresas, ubicaciones, sync
 }: {
   canEdit: boolean;
+  /** Permiso limitado a secciones: no ve el hilo de mensajes de la orden. */
+  limitado: boolean;
   sectores: any[];
   equipos: any[];
   /** Los proveedores marcados como contratistas: es por quién se filtra. */
@@ -957,6 +959,7 @@ export default function OrdenesClient({
                       <OTDetail
                         order={o}
                         canEdit={canEdit}
+                        limitado={limitado}
                         onChangeEstado={changeEstado}
                         onVerRepuestos={() => setVerRepuestos(o)}
                         onPuntuar={() => setPuntuando(o)}
@@ -1146,7 +1149,7 @@ const NO_SE_CORRIGE_EN_EL_MASTER =
   `el contratista y los operarios sí son del master: ésos se corrigen allá o acá.`;
 
 function OTDetail({
-  order: o, canEdit, onChangeEstado, onCambiarParada, onVerRepuestos, onPuntuar, onJustificacion,
+  order: o, canEdit, limitado, onChangeEstado, onCambiarParada, onVerRepuestos, onPuntuar, onJustificacion,
   versionDelHistorial,
   onPostergada,
 }: {
@@ -1154,6 +1157,7 @@ function OTDetail({
   onPuntuar?: () => void;
   order: any;
   canEdit: boolean;
+  limitado: boolean;
   onChangeEstado: (id: string, estado: string) => void;
   onCambiarParada: (id: string, valor: boolean) => void;
   /** Se agregó o se borró una justificación: el cartel de la fila cambió. */
@@ -1428,17 +1432,20 @@ function OTDetail({
           pueda ver la orden y puede avisar por correo. No se mezclan ni una
           reemplaza a la otra. Quien puede abrir esta pantalla puede leer y
           escribir el hilo —ver y escribir son lo mismo—, así que no depende
-          de `canEdit`. */}
-      <HiloDeMensajes
-        tipo="orden_trabajo"
-        id={o.id}
-        aclaracion={
-          pideJustificacion(o.estado)
-            ? "Es una conversación con otras personas, no la justificación de arriba: " +
-              "«Por qué no se hizo» llega a la planilla de órdenes y los mensajes no."
-            : "Es una conversación con otras personas y no llega a ninguna planilla."
-        }
-      />
+          de `canEdit`. La excepción es un permiso limitado a secciones: el
+          hilo pide el módulo entero y le contestaría 403. */}
+      {!limitado && (
+        <HiloDeMensajes
+          tipo="orden_trabajo"
+          id={o.id}
+          aclaracion={
+            pideJustificacion(o.estado)
+              ? "Es una conversación con otras personas, no la justificación de arriba: " +
+                "«Por qué no se hizo» llega a la planilla de órdenes y los mensajes no."
+              : "Es una conversación con otras personas y no llega a ninguna planilla."
+          }
+        />
+      )}
 
       {canEdit && (
         <div className="flex items-center gap-2 pt-1 flex-wrap">

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { puedeEditarMantenimiento } from "@/lib/mantenimiento/auth";
+import { lecturaDeMantenimiento, puedeEditarMantenimiento } from "@/lib/mantenimiento/auth";
+import { sinPersonas } from "@/lib/mantenimiento/loQueVeElLimitado";
 import { cuerpoJson } from "@/lib/core/cuerpo";
 
 // GET — listar planes
@@ -9,15 +10,19 @@ export async function GET(request: Request) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
 
+  const lectura = await lecturaDeMantenimiento(supabase, user.id);
+  if (!lectura) return NextResponse.json({ error: "Sin acceso a Mantenimiento" }, { status: 403 });
+  const { db, limitado } = lectura;
+
   const { searchParams } = new URL(request.url);
   const limit = Number(searchParams.get("limit") ?? 20);
-  const { data, error } = await supabase
+  const { data, error } = await db
     .from("planificacion_diaria")
     .select("*, created_by_user:created_by(nombre, apellido), planificacion_diaria_items(id)")
     .order("fecha", { ascending: false })
     .limit(limit);
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  return NextResponse.json({ data });
+  return NextResponse.json({ data: limitado ? sinPersonas(data) : data });
 }
 
 // POST — crear plan

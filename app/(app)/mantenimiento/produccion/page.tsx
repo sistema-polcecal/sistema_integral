@@ -1,6 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
-import { nivelMantenimientoDe } from "@/lib/mantenimiento/auth";
+import { lecturaDeMantenimiento, nivelMantenimientoDe } from "@/lib/mantenimiento/auth";
 import ProduccionClient from "./ProduccionClient";
 import { sectoresDePlanta, empresaDelSector } from "@/lib/mantenimiento/sectores";
 
@@ -17,19 +17,24 @@ export default async function ProduccionPage() {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const nivel = await nivelMantenimientoDe(supabase, user.id);
+  const [lectura, nivel] = await Promise.all([
+    lecturaDeMantenimiento(supabase, user.id),
+    nivelMantenimientoDe(supabase, user.id),
+  ]);
+  if (!lectura) redirect("/");
+  const { db } = lectura;
   const puedeEditar = nivel === "edicion" || nivel === "admin";
 
   const [sectores, { data: ot }, { data: os }] = await Promise.all([
     sectoresDePlanta(supabase),
-    supabase
+    db
       .from("ordenes_trabajo")
       .select("id, ot_number, descripcion, equipo_raw, prioridad, estado, sector_id, requiere_parada_sector")
       .in("estado", ["POR_HACER", "EN_PROCESO", "ATRASADO"])
       .not("sector_id", "is", null),
     // Las OS todavía no se cargan desde ningún lado: la tabla existe y la
     // consulta ya queda hecha para cuando esa feature llegue.
-    supabase
+    db
       .from("ordenes_servicio")
       .select("id, os_number, descripcion, estado, sector_id")
       .not("sector_id", "is", null),

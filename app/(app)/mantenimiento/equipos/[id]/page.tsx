@@ -1,6 +1,8 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { redirect, notFound } from "next/navigation";
-import { nivelMantenimientoDe } from "@/lib/mantenimiento/auth";
+import { lecturaDeMantenimiento, nivelMantenimientoDe } from "@/lib/mantenimiento/auth";
+import { sinPersonas } from "@/lib/mantenimiento/loQueVeElLimitado";
 import EquipoDetalle from "./EquipoDetalle";
 import { sectoresDePlanta } from "@/lib/mantenimiento/sectores";
 import { traerTodo } from "@/lib/core/paginado";
@@ -32,14 +34,21 @@ export default async function EquipoPage({ params }: { params: Promise<{ id: str
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
+  const [lectura, nivel] = await Promise.all([
+    lecturaDeMantenimiento(supabase, user.id),
+    nivelMantenimientoDe(supabase, user.id),
+  ]);
+  if (!lectura) redirect("/");
+  const { db, limitado } = lectura;
+
   const [{ data: equipo }, sectores, { data: historial }, indicadores, fallas] = await Promise.all([
-    supabase
+    db
       .from("equipos")
       .select("*, sectores(id, nombre, empresas(id, nombre))")
       .eq("id", id)
       .single(),
     sectoresDePlanta(supabase, "id, nombre, codigo, empresas(id, nombre)"),
-    supabase
+    db
       .from("equipos_status_log")
       .select("*, changed_by_user:changed_by(nombre, apellido)")
       .eq("equipment_id", id)
@@ -51,7 +60,7 @@ export default async function EquipoPage({ params }: { params: Promise<{ id: str
     // ve igual. Pero el fallo se devuelve como `null` y no como "sin fallas":
     // `confiabilidadDeLaFicha` lo convierte en "no se pudo calcular", que es lo
     // único verdadero.
-    indicadoresDeLaPlanta(supabase, hoyEnArgentina()).catch((error: unknown) => {
+    indicadoresDeLaPlanta(db, hoyEnArgentina()).catch((error: unknown) => {
       console.error("No se pudieron calcular los indicadores de la ficha del equipo", error);
       return null;
     }),
@@ -59,7 +68,7 @@ export default async function EquipoPage({ params }: { params: Promise<{ id: str
     // `.limit()`: PostgREST corta en 1000 sin avisar, y lo que se muestra es un
     // conteo — una pagina de mas o de menos cambiaria el numero.
     traerTodo<OtConFalla>((desde, hasta) =>
-      supabase
+      db
         .from("ordenes_trabajo")
         .select("ot_number, fecha_ejecucion, falla_modo, falla_causa, falla_detalle")
         .eq("equipment_id", id)
@@ -79,18 +88,22 @@ export default async function EquipoPage({ params }: { params: Promise<{ id: str
 
   if (!equipo) notFound();
 
-  const nivel = await nivelMantenimientoDe(supabase, user.id);
   const canEdit = nivel === "edicion" || nivel === "admin";
 
-  const costo = await costoDeLaMaquina(supabase, id, equipo.sector_id, equipo.code, equipo.name);
-  const ciclo = await elCicloDelEquipo(supabase, id);
+  // Un permiso limitado no ve costos: no se arma el bloque ni se consulta Odoo.
+  // Un costo parcial sería peor, porque se lee como un costo más bajo.
+  const costo = limitado
+    ? null
+    : await costoDeLaMaquina(supabase, id, equipo.sector_id, equipo.code, equipo.name);
+  const ciclo = await elCicloDelEquipo(db, id);
 
   return (
     <EquipoDetalle
       equipo={equipo}
       sectores={sectores}
-      historial={historial ?? []}
+      historial={limitado ? sinPersonas(historial ?? []) : historial ?? []}
       canEdit={canEdit}
+      limitado={limitado}
       costo={costo}
       confiabilidad={confiabilidadDeLaFicha(indicadores, id)}
       fallas={rankingDeFallas(fallas)}
@@ -107,7 +120,7 @@ export default async function EquipoPage({ params }: { params: Promise<{ id: str
  * consulta que devuelve nada y no renderizan la sección.
  */
 async function elCicloDelEquipo(
-  supabase: Awaited<ReturnType<typeof createClient>>,
+  supabase: SupabaseClient,
   equipmentId: string
 ): Promise<CicloDeLaFicha | null> {
   const { data } = await supabase

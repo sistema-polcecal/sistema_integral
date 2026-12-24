@@ -1,7 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
 import { traerTodo } from "@/lib/core/paginado";
-import { nivelMantenimientoDe } from "@/lib/mantenimiento/auth";
+import { lecturaDeMantenimiento, nivelMantenimientoDe } from "@/lib/mantenimiento/auth";
 import TareasPreventivasClient from "./TareasPreventivasClient";
 
 /**
@@ -26,14 +26,19 @@ export default async function TareasPreventivasPage() {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const nivel = await nivelMantenimientoDe(supabase, user.id);
+  const [lectura, nivel] = await Promise.all([
+    lecturaDeMantenimiento(supabase, user.id),
+    nivelMantenimientoDe(supabase, user.id),
+  ]);
+  if (!lectura) redirect("/");
+  const { db } = lectura;
   const puedeEditar = nivel === "edicion" || nivel === "admin";
 
   // `traerTodo` aunque hoy sean ~270: una tabla que crece no avisa cuando
   // cruza las 1.000 filas, y acá un equipo cortado es una fila que aparece
   // sin nombre.
   const equipos = await traerTodo<{ id: string; code: string | null; name: string | null }>(
-    (de, a) => supabase.from("equipos").select("id, code, name").order("code").range(de, a)
+    (de, a) => db.from("equipos").select("id, code, name").order("code").range(de, a)
   );
 
   return (

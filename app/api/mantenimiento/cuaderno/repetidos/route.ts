@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { puedeEditarMantenimiento } from "@/lib/mantenimiento/auth";
+import { lecturaDeMantenimiento, puedeEditarMantenimiento } from "@/lib/mantenimiento/auth";
 import { cuerpoJson } from "@/lib/core/cuerpo";
 import { traerTodo } from "@/lib/core/paginado";
 import {
@@ -39,7 +40,7 @@ type Calculo =
 
 /** Lo que comparten las dos puntas: qué días se repiten y con qué renglones. */
 async function calcular(
-  supabase: Awaited<ReturnType<typeof createClient>>,
+  supabase: SupabaseClient,
   cuadernoId: string,
   fotoIds: string[],
   fechasPedidas: string[] | null
@@ -128,9 +129,13 @@ export async function GET(request: Request) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
 
+  const lectura = await lecturaDeMantenimiento(supabase, user.id);
+  if (!lectura) return NextResponse.json({ error: "Sin acceso a Mantenimiento" }, { status: 403 });
+  const { db } = lectura;
+
   const params = new URL(request.url).searchParams;
   const fotoIds = (params.get("foto_ids") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
-  const r = await calcular(supabase, params.get("cuaderno_id") ?? "", fotoIds, null);
+  const r = await calcular(db, params.get("cuaderno_id") ?? "", fotoIds, null);
   if (!r.ok) return r.respuesta;
   return NextResponse.json({ dias: r.dias });
 }

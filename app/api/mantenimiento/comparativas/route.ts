@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { puedeEditarMantenimiento } from "@/lib/mantenimiento/auth";
+import { lecturaDeMantenimiento, puedeEditarMantenimiento } from "@/lib/mantenimiento/auth";
 import { leerValores, escribirCeldas, agregarFila } from "@/lib/core/sheets";
 import {
   pestanaDeSector, filaParaComparativa, coincideLaFila, elTotalLoCalculaLaPlanilla,
@@ -24,12 +24,16 @@ export async function GET(request: Request) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
 
+  const lectura = await lecturaDeMantenimiento(supabase, user.id);
+  if (!lectura) return NextResponse.json({ error: "Sin acceso a Mantenimiento" }, { status: 403 });
+  const { db } = lectura;
+
   const os = Number(new URL(request.url).searchParams.get("os"));
   if (!os || isNaN(os)) {
     return NextResponse.json({ error: "Falta el número de OS" }, { status: 400 });
   }
 
-  const { data, error } = await supabase
+  const { data, error } = await db
     .from("os_comparativas")
     .select("*")
     .eq("os_number", os)

@@ -1,5 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
+import { lecturaDeMantenimiento } from "@/lib/mantenimiento/auth";
 import { traerTodo } from "@/lib/core/paginado";
 import { hoyEnArgentina } from "@/lib/core/fechas";
 import { indicadoresDeLaPlanta } from "@/lib/mantenimiento/mtbfDatos";
@@ -17,8 +18,8 @@ import MtbfClient from "./MtbfClient";
  *
  * Las cuentas se hacen en el servidor (`indicadoresDeLaPlanta`, una sola lectura
  * para los dos números) y el cliente sólo ordena
- * y filtra lo que ya viene hecho. El nivel de acceso lo resuelve el layout del
- * módulo: alcanza con lectura.
+ * y filtra lo que ya viene hecho. Alcanza con lectura; con qué cliente se lee
+ * lo decide `lecturaDeMantenimiento`.
  *
  * Los equipos se leen con `traerTodo()` aunque hoy sean ~240: una tabla que
  * crece no avisa cuando cruza las 1.000 filas, y acá un equipo cortado es una
@@ -32,10 +33,14 @@ export default async function MtbfPage() {
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
+  const lectura = await lecturaDeMantenimiento(supabase, user.id);
+  if (!lectura) redirect("/");
+  const { db } = lectura;
+
   const [{ mtbf, mttr }, equiposDb, sectores] = await Promise.all([
-    indicadoresDeLaPlanta(supabase, hoyEnArgentina()),
+    indicadoresDeLaPlanta(db, hoyEnArgentina()),
     traerTodo<{ id: string; code: string; name: string; sector_id: string | null }>((de, a) =>
-      supabase
+      db
         .from("equipos")
         .select("id, code, name, sector_id")
         .eq("is_active", true)

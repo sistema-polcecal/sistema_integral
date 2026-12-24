@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { puedeEditarMantenimiento } from "@/lib/mantenimiento/auth";
+import { lecturaDeMantenimiento, puedeEditarMantenimiento } from "@/lib/mantenimiento/auth";
 import { cuerpoJson } from "@/lib/core/cuerpo";
 import { marcarElAviso } from "@/lib/mantenimiento/marcarElAviso";
 import { numeroDeOT } from "@/lib/mantenimiento/reutilizarOT";
@@ -40,6 +40,13 @@ export async function GET(request: Request) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
+
+  // Mirar la orden es el primer paso de enlazarla, que pide edición. Un permiso
+  // limitado a Avisos no enlaza, y esto le dejaría leer cualquier OT por número.
+  const lectura = await lecturaDeMantenimiento(supabase, user.id);
+  if (!lectura || lectura.limitado) {
+    return NextResponse.json({ error: "Sin acceso a Mantenimiento" }, { status: 403 });
+  }
 
   const params = new URL(request.url).searchParams;
   const numero = numeroDeOT(params.get("numero") ?? "");

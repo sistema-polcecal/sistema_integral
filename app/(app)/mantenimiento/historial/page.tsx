@@ -1,5 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
+import { lecturaDeMantenimiento } from "@/lib/mantenimiento/auth";
+import { sinPersonas } from "@/lib/mantenimiento/loQueVeElLimitado";
 import HistorialClient from "./HistorialClient";
 
 /**
@@ -18,7 +20,11 @@ export default async function HistorialPage() {
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const { data: executions } = await supabase
+  const lectura = await lecturaDeMantenimiento(supabase, user.id);
+  if (!lectura) redirect("/");
+  const { db, limitado } = lectura;
+
+  const { data: executions } = await db
     .from("mantenimientos_ejecuciones")
     .select(`
       *,
@@ -34,5 +40,7 @@ export default async function HistorialPage() {
     .order("executed_at", { ascending: false })
     .limit(200);
 
-  return <HistorialClient executions={executions ?? []} />;
+  return (
+    <HistorialClient executions={limitado ? sinPersonas(executions ?? []) : executions ?? []} />
+  );
 }

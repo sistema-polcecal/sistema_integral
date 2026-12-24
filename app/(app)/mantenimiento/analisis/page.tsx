@@ -1,6 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { redirect } from "next/navigation";
-import { nivelMantenimientoDe } from "@/lib/mantenimiento/auth";
+import { lecturaDeMantenimiento, nivelMantenimientoDe } from "@/lib/mantenimiento/auth";
 import AnalisisClient from "./AnalisisClient";
 
 export default async function AnalisisPage() {
@@ -12,8 +12,11 @@ export default async function AnalisisPage() {
 
   // Sin acceso al módulo no hay nada que mostrar: la ruta también lo rechaza,
   // pero redirigir acá evita una pantalla que sólo dice «Sin acceso».
-  const nivel = await nivelMantenimientoDe(supabase, user.id);
-  if (!nivel) redirect("/");
+  const [lectura, nivel] = await Promise.all([
+    lecturaDeMantenimiento(supabase, user.id),
+    nivelMantenimientoDe(supabase, user.id),
+  ]);
+  if (!lectura) redirect("/");
 
   return <AnalisisClient canEdit={nivel === "edicion" || nivel === "admin"} />;
 }

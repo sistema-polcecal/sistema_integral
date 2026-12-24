@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { nivelMantenimientoDe } from "@/lib/mantenimiento/auth";
+import { lecturaDeMantenimiento, nivelMantenimientoDe } from "@/lib/mantenimiento/auth";
 import { sectoresDePlanta, type SectorDePlanta } from "@/lib/mantenimiento/sectores";
 import { traerTodo } from "@/lib/core/paginado";
 import PartesContratistaClient, {
@@ -24,15 +24,19 @@ export default async function PartesContratistaPage() {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const nivel = await nivelMantenimientoDe(supabase, user.id);
-  if (!nivel) redirect("/");
+  const [lectura, nivel] = await Promise.all([
+    lecturaDeMantenimiento(supabase, user.id),
+    nivelMantenimientoDe(supabase, user.id),
+  ]);
+  if (!lectura) redirect("/");
+  const { db } = lectura;
   const puedeEditar = nivel === "edicion" || nivel === "admin";
 
   const [sectores, contratistas, equipos] = await Promise.all([
     sectoresDePlanta<SectorDePlanta>(supabase),
     contratistasConModo(supabase),
     traerTodo<EquipoBasico>((d, h) =>
-      supabase
+      db
         .from("equipos")
         .select("id, name, code, sector_id")
         .order("code")
@@ -45,14 +49,14 @@ export default async function PartesContratistaPage() {
   // consulta falla: se degrada a vacío y la pantalla lo dice, en vez de tirar
   // un 500 que no explica nada.
   const lugares = await traerTodo<LugarConocido>((d, h) =>
-    supabase
+    db
       .from("mant_contratista_lugares")
       .select("proveedor_id, texto, texto_original, sector_id, equipo_id")
       .range(d, h)
   ).catch(() => null);
 
   const partes = await traerTodo<ParteCargado>((d, h) =>
-    supabase
+    db
       .from("mant_partes_contratista")
       // `horas_50` y `horas_100` entran desde que un parte se puede corregir:
       // sin ellas, abrir uno para corregirlo las dejaría vacías y el guardado
@@ -68,7 +72,7 @@ export default async function PartesContratistaPage() {
   // migración del cuaderno no esté corrida la consulta falla: se degrada a
   // `null` y la pantalla lo dice.
   const cargas = await traerTodo<CargaResumen>((d, h) =>
-    supabase
+    db
       .from("mant_cuadernos")
       .select("id, proveedor_id, estado, created_at, mant_cuadernos_fotos(id, orden, ruta, fallo)")
       .order("created_at", { ascending: false })

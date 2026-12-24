@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { puedeEditarMantenimiento } from "@/lib/mantenimiento/auth";
+import { lecturaDeMantenimiento, puedeEditarMantenimiento } from "@/lib/mantenimiento/auth";
 import { traerTodo } from "@/lib/core/paginado";
 import { cuerpoJson } from "@/lib/core/cuerpo";
 import { catalogoPropuesto, type OrdenPreventiva } from "@/lib/mantenimiento/tareasPreventivas";
@@ -36,7 +37,7 @@ import { sumarDias, hoyEnArgentina } from "@/lib/core/fechas";
 const VENTANA_DIAS = 365;
 
 /** Lee las dos mitades: el historial y lo decidido. */
-async function elCatalogo(supabase: Awaited<ReturnType<typeof createClient>>) {
+async function elCatalogo(supabase: SupabaseClient) {
   const hasta = hoyEnArgentina();
   const desde = sumarDias(hasta, -(VENTANA_DIAS - 1));
 
@@ -76,8 +77,12 @@ export async function GET() {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
 
+  const lectura = await lecturaDeMantenimiento(supabase, user.id);
+  if (!lectura) return NextResponse.json({ error: "Sin acceso a Mantenimiento" }, { status: 403 });
+  const { db } = lectura;
+
   try {
-    return NextResponse.json(await elCatalogo(supabase));
+    return NextResponse.json(await elCatalogo(db));
   } catch (error: unknown) {
     const detalle = error instanceof Error ? error.message : "error desconocido";
     return NextResponse.json(

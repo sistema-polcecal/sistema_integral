@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { puedeEditarMantenimiento } from "@/lib/mantenimiento/auth";
+import { lecturaDeMantenimiento, puedeEditarMantenimiento } from "@/lib/mantenimiento/auth";
 import {
   ESTADOS_PRODUCCION, normalizarSemana, normalizarTextos,
 } from "@/lib/mantenimiento/produccion";
@@ -19,10 +19,14 @@ export async function GET(request: Request) {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
 
+  const lectura = await lecturaDeMantenimiento(supabase, user.id);
+  if (!lectura) return NextResponse.json({ error: "Sin acceso a Mantenimiento" }, { status: 403 });
+  const { db } = lectura;
+
   const semana = new URL(request.url).searchParams.get("semana");
   if (!semana) return NextResponse.json({ error: "Falta la semana" }, { status: 400 });
 
-  const { data, error } = await supabase
+  const { data, error } = await db
     .from("produccion_semanal")
     .select("*, sectores(nombre)")
     .eq("week_start", semana);
