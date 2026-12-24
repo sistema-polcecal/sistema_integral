@@ -34,6 +34,7 @@ const base = (): InformeDelMes => ({
   carbonilla: { toneladas: 822.24, camiones: 44, por_carbon: [] },
   envases: { unidades: 31940, por_articulo: [] },
   facturas: { odoo: 341, drive: 332, arrastre: 9 },
+  areas: { analizadas: [], de_bajo_volumen: [] },
   calculado_el: "2026-12-22T10:00:00.000Z",
 });
 

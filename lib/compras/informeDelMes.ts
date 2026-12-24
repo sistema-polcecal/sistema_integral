@@ -40,6 +40,7 @@ export { bordesDelMes, mesAnterior, nombreDelMes } from "@/lib/compras/mes";
 import { bordesDelMes, mesAnterior, nombreDelMes } from "@/lib/compras/mes";
 import { contarFacturasDeOdoo, type FacturasDelMes } from "@/lib/compras/facturasDelMes";
 import { contarFacturasEnDrive } from "@/lib/compras/carpetaDeFacturas";
+import { analisisPorArea, type AreasDelInforme } from "@/lib/compras/analisisPorArea";
 export type { FacturasDelMes };
 
 /**
@@ -204,6 +205,12 @@ export interface InformeDelMes {
    * decir «no se pudo leer», que no es cero — ver `facturasDelMes.ts`.
    */
   facturas: FacturasDelMes;
+  /**
+   * El capítulo de cada área: su ficha, sus sectores y su propio Pareto, más
+   * las que no dan para capítulo. Sale de los mismos RI que ya se leyeron,
+   * así que no cuesta una consulta — ver `analisisPorArea.ts`.
+   */
+  areas: AreasDelInforme;
   /** Cuándo se calculó. En un borrador cambia cada vez que alguien lo abre. */
   calculado_el: string;
 }
@@ -255,6 +262,7 @@ export async function informeDelMes(
     carbonilla,
     envases,
     facturas: { odoo: facturasOdoo.total, drive: facturasDrive, arrastre: facturasOdoo.arrastre },
+    areas: analisisPorArea(ris, risAnterior),
     calculado_el: new Date().toISOString(),
   };
 }

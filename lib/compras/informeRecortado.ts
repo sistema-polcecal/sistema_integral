@@ -52,6 +52,10 @@ export function sinLoQueNoAplica(informe: InformeDelMes): InformeRecortado {
     // Tampoco se reparten por area: son dos conteos del mes entero, y dejarlos
     // meteria un dato sin recortar dentro de un informe recortado.
     facturas: { odoo: null, drive: null, arrastre: null },
+    // Los capítulos por área sí se recortan solos —salen de los RI, que ya
+    // vienen filtrados—, así que acá no se tocan: quien tiene dos áreas ve
+    // los capítulos de esas dos y ninguno más.
+
     recortado: true,
   };
 }

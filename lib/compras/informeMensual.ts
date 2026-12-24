@@ -131,7 +131,7 @@ export interface FilaAgrupada {
  * denominador de los diez, el último siempre daría 100% y el «80% del costo»
  * del título dejaría de poder leerse.
  */
-function agrupar(
+export function agrupadoPor(
   ris: RiParaInforme[],
   clave: (r: RiParaInforme) => string | null
 ): FilaAgrupada[] {
@@ -173,10 +173,10 @@ function agrupar(
 const oSinNada = (v: string | null, etiqueta: string) => (v && v.trim() ? v.trim() : etiqueta);
 
 export const porArea = (ris: RiParaInforme[]) =>
-  agrupar(ris, (r) => oSinNada(r.area, "Sin área"));
+  agrupadoPor(ris, (r) => oSinNada(r.area, "Sin área"));
 
 export const porSector = (ris: RiParaInforme[]) =>
-  agrupar(ris, (r) => oSinNada(r.ubicacion, "Sin sector"));
+  agrupadoPor(ris, (r) => oSinNada(r.ubicacion, "Sin sector"));
 
 /**
  * El Pareto de proveedores: los diez primeros por costo.
@@ -187,7 +187,7 @@ export const porSector = (ris: RiParaInforme[]) =>
  * único que esta tabla viene a decir.
  */
 export const paretoDeProveedores = (ris: RiParaInforme[]) =>
-  agrupar(ris, (r) => (r.proveedor && r.proveedor.trim() ? r.proveedor.trim() : null)).slice(0, 10);
+  agrupadoPor(ris, (r) => (r.proveedor && r.proveedor.trim() ? r.proveedor.trim() : null)).slice(0, 10);
 
 /**
  * Cuántos proveedores juntan el 80% del gasto. **Null si ninguno llega.**

@@ -3,8 +3,8 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { InformeParaPantalla } from "@/lib/compras/informeDelMes";
-import type { FilaAgrupada } from "@/lib/compras/informeMensual";
 import { contrasteDeFacturas, type FacturasDelMes } from "@/lib/compras/facturasDelMes";
+import type { AnalisisDeArea } from "@/lib/compras/analisisPorArea";
 
 /**
  * El informe mensual de Compras, en pantalla y en PDF.
@@ -44,10 +44,36 @@ const pesos = (n: number) =>
 const miles = (n: number) => n.toLocaleString("es-AR");
 const pct = (n: number | null, dec = 1) => (n === null ? "—" : n.toFixed(dec) + "%");
 
+/**
+ * Cómo se dice una variación dentro de una oración.
+ *
+ * Existe porque la prosa del resumen no puede escribir «varió un -15,4%»: el
+ * informe a mano dice «se redujo en un 15,4%», con el signo convertido en
+ * verbo. Y el `null` tiene su propia frase, porque un mes sin base no varió
+ * cero — no hay contra qué, que es otra cosa.
+ */
+const frase = (porcentaje: number | null) => {
+  if (porcentaje === null) return "no tiene mes anterior con el que compararse";
+  if (Math.abs(porcentaje) < 0.05) return "se mantuvo";
+  const verbo = porcentaje > 0 ? "aumentó" : "se redujo";
+  return `${verbo} en un ${Math.abs(porcentaje).toFixed(1)}%`;
+};
+
 const TINTA = "#1E293B";
 const RAYA = "#CBD5E1";
-const FONDO_TITULO = "#E2E8F0";
-const BARRA = "#0F766E";
+
+/*
+ * La paleta sale del informe que se venía armando a mano, y las tres que
+ * siguen no son decoración: el verde es el encabezado de toda tabla de datos,
+ * el naranja el de las tablas que hablan de plata repartida —empresa,
+ * recomendaciones— y el verde claro la fila par. Copiarlas es la mitad de que
+ * el documento se reconozca como el mismo.
+ */
+const VERDE = "#2F6B33";
+const VERDE_FILA = "#EDF4ED";
+const VERDE_TOTAL = "#A8CBA6";
+const NARANJA = "#C55A11";
+const GRIS_TEXTO = "#64748B";
 
 /** Una variación con su signo y su color: subir el gasto no es una buena noticia. */
 function Variacion({ porcentaje }: { porcentaje: number | null }) {
@@ -57,18 +83,6 @@ function Variacion({ porcentaje }: { porcentaje: number | null }) {
     <span style={{ color: sube ? "#B91C1C" : "#15803D", fontWeight: 600 }}>
       {sube ? "▲" : "▼"} {Math.abs(porcentaje).toFixed(1)}%
     </span>
-  );
-}
-
-function Indicador({ titulo, valor, pie }: { titulo: string; valor: string; pie?: React.ReactNode }) {
-  return (
-    <div style={{ border: `1px solid ${RAYA}`, borderRadius: 6, padding: "10px 12px" }}>
-      <div style={{ fontSize: 11, color: "#64748B", textTransform: "uppercase", letterSpacing: 0.3 }}>
-        {titulo}
-      </div>
-      <div style={{ fontSize: 20, fontWeight: 700, marginTop: 2 }}>{valor}</div>
-      {pie && <div style={{ fontSize: 11, marginTop: 2 }}>{pie}</div>}
-    </div>
   );
 }
 
@@ -101,17 +115,23 @@ function PieDeFacturas({ facturas }: { facturas: FacturasDelMes }) {
   );
 }
 
-function Titulo({ children }: { children: React.ReactNode }) {
+/**
+ * Un título de capítulo: verde, con la raya azul debajo que lleva el informe a
+ * mano. `nivel` 2 es una subsección («2.1 Indicadores clave»), que va sin raya
+ * y más chica, y `nivel` 3 una sub-subsección de un capítulo de área.
+ */
+function Titulo({ children, nivel = 1 }: { children: React.ReactNode; nivel?: 1 | 2 | 3 }) {
+  const tam = nivel === 1 ? 15 : nivel === 2 ? 12.5 : 11.5;
   return (
     <h2
       style={{
-        fontSize: 13,
+        fontSize: tam,
         fontWeight: 700,
-        background: FONDO_TITULO,
-        padding: "5px 8px",
-        marginTop: 18,
-        marginBottom: 8,
-        borderLeft: `3px solid ${BARRA}`,
+        color: nivel === 1 ? VERDE : "#5B9B5F",
+        marginTop: nivel === 1 ? 20 : 14,
+        marginBottom: 6,
+        paddingBottom: nivel === 1 ? 4 : 0,
+        borderBottom: nivel === 1 ? "1.5px solid #2E74B5" : "none",
       }}
     >
       {children}
@@ -119,68 +139,288 @@ function Titulo({ children }: { children: React.ReactNode }) {
   );
 }
 
+const celda = (extra: React.CSSProperties = {}): React.CSSProperties => ({
+  padding: "4px 6px",
+  border: `1px solid ${RAYA}`,
+  ...extra,
+});
+
 /**
- * Una tabla agrupada con su barra. El acumulado sólo se muestra si viene:
- * en «por área» no significa nada y en el Pareto es el dato principal.
+ * El membrete que el informe a mano repite arriba de cada hoja.
+ *
+ * Acá sale **una vez y no por página**, y eso es a propósito: el PDF lo arma
+ * `html2pdf` rasterizando una página de alto libre, así que no hay forma de
+ * saber dónde cae cada corte para repetir una banda — un encabezado fijo
+ * pediría un generador de PDF por página, que es otro trabajo. Lo que sí se
+ * conserva es lo que el membrete dice: de qué área es el documento, qué
+ * revisión y desde cuándo rige.
+ *
+ * Y la revisión **no se escribe a mano**: la lleva el sistema, que es la mitad
+ * del motivo por el que el informe se emite desde acá. El documento de
+ * noviembre decía «Página 1 de 14» en un archivo de trece.
  */
-function TablaAgrupada({
-  filas,
-  rotulo,
-  conAcumulado = false,
+function Membrete({
+  mes,
+  revision,
+  emitido,
+  emitidoEl,
 }: {
-  filas: FilaAgrupada[];
-  rotulo: string;
-  conAcumulado?: boolean;
+  mes: string;
+  revision: number;
+  emitido: boolean;
+  emitidoEl: string | null;
 }) {
-  if (!filas.length) {
-    return <p style={{ fontSize: 12, color: "#64748B" }}>No hubo gasto imputado en el mes.</p>;
-  }
-  const mayor = Math.max(...filas.map((f) => f.gasto), 1);
+  return (
+    <div style={{ marginBottom: 14 }}>
+      <div className="overflow-x-auto">
+      <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 320 }}>
+        <tbody>
+          <tr>
+            <td style={celda({ width: 110, textAlign: "center", padding: 6 })}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/logo.png" alt="" style={{ height: 38, objectFit: "contain" }} />
+            </td>
+            <td style={celda({ textAlign: "center", fontSize: 17, fontWeight: 700 })}>
+              INFORME DE COMPRAS — {mes.toUpperCase()}
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      </div>
+      <div className="overflow-x-auto">
+      <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11, minWidth: 320 }}>
+        <tbody>
+          <tr>
+            <td style={celda({ textAlign: "center" })}>
+              {emitido && emitidoEl
+                ? `Vigencia ${new Date(emitidoEl).toLocaleDateString("es-AR")}`
+                : "Borrador"}
+            </td>
+            <td style={celda({ textAlign: "center" })}>
+              Rev. {String(revision).padStart(2, "0")}
+            </td>
+            <td style={celda({ textAlign: "center" })}>Área - Compras</td>
+            <td style={celda({ textAlign: "center" })}>Polcecal S.A. / Polysan S.A.</td>
+          </tr>
+        </tbody>
+      </table>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Una celda de la grilla de indicadores del informe a mano: el número grande
+ * arriba y el rótulo abajo, los dos en la misma caja.
+ */
+function Celda({
+  valor,
+  rotulo,
+  color = VERDE,
+  fondo,
+}: {
+  valor: React.ReactNode;
+  rotulo: React.ReactNode;
+  color?: string;
+  fondo?: string;
+}) {
+  return (
+    <div style={{ border: `1px solid ${RAYA}` }}>
+      <div
+        style={{
+          background: fondo ?? VERDE_FILA,
+          textAlign: "center",
+          fontSize: 22,
+          fontWeight: 700,
+          color,
+          padding: "6px 4px",
+        }}
+      >
+        {valor}
+      </div>
+      <div
+        style={{
+          textAlign: "center",
+          fontSize: 10.5,
+          padding: "3px 4px",
+          borderTop: `1px solid ${RAYA}`,
+        }}
+      >
+        {rotulo}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Una tabla con el encabezado de color del informe a mano. `alinear` dice qué
+ * columnas van a la derecha, que son las de números.
+ */
+function Tabla({
+  columnas,
+  filas,
+  total,
+  color = VERDE,
+}: {
+  columnas: string[];
+  filas: React.ReactNode[][];
+  total?: React.ReactNode[];
+  color?: string;
+}) {
+  const derecha = (j: number) => (j === 0 ? "left" : ("right" as const));
   return (
     <div className="overflow-x-auto">
-      <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
+      <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11.5 }}>
         <thead>
-          <tr style={{ background: FONDO_TITULO }}>
-            <th style={{ textAlign: "left", padding: "4px 6px", border: `1px solid ${RAYA}` }}>{rotulo}</th>
-            <th style={{ textAlign: "right", padding: "4px 6px", border: `1px solid ${RAYA}`, width: 60 }}>RI</th>
-            <th style={{ textAlign: "right", padding: "4px 6px", border: `1px solid ${RAYA}`, width: 130 }}>Gasto</th>
-            <th style={{ textAlign: "right", padding: "4px 6px", border: `1px solid ${RAYA}`, width: 60 }}>%</th>
-            {conAcumulado && (
-              <th style={{ textAlign: "right", padding: "4px 6px", border: `1px solid ${RAYA}`, width: 70 }}>Acum.</th>
-            )}
-            <th style={{ padding: "4px 6px", border: `1px solid ${RAYA}`, width: 120 }}></th>
+          <tr>
+            {columnas.map((c, j) => (
+              <th
+                key={j}
+                style={celda({
+                  background: color,
+                  color: "#FFFFFF",
+                  textAlign: "center",
+                  fontWeight: 700,
+                })}
+              >
+                {c}
+              </th>
+            ))}
           </tr>
         </thead>
         <tbody>
-          {filas.map((f) => (
-            <tr key={f.nombre}>
-              <td style={{ padding: "3px 6px", border: `1px solid ${RAYA}` }}>{f.nombre}</td>
-              <td style={{ padding: "3px 6px", border: `1px solid ${RAYA}`, textAlign: "right" }}>{f.ri}</td>
-              <td style={{ padding: "3px 6px", border: `1px solid ${RAYA}`, textAlign: "right" }}>{pesos(f.gasto)}</td>
-              <td style={{ padding: "3px 6px", border: `1px solid ${RAYA}`, textAlign: "right" }}>{pct(f.porcentaje)}</td>
-              {conAcumulado && (
-                <td style={{ padding: "3px 6px", border: `1px solid ${RAYA}`, textAlign: "right" }}>
-                  {pct(f.acumulado)}
+          {filas.map((f, k) => (
+            <tr key={k} style={{ background: k % 2 ? VERDE_FILA : undefined }}>
+              {f.map((v, j) => (
+                <td key={j} style={celda({ textAlign: j === 0 ? "left" : derecha(j) })}>
+                  {v}
                 </td>
-              )}
-              <td style={{ padding: "3px 6px", border: `1px solid ${RAYA}` }}>
-                {/* La barra es un div y no un SVG: ver el encabezado del archivo. */}
-                <div style={{ background: "#F1F5F9", height: 10, borderRadius: 2 }}>
-                  <div
-                    style={{
-                      width: `${Math.max((f.gasto / mayor) * 100, f.gasto > 0 ? 2 : 0)}%`,
-                      background: BARRA,
-                      height: 10,
-                      borderRadius: 2,
-                    }}
-                  />
-                </div>
-              </td>
+              ))}
             </tr>
           ))}
+          {total && (
+            <tr style={{ background: VERDE_TOTAL, fontWeight: 700 }}>
+              {total.map((v, j) => (
+                <td key={j} style={celda({ textAlign: j === 0 ? "left" : "right" })}>
+                  {v}
+                </td>
+              ))}
+            </tr>
+          )}
         </tbody>
       </table>
     </div>
+  );
+}
+
+/**
+ * El capítulo de un área: la ficha, sus sectores y su propio Pareto.
+ *
+ * El Pareto se corta en los proveedores que juntan el 80% **más uno**, que es
+ * como lo escribía el informe a mano: cortar justo en el que cruza deja al
+ * lector sin ver que había uno más parecido, y no cortar convierte la tabla de
+ * un área grande en tres páginas de proveedores de $5.000. Si ninguno llega al
+ * 80% se muestran diez, que es el mismo tope que el Pareto del mes.
+ */
+function CapituloDeArea({
+  area,
+  numero,
+  mes,
+  mesAnterior,
+}: {
+  area: AnalisisDeArea;
+  numero: number;
+  mes: string;
+  mesAnterior: string;
+}) {
+  const corte = area.pareto.findIndex((p) => (p.acumulado ?? 0) >= 80);
+  const pareto = area.pareto.slice(0, corte >= 0 ? corte + 2 : 10);
+  const desglose = area.desglose.map((d) => `${d.cantidad} ${d.rotulo}`).join(" + ");
+
+  return (
+    <>
+      <Titulo nivel={2}>
+        3.{numero} {area.nombre}
+      </Titulo>
+      <div className="overflow-x-auto">
+      <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11.5, minWidth: 320 }}>
+        <tbody>
+          <tr>
+            <td style={celda({ background: VERDE_FILA, fontWeight: 700, width: "38%" })}>
+              RI gestionados
+            </td>
+            <td style={celda()} colSpan={2}>
+              {area.ri_gestionados} RI gestionados ({desglose})
+            </td>
+          </tr>
+          <tr>
+            <td style={celda({ background: VERDE_FILA, fontWeight: 700 })}>RI denegados</td>
+            <td style={celda({ textAlign: "center" })} colSpan={2}>
+              {area.ri_denegados}
+            </td>
+          </tr>
+          <tr>
+            <td style={celda({ background: VERDE_FILA, fontWeight: 700 })}>
+              RI pendientes de cierre
+            </td>
+            <td style={celda({ textAlign: "center" })}>{area.pendientes_de_cierre}</td>
+            <td style={celda({ textAlign: "center" })}>{pct(area.pendientes_porcentaje, 2)}</td>
+          </tr>
+          <tr>
+            <td style={celda({ background: VERDE_FILA, fontWeight: 700 })}>
+              Gasto total + IVA ({mes})
+            </td>
+            <td style={celda({ textAlign: "center" })} colSpan={2}>
+              {pesos(area.gasto)}
+            </td>
+          </tr>
+          <tr>
+            <td style={celda({ background: VERDE_FILA, fontWeight: 700 })}>
+              Gasto total + IVA ({mesAnterior})
+            </td>
+            <td style={celda({ textAlign: "center" })}>{pesos(area.gasto_anterior)}</td>
+            <td style={celda({ textAlign: "center" })}>
+              <Variacion porcentaje={area.variacion} />
+            </td>
+          </tr>
+          <tr>
+            <td style={celda({ background: VERDE_FILA, fontWeight: 700 })}>
+              Empresa con mayor gasto
+            </td>
+            <td style={celda({ textAlign: "center" })} colSpan={2}>
+              {area.empresa_mayor
+                ? `${area.empresa_mayor.nombre} ${pesos(area.empresa_mayor.gasto)}`
+                : "—"}
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      </div>
+
+      {area.sectores.length > 0 && (
+        <>
+          <Titulo nivel={3}>
+            3.{numero}.1 Sectores con mayor demanda
+          </Titulo>
+          <Tabla
+            columnas={["Sector", "RI", "Costo + IVA"]}
+            filas={area.sectores.map((s) => [s.nombre, miles(s.ri), pesos(s.gasto)])}
+          />
+        </>
+      )}
+
+      {pareto.length > 0 && (
+        <>
+          <Titulo nivel={3}>
+            3.{numero}.2 Ranking costo por proveedor (80% del costo según Pareto)
+          </Titulo>
+          <Tabla
+            columnas={["Proveedor", "Costo total", "% acumulado"]}
+            filas={pareto.map((p) => [p.nombre, pesos(p.gasto), pct(p.acumulado, 2)])}
+          />
+        </>
+      )}
+    </>
   );
 }
 
@@ -317,7 +557,36 @@ export default function InformeClient({
   }
 
   const r = i.resumen;
-  const areas = i.por_area.map((f) => f.nombre);
+
+  /*
+   * La tabla 2.2 lleva **todas** las áreas, no sólo las que después tienen
+   * capítulo: es el consolidado, y su fila TOTAL tiene que dar el gasto del
+   * mes. Las analizadas van con su desglose de estados entre paréntesis y las
+   * chicas sin él, que es como las escribía el informe a mano —«Otras 17
+   * $2.214.000», sin detalle—.
+   */
+  const todasLasAreas: {
+    nombre: string;
+    ri: number;
+    gasto: number;
+    variacion: number | null;
+    desglose: string | null;
+  }[] = [
+    ...i.areas.analizadas.map((a) => ({
+      nombre: a.nombre,
+      ri: a.ri_gestionados,
+      gasto: a.gasto,
+      variacion: a.variacion,
+      desglose: a.desglose.map((d) => `${d.cantidad} ${d.rotulo}`).join(" + "),
+    })),
+    ...i.areas.de_bajo_volumen.map((a) => ({
+      nombre: a.nombre,
+      ri: a.ri,
+      gasto: a.gasto,
+      variacion: null,
+      desglose: null,
+    })),
+  ];
 
   return (
     <div className="p-4 sm:p-6 max-w-5xl mx-auto">
@@ -368,192 +637,305 @@ export default function InformeClient({
 
       {/* ════════ De acá para abajo es lo que sale en el PDF ════════ */}
       <div ref={contenido} style={{ fontFamily: "Calibri, Arial, sans-serif", color: TINTA }}>
-        <div style={{ borderBottom: `2px solid ${BARRA}`, paddingBottom: 6, marginBottom: 4 }}>
-          <div style={{ fontSize: 17, fontWeight: 700 }}>INFORME MENSUAL — GESTIÓN DE COMPRAS</div>
-          <div style={{ fontSize: 13, textTransform: "capitalize" }}>{i.mes_nombre}</div>
-          <div style={{ fontSize: 11, color: "#64748B", marginTop: 3 }}>
-            {inicial.emitido
-              ? `Rev. ${String(inicial.revision).padStart(2, "0")} · emitido el ` +
-                new Date(inicial.emitido_el!).toLocaleDateString("es-AR")
-              : "Borrador — todavía no emitido"}
-            {" · POLCECAL / POLYSAN"}
-          </div>
-        </div>
+        <Membrete
+          mes={i.mes_nombre}
+          revision={inicial.revision}
+          emitido={inicial.emitido}
+          emitidoEl={inicial.emitido_el}
+        />
 
-        <Titulo>1. Alcance</Titulo>
-        <p style={{ fontSize: 12 }}>
-          Este informe cubre los requerimientos internos con fecha de {i.mes_nombre}. El gasto es
-          el costo con IVA de cada pedido; los pedidos denegados no suman. Los números se comparan
-          contra {i.comparado_con}.
+        <Titulo>1. Introducción</Titulo>
+        <p style={{ fontSize: 12, textAlign: "justify" }}>
+          El presente informe detalla el desempeño operativo del área, analiza la distribución
+          del gasto por sector y empresa, identifica los puntos críticos que requieren atención
+          en el próximo período y propone acciones de mejora orientadas a optimizar los tiempos
+          de compra, el control de inventario y la gestión de proveedores.
         </p>
 
-        <Titulo>2.1 Indicadores del mes</Titulo>
-        <div
-          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2"
-          style={{ fontSize: 12 }}
-        >
-          <Indicador
-            titulo="Requerimientos"
-            valor={miles(r.ri_totales)}
-            pie={<Variacion porcentaje={i.variacion_ri.porcentaje} />}
-          />
-          <Indicador
-            titulo="Gasto con IVA"
-            valor={pesos(r.gasto_total)}
-            pie={<Variacion porcentaje={i.variacion_gasto.porcentaje} />}
-          />
-          <Indicador titulo="Gestionados" valor={miles(r.ri_gestionados)} />
-          <Indicador titulo="Pendientes de cierre" valor={miles(r.pendientes_de_cierre)} />
-          <Indicador
-            titulo="Tasa de aprobación"
-            valor={pct(r.tasa_de_aprobacion === null ? null : r.tasa_de_aprobacion * 100)}
-          />
-          <Indicador titulo="Gasto de envío" valor={pesos(r.gasto_envio)} />
-          <Indicador
-            titulo="Carbonilla recibida"
-            valor={`${miles(Math.round(i.carbonilla.toneladas * 100) / 100)} t`}
-            pie={`${i.carbonilla.camiones} camiones`}
-          />
-          <Indicador titulo="Envases recibidos" valor={`${miles(i.envases.unidades)} u`} />
-          {/*
-            Las dos facturas van juntas y en este orden porque el dato es la
-            comparación, no cada número suelto: «cargadas» es lo que Odoo tiene
-            con fecha contable en el mes y «recibidas» lo que hay en la carpeta
-            de Drive. Y no se comparan en crudo: de las cargadas sale primero el
-            arrastre —las que traen el papel de un mes anterior—, porque si no
-            la resta acusa de un error lo que es sólo una factura vieja cargada
-            tarde. En un informe recortado no se muestran —no se reparten por
-            área, así que dirían el total del mes al lado de un gasto que no lo
-            es—.
-          */}
-          {!inicial.recortado && (
+        <Titulo>2. Resumen ejecutivo</Titulo>
+        <p style={{ fontSize: 12, textAlign: "justify" }}>
+          Durante <strong style={{ color: NARANJA }}>{i.mes_nombre}</strong>, el área de compras
+          de Polcecal S.A. y Polysan S.A. procesó un total de {miles(r.ri_totales)} Requerimientos
+          Internos (RI). La cantidad de RI {frase(i.variacion_ri.porcentaje)}, y el gasto
+          consolidado {i.variacion_gasto.porcentaje === null ? "fue de" : "pasó a"}{" "}
+          {pesos(r.gasto_total)}
+          {i.variacion_gasto.porcentaje !== null && (
             <>
-              <Indicador
-                titulo="Facturas cargadas"
-                valor={i.facturas.odoo === null ? "—" : miles(i.facturas.odoo)}
-                pie={
-                  i.facturas.odoo === null
-                    ? "no se pudo leer Odoo"
-                    : i.facturas.arrastre
-                      ? `con fecha contable del mes · ${miles(i.facturas.arrastre)} de meses anteriores`
-                      : "con fecha contable del mes"
-                }
-              />
-              <Indicador
-                titulo="Facturas recibidas"
-                valor={i.facturas.drive === null ? "—" : miles(i.facturas.drive)}
-                pie={<PieDeFacturas facturas={i.facturas} />}
-              />
+              , {i.variacion_gasto.porcentaje > 0 ? "un aumento" : "un descenso"} del{" "}
+              {Math.abs(i.variacion_gasto.porcentaje).toFixed(2)}% respecto a {i.comparado_con} (
+              {pesos(i.variacion_gasto.anterior)})
             </>
-          )}
-        </div>
-
-        <Titulo>2.2 Estado de los pedidos</Titulo>
-    <div className="overflow-x-auto">
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
-            <thead>
-              <tr style={{ background: FONDO_TITULO }}>
-                <th style={{ textAlign: "left", padding: "4px 6px", border: `1px solid ${RAYA}` }}>Estado</th>
-                <th style={{ textAlign: "right", padding: "4px 6px", border: `1px solid ${RAYA}` }}>Pedidos</th>
-              </tr>
-            </thead>
-            <tbody>
-              {Object.entries(r.por_estado)
-                .filter(([, n]) => n > 0)
-                .map(([estado, n]) => (
-                  <tr key={estado}>
-                    <td style={{ padding: "3px 6px", border: `1px solid ${RAYA}` }}>
-                      {estado.replace(/_/g, " ")}
-                    </td>
-                    <td style={{ padding: "3px 6px", border: `1px solid ${RAYA}`, textAlign: "right" }}>{n}</td>
-                  </tr>
-                ))}
-            </tbody>
-          </table>
-        </div>
-
-        <Titulo>2.3 Gasto por área</Titulo>
-        <TablaAgrupada filas={i.por_area} rotulo="Área" />
-
-        <Titulo>2.4 Gasto por sector</Titulo>
-        <TablaAgrupada filas={i.por_sector} rotulo="Sector" />
-
-        {/* Sobre un subconjunto de áreas estos dos dicen otra cosa que su
-            título, así que en un informe recortado no se muestran. El porqué
-            está en `lib/compras/informeRecortado.ts`. */}
-        {!inicial.recortado && (
-          <>
-            <Titulo>2.5 Concentración de proveedores</Titulo>
-        <p style={{ fontSize: 12, marginBottom: 6 }}>
-          {i.proveedores_hasta_el_80 === null
-            ? "Ninguno de los diez proveedores más grandes alcanza el 80% del gasto: " +
-              "estuvo repartido entre muchos."
-            : `El 80% del gasto se concentró en ${i.proveedores_hasta_el_80} ` +
-              `proveedor${i.proveedores_hasta_el_80 === 1 ? "" : "es"}.`}
-        </p>
-        <TablaAgrupada filas={i.pareto_proveedores} rotulo="Proveedor" conAcumulado />
-
-        <Titulo>2.6 Gasto por empresa</Titulo>
-        <p style={{ fontSize: 11, color: "#64748B", marginBottom: 6 }}>
-          Un pedido que pagan las dos empresas se reparte mitad y mitad, y cuenta en las dos.
-        </p>
-            <TablaAgrupada filas={i.por_empresa} rotulo="Empresa" />
-
-            <Titulo>3. Carbonilla y envases</Titulo>
-        <p style={{ fontSize: 12 }}>
-          Entraron <strong>{miles(Math.round(i.carbonilla.toneladas * 100) / 100)} t</strong> de
-          carbonilla en {i.carbonilla.camiones} camiones
-          {i.carbonilla.por_carbon.length > 1 && (
-            <>
-              {" "}(
-              {i.carbonilla.por_carbon
-                .map((c) => `${c.nombre}: ${Math.round(c.toneladas * 100) / 100} t`)
-                .join(" · ")}
-              )
-            </>
-          )}
-          . De envases entraron <strong>{miles(i.envases.unidades)} unidades</strong>
-          {i.envases.por_articulo.length > 0 && (
-            <> ({i.envases.por_articulo.map((a) => `${a.codigo}: ${miles(a.unidades)}`).join(" · ")})</>
           )}
           .
         </p>
+        {/*
+          La frase de las facturas sale de los mismos números que la grilla de
+          abajo, y dice el arrastre con todas las letras: el informe a mano la
+          escribía al revés —«la diferencia puede verse reflejada en qué
+          quedaron 10 facturas del mes anterior»— y ésa es la lectura correcta,
+          que ahora el sistema mide en vez de deducir.
+        */}
+        {i.facturas.odoo !== null && i.facturas.drive !== null && (
+          <p style={{ fontSize: 12, textAlign: "justify" }}>
+            Se procesaron {miles(i.facturas.odoo)} facturas y se recibieron{" "}
+            {miles(i.facturas.drive)} en formato digital vía WhatsApp o mail
+            {i.facturas.arrastre
+              ? `; de las procesadas, ${miles(i.facturas.arrastre)} traen fecha de un mes anterior.`
+              : "."}
+          </p>
+        )}
 
+        <Titulo nivel={2}>2.1 Indicadores clave del mes</Titulo>
+        {/*
+          Los ocho de la grilla del informe a mano, en su orden: arriba el
+          volumen y el dinero, abajo las facturas y lo que no cerró. Las dos de
+          facturas no van en un informe recortado —son conteos del mes entero,
+          no se reparten por área— y por eso ahí la grilla queda en seis.
+        */}
+        <div className="grid grid-cols-2 sm:grid-cols-4" style={{ gap: 0 }}>
+          <Celda valor={miles(r.ri_totales)} rotulo="RI gestionados" />
+          <Celda
+            valor={pct(r.tasa_de_aprobacion === null ? null : r.tasa_de_aprobacion * 100)}
+            rotulo="Tasa de aprobación"
+          />
+          <Celda valor={pesos(r.gasto_total)} rotulo="Gasto total + IVA" color={NARANJA} />
+          <Celda
+            valor={
+              i.variacion_gasto.porcentaje === null
+                ? "—"
+                : (i.variacion_gasto.porcentaje > 0 ? "+" : "") +
+                  i.variacion_gasto.porcentaje.toFixed(2) +
+                  "%"
+            }
+            rotulo={
+              <>
+                vs. {i.comparado_con}
+                <br />({pesos(i.variacion_gasto.anterior)})
+              </>
+            }
+            color={(i.variacion_gasto.porcentaje ?? 0) > 0 ? "#B91C1C" : NARANJA}
+            fondo="#FDF6EC"
+          />
+          {!inicial.recortado && (
+            <>
+              <Celda
+                valor={i.facturas.odoo === null ? "—" : miles(i.facturas.odoo)}
+                rotulo="Facturas cargadas"
+              />
+              <Celda
+                valor={i.facturas.drive === null ? "—" : miles(i.facturas.drive)}
+                rotulo="Facturas recibidas"
+              />
+            </>
+          )}
+          <Celda
+            valor={miles(r.por_estado.DENEGADO)}
+            rotulo="RI denegados"
+            color={r.por_estado.DENEGADO ? "#B91C1C" : VERDE}
+          />
+          <Celda
+            valor={miles(r.pendientes_de_cierre)}
+            rotulo="RI pendientes"
+            color={NARANJA}
+          />
+        </div>
+        {!inicial.recortado && (
+          <p style={{ fontSize: 10.5, color: GRIS_TEXTO, marginTop: 4 }}>
+            Facturas cargadas: las que Odoo tiene con fecha contable del mes
+            {i.facturas.arrastre
+              ? `, de las cuales ${miles(i.facturas.arrastre)} traen el papel de un mes anterior`
+              : ""}
+            . Facturas recibidas: los archivos de la carpeta del mes.{" "}
+            <PieDeFacturas facturas={i.facturas} />.
+          </p>
+        )}
+
+        <Titulo nivel={2}>2.2 Estado consolidado por área</Titulo>
+        <p style={{ fontSize: 12, textAlign: "justify", marginBottom: 6 }}>
+          La siguiente tabla sintetiza el desempeño de cada área, ordenado por volumen de gasto.
+        </p>
+        <Tabla
+          columnas={["Área", "RI gestión", "Costo + IVA", `Var. vs. ${i.comparado_con}`]}
+          filas={todasLasAreas.map((a) => [
+            <strong key="n">{a.nombre}</strong>,
+            a.desglose
+              ? `${a.ri} RI gestionados (${a.desglose})`
+              : `${a.ri} RI gestionados`,
+            pesos(a.gasto),
+            a.variacion === null ? "—" : <Variacion key="v" porcentaje={a.variacion} />,
+          ])}
+          total={["TOTAL", miles(r.ri_gestionados), pesos(r.gasto_total), ""]}
+        />
+
+        <Titulo nivel={2}>2.3 Distribución de gasto por sector</Titulo>
+        <Tabla
+          columnas={["Sector", "Cantidad RI", "Costo total"]}
+          filas={i.por_sector.map((s) => [s.nombre, miles(s.ri), pesos(s.gasto)])}
+          total={["TOTAL", miles(r.ri_gestionados), pesos(r.gasto_total)]}
+        />
+
+        {/* Sobre un subconjunto de áreas estos dicen otra cosa que su título,
+            así que en un informe recortado no se muestran. El porqué está en
+            `lib/compras/informeRecortado.ts`. */}
+        {!inicial.recortado && (
+          <>
+            <Titulo nivel={2}>2.4 Distribución de gasto por empresa</Titulo>
+            <p style={{ fontSize: 10.5, color: GRIS_TEXTO, marginBottom: 6 }}>
+              Un pedido que pagan las dos empresas se reparte mitad y mitad, y cuenta en las dos.
+            </p>
+            <Tabla
+              columnas={["Empresa", "Costo + IVA"]}
+              filas={i.por_empresa.map((e) => [e.nombre, pesos(e.gasto)])}
+              total={["TOTAL GENERAL", pesos(r.gasto_total)]}
+              color={NARANJA}
+            />
+
+            <Titulo nivel={2}>2.5 Concentración de proveedores</Titulo>
+            <p style={{ fontSize: 12, marginBottom: 6, textAlign: "justify" }}>
+              {i.proveedores_hasta_el_80 === null
+                ? "Ninguno de los diez proveedores más grandes alcanza el 80% del gasto: " +
+                  "estuvo repartido entre muchos."
+                : `El 80% del gasto se concentró en ${i.proveedores_hasta_el_80} ` +
+                  `proveedor${i.proveedores_hasta_el_80 === 1 ? "" : "es"}.`}
+            </p>
+            <Tabla
+              columnas={["Proveedor", "Costo total", "% acumulado"]}
+              filas={i.pareto_proveedores.map((p) => [
+                p.nombre,
+                pesos(p.gasto),
+                pct(p.acumulado, 2),
+              ])}
+            />
           </>
         )}
 
-        <Titulo>4. Observaciones por área</Titulo>
-        {areas.length === 0 && <p style={{ fontSize: 12, color: "#64748B" }}>No hubo áreas con gasto.</p>}
-        {areas.map((area) => (
-          <CampoLargo
-            key={area}
-            titulo={area}
-            valor={observaciones[area] ?? ""}
-            onChange={(v) => setObservaciones((o) => ({ ...o, [area]: v }))}
-            ayuda="Lo que pasó en el área este mes y no sale de los números."
-            soloLectura={!puedeEditar}
-          />
+        <Titulo>3. Análisis por área</Titulo>
+        {i.areas.analizadas.length === 0 && (
+          <p style={{ fontSize: 12, color: GRIS_TEXTO }}>
+            Ninguna área llegó al 5% del gasto del mes, así que todas figuran abajo, en las de
+            bajo volumen. No es un error: es un mes repartido.
+          </p>
+        )}
+        {i.areas.analizadas.map((a, k) => (
+          <div key={a.nombre}>
+            <CapituloDeArea
+              area={a}
+              numero={k + 1}
+              mes={i.mes_nombre}
+              mesAnterior={i.comparado_con}
+            />
+            <Titulo nivel={3}>
+              3.{k + 1}.3 Observaciones
+            </Titulo>
+            <CampoLargo
+              titulo=""
+              valor={observaciones[a.nombre] ?? ""}
+              onChange={(v) => setObservaciones((o) => ({ ...o, [a.nombre]: v }))}
+              ayuda="Lo que pasó en el área este mes y no sale de los números."
+              soloLectura={!puedeEditar}
+            />
+          </div>
         ))}
 
-        <Titulo>5. Proveedores nuevos</Titulo>
-        <CampoLargo
-          titulo=""
-          valor={nuevosProveedores}
-          onChange={setNuevosProveedores}
-          ayuda="Quiénes se dieron de alta este mes y por qué."
-          soloLectura={!puedeEditar}
+        {i.areas.de_bajo_volumen.length > 0 && (
+          <>
+            <Titulo nivel={2}>
+              3.{i.areas.analizadas.length + 1} Áreas de bajo volumen
+            </Titulo>
+            <p style={{ fontSize: 12, textAlign: "justify", marginBottom: 6 }}>
+              Las siguientes áreas registraron actividad reducida. Se consolidan en tabla única
+              por eficiencia de lectura.
+            </p>
+            <Tabla
+              columnas={["Área", "RI", "Gasto + IVA"]}
+              filas={i.areas.de_bajo_volumen.map((a) => [
+                <strong key="n">{a.nombre}</strong>,
+                miles(a.ri),
+                pesos(a.gasto),
+              ])}
+            />
+          </>
+        )}
+
+        {!inicial.recortado && (
+          <>
+            <Titulo nivel={2}>
+              3.{i.areas.analizadas.length + 2} Compra de carbonilla
+            </Titulo>
+            {/*
+              El informe a mano desglosa acá por PROVEEDOR, con toneladas,
+              precio por tonelada y total. El sistema no puede: `calidad_movimientos`
+              no guarda precio y su `proveedor_id` está en null en los 44
+              camiones de noviembre de 2026. Así que se dice lo que sí se sabe
+              —el total y el desglose por tipo de carbón— y se nombra lo que
+              falta, en vez de dejar una tabla a medias que parezca completa.
+            */}
+            <p style={{ fontSize: 12, textAlign: "justify", marginBottom: 6 }}>
+              Entraron{" "}
+              <strong>{miles(Math.round(i.carbonilla.toneladas * 100) / 100)} toneladas</strong>{" "}
+              en {i.carbonilla.camiones} camiones.
+            </p>
+            {i.carbonilla.por_carbon.length > 0 && (
+              <Tabla
+                columnas={["Carbón", "Camiones", "Toneladas"]}
+                filas={i.carbonilla.por_carbon.map((c) => [
+                  c.nombre,
+                  miles(c.camiones),
+                  miles(Math.round(c.toneladas * 100) / 100),
+                ])}
+                total={[
+                  "TOTAL",
+                  miles(i.carbonilla.camiones),
+                  miles(Math.round(i.carbonilla.toneladas * 100) / 100),
+                ]}
+              />
+            )}
+            <p style={{ fontSize: 10.5, color: GRIS_TEXTO, marginTop: 4 }}>
+              El desglose por proveedor y el precio por tonelada no salen del sistema: las
+              entradas de carbonilla no guardan precio y no tienen proveedor cargado.
+            </p>
+
+            <Titulo nivel={2}>
+              3.{i.areas.analizadas.length + 3} Compra de envases
+            </Titulo>
+            <Tabla
+              columnas={["Envase", "Cantidad"]}
+              filas={i.envases.por_articulo.map((a) => [a.codigo, miles(a.unidades)])}
+              total={["TOTAL", miles(i.envases.unidades)]}
+            />
+            <p style={{ fontSize: 10.5, color: GRIS_TEXTO, marginTop: 4 }}>
+              El precio unitario ponderado no sale del sistema: los movimientos de envases no
+              guardan precio.
+            </p>
+          </>
+        )}
+
+        <Titulo>4. Gastos de envíos</Titulo>
+        <Tabla
+          columnas={["Concepto", "Monto"]}
+          filas={[["Total gastos de envío contabilizados a la fecha", pesos(r.gasto_envio)]]}
+          color={NARANJA}
         />
 
-        <Titulo>6. Conclusiones y recomendaciones</Titulo>
+        <Titulo>5. Análisis de área y recomendaciones</Titulo>
         <CampoLargo
           titulo=""
           valor={recomendaciones}
           onChange={setRecomendaciones}
-          ayuda="Qué conviene hacer el mes que viene."
+          ayuda="Qué conviene hacer el mes que viene: oportunidad de mejora, impacto esperado y acción propuesta."
           soloLectura={!puedeEditar}
         />
 
-        <p style={{ fontSize: 10, color: "#64748B", marginTop: 18, borderTop: `1px solid ${RAYA}`, paddingTop: 5 }}>
+        <Titulo>6. Nuevos proveedores desarrollados</Titulo>
+        <CampoLargo
+          titulo=""
+          valor={nuevosProveedores}
+          onChange={setNuevosProveedores}
+          ayuda="Quiénes se dieron de alta este mes, qué proveen y de quién son alternativa."
+          soloLectura={!puedeEditar}
+        />
+
+        <p style={{ fontSize: 10, color: GRIS_TEXTO, marginTop: 18, borderTop: `1px solid ${RAYA}`, paddingTop: 5 }}>
           Generado por el SdG el {new Date(i.calculado_el).toLocaleString("es-AR")}.
           {inicial.provisorio && " Provisorio: el mes todavía no fue emitido."}
         </p>

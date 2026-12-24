@@ -1402,6 +1402,92 @@ noviembre, **41 tenían el costo en la planilla y nada en la base** —$33.024.2
 el 51% del gasto del mes— y los 41 tenían `editado_en_app`. Antes de eso, este
 informe habría dicho la mitad.
 
+
+### El documento copia el informe que se hacía a mano (24/12/2026)
+
+El informe salió a producción con una estructura propia —«1. Alcance», «2.2
+Estado de los pedidos», una tabla de áreas— y lo primero que dijo el usuario al
+verlo fue que **el formato no se parecía en nada** al que venía armando. Y
+tenía razón: no era una diferencia de estilo sino de contenido. El documento a
+mano (`INFORME MENSUAL GESTIÓN DE COMPRAS. NOVIEMBRE 2026.pdf`, 13 páginas) **no
+tiene una tabla de áreas: tiene un capítulo por área**, cada uno con su ficha,
+sus sectores y su propio ranking de proveedores. Eso no se arregla moviendo
+títulos.
+
+La estructura de ahora es la del documento a mano: membrete, 1. Introducción,
+2. Resumen ejecutivo en prosa, 2.1 la grilla de ocho indicadores, 2.2 el
+consolidado por área con su fila TOTAL, 2.3 sector, 2.4 empresa, 2.5
+proveedores, **3. Análisis por área** con un capítulo numerado por cada una,
+3.x áreas de bajo volumen, carbonilla, envases, 4. Gastos de envíos,
+5. Recomendaciones y 6. Nuevos proveedores.
+
+Lo que no se deduce del código:
+
+**El corte entre «capítulo» y «fila» es el 5% del gasto del mes, y es por
+gasto y no por cantidad de RI.** Está en `UMBRAL_DE_ANALISIS`. No es
+arbitrario: en noviembre de 2026 el informe a mano le dio capítulo a Taller
+vial con **6** RI y dejó a «Otras» en la tabla chica con **15**, porque lo que
+hace interesante a un área en un informe de compras es lo que gastó. Con ese
+5% las analizadas dan exactamente las cuatro de ese documento —Mantenimiento,
+Almacén, Taller vial y Laboratorio— y las chicas también. Si un mes ninguna
+llega, no hay capítulos y todas caen abajo: es cierto, y es mejor que inventar
+un mínimo que diría que un mes repartido estuvo concentrado.
+
+**`RECIBIDO` cuenta como «pedidos» en el desglose.** La frase «63 RI
+gestionados (39 pedidos + 1 aprobados + …)» es una suma escrita al lado de su
+propio total, así que un estado sin rótulo se ve a simple vista: el paréntesis
+no da. En noviembre no hubo ningún recibido —por eso el documento a mano pudo
+escribir seis rótulos y cerrar igual—, pero el mes que haya uno, dejarlo afuera
+rompe la cuenta sin que nada avise. Hay un test que recorre los ocho estados y
+comprueba que los seis rótulos cubran los otros siete y que ninguno esté en
+dos.
+
+**El Pareto de un área se mide contra el gasto de esa área y no contra el del
+mes.** Si no, el de un área chica no llegaría nunca al 80% y su propio título
+—«80% del costo según Pareto»— diría cualquier cosa. Sale solo porque
+`agrupadoPor()` calcula el total con las filas que recibe; lo que se hizo fue
+exportarla, que antes era privada.
+
+**«Ambas» es una categoría en la ficha del área y un reparto en la tabla 2.4.**
+Son dos preguntas distintas y el informe a mano las contesta distinto: la tabla
+de empresas reparte mitad y mitad para que las columnas sumen el total,
+mientras que «Empresa con mayor gasto: Ambas $4.231.466» en Almacén nombra al
+que más gastó, y repartir ahí daría un ganador que no existe.
+
+**El membrete sale una vez y no arriba de cada página.** El PDF lo arma
+`html2pdf` rasterizando una página de alto libre, así que no hay dónde saber
+que cayó un corte para repetir la banda; un encabezado por página pide un
+generador distinto, que es otro trabajo. Lo que sí se conserva es lo que el
+membrete dice — y la revisión ya **no se escribe a mano**: el documento de
+noviembre decía «Página 1 de 14» en un archivo de trece.
+
+**Dos tablas del documento a mano no se pueden replicar, y la pantalla lo dice
+en vez de dejarlas a medias.** Medido el 24/12/2026 contra producción:
+`calidad_movimientos` **no guarda precio** y su `proveedor_id` está en null en
+los **44 camiones** de noviembre, así que la tabla de carbonilla por proveedor
+con su $/ton no existe — el total sí, y da **822,24 t**, que es exactamente lo
+que dice el PDF. Lo mismo con envases: no hay precio unitario en
+`calidad_envases_movimientos`, así que va la cantidad sola. Y las **salidas de
+almacén por sector** del punto 3.2.3 son de Inventario, no de Compras.
+
+Y una diferencia de datos que conviene mirar: el código de envase `00014` da
+**340 unidades** en el sistema donde el informe a mano escribió **150** para
+BOLSÓN 1-40.
+
+Se comprueba con `npx tsx scripts/comprobar-analisis-por-area.mts [AAAA-MM]`,
+que lleva los números de referencia adentro y tiene dos controles que valen
+para cualquier mes: que las áreas sumen el gasto del mes y que el desglose de
+cada una sume sus gestionados. **Ojo con el gasto total**: da $69.439.868
+donde el PDF dice $62.184.593, y está bien — seis pedidos se cerraron después
+de que se emitiera, que es justamente por qué un informe emitido se congela.
+
+**Lo que sigue sin verificarse: nadie abrió esta pantalla ni este PDF en un
+navegador.** Está detrás del login. Lo que sí se verificó: `next build`
+compila, `tsc` y el lint pasan, los 10.890 tests pasan, `revisar-responsive` da
+ROMPE 0 y el informe de noviembre se calculó contra producción y se contrastó
+número por número con el documento a mano.
+
+
 ## Integración con el resto del SdG
 
 - **Proveedores viven en el núcleo**, no dentro de Compras. Mantenimiento ya
