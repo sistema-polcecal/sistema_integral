@@ -123,6 +123,21 @@ Antes de escribir una, leer las once trampas del
   Usar `traerTodo()` de `lib/core/paginado.ts` en cualquier tabla que pueda
   crecer. No razonar "esta tabla es chica": el tablero de Compras parecía una
   cola acotada y arrastra 1.900 filas.
+- **Y el `order` que alimenta a `traerTodo` tiene que terminar en una columna
+  única.** Paginar con `.range()` son varias consultas, y Postgres resuelve los
+  empates del `ORDER BY` como quiere, distinto en cada una: al pegar las tandas,
+  unas filas vienen dos veces y otras no vienen nunca. **La pérdida es
+  silenciosa** —no hay error, el conteo parece correcto— y encima cambia en cada
+  recarga, así que no se reproduce. Medido el 24/12/2026 en
+  `/compras/seguimiento`, que ordenaba por `fecha_pedido` con **2.299 de 2.366
+  filas en null**: traía 2.363 y mostraba **2.305 distintas**, con 58 pedidos
+  invisibles y 58 duplicados. Eso rompía los filtros por los dos lados —había
+  pedidos imposibles de encontrar, y las tarjetas repetidas compartían `key`, con
+  lo cual React reconciliaba mal la lista al cambiar un filtro—. Se arregla
+  nombrando una columna única en segundo lugar (`nro_ri`, `id`). Sólo muerde
+  arriba de las 1.000 filas, que es cuando hay una segunda tanda: por eso un
+  listado chico con el mismo `order` anda bien hoy y se rompe solo el día que
+  crece.
 - **Un embed de PostgREST con dos caminos contesta 300 y no lo ve nada.**
   Cuando entre dos tablas hay más de una relación, `select("…, destino(…)")`
   falla entero con `PGRST201` — y eso no lo atrapan ni `vitest`, ni `tsc`, ni

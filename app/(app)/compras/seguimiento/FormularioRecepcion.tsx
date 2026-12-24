@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { comoLeLlego, ETIQUETA_CUMPLIO, tiempoEnStock } from "@/lib/compras/seguimiento";
 import { fecha as enPantalla } from "@/lib/compras/constants";
-import type { RequerimientoConRelaciones, Cumplio } from "@/lib/compras/types";
+import type { Cumplio } from "@/lib/compras/types";
 import Select from "@/components/Select";
 
 const OPCIONES: Cumplio[] = ["SI", "MAS_O_MENOS", "NO"];
@@ -19,7 +19,26 @@ export default function FormularioRecepcion({
   requerimiento,
   alGuardar,
 }: {
-  requerimiento: RequerimientoConRelaciones;
+  /*
+   * El subconjunto que este formulario lee, y no `RequerimientoConRelaciones`
+   * entero: la lista de seguimiento ya no trae las 71 columnas —le mandaba
+   * 4,6 MB al navegador— y la ficha del RI, que sí las tiene, satisface esto
+   * igual por ser un supertipo.
+   */
+  requerimiento: {
+    id: string;
+    cantidad: number | null;
+    cantidad_comprada: number | null;
+    cantidad_recibida: number | null;
+    fecha_estimada_recepcion: string | null;
+    fecha_estimada_omitida_motivo: string | null;
+    fecha_recepcion: string | null;
+    observaciones_compra: string | null;
+    cumplio_compras: Cumplio | null;
+    cumplio_proveedor: Cumplio | null;
+    se_aplico: "SI" | "NO" | null;
+    fecha_aplicacion: string | null;
+  };
   /**
    * Se llama SIEMPRE que el guardado sale bien, con el aviso de la planilla
    * si vino uno (o `null` si no). El formulario no decide qué hacer con eso

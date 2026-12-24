@@ -6,11 +6,81 @@ import { useRouter } from "next/navigation";
 import { comoLeLlego, ETIQUETA_CUMPLIO } from "@/lib/compras/seguimiento";
 import { fecha, ordenarRequerimientos } from "@/lib/compras/constants";
 import FormularioRecepcion from "./FormularioRecepcion";
-import type { RequerimientoConRelaciones, Cumplio } from "@/lib/compras/types";
+import { comoSeLlamaElProveedor } from "@/lib/compras/comoSeLlamaElProveedor";
+import type { Cumplio, EstadoCompra, Prioridad } from "@/lib/compras/types";
 import Select from "@/components/Select";
 import InfoTip from "@/components/InfoTip";
 
 const SIN_FILTRO = "TODAS";
+
+/** Cuántas tarjetas se dibujan antes de pedir «ver más». */
+const DE_A = 50;
+
+/**
+ * Lo que esta pantalla necesita de un pedido, y nada más.
+ *
+ * Es un subconjunto de `RequerimientoConRelaciones` escrito a mano, en lugar
+ * de ese tipo entero, porque el tipo entero obligaba al `select("*")` que le
+ * mandaba 4,6 MB al navegador. Lo que lo mantiene honesto es que `page.tsx`
+ * nombra exactamente estas columnas: si alguien agrega un campo acá sin
+ * agregarlo allá, llega `undefined` y `tsc` no lo ve —es el único contrato
+ * de este archivo que no comprueba nada—.
+ */
+export interface FilaDeSeguimiento {
+  id: string;
+  nro_ri: number;
+  descripcion: string;
+  estado_compra: EstadoCompra;
+  fecha_pedido: string | null;
+  fecha_estimada_recepcion: string | null;
+  fecha_estimada_omitida_motivo: string | null;
+  fecha_recepcion: string | null;
+  cantidad: number | null;
+  cantidad_comprada: number | null;
+  cantidad_recibida: number | null;
+  cumplio_compras: Cumplio | null;
+  cumplio_proveedor: Cumplio | null;
+  observaciones_compra: string | null;
+  // Los tres de abajo no se muestran: los pide `ordenarRequerimientos()`, que
+  // es genérico sobre `Ordenable`. Se ordena con él y no a mano para que «por
+  // número» quiera decir lo mismo acá y en el tablero.
+  prioridad: Prioridad | null;
+  fecha: string;
+  updated_at: string;
+  se_aplico: "SI" | "NO" | null;
+  fecha_aplicacion: string | null;
+  // El tipo inferido del embed es un arreglo aunque llegue un objeto.
+  compras_areas: { nombre: string } | { nombre: string }[] | null;
+  compras_requerimiento_proveedores:
+    | { proveedores: { nombre: string | null } | { nombre: string | null }[] | null }[]
+    | null;
+}
+
+/**
+ * Cómo se nombra al proveedor de un pedido.
+ *
+ * Mira la tabla hija y NO `proveedor_id`, porque desde el 21/12/2026 esa
+ * columna es un reflejo que vale null cuando se le compró a varios: leerla
+ * sola decía «Sin proveedor» sobre 22 pedidos que sí lo tienen, y el filtro de
+ * proveedor no podía alcanzarlos. Es el mismo criterio que el listado de
+ * requerimientos.
+ */
+/** El área, sorteando que el embed se infiera como arreglo. */
+function nombreDelArea(r: FilaDeSeguimiento): string {
+  const a = r.compras_areas;
+  if (!a) return "";
+  return (Array.isArray(a) ? a[0]?.nombre : a.nombre) ?? "";
+}
+
+function nombreDelProveedor(r: FilaDeSeguimiento): string {
+  return comoSeLlamaElProveedor(
+    (r.compras_requerimiento_proveedores ?? []).map((h) => {
+      const prov = h.proveedores;
+      if (!prov) return null;
+      return Array.isArray(prov) ? prov[0]?.nombre : prov.nombre;
+    })
+  );
+}
 
 /**
  * Cómo se ordena la lista.
@@ -39,7 +109,7 @@ type Orden = "PEDIDO_RECIENTE" | "NUMERO";
 export default function SeguimientoClient({
   requerimientos,
 }: {
-  requerimientos: RequerimientoConRelaciones[];
+  requerimientos: FilaDeSeguimiento[];
 }) {
   const router = useRouter();
   const [solapa, setSolapa] = useState<"PEDIDO" | "RECIBIDO">("PEDIDO");
@@ -48,29 +118,38 @@ export default function SeguimientoClient({
   const [proveedor, setProveedor] = useState(SIN_FILTRO);
   const [orden, setOrden] = useState<Orden>("PEDIDO_RECIENTE");
   const [abierto, setAbierto] = useState<string | null>(null);
+  /*
+   * Cuántas tarjetas se dibujan. Sin esto «Recibidos» montaba 1.819 de una, y
+   * cada tecla del buscador las volvía a dibujar todas: el filtro parecía no
+   * responder cuando en realidad estaba trabajando.
+   *
+   * Se reinicia al cambiar de solapa o de filtro, porque «ver más» 40 veces en
+   * Recibidos y después cambiar a Esperando dejaría un tope sin sentido.
+   */
+  const [tope, setTope] = useState(DE_A);
   // Vive acá y no en el formulario: cerrar la tarjeta desmonta el formulario,
   // y con el aviso adentro se perdía antes de que alguien lo leyera. Acá
   // arriba sobrevive al cierre, igual que en `BandejaClient.tsx`.
   const [aviso, setAviso] = useState<string | null>(null);
 
   const areas = useMemo(
-    () => [...new Set(requerimientos.map((r) => r.compras_areas?.nombre).filter((n): n is string => !!n))].sort(),
+    () => [...new Set(requerimientos.map(nombreDelArea).filter(Boolean))].sort(),
     [requerimientos]
   );
   const proveedores = useMemo(
-    () => [...new Set(requerimientos.map((r) => r.proveedores?.nombre).filter((n): n is string => !!n))].sort(),
+    () => [...new Set(requerimientos.map(nombreDelProveedor).filter(Boolean))].sort(),
     [requerimientos]
   );
 
   const filtrados = requerimientos.filter((r) => {
-    if (area !== SIN_FILTRO && r.compras_areas?.nombre !== area) return false;
-    if (proveedor !== SIN_FILTRO && r.proveedores?.nombre !== proveedor) return false;
+    if (area !== SIN_FILTRO && nombreDelArea(r) !== area) return false;
+    if (proveedor !== SIN_FILTRO && nombreDelProveedor(r) !== proveedor) return false;
 
     const texto = busqueda.trim().toLowerCase();
     if (texto) {
       const enNumero = String(r.nro_ri).includes(texto);
       const enDescripcion = r.descripcion?.toLowerCase().includes(texto);
-      const enProveedor = r.proveedores?.nombre?.toLowerCase().includes(texto);
+      const enProveedor = nombreDelProveedor(r).toLowerCase().includes(texto);
       if (!enNumero && !enDescripcion && !enProveedor) return false;
     }
     return true;
@@ -79,8 +158,15 @@ export default function SeguimientoClient({
   const esperando = filtrados.filter((r) => r.estado_compra === "PEDIDO");
   const recibidos = filtrados.filter((r) => r.estado_compra === "RECIBIDO");
   const enLaSolapa = solapa === "PEDIDO" ? esperando : recibidos;
-  const visibles =
+  const ordenados =
     orden === "NUMERO" ? ordenarRequerimientos(enLaSolapa, "numero") : enLaSolapa;
+  const visibles = ordenados.slice(0, tope);
+  const faltan = ordenados.length - visibles.length;
+
+  /** Cualquier cambio que altere la lista vuelve el tope al principio. */
+  function cambiar<T>(set: (v: T) => void) {
+    return (v: T) => { set(v); setTope(DE_A); };
+  }
 
   function guardado(avisoSheets: string | null) {
     setAbierto(null);
@@ -107,7 +193,7 @@ export default function SeguimientoClient({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <nav className="flex gap-2">
           <button
-            onClick={() => setSolapa("PEDIDO")}
+            onClick={() => cambiar(setSolapa)("PEDIDO")}
             className={`rounded-lg px-3 py-1.5 text-sm font-semibold ${
               solapa === "PEDIDO"
                 ? "bg-[var(--primary)] text-white"
@@ -117,7 +203,7 @@ export default function SeguimientoClient({
             Esperando ({esperando.length})
           </button>
           <button
-            onClick={() => setSolapa("RECIBIDO")}
+            onClick={() => cambiar(setSolapa)("RECIBIDO")}
             className={`rounded-lg px-3 py-1.5 text-sm font-semibold ${
               solapa === "RECIBIDO"
                 ? "bg-[var(--primary)] text-white"
@@ -133,12 +219,12 @@ export default function SeguimientoClient({
             className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
             placeholder="Buscar texto o N° de RI…"
             value={busqueda}
-            onChange={(e) => setBusqueda(e.target.value)}
+            onChange={(e) => cambiar(setBusqueda)(e.target.value)}
           />
           <Select
             aria-label="Filtrar por área"
             value={area}
-            onChange={(e) => setArea(e.target.value)}
+            onChange={(e) => cambiar(setArea)(e.target.value)}
             className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
           >
             <option value={SIN_FILTRO}>Todas las áreas</option>
@@ -147,7 +233,7 @@ export default function SeguimientoClient({
           <Select
             aria-label="Filtrar por proveedor"
             value={proveedor}
-            onChange={(e) => setProveedor(e.target.value)}
+            onChange={(e) => cambiar(setProveedor)(e.target.value)}
             className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
           >
             <option value={SIN_FILTRO}>Todos los proveedores</option>
@@ -156,7 +242,7 @@ export default function SeguimientoClient({
           <Select
             aria-label="Ordenar"
             value={orden}
-            onChange={(e) => setOrden(e.target.value as Orden)}
+            onChange={(e) => cambiar(setOrden)(e.target.value as Orden)}
             className="rounded-lg border border-slate-300 px-3 py-2 text-sm"
           >
             <option value="PEDIDO_RECIENTE">Pedido más reciente</option>
@@ -181,6 +267,20 @@ export default function SeguimientoClient({
             />
           ))
         )}
+
+        {/* El número va en el botón y no sólo en el contador de la solapa: sin
+            decir cuántas faltan, una lista cortada en 50 se lee como la lista
+            entera y el pedido que falta parece no existir. */}
+        {faltan > 0 && (
+          <div className="pt-1 text-center">
+            <button
+              onClick={() => setTope((t) => t + DE_A)}
+              className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              Ver {Math.min(faltan, DE_A)} más (quedan {faltan})
+            </button>
+          </div>
+        )}
       </section>
     </div>
   );
@@ -189,7 +289,7 @@ export default function SeguimientoClient({
 function Fila({
   r, abierto, onAbrir, onGuardar,
 }: {
-  r: RequerimientoConRelaciones;
+  r: FilaDeSeguimiento;
   abierto: boolean;
   onAbrir: () => void;
   onGuardar: (avisoSheets: string | null) => void;
@@ -208,7 +308,7 @@ function Fila({
               RI {r.nro_ri}
             </Link>
             <span className="text-xs text-slate-500">
-              {r.compras_areas?.nombre ?? "Sin área"} · {r.proveedores?.nombre ?? "Sin proveedor"}
+              {nombreDelArea(r) || "Sin área"} · {nombreDelProveedor(r) || "Sin proveedor"}
             </span>
           </div>
           <p className="mt-1 text-sm font-semibold text-slate-900">{r.descripcion}</p>
