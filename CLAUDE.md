@@ -35,6 +35,15 @@ así que esa acción no se deshace desde el sistema — el detalle está en
 Todo se escribe en **castellano**: nombres, comentarios, mensajes de pantalla y
 de commit.
 
+## Si el proyecto se está mudando de cuenta
+
+[docs/TRASPASO.md](docs/TRASPASO.md), del 24/12/2026: qué viaja con `git` y qué
+no —trece ramas que sólo existían en una PC, `.env.local`, los secretos de
+Actions y la memoria de Claude, que vive en el disco y no en el repo—, en qué
+orden copiarlo, y qué estaba hecho y qué faltaba ese día. Es una foto con
+fecha: lo que dice del estado del código envejece; lo que dice de **qué no
+viaja** no.
+
 ## Antes de retomar un módulo, leer su documento
 
 No están para archivo: tienen las decisiones y las trampas que no se deducen del
