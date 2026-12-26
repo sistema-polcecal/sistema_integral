@@ -396,6 +396,8 @@ describe("rutas de las secciones", () => {
       "/calidad/ensayos/nueva",
       "/calidad/ensayos/productos",
       "/calidad/ensayos/limites",
+      "/calidad/no-conformidades",
+      "/api/calidad/no-conformidades",
       "/api/calidad/envases/sync",
     ];
     expect(cerradas.filter((r) => rutaPermitida("calidad", todas, r))).toEqual([]);

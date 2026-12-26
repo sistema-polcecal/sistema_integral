@@ -4,7 +4,7 @@
 > Lo escrito a mano —para qué sirve cada módulo, cómo está armada una ruta y
 > las trampas— está en [API.md](API.md). Acá sólo hay lo que sale del código.
 
-Al 2026-12-24: **350 rutas** y **543 handlers** en 26 carpetas.
+Al 2026-12-26: **354 rutas** y **550 handlers** en 26 carpetas.
 
 ## Cómo leer la columna «guarda»
 
@@ -42,7 +42,7 @@ de PostgREST en 1000 filas; `zod` es que valida el cuerpo con el helper.
 | secreto del cron | 21 |
 | secreto propio | 3 |
 | token contra la base | 1 |
-| permiso de módulo | 232 |
+| permiso de módulo | 236 |
 | sesión | 38 |
 | el proxy | 55 |
 | **ABIERTA** | 0 |
@@ -83,7 +83,7 @@ de PostgREST en 1000 filas; `zod` es que valida el cuerpo con el helper.
 |---|---|---|---|---|
 | `/api/buscar` | GET | sesión | `choferes`, `empleados`, `equipos`, `vehiculos` | — |
 
-## calidad (16)
+## calidad (20)
 
 | Ruta | Métodos | Guarda | Tablas | Marcas |
 |---|---|---|---|---|
@@ -94,13 +94,17 @@ de PostgREST en 1000 filas; `zod` es que valida el cuerpo con el helper.
 | `/api/calidad/conteos` | GET, POST | permiso de módulo · `tieneAccesoCalidad` | `calidad_conteos`, `calidad_movimientos` | — |
 | `/api/calidad/ensayos/curva/export` | POST | permiso de módulo · `lecturaDeCalidad` | — | — |
 | `/api/calidad/ensayos/limites` | POST, DELETE | permiso de módulo · `esAdminCalidad` | `calidad_ensayos_limites` | — |
-| `/api/calidad/ensayos/muestras/[id]` | PATCH, DELETE | permiso de módulo · `puedeEditarCalidad` | `calidad_ensayos_muestras`, `calidad_ensayos_retenidos` | — |
+| `/api/calidad/ensayos/muestras/[id]` | PATCH, DELETE | permiso de módulo · `puedeEditarCalidad` | `calidad_ensayos_muestras`, `calidad_ensayos_retenidos`, `calidad_no_conformidades` | — |
 | `/api/calidad/ensayos/muestras` | POST | permiso de módulo · `puedeEditarCalidad` | `calidad_ensayos_muestras`, `calidad_ensayos_retenidos` | — |
 | `/api/calidad/ensayos/productos` | POST, PATCH | permiso de módulo · `esAdminCalidad` | `calidad_ensayos_productos` | — |
 | `/api/calidad/envases/movimientos` | POST | permiso de módulo · `puedeEditarCalidad` | `calidad_envases_articulos`, `calidad_envases_movimientos` | — |
 | `/api/calidad/envases/sync` | POST | permiso de módulo · `tieneAccesoCalidad` | — | — |
 | `/api/calidad/movimientos/[id]` | PATCH | permiso de módulo · `puedeEditarCalidad` | `calidad_movimientos` | — |
 | `/api/calidad/movimientos` | POST | permiso de módulo · `puedeEditarCalidad` | `calidad_movimientos` | — |
+| `/api/calidad/no-conformidades/[id]/compartir` | GET, POST | permiso de módulo · `tieneAccesoCalidad` | — | — |
+| `/api/calidad/no-conformidades/[id]` | PATCH, DELETE | permiso de módulo · `puedeEditarCalidad` | `calidad_no_conformidades`, `usuarios` | audita |
+| `/api/calidad/no-conformidades/desde-muestra` | POST | permiso de módulo · `puedeEditarCalidad` | `calidad_ensayos_muestras` | — |
+| `/api/calidad/no-conformidades` | GET, POST | permiso de módulo · `tieneAccesoCalidad` | `calidad_no_conformidades` | admin |
 | `/api/calidad/productos` | GET, POST | permiso de módulo · `tieneAccesoCalidad` | `calidad_odoo_sin_reconocer`, `calidad_productos_odoo` | — |
 | `/api/calidad/sincronizar` | POST | permiso de módulo · `puedeEditarCalidad` | — | admin · 300s |
 
@@ -557,13 +561,17 @@ tabla puede tocar seis a través de un módulo compartido.
 | `/api/calidad/conteos` | `lib/calidad/auth`, `lib/calidad/consultas`, `lib/calidad/conteos`, `lib/calidad/espejo`, `lib/calidad/types`, `lib/core/cuerpo`, `lib/core/sesion`, `lib/supabase/server` |
 | `/api/calidad/ensayos/curva/export` | `lib/calidad/auth`, `lib/calidad/ensayos/comparacion`, `lib/calidad/ensayos/consultas`, `lib/calidad/ensayos/hojaDeLaCurva`, `lib/calidad/ensayos/imagenesDeLaHoja`, `lib/calidad/ensayos/muestrasPedidas`, `lib/calidad/ensayos/nombreDelArchivo`, `lib/calidad/ensayos/promediosPedidos`, `lib/core/sesion`, `lib/core/xlsxExport`, `lib/supabase/server` |
 | `/api/calidad/ensayos/limites` | `lib/calidad/auth`, `lib/calidad/ensayos/cuerpoDeLaMuestra`, `lib/calidad/ensayos/types`, `lib/core/cuerpo`, `lib/core/sesion`, `lib/supabase/server` |
-| `/api/calidad/ensayos/muestras/[id]` | `lib/calidad/auth`, `lib/calidad/ensayos/consultas`, `lib/calidad/ensayos/cuerpoDeLaMuestra`, `lib/core/cuerpo`, `lib/core/sesion`, `lib/supabase/server` |
-| `/api/calidad/ensayos/muestras` | `lib/calidad/auth`, `lib/calidad/ensayos/consultas`, `lib/calidad/ensayos/cuerpoDeLaMuestra`, `lib/core/cuerpo`, `lib/core/sesion`, `lib/supabase/server` |
+| `/api/calidad/ensayos/muestras/[id]` | `lib/calidad/auth`, `lib/calidad/ensayos/consultas`, `lib/calidad/ensayos/cuerpoDeLaMuestra`, `lib/calidad/ensayos/types`, `lib/calidad/noConformidades/registrarElDesvio`, `lib/core/cuerpo`, `lib/core/sesion`, `lib/supabase/server` |
+| `/api/calidad/ensayos/muestras` | `lib/calidad/auth`, `lib/calidad/ensayos/consultas`, `lib/calidad/ensayos/cuerpoDeLaMuestra`, `lib/calidad/ensayos/types`, `lib/calidad/noConformidades/registrarElDesvio`, `lib/core/cuerpo`, `lib/core/sesion`, `lib/supabase/server` |
 | `/api/calidad/ensayos/productos` | `lib/calidad/auth`, `lib/calidad/ensayos/mallas`, `lib/calidad/ensayos/materiasPrimas`, `lib/calidad/ensayos/types`, `lib/core/cuerpo`, `lib/core/sesion`, `lib/supabase/server` |
 | `/api/calidad/envases/movimientos` | `lib/calidad/auth`, `lib/calidad/envases/espejo`, `lib/supabase/server` |
 | `/api/calidad/envases/sync` | `lib/calidad/auth`, `lib/calidad/envases/sincronizar`, `lib/supabase/server` |
 | `/api/calidad/movimientos/[id]` | `lib/calidad/auth`, `lib/calidad/espejo`, `lib/calidad/movimientos`, `lib/calidad/types`, `lib/core/cuerpo`, `lib/core/sesion`, `lib/supabase/server` |
 | `/api/calidad/movimientos` | `lib/calidad/auth`, `lib/calidad/espejo`, `lib/calidad/movimientos`, `lib/calidad/types`, `lib/core/cuerpo`, `lib/core/sesion`, `lib/supabase/server` |
+| `/api/calidad/no-conformidades/[id]/compartir` | `lib/calidad/auth`, `lib/calidad/ensayos/consultas`, `lib/calidad/noConformidades/consultas`, `lib/calidad/noConformidades/correoDeLaNoConformidad`, `lib/calidad/noConformidades/destinatarios`, `lib/core/correo`, `lib/core/cuerpo`, `lib/core/sesion`, `lib/supabase/server` |
+| `/api/calidad/no-conformidades/[id]` | `lib/calidad/auth`, `lib/calidad/noConformidades/consultas`, `lib/calidad/noConformidades/cuerpoDeLaNoConformidad`, `lib/calidad/noConformidades/intervencion`, `lib/core/auditoria`, `lib/core/cuerpo`, `lib/core/sesion`, `lib/core/validar`, `lib/supabase/server` |
+| `/api/calidad/no-conformidades/desde-muestra` | `lib/calidad/auth`, `lib/calidad/ensayos/consultas`, `lib/calidad/noConformidades/registrarElDesvio`, `lib/core/cuerpo`, `lib/core/sesion`, `lib/supabase/server` |
+| `/api/calidad/no-conformidades` | `lib/calidad/auth`, `lib/calidad/noConformidades/consultas`, `lib/calidad/noConformidades/cuerpoDeLaNoConformidad`, `lib/core/cuerpo`, `lib/core/sesion`, `lib/core/validar`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/calidad/productos` | `lib/calidad/auth`, `lib/calidad/consultas`, `lib/core/cuerpo`, `lib/core/sesion`, `lib/supabase/server` |
 | `/api/calidad/sincronizar` | `lib/calidad/auth`, `lib/calidad/desdeLaPlanilla`, `lib/calidad/sincronizar`, `lib/core/sesion`, `lib/core/sincronizaciones`, `lib/odoo/client`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/cantera/acarreo/sync` | `lib/cantera/auth`, `lib/cantera/importarAcarreo`, `lib/supabase/server` |
