@@ -43,7 +43,15 @@ export async function POST(request: Request) {
   const grupos = hojas.flatMap((h: any) =>
     (h.asientos ?? []).map((a: any) => ({ plantilla_id: plantilla.id, vehiculo_id: h.vehiculo_id, empleado_id: a.empleado_id }))
   );
-  if (grupos.length) await supabase.from("remises_plantillas_grupos").insert(grupos);
+  if (grupos.length) {
+    const { error: errorGrupos } = await supabase.from("remises_plantillas_grupos").insert(grupos);
+    if (errorGrupos) {
+      // Una plantilla sin grupos no reparte a nadie: se deshace en vez de
+      // dejarla en la lista con el nombre puesto y nada adentro.
+      await supabase.from("remises_plantillas").delete().eq("id", plantilla.id);
+      return NextResponse.json({ error: `No se pudo guardar la plantilla: ${errorGrupos.message}` }, { status: 500 });
+    }
+  }
 
   return NextResponse.json({ id: plantilla.id }, { status: 201 });
 }

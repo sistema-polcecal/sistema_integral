@@ -40,10 +40,14 @@ export async function POST(request: Request) {
     .eq("turno_id", turnoId)
     .maybeSingle();
 
+  // El error se mira: sin eso la ruta contestaba «presente» o «ausente» aunque
+  // la base hubiera rechazado el cambio, y la pantalla pintaba lo que no pasó.
   if (existente) {
-    await supabase.from("remises_asistencia").delete().eq("empleado_id", empleadoId).eq("fecha", fecha).eq("turno_id", turnoId);
+    const { error } = await supabase.from("remises_asistencia").delete().eq("empleado_id", empleadoId).eq("fecha", fecha).eq("turno_id", turnoId);
+    if (error) return NextResponse.json({ error: `No se pudo sacar la asistencia: ${error.message}` }, { status: 500 });
     return NextResponse.json({ presente: false });
   }
-  await supabase.from("remises_asistencia").insert({ empleado_id: empleadoId, fecha, turno_id: turnoId });
+  const { error } = await supabase.from("remises_asistencia").insert({ empleado_id: empleadoId, fecha, turno_id: turnoId });
+  if (error) return NextResponse.json({ error: `No se pudo marcar la asistencia: ${error.message}` }, { status: 500 });
   return NextResponse.json({ presente: true });
 }

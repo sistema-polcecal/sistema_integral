@@ -115,7 +115,11 @@ function TripCard({ tipo, fecha, turnoId, empleados }: { tipo: "ida" | "vuelta";
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ empleadoId, fecha, turnoId, tipo }),
     });
-    const { va } = await res.json();
+    const datos = await res.json().catch(() => ({}));
+    // Sin este corte, una respuesta de error traía `va` indefinido y la
+    // pantalla lo leía como «no va»: sacaba del plan a quien seguía adentro.
+    if (!res.ok) { setAviso(datos.error ?? "No se pudo cambiar el plan."); return; }
+    const { va } = datos;
     setPlan((p) => {
       const next = new Set(p);
       if (va) next.add(empleadoId); else next.delete(empleadoId);
@@ -124,11 +128,15 @@ function TripCard({ tipo, fecha, turnoId, empleados }: { tipo: "ida" | "vuelta";
   }
 
   async function seleccionar(todos: boolean) {
-    await fetch("/api/remises/plan-semana/seleccionar-todos", {
+    const res = await fetch("/api/remises/plan-semana/seleccionar-todos", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ fecha, turnoId, tipo, todos }),
     });
+    if (!res.ok) {
+      const datos = await res.json().catch(() => ({}));
+      setAviso(datos.error ?? "No se pudo cambiar el plan.");
+    }
     cargar();
   }
 

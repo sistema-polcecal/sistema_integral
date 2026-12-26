@@ -31,6 +31,7 @@ export async function POST(request: Request) {
   const choferesPorNombre = new Map((choferesExistentes ?? []).map((c) => [c.nombre.toLowerCase(), c.id]));
 
   let agregados = 0;
+  const fallos: string[] = [];
   for (const row of rows) {
     const nombre = String(row[0] ?? "").trim();
     const chofer = String(row[1] ?? "").trim();
@@ -56,10 +57,16 @@ export async function POST(request: Request) {
       }
     }
 
-    await supabase.from("vehiculos").insert({ nombre, capacidad, chofer_id: choferId });
+    // El error se mira: antes se contaba como agregado un vehículo que la base
+    // había rechazado, y el número de la pantalla no coincidía con la lista.
+    const { error } = await supabase.from("vehiculos").insert({ nombre, capacidad, chofer_id: choferId });
+    if (error) {
+      fallos.push(`${nombre}: ${error.message}`);
+      continue;
+    }
     nombresExistentes.add(nombre.toLowerCase());
     agregados++;
   }
 
-  return NextResponse.json({ agregados });
+  return NextResponse.json({ agregados, fallos });
 }

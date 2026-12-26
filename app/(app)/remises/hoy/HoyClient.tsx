@@ -83,7 +83,11 @@ export default function HoyClient({ nombreUsuario, turnos }: { nombreUsuario: st
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ empleadoId, fecha, turnoId }),
     });
-    const { presente } = await res.json();
+    const datos = await res.json().catch(() => ({}));
+    // Sin este corte, una respuesta de error traía `presente` indefinido y la
+    // pantalla lo leía como «ausente»: desmarcaba a quien seguía marcado.
+    if (!res.ok) { setAviso(datos.error ?? "No se pudo cambiar la asistencia."); return; }
+    const { presente } = datos;
     setPresentIds((ids) => {
       const set = new Set(ids ?? []);
       if (presente) set.add(empleadoId); else set.delete(empleadoId);
@@ -92,11 +96,15 @@ export default function HoyClient({ nombreUsuario, turnos }: { nombreUsuario: st
   }
 
   async function marcarSegunTurnoDefault() {
-    await fetch("/api/remises/asistencia/seed-default", {
+    const res = await fetch("/api/remises/asistencia/seed-default", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ fecha, turnoId }),
     });
+    if (!res.ok) {
+      const datos = await res.json().catch(() => ({}));
+      setAviso(datos.error ?? "No se pudo marcar según el turno.");
+    }
     cargarAsistencia();
   }
 

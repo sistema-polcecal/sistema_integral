@@ -52,10 +52,23 @@ function VehiculosTab({ vehiculos, choferes, canEdit }: { vehiculos: any[]; chof
     const fd = new FormData();
     fd.append("file", file);
     const res = await fetch("/api/remises/vehiculos/import", { method: "POST", body: fd });
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
     setImportando(false);
     if (fileRef.current) fileRef.current.value = "";
-    if (res.ok) router.refresh();
+    // La respuesta se lee entera: antes un archivo que no se podía abrir no
+    // decía nada —la pantalla quedaba igual, como si no se hubiera elegido
+    // ninguno— y un vehículo rechazado por la base tampoco.
+    if (!res.ok) {
+      setError(data.error ?? "No se pudo importar el archivo.");
+      return;
+    }
+    const fallos: string[] = Array.isArray(data.fallos) ? data.fallos : [];
+    setError(
+      fallos.length > 0
+        ? `Se agregaron ${data.agregados ?? 0} y ${fallos.length} no entraron: ${fallos.join(" · ")}`
+        : null
+    );
+    router.refresh();
   }
 
   async function eliminar(v: any) {

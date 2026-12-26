@@ -14,7 +14,8 @@ export async function POST(request: Request) {
   if (!fecha || !turnoId || !tipo) return NextResponse.json({ error: "Datos inválidos" }, { status: 400 });
 
   if (!todos) {
-    await supabase.from("remises_plan_semana").delete().eq("fecha", fecha).eq("turno_id", turnoId).eq("tipo", tipo);
+    const { error } = await supabase.from("remises_plan_semana").delete().eq("fecha", fecha).eq("turno_id", turnoId).eq("tipo", tipo);
+    if (error) return NextResponse.json({ error: `No se pudo vaciar el plan: ${error.message}` }, { status: 500 });
     return NextResponse.json({ ok: true });
   }
 
@@ -42,7 +43,8 @@ export async function POST(request: Request) {
   );
   const filas = delTurno.map((e) => ({ empleado_id: e.empleado_id, fecha, turno_id: turnoId, tipo }));
   if (filas.length > 0) {
-    await supabase.from("remises_plan_semana").upsert(filas, { onConflict: "empleado_id,fecha,turno_id,tipo", ignoreDuplicates: true });
+    const { error } = await supabase.from("remises_plan_semana").upsert(filas, { onConflict: "empleado_id,fecha,turno_id,tipo", ignoreDuplicates: true });
+    if (error) return NextResponse.json({ error: `No se pudo marcar a todos: ${error.message}` }, { status: 500 });
   }
   return NextResponse.json({ ok: true });
 }

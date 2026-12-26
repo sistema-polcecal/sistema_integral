@@ -43,10 +43,14 @@ export async function POST(request: Request) {
     .eq("tipo", tipo)
     .maybeSingle();
 
+  // El error se mira: sin eso la ruta contestaba «va» o «no va» aunque la base
+  // hubiera rechazado el cambio, y la pantalla pintaba lo que no pasó.
   if (existente) {
-    await supabase.from("remises_plan_semana").delete().eq("empleado_id", empleadoId).eq("fecha", fecha).eq("turno_id", turnoId).eq("tipo", tipo);
+    const { error } = await supabase.from("remises_plan_semana").delete().eq("empleado_id", empleadoId).eq("fecha", fecha).eq("turno_id", turnoId).eq("tipo", tipo);
+    if (error) return NextResponse.json({ error: `No se pudo sacar del plan: ${error.message}` }, { status: 500 });
     return NextResponse.json({ va: false });
   }
-  await supabase.from("remises_plan_semana").insert({ empleado_id: empleadoId, fecha, turno_id: turnoId, tipo });
+  const { error } = await supabase.from("remises_plan_semana").insert({ empleado_id: empleadoId, fecha, turno_id: turnoId, tipo });
+  if (error) return NextResponse.json({ error: `No se pudo sumar al plan: ${error.message}` }, { status: 500 });
   return NextResponse.json({ va: true });
 }

@@ -96,7 +96,10 @@ export async function generarRutasParaTurno(
 
   // Regenerar es destructivo: se borran las hojas de ruta previas de esta
   // fecha/turno/tipo (asientos cascadea solo).
-  await supabase.from("hojas_ruta").delete().eq("fecha", fecha).eq("turno_id", turnoId).eq("tipo", tipo);
+  // El error se mira: si el borrado falla y se sigue, las hojas nuevas se suman
+  // a las viejas y el turno queda con las rutas duplicadas.
+  const { error: errorAlBorrar } = await supabase.from("hojas_ruta").delete().eq("fecha", fecha).eq("turno_id", turnoId).eq("tipo", tipo);
+  if (errorAlBorrar) return { error: `No se pudieron borrar las rutas anteriores: ${errorAlBorrar.message}` };
 
   let hojasCreadas = 0;
   for (let vi = 0; vi < k; vi++) {
@@ -148,7 +151,15 @@ export async function generarRutasParaTurno(
     if (errorHoja || !hoja) continue;
 
     const asientos = orderedEmps.map((e, i) => ({ hoja_ruta_id: hoja.id, empleado_id: e.id, orden: i }));
-    if (asientos.length) await supabase.from("asientos").insert(asientos);
+    if (asientos.length) {
+      // Una hoja sin sus asientos es un remis sin pasajeros: no se cuenta como
+      // creada y no se deja la fila colgando.
+      const { error: errorAsientos } = await supabase.from("asientos").insert(asientos);
+      if (errorAsientos) {
+        await supabase.from("hojas_ruta").delete().eq("id", hoja.id);
+        continue;
+      }
+    }
     hojasCreadas++;
   }
 
@@ -243,7 +254,10 @@ export async function aplicarGrupos(
   if (!config?.fabrica_lat || !config?.fabrica_lng) return { error: "Configurá la ubicación de la fábrica primero" };
   const fabrica: Punto = { lat: Number(config.fabrica_lat), lng: Number(config.fabrica_lng) };
 
-  await supabase.from("hojas_ruta").delete().eq("fecha", fecha).eq("turno_id", turnoId).eq("tipo", tipo);
+  // Mismo cuidado que en `generarRutasParaTurno`: sin mirar el error, un
+  // borrado fallido deja las rutas viejas y las nuevas se suman encima.
+  const { error: errorAlBorrar } = await supabase.from("hojas_ruta").delete().eq("fecha", fecha).eq("turno_id", turnoId).eq("tipo", tipo);
+  if (errorAlBorrar) return { error: `No se pudieron borrar las rutas anteriores: ${errorAlBorrar.message}` };
 
   const todosEmpleadoIds = [...new Set(grupos.flatMap((g) => g.empleadoIds))];
   const [{ data: vehiculos }, { data: empleadosRaw }] = await Promise.all([
@@ -301,7 +315,13 @@ export async function aplicarGrupos(
       gruposOmitidos++;
       continue;
     }
-    await supabase.from("asientos").insert(orderedEmps.map((e, i) => ({ hoja_ruta_id: hoja.id, empleado_id: e.id, orden: i })));
+    const { error: errorAsientos } = await supabase.from("asientos").insert(orderedEmps.map((e, i) => ({ hoja_ruta_id: hoja.id, empleado_id: e.id, orden: i })));
+    if (errorAsientos) {
+      // Sin asientos la hoja no sirve: se saca y el grupo cuenta como omitido.
+      await supabase.from("hojas_ruta").delete().eq("id", hoja.id);
+      gruposOmitidos++;
+      continue;
+    }
     hojasCreadas++;
   }
 

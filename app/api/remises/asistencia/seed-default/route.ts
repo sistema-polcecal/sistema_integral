@@ -20,15 +20,20 @@ export async function POST(request: Request) {
   const { fecha, turnoId } = body;
   if (!fecha || !turnoId) return NextResponse.json({ error: "Datos inválidos" }, { status: 400 });
 
-  const { data: empleados } = await supabase
+  // Los dos errores se miran: una lectura fallida daba `marcados: 0` —que se
+  // lee como «no hay nadie en ese turno»— y una escritura fallida daba el
+  // número de los que NO se marcaron.
+  const { data: empleados, error: errorAlLeer } = await supabase
     .from("empleados")
     .select("id, remises_empleados_datos!inner(turno_default_id)")
     .eq("activo", true)
     .eq("remises_empleados_datos.turno_default_id", turnoId);
+  if (errorAlLeer) return NextResponse.json({ error: `No se pudo leer a los del turno: ${errorAlLeer.message}` }, { status: 500 });
 
   const filas = (empleados ?? []).map((e) => ({ empleado_id: e.id, fecha, turno_id: turnoId }));
   if (filas.length > 0) {
-    await supabase.from("remises_asistencia").upsert(filas, { onConflict: "empleado_id,fecha,turno_id", ignoreDuplicates: true });
+    const { error } = await supabase.from("remises_asistencia").upsert(filas, { onConflict: "empleado_id,fecha,turno_id", ignoreDuplicates: true });
+    if (error) return NextResponse.json({ error: `No se pudo marcar la asistencia: ${error.message}` }, { status: 500 });
   }
   return NextResponse.json({ marcados: filas.length });
 }

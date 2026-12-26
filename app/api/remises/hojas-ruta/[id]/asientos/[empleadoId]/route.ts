@@ -29,7 +29,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   const destinoHojaId = body.destinoHojaId;
   if (!destinoHojaId) return NextResponse.json({ error: "Falta destinoHojaId" }, { status: 400 });
 
-  await supabase.from("asientos").delete().eq("hoja_ruta_id", id).eq("empleado_id", empleadoId);
+  // El error se mira antes de seguir: si no se pudo sacar de la hoja de origen
+  // y se inserta igual en la de destino, la persona queda en los dos remises.
+  const { error: errorAlSacar } = await supabase.from("asientos").delete().eq("hoja_ruta_id", id).eq("empleado_id", empleadoId);
+  if (errorAlSacar) return NextResponse.json({ error: `No se pudo sacar de la hoja de origen: ${errorAlSacar.message}` }, { status: 500 });
   const { count } = await supabase.from("asientos").select("id", { count: "exact", head: true }).eq("hoja_ruta_id", destinoHojaId);
   const { error } = await supabase
     .from("asientos")
