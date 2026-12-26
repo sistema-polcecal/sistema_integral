@@ -127,7 +127,9 @@ export default async function RecepcionesPage({
           .map((r) => fila(r, true)),
         ...delDia.map((r) => fila(r, false)),
       ]}
-      proveedores={paraElAlta}
+      // Son para el alta, y llevan el producto de Odoo de cada uno, que es de una
+      // pantalla de administradores: a un limitado no le viajan.
+      proveedores={limitado ? [] : paraElAlta}
       empresas={(empresas.data ?? []) as { id: string; nombre: string }[]}
     />
   );
