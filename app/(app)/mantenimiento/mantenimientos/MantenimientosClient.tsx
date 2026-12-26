@@ -267,10 +267,16 @@ export default function MantenimientosClient({ schedules, equipos, users, linked
     if (!ok) return;
     const supabase = createClient();
     const newStatus = pausar ? "paused" : "active";
-    await supabase
+    const { error } = await supabase
       .from("mantenimientos_programados")
       .update({ status: newStatus })
       .eq("id", s.id);
+    // Sin mirar el error, un cambio rechazado no decía nada: la lista se
+    // recargaba igual y el mantenimiento seguía como estaba.
+    if (error) {
+      alert(`No se pudo ${pausar ? "pausar" : "activar"}: ${error.message}`);
+      return;
+    }
     router.refresh();
   }
 

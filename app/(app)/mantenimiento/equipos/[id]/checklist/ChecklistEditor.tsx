@@ -64,22 +64,26 @@ export default function ChecklistEditor({ equipo, checklist, canEdit }: {
     setSaving(true);
     const supabase = createClient();
 
-    if (checklist?.id) {
-      await supabase
-        .from("equipos_checklists")
-        .update({ items, name })
-        .eq("id", checklist.id);
-    } else {
-      await supabase.from("equipos_checklists").insert({
-        equipment_id: equipo.id,
-        name,
-        items,
-        is_active: true,
-        version: 1,
-      });
-    }
+    // El error se mira: antes el botón decía «✓ Guardado» aunque la base
+    // hubiera rechazado el cambio, y el checklist se perdía al salir.
+    const { error } = checklist?.id
+      ? await supabase
+          .from("equipos_checklists")
+          .update({ items, name })
+          .eq("id", checklist.id)
+      : await supabase.from("equipos_checklists").insert({
+          equipment_id: equipo.id,
+          name,
+          items,
+          is_active: true,
+          version: 1,
+        });
 
     setSaving(false);
+    if (error) {
+      alert("No se pudo guardar el checklist: " + error.message);
+      return;
+    }
     setSaved(true);
     setTimeout(() => setSaved(false), 2000);
     router.refresh();

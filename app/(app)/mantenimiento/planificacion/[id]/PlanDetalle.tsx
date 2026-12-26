@@ -110,11 +110,18 @@ export default function PlanDetalle({ plan, pendingOTs, usuarios, sectores, canE
   }
 
   async function removeItem(itemId: string) {
-    await fetch(`/api/mantenimiento/planificacion/${plan.id}`, {
+    const res = await fetch(`/api/mantenimiento/planificacion/${plan.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action: "remove_item", item_id: itemId }),
     });
+    // Se saca de la lista sólo si salió de la base: antes desaparecía de la
+    // pantalla igual y volvía al recargar.
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      alert("No se pudo sacar la orden del plan: " + (data.error ?? "error desconocido"));
+      return;
+    }
     setItems(prev => prev.filter(i => i.id !== itemId));
   }
 

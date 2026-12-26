@@ -275,17 +275,34 @@ export async function generarLasPeriodicas(
     // perdidos: de un mensual vencido hace tres meses sale UNA orden y la
     // fecha queda en el futuro, no tres órdenes.
     const proxima = proximaFecha(p, hoy);
+    //
+    // El error de estas dos escrituras se mira, y va a `fallaron`: si la fecha
+    // no se corre, el programado sigue vencido y la corrida de mañana genera
+    // la misma orden otra vez. Antes eso pasaba sin que nada lo dijera.
     if (proxima) {
-      await admin.from("mantenimientos_programados")
+      const { error: errorAlCorrer } = await admin.from("mantenimientos_programados")
         .update({ next_date: proxima, last_executed_at: new Date().toISOString() })
         .eq("id", p.id);
+      if (errorAlCorrer) {
+        r.fallaron.push({
+          schedule_id: p.id,
+          error: `la orden ${alta.ot_number} se creó, pero no se pudo correr la próxima fecha y volvería a generarse: ${errorAlCorrer.message}`,
+        });
+      }
     } else {
       // Una fecha fija no se repite, y un personalizado sin intervalo no dice
       // cada cuánto. Se cierra, en vez de quedar generando para siempre.
-      await admin.from("mantenimientos_programados")
+      const { error: errorAlCerrar } = await admin.from("mantenimientos_programados")
         .update({ status: "completed", last_executed_at: new Date().toISOString() })
         .eq("id", p.id);
-      r.cerrados.push(p.id);
+      if (errorAlCerrar) {
+        r.fallaron.push({
+          schedule_id: p.id,
+          error: `la orden ${alta.ot_number} se creó, pero el programado no se pudo cerrar y volvería a generarse: ${errorAlCerrar.message}`,
+        });
+      } else {
+        r.cerrados.push(p.id);
+      }
     }
 
     // El calendario va **al final y no antes de correr la fecha**, y no es una

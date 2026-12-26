@@ -69,7 +69,10 @@ export async function PATCH(request: Request, { params }: Params) {
 
   if (body.action === "remove_item") {
     const { item_id } = body;
-    await supabase.from("planificacion_diaria_items").delete().eq("id", item_id);
+    // El error se mira: la ruta contestaba `success` aunque la base hubiera
+    // rechazado el borrado, y el ítem volvía a aparecer al recargar.
+    const { error } = await supabase.from("planificacion_diaria_items").delete().eq("id", item_id);
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     return NextResponse.json({ success: true });
   }
 
@@ -96,6 +99,7 @@ export async function DELETE(_: Request, { params }: Params) {
   const { id } = await params;
   const { error: authErr, supabase } = await requireEditor();
   if (authErr) return authErr;
-  await supabase.from("planificacion_diaria").delete().eq("id", id);
+  const { error } = await supabase.from("planificacion_diaria").delete().eq("id", id);
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   return NextResponse.json({ success: true });
 }

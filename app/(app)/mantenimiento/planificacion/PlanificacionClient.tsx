@@ -45,8 +45,13 @@ export default function PlanificacionClient({ plans, canEdit }: { plans: any[]; 
     });
     if (!ok) return;
     setDeleting(id);
-    await fetch(`/api/mantenimiento/planificacion/${id}`, { method: "DELETE" });
+    const res = await fetch(`/api/mantenimiento/planificacion/${id}`, { method: "DELETE" });
     setDeleting(null);
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      alert("No se pudo eliminar el plan: " + (data.error ?? "error desconocido"));
+      return;
+    }
     router.refresh();
   }
 
