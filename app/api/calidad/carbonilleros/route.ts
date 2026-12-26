@@ -105,12 +105,11 @@ export async function POST(request: Request) {
 
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });
 
-  // Las líneas que estaban en la bandeja sólo por no estar declarado este
-  // proveedor dejan de tener motivo: la próxima corrida las levanta.
-  await supabase
-    .from("calidad_odoo_sin_reconocer")
-    .delete()
-    .eq("odoo_partner_id", fila.odoo_partner_id);
+  // Acá se vaciaba `calidad_odoo_sin_reconocer`, la bandeja de Odoo. Esa tabla
+  // se borró el 13/10/2026 (migración `20261013111350`) y el borrado siguió
+  // saliendo en cada guardado: contestaba 404 y nadie miraba la respuesta. No
+  // hay nada que poner en su lugar — la bandeja de hoy es
+  // `calidad_planilla_sin_reconocer`, que se rehace entera en cada corrida.
 
   return NextResponse.json({ id: data.id });
 }

@@ -68,12 +68,11 @@ export async function POST(request: Request) {
   );
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });
 
-  // Resuelto el producto, las líneas que esperaban por él dejan de esperar: si
-  // cuenta, la próxima corrida las trae; si no, no vuelven a aparecer.
-  await supabase
-    .from("calidad_odoo_sin_reconocer")
-    .delete()
-    .eq("odoo_product_id", Number(p.odoo_product_id));
+  // Acá se vaciaba `calidad_odoo_sin_reconocer`, la bandeja de Odoo. Esa tabla
+  // se borró el 13/10/2026 (migración `20261013111350`) y el borrado siguió
+  // saliendo en cada guardado: contestaba 404 y nadie miraba la respuesta. La
+  // conciliación de hoy relee Odoo en cada corrida, así que no hay nada que
+  // limpiar a mano.
 
   return NextResponse.json({ ok: true });
 }
