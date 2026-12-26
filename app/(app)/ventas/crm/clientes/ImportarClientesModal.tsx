@@ -159,6 +159,10 @@ export default function ImportarClientesModal({ onCerrar }: Props) {
                 <h3 className="text-sm font-semibold uppercase tracking-wide text-slate-600">
                   Las columnas
                 </h3>
+                {/* Es la descarga de un archivo desde una ruta de la API, no una
+                    pantalla: un Link de Next intentaría navegarla del lado del
+                    cliente y no bajaría nada. */}
+                {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
                 <a href="/api/ventas/clientes/importar/plantilla" className="text-sm text-sky-700 hover:underline">
                   Bajar la plantilla
                 </a>

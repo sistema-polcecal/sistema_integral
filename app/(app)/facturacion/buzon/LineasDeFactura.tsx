@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
+import { useCargar } from "@/lib/core/useCargar";
 import Buscador, { type Opcion } from "./Buscador";
 import InfoTip from "@/components/InfoTip";
 import type {
@@ -66,9 +67,13 @@ export default function LineasDeFactura({
   const [motivo, setMotivo] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const traer = useCallback(async () => {
+  // Con `useCargar` y no con un efecto a mano: al pasar de una factura a otra
+  // mientras la primera todavía carga, la respuesta vieja llegaba después y
+  // pintaba las líneas de la factura anterior debajo del encabezado de la nueva.
+  useCargar(async (vigente) => {
     const r = await fetch(`/api/facturacion/facturas/${facturaId}/lineas`);
     const datos = await r.json().catch(() => ({}));
+    if (!vigente()) return;
     if (!r.ok) {
       setError(datos.error ?? "No se pudo traer el detalle.");
       return;
@@ -80,10 +85,6 @@ export default function LineasDeFactura({
     setAnaliticasSugeridas(datos.sugerenciasDeAnalitica ?? []);
     setMotivo(datos.motivo ?? null);
   }, [facturaId]);
-
-  useEffect(() => {
-    void traer();
-  }, [traer]);
 
   const nombresAnaliticos = useMemo(
     () => new Map((catalogos?.analiticas ?? []).map((a) => [a.id, a.nombre])),

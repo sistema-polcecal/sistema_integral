@@ -109,7 +109,7 @@ const tieneColumna = await fetch(
   `${URL_BASE}/rest/v1/inventario_movimientos?select=requerimiento_id&limit=1`,
   { headers: { apikey: KEY, Authorization: `Bearer ${KEY}` } },
 );
-let porRequerimiento = new Map<string, typeof entradas>();
+const porRequerimiento = new Map<string, typeof entradas>();
 if (tieneColumna.ok) {
   const conRI = await traerTodo<{ id: string; requerimiento_id: string | null }>(
     "inventario_movimientos?select=id,requerimiento_id&tipo=eq.entrada&order=id",

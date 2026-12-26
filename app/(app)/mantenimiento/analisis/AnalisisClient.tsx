@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
+import { useCargar } from "@/lib/core/useCargar";
 import CadenaDeFechas from "@/components/mantenimiento/CadenaDeFechas";
 import PostergarOTModal from "../ordenes/PostergarOTModal";
 import { comoSeLee, fechaEnArgentina, hoyEnArgentina, numeroDeSemana, sumarDias } from "@/lib/core/fechas";
@@ -57,27 +58,25 @@ export default function AnalisisClient({ canEdit }: { canEdit: boolean }) {
   const [cargando, setCargando] = useState(true);
   const [pestania, setPestania] = useState<Pestania>("conInicio");
   const [postergando, setPostergando] = useState<OrdenParaAnalisis | null>(null);
-  const [recarga, setRecarga] = useState(0);
 
-  useEffect(() => {
-    let vigente = true;
+  // Si se cambia de semana mientras la anterior carga, la respuesta vieja no
+  // tiene que pisar a la nueva: de eso se ocupa `useCargar`, que además
+  // devuelve la función de «Reintentar».
+  const recargar = useCargar(async (vigente) => {
     setCargando(true);
     setError("");
-    fetch(`/api/mantenimiento/analisis?semana=${dia}`)
-      .then(async (r) => {
-        const j = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(j.error ?? "No se pudo cargar el análisis.");
-        return j as Respuesta;
-      })
-      .then((j) => { if (vigente) setDatos(j); })
-      .catch((e: Error) => { if (vigente) setError(e.message); })
-      .finally(() => { if (vigente) setCargando(false); });
-    // Si se cambia de semana mientras la anterior carga, la respuesta vieja no
-    // tiene que pisar a la nueva.
-    return () => { vigente = false; };
-  }, [dia, recarga]);
-
-  const recargar = useCallback(() => setRecarga((n) => n + 1), []);
+    try {
+      const r = await fetch(`/api/mantenimiento/analisis?semana=${dia}`);
+      const j = await r.json().catch(() => ({}));
+      if (!vigente()) return;
+      if (!r.ok) throw new Error(j.error ?? "No se pudo cargar el análisis.");
+      setDatos(j as Respuesta);
+    } catch (e) {
+      if (vigente()) setError(e instanceof Error ? e.message : "No se pudo cargar el análisis.");
+    } finally {
+      if (vigente()) setCargando(false);
+    }
+  }, [dia]);
   const a = datos?.analisis;
 
   const pestanias: { id: Pestania; rotulo: string; cantidad: number | null }[] = [

@@ -37,7 +37,7 @@ const COLUMNAS =
 let conReprogramadaVeces = true;
 const ordenes: OrdenParaAnalisis[] = [];
 for (let desde = 0; ; desde += 1000) {
-  let r = await db
+  const r = await db
     .from("ordenes_trabajo")
     .select(COLUMNAS + (conReprogramadaVeces ? ", reprogramada_veces" : ""))
     .order("id")
