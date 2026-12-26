@@ -155,7 +155,7 @@ export default function HoyClient({ nombreUsuario, turnos }: { nombreUsuario: st
           <input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} className="border border-slate-300 rounded-md px-2 py-1.5 text-sm" />
         </div>
         {turnos.length > 1 && (
-          <div className="flex gap-1.5">
+          <div className="flex flex-wrap gap-1.5">
             {turnos.map((t) => (
               <button key={t.id} onClick={() => setTurnoId(t.id)}
                 className="px-3 py-1.5 rounded-md text-sm border"

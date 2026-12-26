@@ -146,7 +146,7 @@ function AsistenciaPeriodo() {
 
   return (
     <div>
-      <div className="flex gap-4 items-end mb-6 card p-4">
+      <div className="flex flex-wrap gap-4 items-end mb-6 card p-4">
         <div>
           <label className="block text-xs text-slate-500 mb-1">Desde</label>
           <input type="date" value={desde} onChange={(e) => setDesde(e.target.value)} className="border border-slate-300 rounded-md px-2 py-1.5 text-sm" />
@@ -155,7 +155,7 @@ function AsistenciaPeriodo() {
           <label className="block text-xs text-slate-500 mb-1">Hasta</label>
           <input type="date" value={hasta} onChange={(e) => setHasta(e.target.value)} className="border border-slate-300 rounded-md px-2 py-1.5 text-sm" />
         </div>
-        <div className="text-sm text-slate-500 ml-auto flex items-center gap-4">
+        <div className="text-sm text-slate-500 ml-auto flex flex-wrap items-center gap-x-4 gap-y-1">
           % asistencia general: <span className="font-semibold text-slate-800">{resumen?.porcentajeGeneral ?? "-"}%</span>
           <a href={`/api/rrhh/ausencias/export?desde=${desde}&hasta=${hasta}`} className="text-blue-600 hover:underline">Exportar ausencias</a>
         </div>

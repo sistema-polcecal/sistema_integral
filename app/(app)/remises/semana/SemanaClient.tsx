@@ -51,7 +51,7 @@ export default function SemanaClient({ turnos }: { turnos: any[] }) {
       </div>
 
       {turnos.length > 1 && (
-        <div className="flex gap-1.5 mb-4">
+        <div className="flex flex-wrap gap-1.5 mb-4">
           {turnos.map((t) => (
             <button key={t.id} onClick={() => setTurnoId(t.id)}
               className="px-3 py-1.5 rounded-md text-sm border"

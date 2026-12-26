@@ -219,7 +219,7 @@ export default function DashboardClient({
         </div>
       </div>
 
-      <div className="flex gap-4 mb-6 card p-4 items-end">
+      <div className="flex flex-wrap gap-4 mb-6 card p-4 items-end">
         <div>
           <label className="block text-xs text-slate-500 mb-1">Gráficos desde</label>
           <input type="date" value={desdeGraficos} onChange={(e) => setDesdeGraficos(e.target.value)} className="border border-slate-300 rounded-md px-2 py-1.5 text-sm" />
