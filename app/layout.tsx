@@ -7,7 +7,17 @@ export const metadata: Metadata = {
   // Se declara y no se confía en la convención de Safari: sin este link iOS
   // pide /apple-touch-icon.png por respaldo histórico, y si alguien mueve el
   // archivo pone un recorte de la página como ícono sin avisar.
-  icons: { apple: "/apple-touch-icon.png" },
+  //
+  // Y el `icon` se declara por el motivo gemelo: sin él el navegador pide
+  // `/favicon.ico` por su cuenta, que no existe, así que la pestaña quedaba con
+  // el ícono genérico y un 404 en la consola de cada carga. Medido el
+  // 26/12/2026 contra producción. Va el mismo PNG del manifest y no un `.ico`
+  // nuevo, para que el ícono siga saliendo de `generar-iconos.mjs` y de un
+  // solo lugar.
+  icons: {
+    icon: [{ url: "/icon-192.png", sizes: "192x192", type: "image/png" }],
+    apple: "/apple-touch-icon.png",
+  },
 };
 
 export const viewport: Viewport = {

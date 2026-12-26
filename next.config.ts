@@ -51,7 +51,13 @@ const csp = [
   // Equivalente moderno de X-Frame-Options: DENY, que igual se deja por los
   // navegadores viejos.
   "frame-ancestors 'none'",
-  "upgrade-insecure-requests",
+  // `upgrade-insecure-requests` NO va mientras esto sea Report-Only: en ese
+  // modo el navegador la ignora y además lo anota como error en la consola de
+  // **cada** carga de **cada** pantalla («…is ignored when delivered in a
+  // report-only policy»). Medido el 26/12/2026 contra producción, en dos
+  // navegadores. Ese renglón fijo es justo lo que tapa las violaciones de
+  // verdad, que son lo único que este modo existe para mostrar. Vuelve el día
+  // que la cabecera pase a `Content-Security-Policy`, donde sí se aplica.
 ].join("; ");
 
 const securityHeaders = [
