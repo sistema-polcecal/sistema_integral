@@ -19,7 +19,11 @@ export async function PUT(request: Request) {
   const admin = createAdminClient();
 
   if (horasNormales === null) {
-    await admin.from("calculos_diarios").update({ horas_manual: false }).eq("empleado_id", employeeId).eq("fecha", fecha);
+    // El error se mira antes de recalcular: si la marca de «manual» no se
+    // pudo sacar, el recálculo respeta las horas a mano y la pantalla mostraría
+    // el día «restablecido» con los mismos números de antes.
+    const { error: errorAlRestablecer } = await admin.from("calculos_diarios").update({ horas_manual: false }).eq("empleado_id", employeeId).eq("fecha", fecha);
+    if (errorAlRestablecer) return NextResponse.json({ error: `No se pudo restablecer el día: ${errorAlRestablecer.message}` }, { status: 500 });
     await recalcularEmpleadoPeriodo(supabase, employeeId, new Date(fecha), new Date(fecha));
     const { data } = await admin.from("calculos_diarios").select("*").eq("empleado_id", employeeId).eq("fecha", fecha).single();
     return NextResponse.json(data);

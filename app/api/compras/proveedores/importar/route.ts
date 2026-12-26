@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { esAdminCompras } from "@/lib/compras/auth";
+import { traerTodo } from "@/lib/core/paginado";
 import {
   bajarPlanillaDeProveedores, leerProveedores, decidirImportacion,
   camposParaGuardar, planillaConfigurada,
@@ -63,13 +64,20 @@ export async function POST() {
   }
 
   const admin = createAdminClient();
-  const { data: deLaBase, error } = await admin
-    .from("proveedores")
-    .select("id, nombre")
-    .limit(2000);
-  if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+  // Paginado y no `.limit(2000)`: PostgREST corta en 1000 filas sin avisar, así
+  // que con el padrón pasado de mil (hoy tiene 342) el proveedor 1001 no se
+  // habría encontrado y la importación lo habría dado de alta otra vez. El
+  // `order` hace que las páginas no se pisen entre sí.
+  let deLaBase: { id: string; nombre: string }[];
+  try {
+    deLaBase = await traerTodo<{ id: string; nombre: string }>((desde, hasta) =>
+      admin.from("proveedores").select("id, nombre").order("id").range(desde, hasta)
+    );
+  } catch (e) {
+    return NextResponse.json({ error: (e as Error).message }, { status: 400 });
+  }
 
-  const { actualizar, insertar, aRevisar } = decidirImportacion(delExcel, deLaBase ?? []);
+  const { actualizar, insertar, aRevisar } = decidirImportacion(delExcel, deLaBase);
 
   const fallos: string[] = [];
   const unidos: { antes: string; ahora: string }[] = [];

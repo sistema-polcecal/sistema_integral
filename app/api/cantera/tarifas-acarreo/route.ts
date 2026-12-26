@@ -52,11 +52,19 @@ export async function POST(request: Request) {
   if (b?.cerrar_anterior !== false) {
     const diaAnterior = new Date(`${b.desde}T00:00:00Z`);
     diaAnterior.setUTCDate(diaAnterior.getUTCDate() - 1);
-    await supabase
+    // El error se mira: si el cierre falla y la nueva se inserta igual, quedan
+    // dos tarifas vigentes del mismo tipo, que es justo lo que esto evita.
+    const { error: errorAlCerrar } = await supabase
       .from("cantera_tarifas_acarreo")
       .update({ hasta: diaAnterior.toISOString().slice(0, 10) })
       .eq("tipo", b.tipo)
       .is("hasta", null);
+    if (errorAlCerrar) {
+      return NextResponse.json(
+        { error: `No se pudo cerrar la tarifa anterior, así que la nueva no se cargó: ${errorAlCerrar.message}` },
+        { status: 400 }
+      );
+    }
   }
 
   const { data, error } = await supabase

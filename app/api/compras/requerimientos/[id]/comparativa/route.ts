@@ -222,12 +222,21 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   //
   // Las cargadas a mano sin planilla vinculada tienen `drive_fila` nulo y
   // también se conservan.
-  await admin
+  //
+  // El error se mira antes de insertar: si las viejas no se fueron y las nuevas
+  // entran igual, la comparativa queda duplicada.
+  const { error: errorAlBorrar } = await admin
     .from("compras_cotizaciones")
     .delete()
     .eq("requerimiento_id", id)
     .neq("origen", "app")
     .not("drive_fila", "is", null);
+  if (errorAlBorrar) {
+    return NextResponse.json(
+      { error: `No se pudieron reemplazar los presupuestos anteriores: ${errorAlBorrar.message}` },
+      { status: 400 }
+    );
+  }
 
   // Primero de una, que es lo normal y lo rápido. Si algo de una fila no entra
   // —un decimal en una columna entera, un porcentaje escrito como monto— se

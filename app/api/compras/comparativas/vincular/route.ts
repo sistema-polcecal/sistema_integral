@@ -313,16 +313,24 @@ export async function POST(request: Request) {
           (previas ?? []).filter((p) => p.elegida).map((p) => p.drive_fila as number)
         );
 
-        await admin
+        // El error del borrado se mira antes de insertar: si las viejas no se
+        // fueron y las nuevas entran igual, la comparativa queda duplicada.
+        const { error: errorAlBorrar } = await admin
           .from("compras_cotizaciones")
           .delete()
           .eq("requerimiento_id", ri.id)
           .eq("origen", "drive");
 
-        const { error } = await admin.from("compras_cotizaciones").insert(
-          nuevas.map((n) => ({ ...n, elegida: elegidas.has(n.drive_fila as number) }))
-        );
-        if (error) res.problemas.push(`RI ${ri.nro_ri}: ${error.message}`);
+        if (errorAlBorrar) {
+          res.problemas.push(
+            `RI ${ri.nro_ri}: no se pudieron reemplazar los presupuestos anteriores (${errorAlBorrar.message})`
+          );
+        } else {
+          const { error } = await admin.from("compras_cotizaciones").insert(
+            nuevas.map((n) => ({ ...n, elegida: elegidas.has(n.drive_fila as number) }))
+          );
+          if (error) res.problemas.push(`RI ${ri.nro_ri}: ${error.message}`);
+        }
       }
     }
   }

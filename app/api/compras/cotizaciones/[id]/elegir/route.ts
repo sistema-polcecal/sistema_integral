@@ -87,11 +87,18 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
     return NextResponse.json({ error: veredicto.error }, { status: veredicto.estado });
   }
 
-  // Una sola elegida por requerimiento.
-  await admin
+  // Una sola elegida por requerimiento. El error se mira: si esto falla y se
+  // sigue, el pedido queda con dos presupuestos elegidos.
+  const { error: errorAlDesmarcar } = await admin
     .from("compras_cotizaciones")
     .update({ elegida: false })
     .eq("requerimiento_id", ri.id);
+  if (errorAlDesmarcar) {
+    return NextResponse.json(
+      { error: `No se pudo desmarcar el presupuesto elegido antes: ${errorAlDesmarcar.message}` },
+      { status: 400 }
+    );
+  }
 
   // Elegir un presupuesto en dólares congela la cotización de este momento.
   //
