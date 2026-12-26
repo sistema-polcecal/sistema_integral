@@ -10,6 +10,7 @@ import {
 import type { DestapeDB, Fletero, Yacimiento } from "@/lib/cantera/types";
 import type { EmpleadoLiviano } from "@/lib/cantera/consultas";
 import { numeroDeCampo } from "@/lib/cantera/numero";
+import { hoyEnArgentina } from "@/lib/core/fechas";
 
 const INPUT_CLS = "mt-1 w-full rounded border border-slate-300 px-2 py-1 text-sm";
 const num = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 1 });
@@ -30,8 +31,7 @@ function nombreDeMes(mes: string): string {
 interface EquipoLiviano { id: string; code: string; name: string }
 
 function formVacio() {
-  // eslint-disable-next-line react-hooks/purity -- se resuelve una vez, no en cada render
-  const hoy = new Date().toISOString().slice(0, 10);
+  const hoy = hoyEnArgentina();
   return {
     id: null as string | null,
     fecha: hoy,

@@ -26,6 +26,7 @@
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { hoyEnArgentina } from "../lib/core/fechas.ts";
 import {
   dependenciasDe,
   exentasDeSesion,
@@ -136,7 +137,7 @@ const lineas: string[] = [
   "> Lo escrito a mano —para qué sirve cada módulo, cómo está armada una ruta y",
   "> las trampas— está en [API.md](API.md). Acá sólo hay lo que sale del código.",
   "",
-  `Al ${new Date().toISOString().slice(0, 10)}: **${fichas.length} rutas** y ` +
+  `Al ${hoyEnArgentina()}: **${fichas.length} rutas** y ` +
     `**${fichas.reduce((n, f) => n + f.metodos.length, 0)} handlers** en ${modulos.length} carpetas.`,
   "",
   "## Cómo leer la columna «guarda»",

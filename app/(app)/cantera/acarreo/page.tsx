@@ -17,6 +17,7 @@ import {
   toneladasDeOrigenesExternos,
 } from "@/lib/cantera/pesadas";
 import AcarreoClient from "./AcarreoClient";
+import { hoyEnArgentina } from "@/lib/core/fechas";
 
 /**
  * El tablero de acarreo: cuánto transportó cada fletero en el mes elegido —y
@@ -43,8 +44,7 @@ export default async function AcarreoPage({
   const permisos = await permisosCanteraDe(supabase, user.id);
   if (!permisos.tieneAcceso) redirect("/");
 
-  // eslint-disable-next-line react-hooks/purity -- se resuelve una vez por request, no en cada render
-  const mesActual = new Date().toISOString().slice(0, 7);
+  const mesActual = hoyEnArgentina().slice(0, 7);
   const mes = mesParam && /^\d{4}-\d{2}$/.test(mesParam) ? mesParam : mesActual;
 
   const [fleteros, tarifas, acarreosDelMes, pesadasDelMes, sync] = await Promise.all([

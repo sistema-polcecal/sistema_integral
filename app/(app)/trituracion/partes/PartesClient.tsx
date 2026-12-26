@@ -9,6 +9,7 @@ import { ESTADOS_PARTE, ETIQUETA_ESTADO, MATERIALES, ORIGENES_SIN_YACIMIENTO } f
 import type { EmpleadoLiviano, ParteDB, PlantaDB } from "@/lib/trituracion/consultas";
 import { COLOR_CLARO, COLORES_TRITURACION } from "../GraficosTrituracion";
 import InfoTip from "@/components/InfoTip";
+import { hoyEnArgentina } from "@/lib/core/fechas";
 
 const num0 = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 0 });
 const num1 = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 1 });
@@ -126,8 +127,7 @@ function CalendarioMes({
     lista.push(p);
     porFecha.set(p.fecha, lista);
   }
-  // eslint-disable-next-line react-hooks/purity -- se resuelve una vez, no en cada render
-  const hoy = new Date().toISOString().slice(0, 10);
+  const hoy = hoyEnArgentina();
 
   return (
     <div>
@@ -205,8 +205,7 @@ export default function PartesClient({
   const colorPlanta = COLORES_TRITURACION[Math.max(0, plantas.findIndex((p) => p.id === plantaId)) % COLORES_TRITURACION.length];
   const claroPlanta = COLOR_CLARO[colorPlanta] ?? "#FFF";
 
-  // eslint-disable-next-line react-hooks/purity -- se resuelve una vez, no en cada render
-  const hoy = new Date().toISOString().slice(0, 10);
+  const hoy = hoyEnArgentina();
   const fechaInicial = hoy.startsWith(mes) ? hoy : `${mes}-01`;
   const turnosDelDiaInicial = partes.filter((p) => p.fecha === fechaInicial).sort((a, b) => a.orden - b.orden);
   const [form, setForm] = useState<Form>(turnosDelDiaInicial[0] ? formDeParte(turnosDelDiaInicial[0]) : formVacio(fechaInicial));

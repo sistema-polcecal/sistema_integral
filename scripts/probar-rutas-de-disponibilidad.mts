@@ -26,6 +26,7 @@
 //
 // Necesita las claves de Supabase en `.env.local`. No escribe nada.
 import { readFileSync, existsSync } from "node:fs";
+import { hoyEnArgentina } from "../lib/core/fechas.ts";
 
 const env = new URL("../.env.local", import.meta.url);
 if (existsSync(env)) {
@@ -44,7 +45,7 @@ const valorDe = (nombre: string) => {
   const a = args.find((x) => x.startsWith(`--${nombre}=`));
   return a ? a.slice(nombre.length + 3) : undefined;
 };
-const mes = valorDe("mes") ?? new Date().toISOString().slice(0, 7);
+const mes = valorDe("mes") ?? hoyEnArgentina().slice(0, 7);
 if (!/^\d{4}-\d{2}$/.test(mes)) {
   console.error(`--mes tiene que ser AAAA-MM y llegó «${mes}».`);
   process.exit(1);

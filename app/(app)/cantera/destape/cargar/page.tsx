@@ -8,6 +8,7 @@ import {
 import { horasDeAcarreoSinClasificar } from "@/lib/cantera/destape";
 import { traerEquiposTallerVial } from "@/lib/tallerVial/consultas";
 import CargarDestapeClient from "./CargarDestapeClient";
+import { hoyEnArgentina } from "@/lib/core/fechas";
 
 /**
  * Cargar un recurso de destape (máquina propia + operario, o fletero +
@@ -32,8 +33,7 @@ export default async function CargarDestapePage({
   if (!nivel) redirect("/");
   if (nivel === "lectura") redirect("/cantera/destape");
 
-  // eslint-disable-next-line react-hooks/purity -- se resuelve una vez por request
-  const hoy = new Date().toISOString().slice(0, 10);
+  const hoy = hoyEnArgentina();
   const mesActual = hoy.slice(0, 7);
   const mes = mesParam && /^\d{4}-\d{2}$/.test(mesParam) ? mesParam : mesActual;
   const [anio, mesNum] = mes.split("-").map(Number);

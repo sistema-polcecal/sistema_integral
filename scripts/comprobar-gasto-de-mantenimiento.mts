@@ -29,6 +29,7 @@
 //   npx tsx scripts/comprobar-gasto-de-mantenimiento.mts --desde=2026-01-01 --hasta=2026-06-30
 
 import { readFileSync, existsSync } from "node:fs";
+import { hoyEnArgentina } from "../lib/core/fechas.ts";
 
 const env = new URL("../.env.local", import.meta.url);
 if (existsSync(env)) {
@@ -51,7 +52,7 @@ const valorDe = (nombre: string) => {
   return a ? a.slice(nombre.length + 3) : undefined;
 };
 
-const hasta = valorDe("hasta") ?? new Date().toISOString().slice(0, 10);
+const hasta = valorDe("hasta") ?? hoyEnArgentina();
 const desde =
   valorDe("desde") ?? new Date(Date.parse(hasta) - 365 * 86_400_000).toISOString().slice(0, 10);
 

@@ -24,6 +24,7 @@
 //
 // Necesita las claves de Supabase en `.env.local`.
 import { readFileSync, existsSync } from "node:fs";
+import { hoyEnArgentina } from "../lib/core/fechas.ts";
 
 const env = new URL("../.env.local", import.meta.url);
 if (existsSync(env)) {
@@ -338,7 +339,7 @@ try {
       tipo: "visita",
       resumen: "Actividad de prueba",
       proximo_paso: "Volver a llamar",
-      proximo_paso_el: new Date().toISOString().slice(0, 10),
+      proximo_paso_el: hoyEnArgentina(),
     })
     .select("id")
     .single();
