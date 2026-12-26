@@ -54,6 +54,7 @@ export default function RecepcionesClient({
   puedeEditar,
   puedeDarDeAlta,
   esAdmin,
+  puedeVerLaOrden,
   filas,
   proveedores,
   empresas,
@@ -69,6 +70,8 @@ export default function RecepcionesClient({
    */
   puedeDarDeAlta: boolean;
   esAdmin: boolean;
+  /** La orden de compra trae precios: sólo con el módulo entero. */
+  puedeVerLaOrden: boolean;
   filas: FilaDeRecepcion[];
   proveedores: ProveedorParaElAlta[];
   empresas: { id: string; nombre: string }[];
@@ -334,8 +337,9 @@ export default function RecepcionesClient({
               Volver a hoy
             </button>
             <span className="text-xs text-slate-500">
-              Estás viendo un día pasado: podés sacar el papel de sus órdenes, pero un camión
-              nuevo se carga desde hoy.
+              Estás viendo un día pasado: podés sacar{" "}
+              {puedeVerLaOrden ? "el papel de sus órdenes" : "sus recibos de entrega"}, pero un
+              camión nuevo se carga desde hoy.
             </span>
           </>
         )}
@@ -455,26 +459,32 @@ export default function RecepcionesClient({
                     */}
                   {!paso && recepcion.odoo_purchase_order_id && (
                     <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        onClick={() =>
-                          abrirPdf(recepcion.id, "ver", "orden", recepcion.odoo_purchase_name)
-                        }
-                        disabled={pdf?.id === recepcion.id}
-                        className="btn-secondary"
-                      >
-                        {pdf?.id === recepcion.id && pdf.que === "ver" ? "Generando…" : "Ver orden"}
-                      </button>
-                      <button
-                        onClick={() =>
-                          abrirPdf(recepcion.id, "bajar", "orden", recepcion.odoo_purchase_name)
-                        }
-                        disabled={pdf?.id === recepcion.id}
-                        className="btn-secondary"
-                      >
-                        {pdf?.id === recepcion.id && pdf.que === "bajar" && pdf.doc === "orden"
-                          ? "Generando…"
-                          : "Descargar"}
-                      </button>
+                      {/* La orden trae precios: a un permiso limitado a
+                          secciones no se le ofrece, y la ruta le da 403. */}
+                      {puedeVerLaOrden && (
+                        <>
+                          <button
+                            onClick={() =>
+                              abrirPdf(recepcion.id, "ver", "orden", recepcion.odoo_purchase_name)
+                            }
+                            disabled={pdf?.id === recepcion.id}
+                            className="btn-secondary"
+                          >
+                            {pdf?.id === recepcion.id && pdf.que === "ver" ? "Generando…" : "Ver orden"}
+                          </button>
+                          <button
+                            onClick={() =>
+                              abrirPdf(recepcion.id, "bajar", "orden", recepcion.odoo_purchase_name)
+                            }
+                            disabled={pdf?.id === recepcion.id}
+                            className="btn-secondary"
+                          >
+                            {pdf?.id === recepcion.id && pdf.que === "bajar" && pdf.doc === "orden"
+                              ? "Generando…"
+                              : "Descargar"}
+                          </button>
+                        </>
+                      )}
                       {/*
                         * El recibo de entrega, el papel del remito. La
                         * condición es `odoo_picking_id` y **no** la orden: un

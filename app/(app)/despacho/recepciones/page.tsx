@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { hoyEnArgentina } from "@/lib/core/fechas";
-import { nivelDespachoDe } from "@/lib/despacho/auth";
+import { lecturaDeDespacho } from "@/lib/despacho/auth";
 import { diaDeLaBalanza } from "@/lib/despacho/diaDeLaBalanza";
 import {
   traerProveedoresDeRecepcion,
@@ -45,8 +45,11 @@ export default async function RecepcionesPage({
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const nivel = await nivelDespachoDe(supabase, user.id);
-  if (!nivel) redirect("/");
+  // `db` es sólo para las tablas `despacho_*`: a un permiso limitado a secciones
+  // la base se las niega. Lo del núcleo sigue con la sesión.
+  const lectura = await lecturaDeDespacho(supabase, user.id);
+  if (!lectura) redirect("/");
+  const { db, nivel, limitado } = lectura;
 
   const hoy = hoyEnArgentina();
 
@@ -60,9 +63,9 @@ export default async function RecepcionesPage({
   const dia = diaDeLaBalanza(pedida, hoy);
 
   const [delDia, abiertas, sinStock, config, proveedores, empresas] = await Promise.all([
-    traerRecepcionesDelDia(supabase, dia.fecha),
+    traerRecepcionesDelDia(db, dia.fecha),
     dia.muestraAtrasadas
-      ? traerRecepcionesAbiertasAnteriores(supabase, dia.fecha)
+      ? traerRecepcionesAbiertasAnteriores(db, dia.fecha)
       : Promise.resolve([]),
     /*
      * Las cerradas que no entraron al stock de carbonilla. Van con las
@@ -71,9 +74,9 @@ export default async function RecepcionesPage({
      * `odoo_purchase_order_id is null` y éstas, por definición, lo tienen.
      */
     dia.muestraAtrasadas
-      ? traerRecepcionesSinStockAnteriores(supabase, dia.fecha)
+      ? traerRecepcionesSinStockAnteriores(db, dia.fecha)
       : Promise.resolve([]),
-    traerProveedoresDeRecepcion(supabase),
+    traerProveedoresDeRecepcion(db),
     // Los que traen material: los del rubro, más cualquiera que alguien haya
     // configurado aunque su rubro diga otra cosa.
     supabase
@@ -112,6 +115,7 @@ export default async function RecepcionesPage({
       puedeEditar={nivel === "edicion" || nivel === "admin"}
       puedeDarDeAlta={dia.puedeDarDeAlta && (nivel === "edicion" || nivel === "admin")}
       esAdmin={nivel === "admin"}
+      puedeVerLaOrden={!limitado}
       filas={[
         // Las de arriba son los pendientes de días anteriores: las que nunca se
         // cerraron y las que se cerraron sin entrar al stock. `delDia` puede

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { cuerpoJson } from "@/lib/core/cuerpo";
-import { puedeEditarDespacho, tieneAccesoDespacho } from "@/lib/despacho/auth";
+import { puedeEditarDespacho, tieneDespachoEntero } from "@/lib/despacho/auth";
 import {
   traerProveedoresDeRecepcion,
   traerRecepcionesAbiertasAnteriores,
@@ -24,7 +24,8 @@ export async function GET(request: Request) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
-  if (!(await tieneAccesoDespacho(supabase, user.id))) {
+  // Un permiso limitado a secciones no la usa: su pantalla lee en el servidor.
+  if (!(await tieneDespachoEntero(supabase, user.id))) {
     return NextResponse.json({ error: "Sin acceso a Despacho" }, { status: 403 });
   }
 

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { tieneAccesoDespacho } from "@/lib/despacho/auth";
+import { tieneDespachoEntero } from "@/lib/despacho/auth";
 import { avisoDeCredencialesFaltantes, hayCredencialesOdoo } from "@/lib/odoo/client";
 import { pdfDeLaOrden } from "@/lib/odoo/pdfDeOrden";
 import { cabeceraDeDescarga } from "@/lib/core/descarga";
@@ -25,9 +25,11 @@ import { cabeceraDeDescarga } from "@/lib/core/descarga";
  * sola orden (`odoo_purchase_order_id`), así que acá se lee de la fila: sin
  * número en la URL no hay número que cambiar.
  *
- * **Alcanza con lectura.** `tieneAccesoDespacho` y no `puedeEditarDespacho`:
- * bajar un papel que ya existe no cambia nada de este lado ni del otro. Es el
- * mismo criterio que la ruta de Compras.
+ * **Alcanza con lectura, pero del módulo entero.** `tieneDespachoEntero` y no
+ * `puedeEditarDespacho`: bajar un papel que ya existe no cambia nada de este
+ * lado ni del otro. Un permiso limitado a secciones no la baja, ni teniendo
+ * «Recepción de material»: la orden trae precios y ninguna pantalla de Despacho
+ * los muestra.
  */
 
 /**
@@ -44,8 +46,11 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
   } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
 
-  if (!(await tieneAccesoDespacho(supabase, user.id))) {
-    return NextResponse.json({ error: "No tenés acceso a Despacho" }, { status: 403 });
+  if (!(await tieneDespachoEntero(supabase, user.id))) {
+    return NextResponse.json(
+      { error: "La orden de compra la ve quien tiene acceso a todo Despacho." },
+      { status: 403 }
+    );
   }
 
   if (!hayCredencialesOdoo()) {

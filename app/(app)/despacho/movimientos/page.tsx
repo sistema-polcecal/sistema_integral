@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { hoyEnArgentina } from "@/lib/core/fechas";
-import { nivelDespachoDe } from "@/lib/despacho/auth";
+import { lecturaDeDespacho } from "@/lib/despacho/auth";
 import {
   traerOrdenesDelDia,
   traerOrdenesAbiertasAnteriores,
@@ -48,13 +48,16 @@ export default async function DespachoPage({
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const nivel = await nivelDespachoDe(supabase, user.id);
-  if (!nivel) redirect("/");
+  // `db` es sólo para las tablas `despacho_*`: a un permiso limitado a secciones
+  // la base se las niega. Lo del núcleo sigue con la sesión.
+  const lectura = await lecturaDeDespacho(supabase, user.id);
+  if (!lectura) redirect("/");
+  const { db, nivel } = lectura;
 
   const [mapeo, delDia, abiertasAntes, empresas] = await Promise.all([
     traerCatalogoDeProductos(supabase),
-    traerOrdenesDelDia(supabase, fecha),
-    traerOrdenesAbiertasAnteriores(supabase, fecha),
+    traerOrdenesDelDia(db, fecha),
+    traerOrdenesAbiertasAnteriores(db, fecha),
     // Sólo hacen falta para el alta sin remito: con remito la empresa la dice
     // Odoo, y `empresas.odoo_company_id` la traduce.
     supabase.from("empresas").select("id, nombre").eq("activo", true).order("nombre"),

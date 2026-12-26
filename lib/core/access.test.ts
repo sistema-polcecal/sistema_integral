@@ -409,15 +409,64 @@ describe("rutas de las secciones", () => {
    * Se lee del disco: una pestaña nueva que cuelgue de la raíz le quedaría
    * abierta a quien sólo tiene la raíz, sin que nada avise.
    */
-  it.each(["ensayos", "envases"])("toda página que cuelga de /calidad/%s está en el salvo de su raíz", (clave) => {
-    const raiz = path.join(process.cwd(), "app", "(app)", "calidad", clave);
+  it.each([
+    ["calidad", "ensayos"],
+    ["calidad", "envases"],
+    ["despacho", "recepciones"],
+  ] as const)("toda página que cuelga de /%s/%s está en el salvo de su raíz", (modulo, clave) => {
+    const raiz = path.join(process.cwd(), "app", "(app)", modulo, clave);
     const cuelgan = (readdirSync(raiz, { recursive: true }) as string[])
       .map((r) => r.split(path.sep).join("/"))
       .filter((r) => existsSync(path.join(raiz, r, "page.tsx")))
       .filter((r) => !r.startsWith("["));
     expect(cuelgan.length).toBeGreaterThan(0);
-    const sinDeclarar = cuelgan.filter((r) => rutaPermitida("calidad", [clave], `/calidad/${clave}/${r}`));
+    const sinDeclarar = cuelgan.filter((r) => rutaPermitida(modulo, [clave], `/${modulo}/${clave}/${r}`));
     expect(sinDeclarar, `faltan en el salvo de «${clave}»: ${sinDeclarar.join(", ")}`).toEqual([]);
+  });
+
+  it("las secciones de Despacho, en el orden del menú", () => {
+    expect(SECCIONES.despacho?.map((s) => [s.clave, s.label])).toEqual([
+      ["movimientos", "Movimientos diarios"],
+      ["ordenes", "Órdenes de carga"],
+      ["recepciones", "Recepción de material"],
+    ]);
+  });
+
+  it("cada sección de Despacho abre su página y ninguna otra", () => {
+    const paginas = (SECCIONES.despacho ?? []).flatMap((s) => s.paginas);
+    expect(paginas).toEqual(["/despacho/movimientos", "/despacho/ordenes", "/despacho/recepciones"]);
+    for (const s of SECCIONES.despacho ?? []) {
+      expect(paginas.filter((p) => rutaPermitida("despacho", [s.clave], p))).toEqual(s.paginas);
+    }
+  });
+
+  it("el recibo de entrega lo baja sólo quien tiene «Recepción de material»", () => {
+    const con = (SECCIONES.despacho ?? [])
+      .map((s) => s.clave)
+      .filter((c) =>
+        rutaPermitida("despacho", [c], "/api/despacho/recepciones/3f0c2a4e-1111-4222-8333-444455556666/remito")
+      );
+    expect(con).toEqual(["recepciones"]);
+  });
+
+  it("ninguna sección de Despacho abre lo que no se ofrece, ni sus otras APIs", () => {
+    const todas = (SECCIONES.despacho ?? []).map((s) => s.clave);
+    expect(todas).toHaveLength(3);
+    const cerradas = [
+      "/despacho",
+      "/despacho/productos",
+      "/despacho/recepciones/proveedores",
+      "/despacho/recepciones/proveedores.segments/_tree.segment.rsc",
+      "/api/despacho/remitos",
+      "/api/despacho/productos",
+      "/api/despacho/ordenes",
+      "/api/despacho/ordenes/3f0c2a4e-1111-4222-8333-444455556666",
+      "/api/despacho/importar",
+      "/api/despacho/recepciones/proveedores",
+    ];
+    expect(cerradas.filter((r) => rutaPermitida("despacho", todas, r))).toEqual([]);
+    expect(decidirPorton("operario", { ...grant("despacho"), secciones: todas }, "/api/despacho/remitos"))
+      .toEqual({ tipo: "prohibido" });
   });
 
   it("`salvo` corta también lo que cuelga, y sólo por prefijo entero", () => {

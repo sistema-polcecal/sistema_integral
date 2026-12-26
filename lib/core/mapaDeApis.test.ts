@@ -127,6 +127,11 @@ describe("guardaDe", () => {
     expect(guarda).toEqual({ clase: "permiso", detalle: "lecturaDeCalidad" });
   });
 
+  it("`tieneXEntero()`, la que deja afuera al permiso limitado, también", () => {
+    const fuente = `if (!(await tieneDespachoEntero(supabase, user.id))) return prohibido();`;
+    expect(guardaDe(fuente)).toEqual({ clase: "permiso", detalle: "tieneDespachoEntero" });
+  });
+
   it("`esAdminX()` sola también", () => {
     const fuente = `if (!(await esAdminVentas(supabase, user.id))) return noAutorizado();`;
     const guarda = guardaDe(fuente);

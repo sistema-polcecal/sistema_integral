@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { nivelDespachoDe } from "@/lib/despacho/auth";
+import { lecturaDeDespacho } from "@/lib/despacho/auth";
 import { traerOrdenes } from "@/lib/despacho/consultas";
 import { traerCatalogoDeProductos, textoDeClasificacion } from "@/lib/core/productos";
 import { clasificacionDeLaOrden } from "@/lib/despacho/clasificacion";
@@ -52,8 +52,11 @@ export default async function HistoricoPage({
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const nivel = await nivelDespachoDe(supabase, user.id);
-  if (!nivel) redirect("/");
+  // `db` es sólo para las tablas `despacho_*`: a un permiso limitado a secciones
+  // la base se las niega. Lo del núcleo sigue con la sesión.
+  const lectura = await lecturaDeDespacho(supabase, user.id);
+  if (!lectura) redirect("/");
+  const { db } = lectura;
 
   const { data: empresasCrudas } = await supabase
     .from("empresas")
@@ -65,7 +68,7 @@ export default async function HistoricoPage({
 
   const [mapeo, ordenes] = await Promise.all([
     traerCatalogoDeProductos(supabase),
-    traerOrdenes(supabase, {
+    traerOrdenes(db, {
       desde: filtros.desde || undefined,
       hasta: filtros.hasta || undefined,
       cliente: filtros.cliente || undefined,

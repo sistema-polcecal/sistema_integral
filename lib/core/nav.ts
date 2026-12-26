@@ -442,11 +442,11 @@ export const NAV: NavItem[] = [
     // raíz del módulo es el dashboard, fuera de esta lista — mismo caso que
     // Cantera.
     children: [
-      { label: "Tablero", href: "/despacho", modulo: "despacho" },
-      { label: "Movimientos diarios", href: "/despacho/movimientos", modulo: "despacho" },
-      { label: "Órdenes de carga", href: "/despacho/ordenes", modulo: "despacho" },
-      { label: "Recepción de material", href: "/despacho/recepciones", modulo: "despacho" },
-      { label: "Productos", href: "/despacho/productos", modulo: "despacho", soloAdmin: true },
+      { label: "Tablero", href: "/despacho", modulo: "despacho", sinSeccion: true },
+      { label: "Movimientos diarios", href: "/despacho/movimientos", modulo: "despacho", seccion: "movimientos" },
+      { label: "Órdenes de carga", href: "/despacho/ordenes", modulo: "despacho", seccion: "ordenes" },
+      { label: "Recepción de material", href: "/despacho/recepciones", modulo: "despacho", seccion: "recepciones" },
+      { label: "Productos", href: "/despacho/productos", modulo: "despacho", soloAdmin: true, sinSeccion: true },
     ],
   },
   {

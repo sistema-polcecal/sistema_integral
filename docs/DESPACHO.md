@@ -292,7 +292,8 @@ Tres cosas que no se deducen del código:
   comprobar que esa orden sea de ese requerimiento, porque un RI puede tener
   varias; una recepción tiene una sola, así que sin número en la URL no hay
   número que cambiar. Alcanza con acceso de **lectura**: bajar un papel que ya
-  existe no cambia nada de ningún lado.
+  existe no cambia nada de ningún lado. Un permiso **limitado a secciones** no
+  la ve ni la baja, porque trae precios; el recibo de entrega sí.
 - **La pestaña de «Ver» se abre en el clic, antes del `await`.** Medido el
   01/12/2026: Odoo tarda **8,2 s** en renderizar la `P02619` (41 KB), y para
   cuando vuelve, el navegador ya no considera que haya un gesto del usuario

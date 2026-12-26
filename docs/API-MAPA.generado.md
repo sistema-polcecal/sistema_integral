@@ -42,8 +42,8 @@ de PostgREST en 1000 filas; `zod` es que valida el cuerpo con el helper.
 | secreto del cron | 21 |
 | secreto propio | 3 |
 | token contra la base | 1 |
-| permiso de módulo | 236 |
-| sesión | 38 |
+| permiso de módulo | 237 |
+| sesión | 37 |
 | el proxy | 55 |
 | **ABIERTA** | 0 |
 
@@ -90,7 +90,7 @@ de PostgREST en 1000 filas; `zod` es que valida el cuerpo con el helper.
 | `/api/calidad/alimentacion/ensayos/[id]` | PATCH, DELETE | permiso de módulo · `puedeEditarCalidad` | `calidad_alimentacion_ensayos`, `calidad_alimentacion_retenidos`, `usuarios` | audita |
 | `/api/calidad/alimentacion/ensayos` | POST | permiso de módulo · `puedeEditarCalidad` | `calidad_alimentacion_ensayos`, `calidad_alimentacion_retenidos` | — |
 | `/api/calidad/alimentacion/planilla` | POST | permiso de módulo · `puedeEditarCalidad` | — | — |
-| `/api/calidad/carbonilleros` | GET, POST | permiso de módulo · `tieneAccesoCalidad` | `calidad_carbonilleros`, `calidad_odoo_sin_reconocer` | — |
+| `/api/calidad/carbonilleros` | GET, POST | permiso de módulo · `tieneAccesoCalidad` | `calidad_carbonilleros` | — |
 | `/api/calidad/conteos` | GET, POST | permiso de módulo · `tieneAccesoCalidad` | `calidad_conteos`, `calidad_movimientos` | — |
 | `/api/calidad/ensayos/curva/export` | POST | permiso de módulo · `lecturaDeCalidad` | — | — |
 | `/api/calidad/ensayos/limites` | POST, DELETE | permiso de módulo · `esAdminCalidad` | `calidad_ensayos_limites` | — |
@@ -105,7 +105,7 @@ de PostgREST en 1000 filas; `zod` es que valida el cuerpo con el helper.
 | `/api/calidad/no-conformidades/[id]` | PATCH, DELETE | permiso de módulo · `puedeEditarCalidad` | `calidad_no_conformidades`, `usuarios` | audita |
 | `/api/calidad/no-conformidades/desde-muestra` | POST | permiso de módulo · `puedeEditarCalidad` | `calidad_ensayos_muestras` | — |
 | `/api/calidad/no-conformidades` | GET, POST | permiso de módulo · `tieneAccesoCalidad` | `calidad_no_conformidades` | admin |
-| `/api/calidad/productos` | GET, POST | permiso de módulo · `tieneAccesoCalidad` | `calidad_odoo_sin_reconocer`, `calidad_productos_odoo` | — |
+| `/api/calidad/productos` | GET, POST | permiso de módulo · `tieneAccesoCalidad` | `calidad_productos_odoo` | — |
 | `/api/calidad/sincronizar` | POST | permiso de módulo · `puedeEditarCalidad` | — | admin · 300s |
 
 ## cantera (19)
@@ -213,12 +213,12 @@ de PostgREST en 1000 filas; `zod` es que valida el cuerpo con el helper.
 | `/api/despacho/ordenes/[id]` | PATCH | permiso de módulo · `puedeEditarDespacho` | `despacho_ordenes_carga` | — |
 | `/api/despacho/ordenes` | POST | permiso de módulo · `puedeEditarDespacho` | `despacho_ordenes_carga` | — |
 | `/api/despacho/productos` | GET, POST, PATCH | permiso de módulo · `tieneAccesoDespacho` | `productos` | — |
-| `/api/despacho/recepciones/[id]/pdf` | GET | permiso de módulo · `tieneAccesoDespacho` | `despacho_recepciones` | admin · 60s |
+| `/api/despacho/recepciones/[id]/pdf` | GET | permiso de módulo · `tieneDespachoEntero` | `despacho_recepciones` | admin · 60s |
 | `/api/despacho/recepciones/[id]/remito` | GET | permiso de módulo · `tieneAccesoDespacho` | `despacho_recepciones` | admin · 60s |
 | `/api/despacho/recepciones/[id]` | PATCH, DELETE | permiso de módulo · `puedeEditarDespacho` | `despacho_recepcion_proveedores`, `despacho_recepciones`, `proveedores`, `usuarios` | admin · audita |
 | `/api/despacho/recepciones/[id]/stock` | POST | permiso de módulo · `puedeEditarDespacho` | `despacho_recepciones` | admin |
 | `/api/despacho/recepciones/proveedores` | PUT | permiso de módulo · `esAdminDespacho` | `despacho_recepcion_proveedores` | — |
-| `/api/despacho/recepciones` | GET, POST | permiso de módulo · `tieneAccesoDespacho` | `despacho_recepcion_proveedores`, `despacho_recepciones` | — |
+| `/api/despacho/recepciones` | GET, POST | permiso de módulo · `tieneDespachoEntero` | `despacho_recepcion_proveedores`, `despacho_recepciones` | — |
 | `/api/despacho/remitos` | GET | permiso de módulo · `tieneAccesoDespacho` | — | — |
 
 ## disponibilidad (2)
@@ -289,7 +289,7 @@ de PostgREST en 1000 filas; `zod` es que valida el cuerpo con el helper.
 | `/api/mantenimiento/cuaderno/renglones` | PATCH, POST, DELETE | permiso de módulo · `puedeEditarMantenimiento` | `mant_contratista_lugares`, `mant_cuadernos`, `mant_cuadernos_renglones` | admin · paginado |
 | `/api/mantenimiento/cuaderno/repetidos` | GET, DELETE | permiso de módulo · `lecturaDeMantenimiento` | `mant_cuadernos`, `mant_cuadernos_renglones` | admin · audita · paginado |
 | `/api/mantenimiento/cuaderno` | GET, POST, DELETE | permiso de módulo · `lecturaDeMantenimiento` | `mant_cuadernos`, `mant_cuadernos_fotos`, `mant_cuadernos_renglones`, `proveedores` | admin · paginado |
-| `/api/mantenimiento/ejecuciones` | POST | sesión | `mantenimientos_ejecuciones`, `mantenimientos_programados`, `ordenes_trabajo` | — |
+| `/api/mantenimiento/ejecuciones` | POST | permiso de módulo · `tieneMantenimientoEntero` | `mantenimientos_ejecuciones`, `mantenimientos_programados`, `ordenes_trabajo` | — |
 | `/api/mantenimiento/equipos-y-sectores` | GET | sesión | `equipos` | — |
 | `/api/mantenimiento/equipos/[id]/componentes` | GET, POST, DELETE | permiso de módulo · `lecturaDeMantenimiento` | `equipos_componentes` | admin |
 | `/api/mantenimiento/equipos/[id]/repuestos` | GET, POST, DELETE | permiso de módulo · `lecturaDeMantenimiento` | `equipos_repuestos` | admin |
@@ -613,7 +613,7 @@ tabla puede tocar seis a través de un módulo compartido.
 | `/api/compras/proveedores/duplicados/descartar` | `lib/core/duplicadosDeProveedor`, `lib/core/route-utils`, `lib/core/validar`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/compras/proveedores/duplicados` | `lib/compras/proveedoresDeLaPlanilla`, `lib/compras/sheets`, `lib/core/duplicadosDeProveedor`, `lib/core/fusionDeProveedores`, `lib/core/paginado`, `lib/core/route-utils`, `lib/core/sheets`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/compras/proveedores/fusionar` | `lib/core/auditoria`, `lib/core/fusionDeProveedores`, `lib/core/route-utils`, `lib/supabase/admin`, `lib/supabase/server` |
-| `/api/compras/proveedores/importar` | `lib/compras/auth`, `lib/compras/importarProveedores`, `lib/supabase/admin`, `lib/supabase/server` |
+| `/api/compras/proveedores/importar` | `lib/compras/auth`, `lib/compras/importarProveedores`, `lib/core/paginado`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/compras/proveedores` | `lib/compras/altaDeProveedor`, `lib/compras/auth`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/compras/requerimientos/[id]/comparativa/confirmar` | `lib/compras/auth`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/compras/requerimientos/[id]/comparativa` | `lib/compras/auth`, `lib/compras/comparativa`, `lib/compras/congelada`, `lib/compras/drive`, `lib/compras/ecoDelSistema`, `lib/compras/sheets`, `lib/core/proveedores`, `lib/supabase/admin`, `lib/supabase/server` |

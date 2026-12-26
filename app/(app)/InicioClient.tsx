@@ -221,6 +221,8 @@ export default function InicioClient({
             ritmo={resumen?.ritmo.despacho}
             hero={resumen?.despacho ? { label: "Órdenes sin cerrar", valor: resumen.despacho.abiertasDeDiasAnteriores } : null}
             secundarias={resumen?.despacho ? [{ label: "Sin llegar a la planilla", valor: resumen.despacho.sinLlegarALaPlanilla }] : null}
+            // Un permiso limitado a secciones no trae números: ver Inventario.
+            sinNumeros={resumen !== null && resumen.despacho === null}
           />
         )}
 

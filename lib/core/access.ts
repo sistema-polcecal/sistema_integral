@@ -211,6 +211,26 @@ export const SECCIONES: Partial<Record<Modulo, Seccion[]>> = {
     { clave: "reporte", label: "Ensayos: reporte del día", paginas: ["/calidad/ensayos/reporte"], apis: [] },
     { clave: "historico", label: "Histórico", paginas: ["/calidad/historico"], apis: [] },
   ],
+  /*
+   * Despacho: como Calidad, la base cierra el módulo entero al limitado
+   * (migración 20261226124808) y para él lee el servidor, con
+   * `lecturaDeDespacho()`. La API de recepciones se lista por el recibo de
+   * entrega, que un limitado sí baja. El prefijo alcanza también a la orden de
+   * compra (`…/<id>/pdf`) y al `GET` de la lista: ésas lo rechazan ellas, con
+   * `tieneDespachoEntero()`, y lo mismo tiene que hacer una ruta nueva de ahí
+   * que él no deba ver. No se ofrecen el tablero ni los catálogos de
+   * administradores.
+   */
+  despacho: [
+    { clave: "movimientos", label: "Movimientos diarios", paginas: ["/despacho/movimientos"], apis: [] },
+    { clave: "ordenes", label: "Órdenes de carga", paginas: ["/despacho/ordenes"], apis: [] },
+    {
+      clave: "recepciones", label: "Recepción de material",
+      paginas: ["/despacho/recepciones"],
+      salvo: ["/despacho/recepciones/proveedores", "/api/despacho/recepciones/proveedores"],
+      apis: ["/api/despacho/recepciones"],
+    },
+  ],
 };
 
 /** La ruta base de un módulo: `taller_vial` → `/taller-vial`. */

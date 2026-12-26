@@ -23,8 +23,9 @@ import { cabeceraDeDescarga } from "@/lib/core/descarga";
  * que cambiar, y nadie baja el papel de un remito ajeno del Odoo del grupo.
  *
  * **Alcanza con lectura.** `tieneAccesoDespacho` y no `puedeEditarDespacho`:
- * bajar un papel que ya existe no cambia nada de este lado ni del otro. Es el
- * mismo criterio que la ruta de la orden.
+ * bajar un papel que ya existe no cambia nada de este lado ni del otro. Un
+ * permiso limitado a «Recepción de material» también lo baja, al revés que la
+ * orden: el recibo no lleva precios.
  */
 
 /**
