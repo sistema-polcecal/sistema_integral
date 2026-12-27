@@ -325,14 +325,14 @@ export default function LiquidacionesClient({ empleados }: { empleados: any[] })
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-slate-500 border-b">
-                  <th className="pb-2">Empleado</th>
-                  <th className="pb-2">Tipo</th>
-                  <th className="pb-2">Período</th>
-                  <th className="pb-2">Hs. normales</th>
-                  <th className="pb-2">Hs. extra 50%</th>
-                  <th className="pb-2">Hs. extra 100%</th>
-                  <th className="pb-2">Total</th>
-                  <th className="pb-2">
+                  <th className="pb-2 pr-3">Empleado</th>
+                  <th className="pb-2 pr-3">Tipo</th>
+                  <th className="pb-2 pr-3">Período</th>
+                  <th className="pb-2 pr-3">Hs. normales</th>
+                  <th className="pb-2 pr-3">Hs. extra 50%</th>
+                  <th className="pb-2 pr-3">Hs. extra 100%</th>
+                  <th className="pb-2 pr-3">Total</th>
+                  <th className="pb-2 pr-3">
                     <span className="inline-flex items-center gap-1">
                       Estado
                       <InfoTip text="Cerrar es lo que protege el período: las marcaciones de esos días ya no las toca ni Lenox ni el Excel del reloj. Una ausencia que cargues después dentro de un período cerrado se guarda pero no llega al recibo, y RRHH no te frena. Desde acá no se reabre: sólo existe Eliminar, también en las cerradas." />
@@ -344,17 +344,17 @@ export default function LiquidacionesClient({ empleados }: { empleados: any[] })
               <tbody>
                 {liquidaciones.map((l) => (
                   <tr key={l.id} className="border-b last:border-0">
-                    <td className="py-2">{l.empleados?.apellido}, {l.empleados?.nombre}</td>
-                    <td className="py-2">{l.tipo}</td>
-                    <td className="py-2">
+                    <td className="py-2 pr-3">{l.empleados?.apellido}, {l.empleados?.nombre}</td>
+                    <td className="py-2 pr-3">{l.tipo}</td>
+                    <td className="py-2 pr-3">
                       {new Date(l.fecha_desde).toLocaleDateString("es-AR", { timeZone: "UTC" })} -{" "}
                       {new Date(l.fecha_hasta).toLocaleDateString("es-AR", { timeZone: "UTC" })}
                     </td>
-                    <td className="py-2">{Number(l.horas_normales).toFixed(1)}</td>
-                    <td className="py-2">{Number(l.horas_extra_50).toFixed(1)}</td>
-                    <td className="py-2">{Number(l.horas_extra_100).toFixed(1)}</td>
-                    <td className="py-2 font-medium">${Number(l.total_bruto).toLocaleString("es-AR", { maximumFractionDigits: 0 })}</td>
-                    <td className="py-2">{l.estado}</td>
+                    <td className="py-2 pr-3">{Number(l.horas_normales).toFixed(1)}</td>
+                    <td className="py-2 pr-3">{Number(l.horas_extra_50).toFixed(1)}</td>
+                    <td className="py-2 pr-3">{Number(l.horas_extra_100).toFixed(1)}</td>
+                    <td className="py-2 pr-3 font-medium">${Number(l.total_bruto).toLocaleString("es-AR", { maximumFractionDigits: 0 })}</td>
+                    <td className="py-2 pr-3">{l.estado}</td>
                     <td className="py-2 text-right whitespace-nowrap">
                       <a href={`/api/rrhh/liquidaciones/${l.id}/export`} className="text-blue-600 underline text-sm">Exportar</a>
                       {l.estado === "BORRADOR" && (
