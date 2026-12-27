@@ -202,12 +202,12 @@ export default function EmpleadosClient({ empleados, empresas, sectores, canEdit
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-6">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 mb-6">
         <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
           Empleados
           <InfoTip text="Los operarios/trabajadores de la empresa (no confundir con los usuarios que entran al sistema). Podés cargarlos uno por uno o importar una planilla. Cada empleado tiene su legajo, valor hora, sector y empresa." />
         </h1>
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <label className="flex items-center gap-2 text-sm text-slate-600">
             <input type="checkbox" checked={mostrarInactivos} onChange={(e) => setMostrarInactivos(e.target.checked)} />
             Mostrar inactivos

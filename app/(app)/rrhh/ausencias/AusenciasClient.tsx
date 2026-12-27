@@ -56,7 +56,7 @@ export default function AusenciasClient() {
         ))}
       </div>
 
-      <div className="flex gap-4 items-end mb-6 card p-4">
+      <div className="flex flex-wrap gap-4 items-end mb-6 card p-4">
         <div>
           <label className="block text-xs text-slate-500 mb-1">Desde</label>
           <input type="date" value={desde} onChange={(e) => setDesde(e.target.value)} className="border border-slate-300 rounded-md px-2 py-1.5 text-sm" />

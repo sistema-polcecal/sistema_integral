@@ -318,7 +318,7 @@ export default function MantenimientosClient({ schedules, equipos, users, linked
 
   return (
     <div className="md:p-6 max-w-5xl mx-auto space-y-4">
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
           Mantenimientos
           <InfoTip text="Acá programás los mantenimientos preventivos de cada equipo: qué tarea, cada cuánto se repite y quién la hace. El sistema avisa cuando se acercan o vencen, y desde cada uno podés generar o vincular una orden de trabajo (OT)." />

@@ -62,11 +62,11 @@ export default function FeriadosClient() {
             {feriados.length === 0 && <li className="text-slate-400">Todavía no hay feriados cargados</li>}
           </ul>
         )}
-        <form onSubmit={crear} className="flex gap-2">
+        <form onSubmit={crear} className="flex flex-wrap gap-2">
           <input type="date" required value={nuevo.fecha} onChange={(e) => setNuevo({ ...nuevo, fecha: e.target.value })}
             className="border border-slate-300 rounded-md px-2 py-1.5 text-sm" />
           <input required placeholder="Nombre" value={nuevo.nombre} onChange={(e) => setNuevo({ ...nuevo, nombre: e.target.value })}
-            className="flex-1 border border-slate-300 rounded-md px-2 py-1.5 text-sm" />
+            className="min-w-0 flex-1 basis-40 border border-slate-300 rounded-md px-2 py-1.5 text-sm" />
           <button type="submit" disabled={guardando} className="btn-primary disabled:opacity-50">Agregar</button>
         </form>
       </div>

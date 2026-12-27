@@ -74,7 +74,7 @@ export default function ConfiguracionClient({ config, turnos }: { config: any; t
               <label className="block text-xs text-slate-500 mb-1">Dirección</label>
               <div className="flex gap-2">
                 <input value={form.fabricaDireccion} onChange={(e) => setForm({ ...form, fabricaDireccion: e.target.value })}
-                  className="flex-1 border border-slate-300 rounded-md px-2 py-1.5 text-sm" />
+                  className="min-w-0 flex-1 border border-slate-300 rounded-md px-2 py-1.5 text-sm" />
                 <button type="button" onClick={geocodificar} disabled={geocodificando}
                   className="btn-primary disabled:opacity-50 whitespace-nowrap">
                   {geocodificando ? "..." : "Geocodificar"}
