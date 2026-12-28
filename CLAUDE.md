@@ -1865,10 +1865,28 @@ piso no es cero y nadie lo anota.
   paso linteaba el pdf.js minificado de `public/pdfjs/`. Las dos entradas están
   ahora en el `ignores` de `eslint.config.mjs`; con un worktree abierto el lint
   pasó de 2.276 problemas a 359 sin que se arreglara una sola línea de código.
-- **Casi todo está detrás del login**, así que no se puede comprobar en el
-  navegador. Se verifica con tests sobre las funciones puras y, cuando hace falta
-  ver datos reales, consultando la base con el `SUPABASE_SERVICE_ROLE_KEY` de
-  `.env.local`.
+- **Casi todo está detrás del login**, así que abrir el navegador a mano sólo
+  llega a `/login`. La lógica se verifica con tests sobre las funciones puras y,
+  cuando hace falta ver datos reales, consultando la base con el
+  `SUPABASE_SERVICE_ROLE_KEY` de `.env.local`.
+- **Las pantallas se recorren con `npx tsx scripts/recorrer-pantallas.mts
+  --rol=admin`** (27/12/2026). Abre las 163 en un teléfono de 375 px contra el
+  servidor local y dice cuáles se salen de costado, tiran un error o quieren
+  escribir al cargar; lo que decide está en
+  [lib/core/recorridoDePantallas.ts](lib/core/recorridoDePantallas.ts), con
+  tests. Tres cosas que no se deducen del nombre: **crea una cuenta en la base
+  de producción y la borra al terminar** —por eso `--rol` no tiene valor por
+  omisión y un agente le pregunta a una persona antes de correrlo; `--sin-cuenta`
+  mira sólo el login y no crea nada—; **mide lo que está construido y no el
+  disco**, así que después de tocar una pantalla va `npm run build` antes, o da
+  verde sobre lo viejo; y **no aprieta nada**: que una pantalla pase no dice que
+  su formulario guarde. Con `--rol=lectura` no se ve lo que más se rompe: siete
+  de los once desbordes de ese día eran botones que sólo dibuja quien puede
+  editar. Desde una máquina de escritorio da **ROMPE 0 · MIRAR 6**, y los seis
+  son del entorno y no del código: cuatro pantallas que no llegan al Odoo de
+  staging, `compras/proveedores/duplicados`, a la que en local le falta la
+  variable de su planilla, y `mantenimiento/ordenes/imprimir`, que abierta sin
+  sus parámetros dice que no pudo armar la hoja. Tarda unos cinco minutos.
 - Las credenciales de Google **sí están en local** (`GOOGLE_SERVICE_ACCOUNT_JSON`
   en `.env.local`), así que leer una planilla real desde acá funciona y conviene
   usarlo: es la diferencia entre razonar sobre lo que la planilla "debería" tener
