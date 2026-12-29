@@ -255,6 +255,8 @@ export default function InicioClient({
             ritmo={resumen?.ritmo.cantera}
             hero={resumen?.cantera ? { label: "Facturas a conciliar o revisar", valor: resumen.cantera.sinConciliar } : null}
             secundarias={resumen?.cantera ? [] : null}
+            // Un permiso limitado a secciones no trae números: ver Inventario.
+            sinNumeros={resumen !== null && resumen.cantera === null}
           />
         )}
 

@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { permisosCanteraDe } from "@/lib/cantera/auth";
+import { lecturaDeCantera } from "@/lib/cantera/auth";
 import { traerCubicaciones, traerCubicacionesMaterial, traerPesadasAgrupadasPorOrigenMes, traerPesadasDolomitaD1DeOrigenPt2, traerPesadasPorOrigenTipoMes, traerVoladuras, traerYacimientos } from "@/lib/cantera/consultas";
 import { sumarAcarreosPorYacimiento, toneladasDolomitaD1DePlanta2PorMes } from "@/lib/cantera/pesadas";
 import { metrosYPozos } from "@/lib/cantera/tramos";
@@ -16,6 +16,7 @@ import {
   MES_DE_CORTE_POR_MATERIAL,
   type ExistenciaDeMaterial,
 } from "@/lib/cantera/cubicacionPorMaterial";
+import { sinObservaciones } from "@/lib/cantera/recortes";
 import CubicacionClient from "./CubicacionClient";
 import { hoyEnArgentina } from "@/lib/core/fechas";
 
@@ -45,17 +46,20 @@ export default async function CubicacionPage() {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const permisos = await permisosCanteraDe(supabase, user.id);
-  if (!permisos.tieneAcceso) redirect("/");
+  // `db` es sólo para `cantera_*`: a un permiso limitado a secciones la base se
+  // las niega.
+  const lectura = await lecturaDeCantera(supabase, user.id);
+  if (!lectura) redirect("/");
+  const { db, limitado } = lectura;
 
   const [yacimientos, voladuras, pesadasAgrupadas, pesadasDolomitaPt2, cubicaciones, pesadasPorTipo, cubicacionesMaterial] = await Promise.all([
-    traerYacimientos(supabase, true),
-    traerVoladuras(supabase, {}),
-    traerPesadasAgrupadasPorOrigenMes(supabase),
-    traerPesadasDolomitaD1DeOrigenPt2(supabase),
-    traerCubicaciones(supabase),
-    traerPesadasPorOrigenTipoMes(supabase),
-    traerCubicacionesMaterial(supabase),
+    traerYacimientos(db, true),
+    traerVoladuras(db, {}),
+    traerPesadasAgrupadasPorOrigenMes(db),
+    traerPesadasDolomitaD1DeOrigenPt2(db),
+    traerCubicaciones(db),
+    traerPesadasPorOrigenTipoMes(db),
+    traerCubicacionesMaterial(db),
   ]);
 
   const idPorCodigo = new Map(yacimientos.map((y) => [y.id, y.codigo]));
@@ -142,13 +146,13 @@ export default async function CubicacionPage() {
   return (
     <CubicacionClient
       yacimientos={yacimientosCubicados.map((y) => ({ id: y.id, codigo: y.codigo, nombre: y.nombre }))}
-      filas={filas}
+      filas={limitado ? sinObservaciones(filas) : filas}
       filasC1C3={filasC1C3}
       desglose={desglose}
       existenciasPorMaterial={existenciasPorMaterial}
       mesDeCorte={MES_DE_CORTE_POR_MATERIAL}
       acarreoSinMaterial={acarreoMaterial.sinMaterial}
-      puedeEditar={permisos.puedeEditar}
+      puedeEditar={lectura.puedeEditar}
     />
   );
 }

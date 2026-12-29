@@ -1,8 +1,9 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { permisosCanteraDe } from "@/lib/cantera/auth";
+import { lecturaDeCantera } from "@/lib/cantera/auth";
 import { traerAcarreos, traerDestape, traerFleteros, traerOperariosDeCantera, traerPromedioToneladasPorFletero, traerTarifasAcarreo } from "@/lib/cantera/consultas";
 import { costoHoraDeMaquinasDelMes } from "@/lib/cantera/costoMaquinaOdoo";
+import { promediosDeLosFleteros, sinObservaciones, tarifasDeDestape } from "@/lib/cantera/recortes";
 import { traerEquiposTallerVial } from "@/lib/tallerVial/consultas";
 import DestapeClient from "./DestapeClient";
 import { hoyEnArgentina } from "@/lib/core/fechas";
@@ -56,8 +57,11 @@ export default async function DestapePage({
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const permisos = await permisosCanteraDe(supabase, user.id);
-  if (!permisos.tieneAcceso) redirect("/");
+  // `db` es sólo para `cantera_*`: a un permiso limitado a secciones la base se
+  // las niega. Lo demás sigue con la sesión.
+  const lectura = await lecturaDeCantera(supabase, user.id);
+  if (!lectura) redirect("/");
+  const { db, limitado } = lectura;
 
   const mesActual = hoyEnArgentina().slice(0, 7);
   const mes = mesParam && /^\d{4}-\d{2}$/.test(mesParam) ? mesParam : mesActual;
@@ -74,7 +78,7 @@ export default async function DestapePage({
    * cargada (agosto) la página sumaba los dos tiempos en vez de solaparlos.
    */
   const [registrosDelMes, equipos] = await Promise.all([
-    traerDestape(supabase, { desde: primerDia, hasta: ultimoDia }),
+    traerDestape(db, { desde: primerDia, hasta: ultimoDia }),
     traerEquiposTallerVial(supabase),
   ]);
   const codigoPorEquipoId = Object.fromEntries(equipos.map((e) => [e.id, e.code]));
@@ -87,10 +91,14 @@ export default async function DestapePage({
   )];
 
   const [tarifasAcarreo, horasDestapeAcarreo, fleteros, toneladasPromedio, operarios, costos] = await Promise.all([
-    traerTarifasAcarreo(supabase),
-    traerAcarreos(supabase, { tipo: "horas_destape", mes }),
-    traerFleteros(supabase),
-    traerPromedioToneladasPorFletero(supabase),
+    traerTarifasAcarreo(db),
+    traerAcarreos(db, { tipo: "horas_destape", mes }),
+    traerFleteros(db),
+    traerPromedioToneladasPorFletero(db),
+    // Con la sesión y nunca con `db`: trae el valor hora, que es de RRHH, y el
+    // cliente admin se lo mandaría al navegador de quien no tiene RRHH. A él la
+    // base se lo contesta vacío. Los equipos y las cargas de combustible son de
+    // otros módulos y van igual.
     traerOperariosDeCantera(supabase),
     costoHoraDeMaquinasDelMes(supabase, codigosDeEquipoDelMes, mes),
   ]);
@@ -113,15 +121,17 @@ export default async function DestapePage({
     <DestapeClient
       key={mes}
       mes={mes}
-      registros={registrosDelMes}
-      tarifasAcarreo={tarifasAcarreo}
-      toneladasPromedioPorFletero={toneladasPromedio}
+      // A un limitado le viaja sólo lo que esta pantalla usa: las otras tarifas
+      // son de «Acarreo», que es otra sección.
+      registros={limitado ? sinObservaciones(registrosDelMes) : registrosDelMes}
+      tarifasAcarreo={limitado ? tarifasDeDestape(tarifasAcarreo) : tarifasAcarreo}
+      toneladasPromedioPorFletero={limitado ? promediosDeLosFleteros(toneladasPromedio, registrosDelMes) : toneladasPromedio}
       costoHoraPorEquipo={costoHoraPorEquipo}
       codigoPorEquipoId={codigoPorEquipoId}
       valorHoraPorOperarioId={valorHoraPorOperarioId}
       horasDestapeAcarreo={horasDestapeAcarreoPorFletero}
-      puedeEditar={permisos.puedeEditar}
-      esAdmin={permisos.esAdmin}
+      puedeEditar={lectura.puedeEditar}
+      esAdmin={lectura.esAdmin}
     />
   );
 }

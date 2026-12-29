@@ -51,6 +51,7 @@ export default function AcarreoClient({
   totalGeneral,
   puedeEditar,
   esAdmin,
+  puedeSincronizar,
   sinFleteroResuelto,
   matrizMaterialDestino,
   detalleDiario,
@@ -65,6 +66,8 @@ export default function AcarreoClient({
   totalGeneral: number;
   puedeEditar: boolean;
   esAdmin: boolean;
+  /** `false` para un permiso limitado a secciones: la ruta le contesta 403. */
+  puedeSincronizar: boolean;
   /** Pesadas del mes cuyo fletero no se pudo reconocer (nombre ambiguo o desconocido). */
   sinFleteroResuelto: number;
   matrizMaterialDestino: MatrizPorDestino;
@@ -85,10 +88,10 @@ export default function AcarreoClient({
       <div className="mt-1 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <h1 className="page-header">Acarreo</h1>
-          <InfoTip text="Cuánto transportó cada fletero en el mes y cuánto se le paga. Las toneladas salen de las pesadas de la balanza, que se traen de la planilla de transporte con «Actualizar»; las actividades que no pasan por la balanza, como las horas de destape, se cargan a mano con «Cargar datos»." />
+          <InfoTip text={`Cuánto transportó cada fletero en el mes y cuánto se le paga. Las toneladas salen de las pesadas de la balanza, que se traen de la planilla de transporte${puedeSincronizar ? " con «Actualizar»" : ""}; las actividades que no pasan por la balanza, como las horas de destape, se cargan a mano con «Cargar datos».`} />
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <ActualizarAcarreo sync={sync} />
+          <ActualizarAcarreo sync={sync} puedeSincronizar={puedeSincronizar} />
           {esAdmin && (
             <>
               <Link href="/cantera/fleteros" className="btn-secondary">Fleteros</Link>

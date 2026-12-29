@@ -1,12 +1,13 @@
 import { redirect, notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { permisosCanteraDe } from "@/lib/cantera/auth";
+import { lecturaDeCantera } from "@/lib/cantera/auth";
 import {
   traerConsumos,
   traerInsumos,
   traerVoladura,
   traerYacimientos,
 } from "@/lib/cantera/consultas";
+import { insumosUsados, sinFactura } from "@/lib/cantera/recortes";
 import VoladuraClient from "./VoladuraClient";
 
 /**
@@ -29,28 +30,33 @@ export default async function VoladuraPage({
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const permisos = await permisosCanteraDe(supabase, user.id);
-  if (!permisos.tieneAcceso) redirect("/");
+  // `db` es sólo para `cantera_*`: a un permiso limitado a secciones la base se
+  // las niega.
+  const lectura = await lecturaDeCantera(supabase, user.id);
+  if (!lectura) redirect("/");
+  const { db, limitado } = lectura;
 
-  const voladura = await traerVoladura(supabase, codigo);
+  const voladura = await traerVoladura(db, codigo);
   if (!voladura) notFound();
 
   const [yacimientos, consumos, insumos] = await Promise.all([
-    traerYacimientos(supabase),
-    traerConsumos(supabase, codigo),
-    traerInsumos(supabase, true),
+    traerYacimientos(db),
+    traerConsumos(db, codigo),
+    traerInsumos(db, true),
   ]);
   const yacimiento = yacimientos.find((y) => y.id === voladura.yacimiento_id) ?? null;
 
   return (
     <VoladuraClient
-      voladura={voladura}
+      // A un limitado no le viajan la factura, que no ve, ni el catálogo de
+      // insumos con sus precios: sólo los que esta voladura usó.
+      voladura={limitado ? sinFactura(voladura) : voladura}
       yacimiento={yacimiento}
       consumos={consumos}
-      insumos={insumos}
-      puedeEditar={permisos.puedeEditar}
-      puedeFacturar={permisos.puedeFacturar}
-      esAdmin={permisos.esAdmin}
+      insumos={limitado ? insumosUsados(insumos, consumos) : insumos}
+      puedeEditar={lectura.puedeEditar}
+      puedeFacturar={lectura.puedeFacturar}
+      esAdmin={lectura.esAdmin}
     />
   );
 }

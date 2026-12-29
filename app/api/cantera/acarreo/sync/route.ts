@@ -7,8 +7,9 @@ import { sincronizarAcarreoDesdeSheets } from "@/lib/cantera/importarAcarreo";
  * Traer "Datos" (la planilla de balanza) a demanda, disparado por una
  * persona desde el botón "Actualizar" de `/cantera/acarreo` — misma función
  * que corre el cron cada 20 minutos (`/api/cron/cantera-acarreo-sync`), acá
- * sin esperar al reloj. Alcanza con tener acceso al módulo: esto no escribe
- * nada propio, sólo copia lo que ya dice la planilla.
+ * sin esperar al reloj. Alcanza con tener acceso al módulo entero: esto no
+ * escribe nada propio, sólo copia lo que ya dice la planilla. A un permiso
+ * limitado a secciones le contesta 403, porque reescribe todas las pesadas.
  */
 export async function POST() {
   const supabase = await createClient();

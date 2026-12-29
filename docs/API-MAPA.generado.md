@@ -4,7 +4,7 @@
 > Lo escrito a mano —para qué sirve cada módulo, cómo está armada una ruta y
 > las trampas— está en [API.md](API.md). Acá sólo hay lo que sale del código.
 
-Al 2026-12-26: **354 rutas** y **550 handlers** en 26 carpetas.
+Al 2026-12-29: **354 rutas** y **550 handlers** en 26 carpetas.
 
 ## Cómo leer la columna «guarda»
 

@@ -12,10 +12,17 @@ import type { UltimaSync } from "@/lib/core/sincronizaciones";
  *
  * Misma función que corre el cron (`sincronizarAcarreoDesdeSheets`), nomás
  * que la dispara una persona y no `CRON_SECRET` — alcanza con tener acceso
- * al módulo, igual que "Traer de la planilla" de Inventario: esto no
+ * al módulo entero, igual que "Traer de la planilla" de Inventario: esto no
  * escribe nada propio, sólo copia lo que ya dice la planilla.
+ *
+ * Sin `puedeSincronizar` queda sólo la fecha: es parte de leer el acarreo.
  */
-export default function ActualizarAcarreo({ sync }: { sync: UltimaSync | null }) {
+export default function ActualizarAcarreo({
+  sync, puedeSincronizar,
+}: {
+  sync: UltimaSync | null;
+  puedeSincronizar: boolean;
+}) {
   const router = useRouter();
   const [actualizando, setActualizando] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -49,9 +56,11 @@ export default function ActualizarAcarreo({ sync }: { sync: UltimaSync | null })
   return (
     <div className="flex flex-wrap items-center gap-2">
       <UltimaSincronizacion cuando={sync?.created_at} ok={sync?.ok ?? true} error={sync?.error} />
-      <button onClick={actualizar} disabled={actualizando} className="btn-secondary">
-        {actualizando ? "Actualizando…" : "Actualizar"}
-      </button>
+      {puedeSincronizar && (
+        <button onClick={actualizar} disabled={actualizando} className="btn-secondary">
+          {actualizando ? "Actualizando…" : "Actualizar"}
+        </button>
+      )}
       {aviso && (
         <span className={`w-full text-xs ${fallo ? "font-medium text-red-600" : "text-slate-500"}`}>{aviso}</span>
       )}

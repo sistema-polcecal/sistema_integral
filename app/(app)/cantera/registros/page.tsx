@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { permisosCanteraDe } from "@/lib/cantera/auth";
+import { lecturaDeCantera } from "@/lib/cantera/auth";
 import {
   traerBochones,
   traerConsumosDe,
@@ -31,20 +31,23 @@ export default async function RegistrosPage({
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const permisos = await permisosCanteraDe(supabase, user.id);
-  if (!permisos.tieneAcceso) redirect("/");
+  // `db` es sólo para `cantera_*`: a un permiso limitado a secciones la base se
+  // las niega.
+  const lectura = await lecturaDeCantera(supabase, user.id);
+  if (!lectura) redirect("/");
+  const { db } = lectura;
 
-  const yacimientos = await traerYacimientos(supabase, true);
+  const yacimientos = await traerYacimientos(db, true);
   const porId = new Map(yacimientos.map((yy) => [yy.id, yy]));
   const yacimientoId = yacimientos.some((yy) => yy.id === y) ? y : undefined;
   const filtros = { yacimientoId, desde: desde || undefined, hasta: hasta || undefined };
 
   const [vs, bs] = await Promise.all([
-    traerVoladuras(supabase, filtros),
-    traerBochones(supabase, filtros),
+    traerVoladuras(db, filtros),
+    traerBochones(db, filtros),
   ]);
 
-  const consumos = await traerConsumosDe(supabase, vs.map((v) => v.codigo));
+  const consumos = await traerConsumosDe(db, vs.map((v) => v.codigo));
   const consumosPorCodigo = new Map<string, Consumo[]>();
   for (const c of consumos) {
     const lista = consumosPorCodigo.get(c.voladura_codigo) ?? [];
@@ -65,8 +68,8 @@ export default async function RegistrosPage({
       hasta={hasta ?? ""}
       voladuras={voladuras}
       bochones={bochones}
-      puedeEditar={permisos.puedeEditar}
-      puedeFacturar={permisos.puedeFacturar}
+      puedeEditar={lectura.puedeEditar}
+      puedeFacturar={lectura.puedeFacturar}
     />
   );
 }

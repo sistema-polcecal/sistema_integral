@@ -413,6 +413,8 @@ describe("rutas de las secciones", () => {
     ["calidad", "ensayos"],
     ["calidad", "envases"],
     ["despacho", "recepciones"],
+    ["cantera", "acarreo"],
+    ["cantera", "destape"],
   ] as const)("toda página que cuelga de /%s/%s está en el salvo de su raíz", (modulo, clave) => {
     const raiz = path.join(process.cwd(), "app", "(app)", modulo, clave);
     const cuelgan = (readdirSync(raiz, { recursive: true }) as string[])
@@ -467,6 +469,69 @@ describe("rutas de las secciones", () => {
     expect(cerradas.filter((r) => rutaPermitida("despacho", todas, r))).toEqual([]);
     expect(decidirPorton("operario", { ...grant("despacho"), secciones: todas }, "/api/despacho/remitos"))
       .toEqual({ tipo: "prohibido" });
+  });
+
+  // «Registros» tiene dos raíces que no se llaman como su clave: las fichas.
+  it.each(["voladuras", "bochones"])("de /cantera/%s, «Registros» abre sólo la ficha", (carpeta) => {
+    const raiz = path.join(process.cwd(), "app", "(app)", "cantera", carpeta);
+    const abiertas = readdirSync(raiz)
+      .filter((r) => existsSync(path.join(raiz, r, "page.tsx")))
+      .filter((r) => rutaPermitida("cantera", ["registros"], `/cantera/${carpeta}/${r}`));
+    expect(abiertas).toEqual(["[codigo]"]);
+  });
+
+  it("las secciones de Cantera, en el orden del menú", () => {
+    expect(SECCIONES.cantera?.map((s) => [s.clave, s.label])).toEqual([
+      ["registros", "Registros"],
+      ["acarreo", "Acarreo"],
+      ["destape", "Destape"],
+      ["cubicacion", "Cubicación"],
+      ["informes", "Informe mensual"],
+    ]);
+  });
+
+  it("cada sección de Cantera abre sólo lo suyo", () => {
+    const abre: Record<string, string[]> = {
+      registros: ["/cantera/registros", "/cantera/voladuras/V01D626", "/cantera/bochones/B01D626"],
+      acarreo: ["/cantera/acarreo"],
+      destape: ["/cantera/destape"],
+      cubicacion: ["/cantera/cubicacion"],
+      informes: ["/cantera/informes"],
+    };
+    const todas = Object.values(abre).flat();
+    expect(SECCIONES.cantera).toHaveLength(5);
+    for (const s of SECCIONES.cantera ?? []) {
+      expect(todas.filter((r) => rutaPermitida("cantera", [s.clave], r)), s.clave).toEqual(abre[s.clave]);
+    }
+  });
+
+  it("ninguna sección de Cantera abre lo que no se ofrece, ni ninguna API", () => {
+    const todas = (SECCIONES.cantera ?? []).map((s) => s.clave);
+    expect(todas).toHaveLength(5);
+    const cerradas = [
+      "/cantera",
+      "/cantera/voladuras/nueva",
+      "/cantera/voladuras/nueva.segments/_tree.segment.rsc",
+      "/cantera/bochones/nuevo",
+      "/cantera/acarreo/cargar",
+      "/cantera/destape/cargar",
+      "/cantera/yacimientos",
+      "/cantera/insumos",
+      "/cantera/fleteros",
+      "/cantera/tarifas-acarreo",
+    ];
+    expect(cerradas.filter((r) => rutaPermitida("cantera", todas, r))).toEqual([]);
+
+    // Las APIs salen del disco: una nueva entra sola a la comprobación.
+    const raiz = path.join(process.cwd(), "app", "api", "cantera");
+    const apis = (readdirSync(raiz, { recursive: true }) as string[])
+      .map((r) => r.split(path.sep).join("/"))
+      .filter((r) => r.endsWith("/route.ts"))
+      .map((r) => `/api/cantera/${r.slice(0, -"/route.ts".length).replace("[codigo]", "V01D626")}`);
+    expect(apis).toContain("/api/cantera/voladuras/V01D626/conciliacion");
+    expect(apis).toContain("/api/cantera/acarreo/sync");
+    const limitado = { ...grant("cantera"), secciones: todas };
+    for (const r of apis) expect(decidirPorton("operario", limitado, r), r).toEqual({ tipo: "prohibido" });
   });
 
   it("`salvo` corta también lo que cuelga, y sólo por prefijo entero", () => {

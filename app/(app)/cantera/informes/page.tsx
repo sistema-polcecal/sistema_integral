@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { permisosCanteraDe } from "@/lib/cantera/auth";
+import { lecturaDeCantera } from "@/lib/cantera/auth";
 import { traerDatosParaInforme, traerTablasDeAcarreo, traerYacimientos } from "@/lib/cantera/consultas";
 import { armarInforme, serieMensual } from "@/lib/cantera/informe";
 import { armarInformeCompleto } from "@/lib/cantera/informeTablas";
@@ -23,12 +23,15 @@ export default async function InformesPage({
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const permisos = await permisosCanteraDe(supabase, user.id);
-  if (!permisos.tieneAcceso) redirect("/");
+  // `db` es sólo para `cantera_*`: a un permiso limitado a secciones la base se
+  // las niega.
+  const lectura = await lecturaDeCantera(supabase, user.id);
+  if (!lectura) redirect("/");
+  const { db, limitado } = lectura;
 
   const [{ voladuras, bochones }, yacimientos] = await Promise.all([
-    traerDatosParaInforme(supabase),
-    traerYacimientos(supabase, true),
+    traerDatosParaInforme(db),
+    traerYacimientos(db, true),
   ]);
 
   // La serie de todas juntas, y una por cantera — son ~8 meses × 5 canteras,
@@ -44,7 +47,7 @@ export default async function InformesPage({
   const informe = rangoValido
     ? {
         ...armarInformeCompleto(armarInforme(desde!, hasta!, voladuras, bochones)),
-        acarreo: await traerTablasDeAcarreo(supabase, desde!, hasta!),
+        acarreo: await traerTablasDeAcarreo(db, desde!, hasta!),
       }
     : null;
 
@@ -56,6 +59,7 @@ export default async function InformesPage({
       informe={informe}
       desde={desde ?? ""}
       hasta={hasta ?? ""}
+      puedeCrearDocumento={!limitado}
     />
   );
 }

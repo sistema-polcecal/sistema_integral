@@ -231,6 +231,36 @@ export const SECCIONES: Partial<Record<Modulo, Seccion[]>> = {
       apis: ["/api/despacho/recepciones"],
     },
   ],
+  /*
+   * Cantera: como Despacho, la base cierra el módulo entero al limitado
+   * (migración 20261229164828) y para él lee el servidor, con
+   * `lecturaDeCantera()`. Ninguna API se lista: estas pantallas no leen por API,
+   * y las que alcanzan con Lectura reescriben las pesadas o crean un documento en
+   * Drive. «Registros» lleva las fichas de voladuras y bochones. No se ofrecen el
+   * tablero, las páginas de carga ni los catálogos de administradores.
+   */
+  cantera: [
+    {
+      clave: "registros", label: "Registros",
+      paginas: ["/cantera/registros", "/cantera/voladuras", "/cantera/bochones"],
+      salvo: ["/cantera/voladuras/nueva", "/cantera/bochones/nuevo"],
+      apis: [],
+    },
+    {
+      clave: "acarreo", label: "Acarreo",
+      paginas: ["/cantera/acarreo"],
+      salvo: ["/cantera/acarreo/cargar"],
+      apis: [],
+    },
+    {
+      clave: "destape", label: "Destape",
+      paginas: ["/cantera/destape"],
+      salvo: ["/cantera/destape/cargar"],
+      apis: [],
+    },
+    { clave: "cubicacion", label: "Cubicación", paginas: ["/cantera/cubicacion"], apis: [] },
+    { clave: "informes", label: "Informe mensual", paginas: ["/cantera/informes"], apis: [] },
+  ],
 };
 
 /** La ruta base de un módulo: `taller_vial` → `/taller-vial`. */

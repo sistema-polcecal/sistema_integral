@@ -143,6 +143,7 @@ export default function InformeClient({
   informe,
   desde,
   hasta,
+  puedeCrearDocumento,
 }: {
   serieTodas: FilaSerieMensual[];
   seriePorCantera: Record<string, FilaSerieMensual[]>;
@@ -150,6 +151,8 @@ export default function InformeClient({
   informe: InformeCompleto | null;
   desde: string;
   hasta: string;
+  /** `false` para un permiso limitado a secciones: crea o pisa un archivo en Drive. */
+  puedeCrearDocumento: boolean;
 }) {
   const router = useRouter();
   const [d, setD] = useState(desde);
@@ -239,9 +242,9 @@ export default function InformeClient({
       <section className="mt-8 card p-4">
         <h2 className="text-sm font-semibold text-slate-700">Generar informe por fecha</h2>
         <p className="mt-1 text-xs text-slate-500">
-          Arma las mismas tablas y gráficos de la hoja INFORME del Sheets, para el período que elijas. «Generar en Google Docs» arma el
-          encabezado, las tablas y los gráficos en un documento con el formato del informe mensual; el texto lo escribís vos. Si ya había
-          uno de ese mes en la carpeta, le reemplaza el contenido.
+          Arma las mismas tablas y gráficos de la hoja INFORME del Sheets, para el período que elijas.
+          {puedeCrearDocumento &&
+            " «Generar en Google Docs» arma el encabezado, las tablas y los gráficos en un documento con el formato del informe mensual; el texto lo escribís vos. Si ya había uno de ese mes en la carpeta, le reemplaza el contenido."}
         </p>
         <div className="mt-3 flex flex-wrap items-end gap-2">
           <label className="text-xs text-slate-600">
@@ -259,7 +262,7 @@ export default function InformeClient({
           >
             Generar informe
           </button>
-          {informe && (
+          {informe && puedeCrearDocumento && (
             <button
               disabled={generandoDoc}
               onClick={generarEnDocs}

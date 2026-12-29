@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { permisosCanteraDe } from "@/lib/cantera/auth";
+import { lecturaDeCantera } from "@/lib/cantera/auth";
 import { ultimaSincronizacionDe } from "@/lib/core/sincronizaciones";
 import { traerAcarreos, traerFleteros, traerPesadas, traerTarifasAcarreo } from "@/lib/cantera/consultas";
 import {
@@ -41,17 +41,20 @@ export default async function AcarreoPage({
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const permisos = await permisosCanteraDe(supabase, user.id);
-  if (!permisos.tieneAcceso) redirect("/");
+  // `db` es sólo para `cantera_*`: a un permiso limitado a secciones la base se
+  // las niega. Lo demás sigue con la sesión.
+  const lectura = await lecturaDeCantera(supabase, user.id);
+  if (!lectura) redirect("/");
+  const { db } = lectura;
 
   const mesActual = hoyEnArgentina().slice(0, 7);
   const mes = mesParam && /^\d{4}-\d{2}$/.test(mesParam) ? mesParam : mesActual;
 
   const [fleteros, tarifas, acarreosDelMes, pesadasDelMes, sync] = await Promise.all([
-    traerFleteros(supabase, true),
-    traerTarifasAcarreo(supabase),
-    traerAcarreos(supabase, { mes }),
-    traerPesadas(supabase, { mes }),
+    traerFleteros(db, true),
+    traerTarifasAcarreo(db),
+    traerAcarreos(db, { mes }),
+    traerPesadas(db, { mes }),
     ultimaSincronizacionDe(supabase, "cantera", "acarreo"),
   ]);
 
@@ -104,8 +107,9 @@ export default async function AcarreoPage({
       origenesExternos={origenesExternos}
       totalesDelMes={totalesDelMes}
       totalGeneral={totalGeneral}
-      puedeEditar={permisos.puedeEditar}
-      esAdmin={permisos.esAdmin}
+      puedeEditar={lectura.puedeEditar}
+      esAdmin={lectura.esAdmin}
+      puedeSincronizar={!lectura.limitado}
       sinFleteroResuelto={sinFleteroResuelto}
       matrizMaterialDestino={matrizMaterialDestino}
       detalleDiario={detalleDiario}
