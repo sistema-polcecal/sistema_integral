@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { cuerpoJson } from "@/lib/core/cuerpo";
-import { puedeFacturarCantera } from "@/lib/cantera/auth";
+import { puedeConciliarCantera } from "@/lib/cantera/auth";
 import { traerConsumos, traerInsumos, traerVoladura, traerYacimientos } from "@/lib/cantera/consultas";
 import { contratistasDeCantera, todosLosPartnerIds } from "@/lib/cantera/contratistas";
 import { facturasDisponibles, facturaEsDeAlgunContratista } from "@/lib/cantera/odoo";
@@ -32,7 +32,7 @@ export async function GET(
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
-  if (!(await puedeFacturarCantera(supabase, user.id))) {
+  if (!(await puedeConciliarCantera(supabase, user.id))) {
     return NextResponse.json({ error: "Sólo finanzas concilia facturas" }, { status: 403 });
   }
   if (!hayCredencialesOdoo()) {
@@ -64,7 +64,7 @@ export async function PATCH(
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
-  if (!(await puedeFacturarCantera(supabase, user.id))) {
+  if (!(await puedeConciliarCantera(supabase, user.id))) {
     return NextResponse.json({ error: "Sólo finanzas concilia facturas" }, { status: 403 });
   }
 

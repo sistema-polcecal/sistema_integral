@@ -12,7 +12,8 @@ import path from "node:path";
  * llegarían los sueldos al navegador.
  *
  * Se lee el texto porque las páginas no se pueden correr acá. Qué lee cada
- * ayudante sale de su propio cuerpo, así que uno nuevo entra solo.
+ * ayudante sale de su propio cuerpo, así que uno nuevo de `consultas.ts` entra
+ * solo; uno de otro archivo hay que declararlo en `CON_LA_SESION`.
  */
 
 const PAGINAS = [
@@ -51,12 +52,17 @@ const esDeCantera = (nombre: string) => {
   return tablas.length > 0 && tablas.every((t) => t.startsWith("cantera_"));
 };
 
+/** Los ayudantes de otros archivos: ninguno lee `cantera_*`. Uno que falte acá es un problema. */
+const CON_LA_SESION = ["ultimaSincronizacionDe", "traerEquiposTallerVial", "costoHoraDeMaquinasDelMes"];
+
 /** Lo que está mal en el texto de una página. */
 function problemasDe(fuente: string): string[] {
   const problemas: string[] = [];
   for (const [, nombre, cliente] of fuente.matchAll(/\b(\w+)\(\s*(supabase|db)\b/g)) {
     if (nombre === "lecturaDeCantera") {
       if (cliente !== "supabase") problemas.push(`${nombre}(${cliente})`);
+    } else if (!ayudantes.has(nombre) && !CON_LA_SESION.includes(nombre)) {
+      problemas.push(`${nombre}: no se sabe qué lee`);
     } else if (cliente !== (esDeCantera(nombre) ? "db" : "supabase")) {
       problemas.push(`${nombre}(${cliente})`);
     }
@@ -107,4 +113,26 @@ it("el control se da cuenta: cambiado uno, lo nombra", () => {
   expect(problemasDe(fuente.replace("traerOperariosDeCantera(supabase", "traerOperariosDeCantera(db")))
     .toEqual(["traerOperariosDeCantera(db)"]);
   expect(problemasDe(fuente.replace("traerDestape(db", "traerDestape(supabase"))).toEqual(["traerDestape(supabase)"]);
+});
+
+it("un ayudante que no conoce también lo nombra", () => {
+  expect(problemasDe("await contratistasDeCantera(supabase)")).toEqual(["contratistasDeCantera: no se sabe qué lee"]);
+});
+
+/**
+ * Lo que recibe el componente viaja al navegador aunque no se dibuje, así que
+ * sacar uno de estos recortes no cambia la pantalla y filtra el dato.
+ */
+it.each([
+  ["voladuras/[codigo]", "voladura={limitado ? sinFactura(voladura) : voladura}"],
+  ["voladuras/[codigo]", "insumos={limitado ? insumosUsados(insumos, consumos) : insumos}"],
+  ["bochones/[codigo]", "bochon={limitado ? sinFactura(bochon) : bochon}"],
+  ["destape", "registros={limitado ? sinObservaciones(registrosDelMes) : registrosDelMes}"],
+  ["destape", "tarifasAcarreo={limitado ? tarifasDeDestape(tarifasAcarreo) : tarifasAcarreo}"],
+  ["destape", "toneladasPromedioPorFletero={limitado ? promediosDeLosFleteros(toneladasPromedio, registrosDelMes) : toneladasPromedio}"],
+  ["cubicacion", "filas={limitado ? sinObservaciones(filas) : filas}"],
+  ["acarreo", "puedeSincronizar={!lectura.limitado}"],
+  ["informes", "puedeCrearDocumento={!limitado}"],
+])("%s le recorta al limitado: %s", (pagina, recorte) => {
+  expect(leer("app", "(app)", "cantera", ...pagina.split("/"), "page.tsx")).toContain(recorte);
 });

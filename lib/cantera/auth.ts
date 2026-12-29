@@ -100,6 +100,26 @@ export async function puedeFacturarCantera(
   return Boolean(data);
 }
 
+/**
+ * Si puede conciliar por la API: estar en `cantera_finanzas` y no tener Cantera
+ * limitada a secciones. No pide el módulo entero, porque hay quien concilia por
+ * la lista sin tener Cantera. La base no frena al limitado —la policy de
+ * escritura mira sólo la lista—, así que lo hacen el portón y esto. Ante un
+ * error leyendo el permiso, no.
+ */
+export async function puedeConciliarCantera(
+  supabase: SupabaseClient,
+  userId: string
+): Promise<boolean> {
+  const [datos, enFinanzas] = await Promise.all([
+    rolYGrants(supabase, userId),
+    puedeFacturarCantera(supabase, userId),
+  ]);
+  if (!enFinanzas || !datos || datos === "error") return false;
+  const tieneFila = datos.grants.some((g) => g.modulo === "cantera");
+  return !tieneFila || nivelEnModulo(datos.rol, datos.grants, "cantera") !== null;
+}
+
 export interface PersonaDeFinanzas {
   id: string;
   nombre: string;

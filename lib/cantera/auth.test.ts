@@ -21,6 +21,7 @@ const {
   lecturaDeCantera,
   nivelCanteraDe,
   permisosCanteraDe,
+  puedeConciliarCantera,
   puedeEditarCantera,
   tieneAccesoCantera,
 } = await import("./auth");
@@ -65,7 +66,7 @@ beforeEach(() => {
       grant("jefe", ["registros", "acarreo"]),
     ],
     // `limitado` está a propósito: la lista no le alcanza para conciliar.
-    cantera_finanzas: [{ usuario_id: "lector" }, { usuario_id: "limitado" }],
+    cantera_finanzas: ["lector", "limitado", "nadie"].map((usuario_id) => ({ usuario_id })),
   });
 });
 
@@ -181,4 +182,22 @@ it("si falla la lista de finanzas, se ve la pantalla y no se concilia", async ()
   const r = await lecturaDeCantera(conFallaEn("cantera_finanzas"), "lector");
   expect(r?.nivel).toBe("lectura");
   expect(r?.puedeFacturar).toBe(false);
+});
+
+describe("puedeConciliarCantera", () => {
+  it("la lista alcanza, también sin tener Cantera", async () => {
+    for (const id of ["lector", "nadie"]) expect(await puedeConciliarCantera(db, id), id).toBe(true);
+    expect(await puedeConciliarCantera(db, "entero")).toBe(false);
+  });
+
+  it("un limitado que está en la lista no concilia, tampoco desde su sección", async () => {
+    pedido.ruta = "/cantera/registros";
+    expect(await puedeConciliarCantera(db, "limitado")).toBe(false);
+  });
+
+  it("si no se pudo leer el permiso, no", async () => {
+    for (const tabla of ["usuarios", "usuario_modulos", "cantera_finanzas"]) {
+      expect(await puedeConciliarCantera(conFallaEn(tabla), "lector"), tabla).toBe(false);
+    }
+  });
 });

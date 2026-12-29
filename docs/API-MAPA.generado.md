@@ -114,7 +114,7 @@ de PostgREST en 1000 filas; `zod` es que valida el cuerpo con el helper.
 |---|---|---|---|---|
 | `/api/cantera/acarreo/sync` | POST | permiso de módulo · `tieneAccesoCantera` | — | — |
 | `/api/cantera/acarreos` | GET, PATCH | permiso de módulo · `tieneAccesoCantera` | `cantera_acarreos` | — |
-| `/api/cantera/bochones/[codigo]/conciliacion` | GET, PATCH | permiso de módulo · `puedeFacturarCantera` | `cantera_bochones` | — |
+| `/api/cantera/bochones/[codigo]/conciliacion` | GET, PATCH | permiso de módulo · `puedeConciliarCantera` | `cantera_bochones` | — |
 | `/api/cantera/bochones/[codigo]` | GET, PATCH, DELETE | permiso de módulo · `tieneAccesoCantera` | `cantera_bochones` | — |
 | `/api/cantera/bochones` | POST | permiso de módulo · `puedeEditarCantera` | `cantera_bochones` | — |
 | `/api/cantera/contratistas` | POST, DELETE | permiso de módulo · `esAdminCantera` | `cantera_contratistas` | — |
@@ -127,7 +127,7 @@ de PostgREST en 1000 filas; `zod` es que valida el cuerpo con el helper.
 | `/api/cantera/informes/export` | GET | permiso de módulo · `tieneAccesoCantera` | — | — |
 | `/api/cantera/insumos` | GET, POST, PATCH | permiso de módulo · `tieneAccesoCantera` | `cantera_insumos` | — |
 | `/api/cantera/tarifas-acarreo` | GET, POST | permiso de módulo · `tieneAccesoCantera` | `cantera_tarifas_acarreo` | — |
-| `/api/cantera/voladuras/[codigo]/conciliacion` | GET, PATCH | permiso de módulo · `puedeFacturarCantera` | `cantera_voladuras` | — |
+| `/api/cantera/voladuras/[codigo]/conciliacion` | GET, PATCH | permiso de módulo · `puedeConciliarCantera` | `cantera_voladuras` | — |
 | `/api/cantera/voladuras/[codigo]` | GET, PATCH, DELETE | permiso de módulo · `tieneAccesoCantera` | `cantera_consumos`, `cantera_voladuras` | — |
 | `/api/cantera/voladuras` | POST | permiso de módulo · `puedeEditarCantera` | `cantera_voladuras` | — |
 | `/api/cantera/yacimientos` | GET, POST, PATCH | permiso de módulo · `tieneAccesoCantera` | `cantera_yacimientos` | — |
