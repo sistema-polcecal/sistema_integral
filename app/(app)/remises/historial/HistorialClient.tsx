@@ -26,6 +26,7 @@ function PlantillasSection({ turnos }: { turnos: any[] }) {
   const [plantillas, setPlantillas] = useState<any[] | null>(null);
   const [aplicando, setAplicando] = useState<{ p: any; fecha: string } | null>(null);
   const [mensaje, setMensaje] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   function cargar() {
     fetch("/api/remises/plantillas").then((r) => r.json()).then(setPlantillas);
@@ -35,7 +36,15 @@ function PlantillasSection({ turnos }: { turnos: any[] }) {
   async function eliminar(p: any) {
     const ok = await confirmar({ title: "Eliminar plantilla", message: `¿Eliminar la plantilla "${p.nombre}"?`, confirmText: "Eliminar", danger: true });
     if (!ok) return;
-    await fetch(`/api/remises/plantillas/${p.id}`, { method: "DELETE" });
+    // Se mira la respuesta: un borrado rechazado dejaba la plantilla en la
+    // lista sin decir nada.
+    const res = await fetch(`/api/remises/plantillas/${p.id}`, { method: "DELETE" });
+    if (res.ok) {
+      setError(null);
+    } else {
+      const data = await res.json().catch(() => ({}));
+      setError(`No se pudo eliminar la plantilla «${p.nombre}»: ${data.error ?? `el servidor contestó ${res.status}`}`);
+    }
     cargar();
   }
 
@@ -60,6 +69,7 @@ function PlantillasSection({ turnos }: { turnos: any[] }) {
         <InfoTip text="Configuraciones de vehículo + empleados guardadas para reaplicar en cualquier fecha futura. Al aplicar, se recalcula el orden y la ruta contra los datos actuales." />
       </h2>
       {mensaje && <p className="text-sm text-emerald-600 mb-2">{mensaje}</p>}
+      {error && <p className="text-sm text-red-600 mb-2" role="alert">{error}</p>}
       <div className="card p-5">
         {!plantillas ? (
           <p className="text-sm text-slate-500">Cargando...</p>

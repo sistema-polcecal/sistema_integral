@@ -124,6 +124,20 @@ const TABLAS_CON_HISTORIAL: { tabla: string; columna: string; motivo?: string }[
     motivo:
       "el usuario pegó números de RI a repuestos de órdenes de trabajo, y esos vínculos son lo único que dice quién pegó cada RI a cada repuesto",
   },
+  {
+    tabla: "auditoria",
+    columna: "usuario_id",
+    // El FK es `on delete set null`, pensado para que borrar a alguien no se
+    // lleve sus acciones. Pero la tabla es inmutable: su trigger rechaza todo
+    // UPDATE, y el `set null` de un FK **es** un UPDATE. Así que el borrado no
+    // «deja el enlace en null»: falla entero con «La auditoría no se modifica
+    // ni se borra (intento de UPDATE sobre auditoria)», que sin esta entrada
+    // salía como un 500 crudo. Medido el 29/12/2026 con una cuenta de prueba
+    // que había borrado un cliente del CRM; ese día ocho usuarios reales
+    // estaban en el mismo caso. La salida es la de siempre: desactivar.
+    motivo:
+      "el usuario hizo acciones que quedaron en la auditoría (aprobar, cerrar, borrar, postear…), y ese registro no se puede modificar",
+  },
 ];
 
 export async function DELETE(_: Request, { params }: { params: Promise<{ id: string }> }) {

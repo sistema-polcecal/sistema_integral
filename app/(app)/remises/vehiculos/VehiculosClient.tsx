@@ -198,6 +198,7 @@ function ChoferesTab({ choferes, canEdit }: { choferes: any[]; canEdit: boolean 
   const router = useRouter();
   const confirmar = useConfirm();
   const [modal, setModal] = useState<{ c: any | null } | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   async function eliminar(c: any) {
     const ok = await confirmar({
@@ -207,8 +208,12 @@ function ChoferesTab({ choferes, canEdit }: { choferes: any[]; canEdit: boolean 
       danger: true,
     });
     if (!ok) return;
-    await fetch(`/api/remises/choferes/${c.id}`, { method: "DELETE" });
-    router.refresh();
+    // Se mira la respuesta, igual que al eliminar un vehículo. Sin esto, un
+    // borrado que el servidor rechazaba dejaba al chofer en la lista sin decir
+    // nada, y la lectura natural era «la lista está desactualizada».
+    const res = await fetch(`/api/remises/choferes/${c.id}`, { method: "DELETE" });
+    if (res.ok) { setError(null); router.refresh(); }
+    else { const data = await res.json().catch(() => ({})); setError(data.error ?? "No se pudo eliminar el chofer"); }
   }
 
   return (
@@ -218,6 +223,7 @@ function ChoferesTab({ choferes, canEdit }: { choferes: any[]; canEdit: boolean 
           <button onClick={() => setModal({ c: null })} className="btn-primary">+ Agregar chofer</button>
         </div>
       )}
+      {error && <p className="text-sm text-red-600 mb-3" role="alert">{error}</p>}
       <div className="card p-5">
         {choferes.length === 0 ? (
           <p className="text-sm text-slate-500">Todavía no hay choferes cargados.</p>

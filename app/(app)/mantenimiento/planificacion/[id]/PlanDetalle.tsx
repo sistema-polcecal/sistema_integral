@@ -132,16 +132,24 @@ export default function PlanDetalle({ plan, pendingOTs, usuarios, sectores, canE
    */
   async function saveItemEdit(
     itemId: string, assigned_to: string, assigned_name: string, notas_item: string
-  ): Promise<boolean> {
-    const res = await fetch(`/api/mantenimiento/planificacion/${plan.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "update_item", item_id: itemId, assigned_to, assigned_name, notas_item }),
-    });
-    const data = await res.json();
-    if (res.ok) setItems(prev => prev.map(i => i.id === itemId ? data.data : i));
+  ): Promise<string | null> {
+    let res: Response;
+    try {
+      res = await fetch(`/api/mantenimiento/planificacion/${plan.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "update_item", item_id: itemId, assigned_to, assigned_name, notas_item }),
+      });
+    } catch {
+      return "No se pudo guardar: no hubo respuesta del servidor. Probá de nuevo.";
+    }
+    const data = await res.json().catch(() => ({}));
+    // Si no entró, el modal queda abierto y lo dice. Antes se cerraba igual: la
+    // asignación seguía como estaba y nada avisaba que el guardado había fallado.
+    if (!res.ok) return `No se pudo guardar: ${data.error ?? `el servidor contestó ${res.status}`}`;
+    setItems(prev => prev.map(i => i.id === itemId ? data.data : i));
     setEditItem(null);
-    return res.ok;
+    return null;
   }
 
   /**
@@ -462,8 +470,8 @@ function ResultadoDelItem({ r }: { r: ResultadoDeItem }) {
 
 function EditItemModal({ item, usuarios, onSave, onClose }: {
   item: any; usuarios: any[];
-  /** Devuelve si entró: el borrador se tira sólo cuando sí. */
-  onSave: (a: string, b: string, c: string) => Promise<boolean>;
+  /** Devuelve null si entró, o qué pasó: el borrador se tira sólo cuando entró. */
+  onSave: (a: string, b: string, c: string) => Promise<string | null>;
   onClose: () => void;
 }) {
   /*
@@ -482,15 +490,18 @@ function EditItemModal({ item, usuarios, onSave, onClose }: {
   const { assignedTo, assignedName, notas } = valores;
 
   const [saving, setSaving]             = useState(false);
+  const [problema, setProblema]         = useState<string | null>(null);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setSaving(true);
-    const entro = await onSave(assignedTo, assignedName, notas);
+    setProblema(null);
+    const queFallo = await onSave(assignedTo, assignedName, notas);
     setSaving(false);
     // Sólo si entró: lo que no entró sigue en el borrador y vuelve a aparecer
     // al abrir este ítem.
-    if (entro) tirar();
+    if (queFallo) setProblema(queFallo);
+    else tirar();
   }
 
   return (
@@ -521,6 +532,7 @@ function EditItemModal({ item, usuarios, onSave, onClose }: {
               rows={2} className="input resize-none w-full"
               placeholder="Ej: Llevar llave 32, coordinar con calcinación..." />
           </div>
+          {problema && <p className="text-sm text-red-600" role="alert">{problema}</p>}
           <PieDeModal className="flex gap-2">
             <button type="submit" disabled={saving}
               className="btn-primary">

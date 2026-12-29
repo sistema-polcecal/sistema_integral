@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { lecturaDeMantenimiento, puedeEditarMantenimiento } from "@/lib/mantenimiento/auth";
 import { sinCostos, sinPersonas } from "@/lib/mantenimiento/loQueVeElLimitado";
 import { cuerpoJson } from "@/lib/core/cuerpo";
+import { cambiosDelItemDelPlan } from "@/lib/mantenimiento/itemDelPlan";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -77,10 +78,12 @@ export async function PATCH(request: Request, { params }: Params) {
   }
 
   if (body.action === "update_item") {
-    const { item_id, assigned_to, assigned_name, notas_item, fecha_ejecucion } = body;
+    const { item_id } = body;
+    // Qué se escribe lo decide `cambiosDelItemDelPlan`: la fecha de ejecución
+    // sólo si el cuerpo la trae. Escribirla siempre la ponía en null cada vez
+    // que alguien asignaba el ítem, porque la pantalla no la manda.
     const { data, error } = await supabase.from("planificacion_diaria_items")
-      .update({ assigned_to: assigned_to || null, assigned_name: assigned_name?.trim() || null,
-                notas_item: notas_item?.trim() || null, fecha_ejecucion: fecha_ejecucion || null })
+      .update(cambiosDelItemDelPlan(body))
       .eq("id", item_id).select("*, assigned_user:assigned_to(nombre, apellido)").single();
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     return NextResponse.json({ data });
