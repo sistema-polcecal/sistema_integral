@@ -2,7 +2,7 @@
 
 import { PROGRAMAS as SCHEDULE_OPTIONS } from "@/lib/mantenimiento/configurarElCiclo";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { useConfirm } from "@/components/ConfirmProvider";
@@ -63,6 +63,16 @@ export default function MantenimientosClient({ schedules, equipos, users, linked
 }) {
   const router = useRouter();
   const confirm = useConfirm();
+  // Guardar, pausar, eliminar y vincular terminan todos igual: el cambio ya
+  // está en la base y la lista se vuelve a pedir al servidor. Ese pedido tarda
+  // lo que tarda la página —alrededor de un segundo, más en un arranque en
+  // frío— y hasta el 30/12/2026 no se veía: el modal se cerraba y la lista
+  // seguía mostrando lo viejo, que se lee como «no guardó». Dentro de una
+  // transición, React avisa mientras el refresco está en curso.
+  const [refrescando, enTransicion] = useTransition();
+  function refrescar() {
+    enTransicion(() => router.refresh());
+  }
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<any>(null);
   const [form, setForm] = useState({ ...EMPTY_FORM });
@@ -113,7 +123,7 @@ export default function MantenimientosClient({ schedules, equipos, users, linked
     });
     setOtBusy(null);
     setLinkModal(null);
-    router.refresh();
+    refrescar();
   }
 
   async function desvincularOT(workOrderId: string) {
@@ -129,7 +139,7 @@ export default function MantenimientosClient({ schedules, equipos, users, linked
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ work_order_id: workOrderId, schedule_id: null }),
     });
-    router.refresh();
+    refrescar();
   }
 
   function handleRefPhotos(files: FileList | null) {
@@ -252,7 +262,7 @@ export default function MantenimientosClient({ schedules, equipos, users, linked
     if (err) { setError(err.message); setSaving(false); return; }
     setSaving(false);
     setShowForm(false);
-    router.refresh();
+    refrescar();
   }
 
   async function toggleStatus(s: any) {
@@ -277,7 +287,7 @@ export default function MantenimientosClient({ schedules, equipos, users, linked
       alert(`No se pudo ${pausar ? "pausar" : "activar"}: ${error.message}`);
       return;
     }
-    router.refresh();
+    refrescar();
   }
 
   async function deleteSchedule(s: any) {
@@ -300,7 +310,7 @@ export default function MantenimientosClient({ schedules, equipos, users, linked
         : "No se pudo eliminar: " + error.message);
       return;
     }
-    router.refresh();
+    refrescar();
   }
 
   // Hoy y el limite de "pronto", una sola vez por render y en hora de Argentina.
@@ -319,10 +329,19 @@ export default function MantenimientosClient({ schedules, equipos, users, linked
   return (
     <div className="md:p-6 max-w-5xl mx-auto space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
-          Mantenimientos
-          <InfoTip text="Acá programás los mantenimientos preventivos de cada equipo: qué tarea, cada cuánto se repite y quién la hace. El sistema avisa cuando se acercan o vencen, y desde cada uno podés generar o vincular una orden de trabajo (OT)." />
-        </h1>
+        <div className="flex items-center gap-3">
+          <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+            Mantenimientos
+            <InfoTip text="Acá programás los mantenimientos preventivos de cada equipo: qué tarea, cada cuánto se repite y quién la hace. El sistema avisa cuando se acercan o vencen, y desde cada uno podés generar o vincular una orden de trabajo (OT)." />
+          </h1>
+          {/* Fuera del h1 a propósito: adentro pasaría a ser parte del título
+              para un lector de pantalla. */}
+          {refrescando && (
+            <span role="status" className="text-sm text-slate-500">
+              Actualizando…
+            </span>
+          )}
+        </div>
         <div className="flex items-center gap-2">
           <InfoTip text="Un mantenimiento activo cuya próxima fecha ya llegó crea solo su orden de trabajo, en la sincronización de Mantenimiento, y corre la fecha según su frecuencia (si se perdieron varios ciclos sale una sola OT; «Mensual» cuenta 30 días). Una fecha fija, o un personalizado sin días, se cierra al generar. Lo hace sólo con los tipos «Lubricación» y «Revisión eléctrica»: con Inspección, Limpieza, Ajuste, Reemplazo u Otro no crea nada, y esta pantalla ni tiene dónde cargarle la especialidad ni lo avisa. Uno pausado no genera." />
           <Select
@@ -623,7 +642,7 @@ export default function MantenimientosClient({ schedules, equipos, users, linked
           onCreada={(mensaje) => {
             setOtMsg({ id: otModal.id, text: mensaje, ok: true });
             setOtModal(null);
-            router.refresh();
+            refrescar();
           }}
         />
       )}
