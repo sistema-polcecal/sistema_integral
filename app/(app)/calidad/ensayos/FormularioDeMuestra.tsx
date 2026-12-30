@@ -10,6 +10,9 @@ import { granulometria } from "@/lib/calidad/ensayos/granulometria";
 // de un "1,32" que el servidor leía NaN y reportaba como malla sin cargar—.
 import { numeroTipeado as aNumero } from "@/lib/calidad/ensayos/cuerpoDeLaMuestra";
 import { fueraDeLimite, limiteDe } from "@/lib/calidad/ensayos/limites";
+import { avisoDeLaFechaDeLaMuestra } from "@/lib/calidad/ensayos/fechaDeLaMuestra";
+import { hoyEnArgentina } from "@/lib/core/fechas";
+import { useConfirm } from "@/components/ConfirmProvider";
 import type {
   Determinacion,
   Limite,
@@ -127,6 +130,8 @@ export default function FormularioDeMuestra({
   const [nuevaMalla, setNuevaMalla] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [guardando, setGuardando] = useState(false);
+  const confirmar = useConfirm();
+  const avisoDeLaFecha = avisoDeLaFechaDeLaMuestra(v.fecha, hoyEnArgentina());
 
   function set<K extends keyof ValoresDeLaMuestra>(campo: K, valor: ValoresDeLaMuestra[K]) {
     setV((previo) => ({ ...previo, [campo]: valor }));
@@ -238,6 +243,10 @@ export default function FormularioDeMuestra({
             onChange={(e) => set("fecha", e.target.value)}
             className="mt-0.5 w-full rounded border border-slate-300 px-2 py-1.5 text-sm"
           />
+          {/* Avisa y no frena: ver `avisoDeLaFechaDeLaMuestra`. */}
+          {avisoDeLaFecha && (
+            <span className="mt-1 block text-xs text-amber-700" role="alert">{avisoDeLaFecha}</span>
+          )}
         </label>
 
         <label className="block text-sm">
@@ -442,8 +451,17 @@ export default function FormularioDeMuestra({
 
         {onBorrar && (
           <button
-            onClick={() => {
-              if (confirm("¿Borrar esta muestra? No se puede deshacer.")) onBorrar();
+            // El diálogo de la aplicación y no el `confirm()` del navegador:
+            // era el único borrado del módulo que preguntaba con el cartel
+            // nativo, que en la app instalada sale con el dominio arriba.
+            onClick={async () => {
+              const ok = await confirmar({
+                title: "Borrar muestra",
+                message: "¿Borrar esta muestra? No se puede deshacer.",
+                confirmText: "Borrar",
+                danger: true,
+              });
+              if (ok) onBorrar();
             }}
             className="text-sm text-red-700 underline"
           >

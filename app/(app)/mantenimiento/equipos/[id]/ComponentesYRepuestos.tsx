@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useCargar } from "@/lib/core/useCargar";
+import { useConfirm } from "@/components/ConfirmProvider";
 
 /**
  * De qué está hecho el equipo y qué repuestos conviene tener.
@@ -39,6 +40,7 @@ export default function ComponentesYRepuestos({
   const [repuestos, setRepuestos] = useState<Repuesto[]>([]);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState("");
+  const confirmar = useConfirm();
 
   const traer = useCargar(async (vigente) => {
     setCargando(true);
@@ -87,8 +89,18 @@ export default function ComponentesYRepuestos({
     return true;
   }
 
-  async function borrar(que: "componentes" | "repuestos", id: string) {
+  async function borrar(que: "componentes" | "repuestos", id: string, nombre: string) {
     const clave = que === "componentes" ? "componente" : "repuesto";
+    // Se pregunta antes. La × es chica, está pegada al renglón y borraba en el
+    // acto: un toque de más en el teléfono se llevaba un componente del
+    // relevamiento, que no se vuelve a cargar de memoria.
+    const ok = await confirmar({
+      title: que === "componentes" ? "Sacar componente" : "Sacar repuesto",
+      message: `¿Sacar «${nombre}» de la lista de este equipo? No se puede deshacer.`,
+      confirmText: "Sacar",
+      danger: true,
+    });
+    if (!ok) return;
     const res = await fetch(`/api/mantenimiento/equipos/${equipoId}/${que}?${clave}=${id}`, {
       method: "DELETE",
     });
@@ -140,7 +152,7 @@ export default function ComponentesYRepuestos({
                 </div>
                 {puedeEditar && (
                   <button
-                    onClick={() => borrar("componentes", c.id)}
+                    onClick={() => borrar("componentes", c.id, c.nombre)}
                     className="shrink-0 text-xs text-slate-400 hover:text-red-600"
                     title="Sacar de la lista"
                   >×</button>
@@ -178,7 +190,7 @@ export default function ComponentesYRepuestos({
                 </div>
                 {puedeEditar && (
                   <button
-                    onClick={() => borrar("repuestos", r.id)}
+                    onClick={() => borrar("repuestos", r.id, r.name)}
                     className="shrink-0 text-xs text-slate-400 hover:text-red-600"
                     title="Sacar de la lista"
                   >×</button>

@@ -9,19 +9,24 @@ const hoy = hoyEnArgentina;
 const fmt = comoSeLee;
 
 export default function HistorialClient({ turnos }: { turnos: any[] }) {
+  // Las dos secciones son hermanas y cada una trae lo suyo. Este contador es
+  // lo único que comparten: guardar una plantilla desde el historial lo sube y
+  // la lista de arriba se vuelve a traer. Sin él decía «Plantilla guardada» y
+  // la plantilla no aparecía hasta recargar la página.
+  const [plantillasGuardadas, setPlantillasGuardadas] = useState(0);
   return (
     <div className="space-y-8">
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-bold text-slate-900">Historial</h1>
         <a href="/api/remises/export?scope=hist" className="text-sm text-[var(--primary)] hover:underline">Exportar historial</a>
       </div>
-      <PlantillasSection turnos={turnos} />
-      <HistorialSection turnos={turnos} />
+      <PlantillasSection turnos={turnos} recargar={plantillasGuardadas} />
+      <HistorialSection turnos={turnos} alGuardarPlantilla={() => setPlantillasGuardadas((n) => n + 1)} />
     </div>
   );
 }
 
-function PlantillasSection({ turnos }: { turnos: any[] }) {
+function PlantillasSection({ turnos, recargar }: { turnos: any[]; recargar: number }) {
   const confirmar = useConfirm();
   const [plantillas, setPlantillas] = useState<any[] | null>(null);
   const [aplicando, setAplicando] = useState<{ p: any; fecha: string } | null>(null);
@@ -31,7 +36,7 @@ function PlantillasSection({ turnos }: { turnos: any[] }) {
   function cargar() {
     fetch("/api/remises/plantillas").then((r) => r.json()).then(setPlantillas);
   }
-  useEffect(cargar, []);
+  useEffect(cargar, [recargar]);
 
   async function eliminar(p: any) {
     const ok = await confirmar({ title: "Eliminar plantilla", message: `¿Eliminar la plantilla "${p.nombre}"?`, confirmText: "Eliminar", danger: true });
@@ -105,7 +110,7 @@ function PlantillasSection({ turnos }: { turnos: any[] }) {
   );
 }
 
-function HistorialSection({ turnos }: { turnos: any[] }) {
+function HistorialSection({ turnos, alGuardarPlantilla }: { turnos: any[]; alGuardarPlantilla: () => void }) {
   const [grupos, setGrupos] = useState<any[] | null>(null);
   const [reutilizando, setReutilizando] = useState<{ g: any; fecha: string } | null>(null);
   const [guardandoPlantilla, setGuardandoPlantilla] = useState<{ g: any; nombre: string } | null>(null);
@@ -139,6 +144,7 @@ function HistorialSection({ turnos }: { turnos: any[] }) {
     });
     setGuardandoPlantilla(null);
     setMensaje(res.ok ? "Plantilla guardada" : "No se pudo guardar la plantilla");
+    if (res.ok) alGuardarPlantilla();
   }
 
   return (
