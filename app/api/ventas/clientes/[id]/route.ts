@@ -115,6 +115,11 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   if (!cliente.data) return NextResponse.json({ error: "No existe ese cliente" }, { status: 404 });
 
   if (limitado) {
+    // Una lectura que falló no puede salir como `[]`: la ficha diría «no hay».
+    const fallo = contactos.error ?? oportunidades?.error ?? actividades?.error;
+    if (fallo) {
+      return NextResponse.json({ error: fallo.message }, { status: 503 });
+    }
     return NextResponse.json({
       cliente: clienteParaElLimitado(cliente.data),
       contactos: (contactos.data ?? []).map(contactoParaElLimitado),

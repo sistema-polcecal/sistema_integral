@@ -14,11 +14,12 @@ const admin = supabaseDeMentira();
 const espias = vi.hoisted(() => ({ admin: vi.fn() }));
 const pedido = { ruta: "" };
 let falla: string | null = null;
+let fallaEnElAdmin: string | null = null;
 
 const conError = () => {
   const respuesta = { data: null, error: { message: "se cortó" } };
   const cadena: Record<string, unknown> = {};
-  for (const m of ["select", "eq"]) cadena[m] = () => cadena;
+  for (const m of ["select", "eq", "order"]) cadena[m] = () => cadena;
   cadena.maybeSingle = async () => respuesta;
   cadena.then = (ok: (r: unknown) => unknown) => Promise.resolve(respuesta).then(ok);
   return cadena;
@@ -31,7 +32,10 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 vi.mock("@/lib/supabase/admin", () => ({
-  createAdminClient: () => { espias.admin(); return admin.admin; },
+  createAdminClient: () => {
+    espias.admin();
+    return { from: (t: string) => (t === fallaEnElAdmin ? conError() : admin.admin.from(t)) };
+  },
 }));
 vi.mock("@/lib/core/rutaDelPedido", () => ({ rutaDelPedido: async () => pedido.ruta }));
 
@@ -87,6 +91,7 @@ function preparar(secciones: string[] | null | undefined, enLaSesion: Record<str
 beforeEach(() => {
   vi.clearAllMocks();
   falla = null;
+  fallaEnElAdmin = null;
 });
 
 describe("la ficha, limitado a Clientes", () => {
@@ -128,6 +133,17 @@ describe("la ficha, limitado a Clientes", () => {
     expect(JSON.stringify(cuerpo)).not.toContain("987654");
     expect(admin.estado.lecturas).not.toContain("ventas_oportunidades");
   });
+
+  it.each(["ventas_contactos", "ventas_oportunidades", "ventas_actividades"])(
+    "si falla la lectura de %s contesta 503, y no una lista vacía",
+    async (tabla) => {
+      preparar(["clientes", "oportunidades", "seguimiento"]);
+      fallaEnElAdmin = tabla;
+      const { status, cuerpo } = await pedir();
+      expect(status).toBe(503);
+      expect(cuerpo.error).toContain("se cortó");
+    }
+  );
 
   it("un cliente que no existe sigue siendo 404", async () => {
     preparar(["clientes"]);
@@ -180,5 +196,17 @@ describe("lo que el prefijo de «Clientes» alcanza y no abre", () => {
     expect((await get()).status).toBe(403);
     expect(espias.admin).not.toHaveBeenCalled();
     expect(sesion.estado.lecturas).not.toContain("ventas_clientes");
+  });
+
+  // El portón no mira el método: el que cierra la escritura es cada ruta.
+  it.each([
+    ["crear", () => listado.POST(new Request("http://prueba", { method: "POST", body: "{}" }))],
+    ["corregir", () => ficha.PATCH(new Request("http://prueba", { method: "PATCH", body: "{}" }), { params: Promise.resolve({ id: ID }) })],
+    ["borrar", () => ficha.DELETE(new Request("http://prueba", { method: "DELETE" }), { params: Promise.resolve({ id: ID }) })],
+  ])("%s un cliente: 403 al limitado", async (_que, escribir) => {
+    preparar(TODAS);
+    pedido.ruta = `/api/ventas/clientes/${ID}`;
+    expect((await escribir()).status).toBe(403);
+    expect(espias.admin).not.toHaveBeenCalled();
   });
 });
