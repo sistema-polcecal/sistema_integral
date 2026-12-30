@@ -134,3 +134,47 @@ export async function traerRepuestosAsignados(
     articulo_descripcion: inventario_articulos?.descripcion ?? "",
   }));
 }
+
+/** Lo que la pantalla necesita de una reserva, sin el artículo. */
+export type ReservaDeRepuesto = Pick<RepuestoAsignadoConArticulo, "id" | "articulo_id" | "cantidad" | "estado">;
+
+/**
+ * Las reservas de un service o una reparación **sin embeber el artículo**, para un
+ * permiso limitado a secciones: se leen con el cliente admin, y el embed le
+ * mostraría Inventario a quien no lo tiene.
+ */
+export async function traerReservasDeRepuestos(
+  db: SupabaseClient,
+  filtros: FiltrosDeRepuestos
+): Promise<ReservaDeRepuesto[]> {
+  let q = db
+    .from("taller_vial_repuestos_asignados")
+    .select("id, articulo_id, cantidad, estado")
+    .order("cargado_en", { ascending: false });
+  if (filtros.serviceId) q = q.eq("service_id", filtros.serviceId);
+  if (filtros.reparacionId) q = q.eq("reparacion_id", filtros.reparacionId);
+
+  const { data, error } = await q;
+  if (error) throw new Error(error.message);
+  return (data ?? []) as ReservaDeRepuesto[];
+}
+
+export interface ArticuloDeRepuesto {
+  id: string;
+  codigo: string;
+  descripcion: string;
+}
+
+/** Los artículos de esas reservas que la sesión puede ver: es de Inventario, así que va siempre con ella. */
+export async function traerArticulosDeRepuestos(
+  supabase: SupabaseClient,
+  ids: string[]
+): Promise<ArticuloDeRepuesto[]> {
+  if (ids.length === 0) return [];
+  const { data, error } = await supabase
+    .from("inventario_articulos")
+    .select("id, codigo, descripcion")
+    .in("id", [...new Set(ids)]);
+  if (error) throw new Error(error.message);
+  return (data ?? []) as ArticuloDeRepuesto[];
+}

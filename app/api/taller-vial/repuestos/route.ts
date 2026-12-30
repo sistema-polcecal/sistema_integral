@@ -1,8 +1,11 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { cuerpoJson } from "@/lib/core/cuerpo";
-import { puedeEditarTallerVial } from "@/lib/tallerVial/auth";
-import { traerRepuestosAsignados } from "@/lib/tallerVial/consultas";
+import { lecturaDeTallerVial, puedeEditarTallerVial, tieneTallerVialLimitado } from "@/lib/tallerVial/auth";
+import {
+  traerArticulosDeRepuestos, traerRepuestosAsignados, traerReservasDeRepuestos,
+} from "@/lib/tallerVial/consultas";
+import { repuestosParaElLimitado } from "@/lib/tallerVial/recortes";
 
 /**
  * Repuestos del pañol reservados para un service o una reparación de Taller
@@ -14,6 +17,15 @@ import { traerRepuestosAsignados } from "@/lib/tallerVial/consultas";
  * (`/api/inventario/reservas-taller-vial`), no de acá.
  */
 
+/**
+ * Sin guarda para quien no está limitado: decide RLS, que se los da a Taller Vial
+ * y a Inventario y a los demás les contesta vacío.
+ *
+ * A un permiso limitado a secciones RLS no le da nada, así que lee el servidor.
+ * Como la url es la misma para Services y Reparaciones, el portón no distingue:
+ * la sección que hace falta sale del id que llegó, y con los dos ids hacen falta
+ * las dos.
+ */
 export async function GET(request: Request) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -24,6 +36,23 @@ export async function GET(request: Request) {
   const reparacionId = url.searchParams.get("reparacion_id") ?? undefined;
   if (!serviceId && !reparacionId) {
     return NextResponse.json({ error: "Falta service_id o reparacion_id" }, { status: 400 });
+  }
+
+  if (await tieneTallerVialLimitado(supabase, user.id)) {
+    const secciones = [
+      ...(serviceId ? ["/taller-vial/services"] : []),
+      ...(reparacionId ? ["/taller-vial/reparaciones"] : []),
+    ];
+    const lecturas = await Promise.all(secciones.map((ruta) => lecturaDeTallerVial(supabase, user.id, ruta)));
+    const lectura = lecturas.every((l) => l !== null) ? lecturas[0] : null;
+    if (!lectura) {
+      return NextResponse.json({ error: "Sin acceso a esa sección de Taller Vial" }, { status: 403 });
+    }
+    const { db } = lectura;
+    const reservas = await traerReservasDeRepuestos(db, { serviceId, reparacionId });
+    // El artículo es de Inventario: va con la sesión, y el que no puede ver no sale.
+    const articulos = await traerArticulosDeRepuestos(supabase, reservas.map((r) => r.articulo_id));
+    return NextResponse.json({ data: repuestosParaElLimitado(reservas, articulos) });
   }
 
   const data = await traerRepuestosAsignados(supabase, { serviceId, reparacionId });

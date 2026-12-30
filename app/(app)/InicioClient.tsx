@@ -281,6 +281,8 @@ export default function InicioClient({
                   ]
                 : null
             }
+            // Un permiso limitado a secciones no trae números: ver Inventario.
+            sinNumeros={resumen !== null && resumen.tallerVial === null}
           />
         )}
 

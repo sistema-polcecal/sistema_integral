@@ -1,9 +1,10 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { permisosTallerVialDe } from "@/lib/tallerVial/auth";
+import { lecturaDeTallerVial } from "@/lib/tallerVial/auth";
 import { traerCargas, traerEquiposTallerVial, traerServices } from "@/lib/tallerVial/consultas";
 import { calcularTrabajoEntreCargas, tasaDeUsoDiaria } from "@/lib/tallerVial/combustible";
 import { fechaEstimadaDeProximoService, resumenServicePorEquipo, ultimaLecturaPorEquipo } from "@/lib/tallerVial/service";
+import { equiposSinEstado, estadoDeServiceParaElLimitado, serviceSinAutor } from "@/lib/tallerVial/recortes";
 import { hoyEnArgentina } from "@/lib/core/fechas";
 import ServicesClient from "./ServicesClient";
 
@@ -22,13 +23,16 @@ export default async function ServicesTallerVialPage() {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const permisos = await permisosTallerVialDe(supabase, user.id);
-  if (!permisos.tieneAcceso) redirect("/");
+  // `db` es sólo para `taller_vial_*`: a un permiso limitado a secciones la base
+  // se las niega. Lo demás sigue con la sesión.
+  const lectura = await lecturaDeTallerVial(supabase, user.id);
+  if (!lectura) redirect("/");
+  const { db, limitado } = lectura;
 
   const [equipos, todasLasCargas, todosLosServices] = await Promise.all([
     traerEquiposTallerVial(supabase),
-    traerCargas(supabase, {}),
-    traerServices(supabase),
+    traerCargas(db, {}),
+    traerServices(db),
   ]);
 
   const horometroActualPorEquipo = ultimaLecturaPorEquipo(
@@ -70,10 +74,12 @@ export default async function ServicesTallerVialPage() {
 
   return (
     <ServicesClient
-      equipos={equipos}
-      estadoPorEquipo={estadoPorEquipo}
-      historial={historial}
-      puedeEditar={permisos.puedeEditar}
+      // A un limitado no le viaja lo que la pantalla no le dibuja; de las cargas,
+      // a nadie: sólo lo calculado.
+      equipos={limitado ? equiposSinEstado(equipos) : equipos}
+      estadoPorEquipo={limitado ? estadoPorEquipo.map(estadoDeServiceParaElLimitado) : estadoPorEquipo}
+      historial={limitado ? historial.map(serviceSinAutor) : historial}
+      puedeEditar={lectura.puedeEditar}
     />
   );
 }

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { permisosTallerVialDe } from "@/lib/tallerVial/auth";
+import { lecturaDeTallerVial } from "@/lib/tallerVial/auth";
 import { traerPartesTallerVial } from "@/lib/tallerVial/consultas";
 import { diaEnArgentina } from "@/lib/core/fechas";
 import InfoTip from "@/components/InfoTip";
@@ -24,12 +24,15 @@ export default async function PartesTallerVialPage() {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const permisos = await permisosTallerVialDe(supabase, user.id);
-  if (!permisos.tieneAcceso) redirect("/");
+  // `db` es sólo para `taller_vial_*`: a un permiso limitado a secciones la base
+  // se las niega. Lo demás sigue con la sesión.
+  const lectura = await lecturaDeTallerVial(supabase, user.id);
+  if (!lectura) redirect("/");
+  const { db } = lectura;
 
   const desde = diaEnArgentina(-60);
 
-  const partes = await traerPartesTallerVial(supabase, { desde });
+  const partes = await traerPartesTallerVial(db, { desde });
 
   return (
     <div className="mx-auto max-w-5xl">

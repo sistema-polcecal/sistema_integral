@@ -491,12 +491,12 @@ de PostgREST en 1000 filas; `zod` es que valida el cuerpo con el helper.
 |---|---|---|---|---|
 | `/api/taller-vial/cargas` | GET, POST | permiso de módulo · `tieneAccesoTallerVial` | `equipos`, `taller_vial_cargas` | — |
 | `/api/taller-vial/estados` | GET, POST | permiso de módulo · `tieneAccesoTallerVial` | `equipos`, `taller_vial_estados_diarios` | — |
-| `/api/taller-vial/informes/export` | GET | permiso de módulo · `tieneAccesoTallerVial` | — | — |
+| `/api/taller-vial/informes/export` | GET | permiso de módulo · `lecturaDeTallerVial` | — | — |
 | `/api/taller-vial/inventario` | GET | permiso de módulo · `tieneAccesoTallerVial` | `equipos`, `inventario_articulos` | — |
 | `/api/taller-vial/reparaciones` | GET, POST, DELETE | permiso de módulo · `tieneAccesoTallerVial` | `taller_vial_reparaciones` | — |
-| `/api/taller-vial/repuestos` | GET, POST, DELETE | permiso de módulo · `puedeEditarTallerVial` | `inventario_articulos`, `taller_vial_repuestos_asignados` | — |
+| `/api/taller-vial/repuestos` | GET, POST, DELETE | permiso de módulo · `lecturaDeTallerVial` | `inventario_articulos`, `taller_vial_repuestos_asignados` | — |
 | `/api/taller-vial/services` | GET, POST, DELETE | permiso de módulo · `tieneAccesoTallerVial` | `taller_vial_services` | — |
-| `/api/taller-vial/sync` | POST | permiso de módulo · `tieneAccesoTallerVial` | — | 60s |
+| `/api/taller-vial/sync` | POST | permiso de módulo · `lecturaDeTallerVial` | — | 60s |
 
 ## tareas (4)
 
@@ -871,7 +871,7 @@ tabla puede tocar seis a través de un módulo compartido.
 | `/api/taller-vial/informes/export` | `lib/supabase/server`, `lib/tallerVial/auth`, `lib/tallerVial/combustible`, `lib/tallerVial/consultas`, `lib/tallerVial/equipos`, `lib/tallerVial/estados`, `lib/tallerVial/informe` |
 | `/api/taller-vial/inventario` | `lib/supabase/server`, `lib/tallerVial/auth`, `lib/tallerVial/equipos` |
 | `/api/taller-vial/reparaciones` | `lib/core/cuerpo`, `lib/supabase/server`, `lib/tallerVial/auth`, `lib/tallerVial/consultas` |
-| `/api/taller-vial/repuestos` | `lib/core/cuerpo`, `lib/supabase/server`, `lib/tallerVial/auth`, `lib/tallerVial/consultas` |
+| `/api/taller-vial/repuestos` | `lib/core/cuerpo`, `lib/supabase/server`, `lib/tallerVial/auth`, `lib/tallerVial/consultas`, `lib/tallerVial/recortes` |
 | `/api/taller-vial/services` | `lib/core/cuerpo`, `lib/supabase/server`, `lib/tallerVial/auth`, `lib/tallerVial/consultas`, `lib/tallerVial/service` |
 | `/api/taller-vial/sync` | `lib/supabase/server`, `lib/tallerVial/auth`, `lib/tallerVial/importar` |
 | `/api/tareas/[id]/pasos/[pasoId]` | `lib/core/validar`, `lib/supabase/server`, `lib/tareas/pedido` |

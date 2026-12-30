@@ -570,6 +570,54 @@ describe("rutas de las secciones", () => {
       .toEqual(["/api/trituracion/informes/export"]);
   });
 
+  it("las secciones de Taller Vial, en el orden del menú", () => {
+    expect(SECCIONES.taller_vial?.map((s) => [s.clave, s.label])).toEqual([
+      ["cargas", "Cargas"],
+      ["estados", "Estados"],
+      ["services", "Services"],
+      ["reparaciones", "Reparaciones"],
+      ["partes", "Partes diarios"],
+      ["informes", "Informe mensual"],
+    ]);
+  });
+
+  it("cada sección de Taller Vial abre sólo lo suyo; los repuestos, dos de ellas", () => {
+    const abre: Record<string, string[]> = {
+      cargas: ["/taller-vial/cargas"],
+      estados: ["/taller-vial/estados"],
+      services: ["/taller-vial/services", "/api/taller-vial/repuestos"],
+      reparaciones: ["/taller-vial/reparaciones", "/api/taller-vial/repuestos"],
+      partes: ["/taller-vial/partes"],
+      informes: ["/taller-vial/informes", "/api/taller-vial/informes/export"],
+    };
+    const todas = [...new Set(Object.values(abre).flat())];
+    expect(SECCIONES.taller_vial).toHaveLength(6);
+    for (const s of SECCIONES.taller_vial ?? []) {
+      expect(todas.filter((r) => rutaPermitida("taller_vial", [s.clave], r)), s.clave)
+        .toEqual(todas.filter((r) => abre[s.clave].includes(r)));
+    }
+  });
+
+  it("ninguna sección de Taller Vial abre el tablero ni sus otras APIs", () => {
+    const todas = (SECCIONES.taller_vial ?? []).map((s) => s.clave);
+    expect(todas).toHaveLength(6);
+    expect(rutaPermitida("taller_vial", todas, "/taller-vial")).toBe(false);
+
+    // Las APIs salen del disco: una nueva entra sola a la comprobación.
+    const raiz = path.join(process.cwd(), "app", "api", "taller-vial");
+    const apis = (readdirSync(raiz, { recursive: true }) as string[])
+      .map((r) => r.split(path.sep).join("/"))
+      .filter((r) => r.endsWith("/route.ts"))
+      .map((r) => `/api/taller-vial/${r.slice(0, -"/route.ts".length)}`)
+      .sort();
+    expect(apis).toEqual(expect.arrayContaining(
+      ["cargas", "estados", "services", "reparaciones", "inventario", "sync"].map((r) => `/api/taller-vial/${r}`)
+    ));
+    const limitado = { ...grant("taller_vial"), secciones: todas };
+    expect(apis.filter((r) => decidirPorton("operario", limitado, r).tipo === "pasa"))
+      .toEqual(["/api/taller-vial/informes/export", "/api/taller-vial/repuestos"]);
+  });
+
   it("`salvo` corta también lo que cuelga, y sólo por prefijo entero", () => {
     const catalogo: typeof SECCIONES = {
       inventario: [{ clave: "a", label: "A", paginas: ["/inventario/a"], salvo: ["/inventario/a/b"], apis: [] }],

@@ -1,8 +1,9 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { permisosTallerVialDe } from "@/lib/tallerVial/auth";
+import { lecturaDeTallerVial } from "@/lib/tallerVial/auth";
 import { traerEquiposTallerVial, traerEstadosDiarios } from "@/lib/tallerVial/consultas";
 import { estadoActualPorEquipo, type EstadoDiario } from "@/lib/tallerVial/estados";
+import { equiposSinEstado, estadoSinAutor } from "@/lib/tallerVial/recortes";
 import { hoyEnArgentina } from "@/lib/core/fechas";
 import EstadosClient from "./EstadosClient";
 
@@ -17,12 +18,15 @@ export default async function EstadosTallerVialPage() {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const permisos = await permisosTallerVialDe(supabase, user.id);
-  if (!permisos.tieneAcceso) redirect("/");
+  // `db` es sólo para `taller_vial_*`: a un permiso limitado a secciones la base
+  // se las niega. Lo demás sigue con la sesión.
+  const lectura = await lecturaDeTallerVial(supabase, user.id);
+  if (!lectura) redirect("/");
+  const { db, limitado } = lectura;
 
   const [equipos, todosLosEstados] = await Promise.all([
     traerEquiposTallerVial(supabase),
-    traerEstadosDiarios(supabase, {}),
+    traerEstadosDiarios(db, {}),
   ]);
 
   const estadosPlanos = todosLosEstados.map((e) => ({ equipoId: e.equipo_id, fecha: e.fecha, estado: e.estado as EstadoDiario }));
@@ -34,11 +38,12 @@ export default async function EstadosTallerVialPage() {
 
   return (
     <EstadosClient
-      equipos={equipos}
+      // A un limitado no le viaja lo que la pantalla no le dibuja.
+      equipos={limitado ? equiposSinEstado(equipos) : equipos}
       estadoActual={estadoActual}
-      historial={historial}
+      historial={limitado ? historial.map(estadoSinAutor) : historial}
       hoy={hoyEnArgentina()}
-      puedeEditar={permisos.puedeEditar}
+      puedeEditar={lectura.puedeEditar}
     />
   );
 }

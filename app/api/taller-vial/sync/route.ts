@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { tieneAccesoTallerVial } from "@/lib/tallerVial/auth";
+import { lecturaDeTallerVial } from "@/lib/tallerVial/auth";
 import { sincronizarTallerVialDesdeSheets } from "@/lib/tallerVial/importar";
 
 /**
@@ -8,7 +8,8 @@ import { sincronizarTallerVialDesdeSheets } from "@/lib/tallerVial/importar";
  * disparado desde el botón "Actualizar" de `/taller-vial/cargas` — misma
  * función que corre el cron (`/api/cron/taller-vial-sync`), sin esperar al
  * reloj. Mismo criterio que `/api/cantera/acarreo/sync`: alcanza con tener
- * acceso al módulo, porque sólo copia lo que ya dice la planilla.
+ * acceso al módulo entero, porque sólo copia lo que ya dice la planilla. A un
+ * permiso limitado a secciones le contesta 403: reescribe las cargas y los estados.
  */
 export const maxDuration = 60;
 
@@ -16,7 +17,8 @@ export async function POST() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
-  if (!(await tieneAccesoTallerVial(supabase, user.id))) {
+  const lectura = await lecturaDeTallerVial(supabase, user.id);
+  if (!lectura?.puedeSincronizar) {
     return NextResponse.json({ error: "Sin acceso a Taller Vial" }, { status: 403 });
   }
 

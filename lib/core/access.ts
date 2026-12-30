@@ -276,6 +276,33 @@ export const SECCIONES: Partial<Record<Modulo, Seccion[]>> = {
       apis: ["/api/trituracion/informes/export"],
     },
   ],
+  /*
+   * Taller Vial: como Trituración, la base cierra el módulo entero al limitado
+   * (migración 20261230003835) y para él lee el servidor, con
+   * `lecturaDeTallerVial()`. Los repuestos de un trabajo son la misma url para
+   * Services y Reparaciones: la ruta mira qué id llegó. Las demás APIs escriben o
+   * releen la planilla. No se ofrece el tablero, que resume todas.
+   */
+  taller_vial: [
+    { clave: "cargas", label: "Cargas", paginas: ["/taller-vial/cargas"], apis: [] },
+    { clave: "estados", label: "Estados", paginas: ["/taller-vial/estados"], apis: [] },
+    {
+      clave: "services", label: "Services",
+      paginas: ["/taller-vial/services"],
+      apis: ["/api/taller-vial/repuestos"],
+    },
+    {
+      clave: "reparaciones", label: "Reparaciones",
+      paginas: ["/taller-vial/reparaciones"],
+      apis: ["/api/taller-vial/repuestos"],
+    },
+    { clave: "partes", label: "Partes diarios", paginas: ["/taller-vial/partes"], apis: [] },
+    {
+      clave: "informes", label: "Informe mensual",
+      paginas: ["/taller-vial/informes"],
+      apis: ["/api/taller-vial/informes/export"],
+    },
+  ],
 };
 
 /** La ruta base de un módulo: `taller_vial` → `/taller-vial`. */

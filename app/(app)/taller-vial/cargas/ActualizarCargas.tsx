@@ -10,8 +10,15 @@ import type { UltimaSync } from "@/lib/core/sincronizaciones";
  * esperar al cron de 20 minutos — igual que `ActualizarAcarreo` en Cantera.
  * Las cargas hechas en el SdG no se tocan: sólo se recargan las que vinieron
  * de la planilla (ver `sincronizarCargasDesdeSheets`).
+ *
+ * Sin `puedeSincronizar` queda sólo la fecha: es parte de leer las cargas.
  */
-export default function ActualizarCargas({ sync }: { sync: UltimaSync | null }) {
+export default function ActualizarCargas({
+  sync, puedeSincronizar,
+}: {
+  sync: UltimaSync | null;
+  puedeSincronizar: boolean;
+}) {
   const router = useRouter();
   const [actualizando, setActualizando] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -48,9 +55,11 @@ export default function ActualizarCargas({ sync }: { sync: UltimaSync | null }) 
   return (
     <div className="flex flex-wrap items-center gap-2">
       <UltimaSincronizacion cuando={sync?.created_at} ok={sync?.ok ?? true} error={sync?.error} />
-      <button onClick={actualizar} disabled={actualizando} className="btn-secondary">
-        {actualizando ? "Actualizando…" : "Actualizar"}
-      </button>
+      {puedeSincronizar && (
+        <button onClick={actualizar} disabled={actualizando} className="btn-secondary">
+          {actualizando ? "Actualizando…" : "Actualizar"}
+        </button>
+      )}
       {aviso && (
         <span className={`w-full text-xs ${fallo ? "font-medium text-red-600" : "text-slate-500"}`}>{aviso}</span>
       )}

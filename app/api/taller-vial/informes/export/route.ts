@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import ExcelJS from "exceljs";
 import { createClient } from "@/lib/supabase/server";
-import { tieneAccesoTallerVial } from "@/lib/tallerVial/auth";
+import { lecturaDeTallerVial } from "@/lib/tallerVial/auth";
 import { traerCargas, traerEquiposTallerVial, traerEstadosDiarios } from "@/lib/tallerVial/consultas";
 import { calcularTrabajoEntreCargas } from "@/lib/tallerVial/combustible";
 import { resumenMensualDeEstados, type EstadoDiario } from "@/lib/tallerVial/estados";
@@ -15,6 +15,9 @@ import { ETIQUETA_UNIDAD, unidadDeUso } from "@/lib/tallerVial/equipos";
  * pinta celdas). Se pidió "mismo formato de colores y tipografía que
  * Cantera", así que reutiliza los mismos hex en vez de inventar una paleta
  * propia para el módulo.
+ *
+ * Es el mismo para un permiso limitado a «Informe mensual»: trae las dos tablas
+ * de la pantalla y nada más.
  */
 
 const VERDE = "FF1E7D34";
@@ -69,9 +72,13 @@ export async function GET(request: Request) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
-  if (!(await tieneAccesoTallerVial(supabase, user.id))) {
+  // `db` es sólo para `taller_vial_*`: a un permiso limitado a secciones la base
+  // se las niega.
+  const lectura = await lecturaDeTallerVial(supabase, user.id);
+  if (!lectura) {
     return NextResponse.json({ error: "Sin acceso a Taller Vial" }, { status: 403 });
   }
+  const { db } = lectura;
 
   const url = new URL(request.url);
   const mes = url.searchParams.get("mes");
@@ -81,8 +88,8 @@ export async function GET(request: Request) {
 
   const [equipos, todasLasCargas, todosLosEstados] = await Promise.all([
     traerEquiposTallerVial(supabase),
-    traerCargas(supabase, {}),
-    traerEstadosDiarios(supabase, {}),
+    traerCargas(db, {}),
+    traerEstadosDiarios(db, {}),
   ]);
   const porId = new Map(equipos.map((e) => [e.id, e]));
 

@@ -50,12 +50,15 @@ interface CargaFila {
  * viendo al día.
  */
 export default function CargasClient({
-  mes, equipos, cargas, puedeEditar, sync,
+  mes, equipos, cargas, puedeEditar, puedeSincronizar, puedeVerEstados, sync,
 }: {
   mes: string;
   equipos: EquipoTallerVial[];
   cargas: CargaFila[];
   puedeEditar: boolean;
+  puedeSincronizar: boolean;
+  /** Un permiso limitado a «Cargas» no entra a Estados. */
+  puedeVerEstados: boolean;
   sync: UltimaSync | null;
 }) {
   const router = useRouter();
@@ -117,10 +120,12 @@ export default function CargasClient({
           <h1 className="page-header">Cargas de combustible</h1>
           <p className="page-subheader">Queda exportada a la planilla real al guardar, y lo que se anote allá se trae solo.</p>
         </div>
-        <Link href="/taller-vial/estados" className="btn-primary">Cambiar estado de un equipo</Link>
+        {puedeVerEstados && (
+          <Link href="/taller-vial/estados" className="btn-primary">Cambiar estado de un equipo</Link>
+        )}
       </div>
       <div className="mt-2">
-        <ActualizarCargas sync={sync} />
+        <ActualizarCargas sync={sync} puedeSincronizar={puedeSincronizar} />
       </div>
 
       {puedeEditar && (

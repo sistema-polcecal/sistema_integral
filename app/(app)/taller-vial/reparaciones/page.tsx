@@ -1,7 +1,8 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { permisosTallerVialDe } from "@/lib/tallerVial/auth";
+import { lecturaDeTallerVial } from "@/lib/tallerVial/auth";
 import { traerEquiposTallerVial, traerReparaciones } from "@/lib/tallerVial/consultas";
+import { equiposDeEsasFilas, reparacionSinAutor } from "@/lib/tallerVial/recortes";
 import ReparacionesClient from "./ReparacionesClient";
 
 /**
@@ -14,19 +15,23 @@ export default async function ReparacionesTallerVialPage() {
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const permisos = await permisosTallerVialDe(supabase, user.id);
-  if (!permisos.tieneAcceso) redirect("/");
+  // `db` es sólo para `taller_vial_*`: a un permiso limitado a secciones la base
+  // se las niega. Lo demás sigue con la sesión.
+  const lectura = await lecturaDeTallerVial(supabase, user.id);
+  if (!lectura) redirect("/");
+  const { db, limitado } = lectura;
 
   const [equipos, reparaciones] = await Promise.all([
     traerEquiposTallerVial(supabase),
-    traerReparaciones(supabase),
+    traerReparaciones(db),
   ]);
 
   return (
     <ReparacionesClient
-      equipos={equipos}
-      reparaciones={reparaciones}
-      puedeEditar={permisos.puedeEditar}
+      // A un limitado no le viaja lo que la pantalla no le dibuja.
+      equipos={limitado ? equiposDeEsasFilas(equipos, reparaciones.map((r) => r.equipo_id)) : equipos}
+      reparaciones={limitado ? reparaciones.map(reparacionSinAutor) : reparaciones}
+      puedeEditar={lectura.puedeEditar}
     />
   );
 }

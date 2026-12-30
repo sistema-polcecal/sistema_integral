@@ -1,10 +1,11 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { permisosTallerVialDe } from "@/lib/tallerVial/auth";
+import { lecturaDeTallerVial } from "@/lib/tallerVial/auth";
 import { traerCargas, traerEquiposTallerVial, traerEstadosDiarios } from "@/lib/tallerVial/consultas";
 import { calcularTrabajoEntreCargas } from "@/lib/tallerVial/combustible";
 import { resumenMensualDeEstados, type EstadoDiario } from "@/lib/tallerVial/estados";
 import { armarInformeConsumo, armarInformeDisponibilidad } from "@/lib/tallerVial/informe";
+import { equiposDeEsasFilas, filasConEquipo } from "@/lib/tallerVial/recortes";
 import InformeClient from "./InformeClient";
 import { hoyEnArgentina } from "@/lib/core/fechas";
 
@@ -26,16 +27,19 @@ export default async function InformesTallerVialPage({
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const permisos = await permisosTallerVialDe(supabase, user.id);
-  if (!permisos.tieneAcceso) redirect("/");
+  // `db` es sólo para `taller_vial_*`: a un permiso limitado a secciones la base
+  // se las niega. Lo demás sigue con la sesión.
+  const lectura = await lecturaDeTallerVial(supabase, user.id);
+  if (!lectura) redirect("/");
+  const { db, limitado } = lectura;
 
   const mesActual = hoyEnArgentina().slice(0, 7);
   const mes = mesParam && /^\d{4}-\d{2}$/.test(mesParam) ? mesParam : mesActual;
 
   const [equipos, todasLasCargas, todosLosEstados] = await Promise.all([
     traerEquiposTallerVial(supabase),
-    traerCargas(supabase, {}),
-    traerEstadosDiarios(supabase, {}),
+    traerCargas(db, {}),
+    traerEstadosDiarios(db, {}),
   ]);
 
   const cargasConTrabajo = calcularTrabajoEntreCargas(
@@ -49,12 +53,15 @@ export default async function InformesTallerVialPage({
   const resumenEstados = resumenMensualDeEstados(estadosPlanos, mes);
   const informeDisponibilidad = armarInformeDisponibilidad(resumenEstados);
 
+  const equiposDelInforme = [...informeConsumo, ...informeDisponibilidad].map((f) => f.equipoId);
+
   return (
     <InformeClient
       mes={mes}
-      equipos={equipos}
-      informeConsumo={informeConsumo}
-      informeDisponibilidad={informeDisponibilidad}
+      // A un limitado no le viaja lo que la pantalla no le dibuja.
+      equipos={limitado ? equiposDeEsasFilas(equipos, equiposDelInforme) : equipos}
+      informeConsumo={limitado ? filasConEquipo(informeConsumo, equipos) : informeConsumo}
+      informeDisponibilidad={limitado ? filasConEquipo(informeDisponibilidad, equipos) : informeDisponibilidad}
     />
   );
 }
