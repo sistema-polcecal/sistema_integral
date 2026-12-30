@@ -4,7 +4,7 @@ import type { EstadoDeServicePorTier } from "./service";
 import type { CargaDB, EstadoDiarioDB, ReparacionDB, ServiceDB } from "./types";
 import {
   cargasParaElLimitado, equiposDeEsasFilas, equiposDeLasCargas, equiposSinEstado, estadoDeServiceParaElLimitado,
-  estadoSinAutor, filasConEquipo, reparacionSinAutor, repuestosParaElLimitado, serviceSinAutor,
+  estadoSinAutor, estadosDeEsosEquipos, filasConEquipo, reparacionSinAutor, repuestosParaElLimitado, serviceSinAutor,
 } from "./recortes";
 
 /** Lo que no le viaja al navegador de un permiso limitado a secciones. Lo que llega es el JSON. */
@@ -43,6 +43,10 @@ describe("recortes para el limitado", () => {
     expect(equiposSinEstado(EQUIPOS).map((e) => e.name)).toEqual(["Pala", "Camión"]);
     expect(equiposDeEsasFilas(EQUIPOS, ["e2", null])).toEqual([{ id: "e2", code: "EM2", name: "Camión", status: "" }]);
     expect(equiposDeLasCargas(EQUIPOS, [CARGA])).toEqual([{ id: "e1", code: "EM1", name: "", status: "" }]);
+  });
+
+  it("el último estado de un equipo que no está en la tabla no viaja", () => {
+    expect(estadosDeEsosEquipos({ e1: "OPERATIVO", deBaja: "SECRETO" }, EQUIPOS)).toEqual({ e1: "OPERATIVO" });
   });
 
   it("de estados, services y reparaciones se va quién lo cargó", () => {

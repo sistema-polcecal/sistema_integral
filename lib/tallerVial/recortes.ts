@@ -58,6 +58,12 @@ export function cargasParaElLimitado(
   });
 }
 
+/** El último estado de los equipos de la tabla: el historial trae también los dados de baja, que no se dibujan. */
+export function estadosDeEsosEquipos<T>(estadoActual: Record<string, T>, equipos: EquipoTallerVial[]): Record<string, T> {
+  const ids = new Set(equipos.map((e) => e.id));
+  return Object.fromEntries(Object.entries(estadoActual).filter(([id]) => ids.has(id)));
+}
+
 export function estadoSinAutor(e: EstadoDiarioDB): EstadoDiarioDB {
   return {
     id: e.id,

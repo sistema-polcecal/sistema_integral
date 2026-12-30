@@ -107,6 +107,11 @@ describe("los repuestos, limitado", () => {
     expect(sesion.estado.lecturas).not.toContain("taller_vial_repuestos_asignados");
   });
 
+  it("el id de una reparación mandado como el de un service no trae la reparación", async () => {
+    preparar(["services"]);
+    expect(await pedir("service_id=r1")).toEqual({ status: 200, data: [] });
+  });
+
   it("con las dos secciones puede mandar los dos ids", async () => {
     preparar(["services", "reparaciones"]);
     // Ninguna fila tiene los dos: contesta vacío, no 403.

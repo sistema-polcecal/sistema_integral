@@ -3,7 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { lecturaDeTallerVial } from "@/lib/tallerVial/auth";
 import { traerEquiposTallerVial, traerEstadosDiarios } from "@/lib/tallerVial/consultas";
 import { estadoActualPorEquipo, type EstadoDiario } from "@/lib/tallerVial/estados";
-import { equiposSinEstado, estadoSinAutor } from "@/lib/tallerVial/recortes";
+import { equiposSinEstado, estadoSinAutor, estadosDeEsosEquipos } from "@/lib/tallerVial/recortes";
 import { hoyEnArgentina } from "@/lib/core/fechas";
 import EstadosClient from "./EstadosClient";
 
@@ -40,7 +40,7 @@ export default async function EstadosTallerVialPage() {
     <EstadosClient
       // A un limitado no le viaja lo que la pantalla no le dibuja.
       equipos={limitado ? equiposSinEstado(equipos) : equipos}
-      estadoActual={estadoActual}
+      estadoActual={limitado ? estadosDeEsosEquipos(estadoActual, equipos) : estadoActual}
       historial={limitado ? historial.map(estadoSinAutor) : historial}
       hoy={hoyEnArgentina()}
       puedeEditar={lectura.puedeEditar}

@@ -132,6 +132,7 @@ it.each([
   ["cargas", "puedeVerEstados={puedeVerEstados}"],
   ["estados", "equipos={limitado ? equiposSinEstado(equipos) : equipos}"],
   ["estados", "historial={limitado ? historial.map(estadoSinAutor) : historial}"],
+  ["estados", "estadoActual={limitado ? estadosDeEsosEquipos(estadoActual, equipos) : estadoActual}"],
   ["services", "equipos={limitado ? equiposSinEstado(equipos) : equipos}"],
   ["services", "estadoPorEquipo={limitado ? estadoPorEquipo.map(estadoDeServiceParaElLimitado) : estadoPorEquipo}"],
   ["services", "historial={limitado ? historial.map(serviceSinAutor) : historial}"],
