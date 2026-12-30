@@ -1,7 +1,9 @@
 import { describe, it, expect } from "vitest";
 import { NextRequest } from "next/server";
 import {
+  cookiesDeSesionIlegibles,
   encabezadosConRuta,
+  esCookieDeSesion,
   respuestaDelPorton,
   rutaNormalizada,
   sirveLoAdelantado,
@@ -143,5 +145,88 @@ describe("sirveLoAdelantado", () => {
 
   it("no sirve si la lectura adelantada falló: se vuelve a leer con el id verificado", () => {
     expect(sirveLoAdelantado(YO, YO, { data: null, error: { message: "JWT expired" } })).toBe(false);
+  });
+});
+
+describe("esCookieDeSesion", () => {
+  it("reconoce la cookie de sesión y sus trozos", () => {
+    expect(esCookieDeSesion("sb-abcdefgh-auth-token")).toBe(true);
+    expect(esCookieDeSesion("sb-abcdefgh-auth-token.0")).toBe(true);
+    expect(esCookieDeSesion("sb-abcdefgh-auth-token.12")).toBe(true);
+  });
+
+  it("no toca el verificador del canje de código ni las cookies de otros", () => {
+    // Borrar el verificador rompería el enlace de un correo a mitad de camino.
+    expect(esCookieDeSesion("sb-abcdefgh-auth-token-code-verifier")).toBe(false);
+    expect(esCookieDeSesion("auth-token")).toBe(false);
+    expect(esCookieDeSesion("sb-abcdefgh-auth-token.x")).toBe(false);
+    expect(esCookieDeSesion("otra")).toBe(false);
+  });
+});
+
+describe("cookiesDeSesionIlegibles", () => {
+  const NOMBRE = "sb-abcdefgh-auth-token";
+  const sana = "base64-" + Buffer.from(JSON.stringify({ access_token: "a.b.c", usuario: "Ñandú" }), "utf8").toString("base64url");
+  // Bytes que no son UTF-8: es lo que tiró el portón el 30/12/2026.
+  const rota = "base64-" + Buffer.from([0xff, 0xfe, 0xfd, 0xfc]).toString("base64url");
+
+  it("sin cookies de sesión no hay nada ilegible", async () => {
+    expect(await cookiesDeSesionIlegibles([])).toEqual([]);
+    expect(await cookiesDeSesionIlegibles([{ name: "otra", value: rota }])).toEqual([]);
+  });
+
+  it("una sesión sana no se toca", async () => {
+    expect(await cookiesDeSesionIlegibles([{ name: NOMBRE, value: sana }])).toEqual([]);
+  });
+
+  it("una sesión sana partida en trozos tampoco", async () => {
+    const mitad = Math.floor(sana.length / 2);
+    expect(
+      await cookiesDeSesionIlegibles([
+        { name: NOMBRE + ".0", value: sana.slice(0, mitad) },
+        { name: NOMBRE + ".1", value: sana.slice(mitad) },
+      ])
+    ).toEqual([]);
+  });
+
+  it("una cookie con bytes que no son UTF-8 es ilegible", async () => {
+    expect(await cookiesDeSesionIlegibles([{ name: NOMBRE, value: rota }])).toEqual([NOMBRE]);
+  });
+
+  it("un carácter que no es de base64url también", async () => {
+    expect(await cookiesDeSesionIlegibles([{ name: NOMBRE, value: "base64-***" }])).toEqual([NOMBRE]);
+  });
+
+  it("si está partida en trozos, se van todos los trozos", async () => {
+    const mitad = Math.floor(rota.length / 2);
+    expect(
+      await cookiesDeSesionIlegibles([
+        { name: NOMBRE + ".0", value: rota.slice(0, mitad) },
+        { name: "otra", value: "x" },
+        { name: NOMBRE + ".1", value: rota.slice(mitad) },
+      ])
+    ).toEqual([NOMBRE + ".0", NOMBRE + ".1"]);
+  });
+
+  it("una cookie sin el prefijo base64 no se decodifica, así que no es ésta la que tira", async () => {
+    expect(await cookiesDeSesionIlegibles([{ name: NOMBRE, value: "{no es json" }])).toEqual([]);
+  });
+
+  it("con dos proyectos, sólo se va la del que está roto", async () => {
+    expect(
+      await cookiesDeSesionIlegibles([
+        { name: "sb-bueno-auth-token", value: sana },
+        { name: "sb-malo-auth-token", value: rota },
+      ])
+    ).toEqual(["sb-malo-auth-token"]);
+  });
+
+  it("el verificador del canje de código queda aunque la sesión esté rota", async () => {
+    expect(
+      await cookiesDeSesionIlegibles([
+        { name: NOMBRE, value: rota },
+        { name: NOMBRE + "-code-verifier", value: rota },
+      ])
+    ).toEqual([NOMBRE]);
   });
 });

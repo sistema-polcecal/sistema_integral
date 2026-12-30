@@ -1,3 +1,4 @@
+import { combineChunks, stringFromBase64URL } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import type { Porton } from "@/lib/core/access";
 import { ENCABEZADO_RUTA } from "@/lib/core/rutaDelPedido";
@@ -90,4 +91,50 @@ export function sirveLoAdelantado<T extends { error: unknown }>(
   lectura: T | null
 ): lectura is T {
   return lectura !== null && !lectura.error && idPrevisto !== null && idPrevisto === idVerificado;
+}
+
+/**
+ * ¿Es la cookie donde Supabase guarda la sesión? `sb-<proyecto>-auth-token`, o
+ * uno de sus trozos (`.0`, `.1`…) cuando no entra en una sola. El verificador
+ * del canje de código (`…-auth-token-code-verifier`) queda afuera a propósito:
+ * es de otro flujo y borrarlo rompe el enlace de un correo a mitad de camino.
+ */
+export function esCookieDeSesion(nombre: string): boolean {
+  return /^sb-[^.]+-auth-token(\.\d+)?$/.test(nombre);
+}
+
+/**
+ * Los nombres de las cookies de sesión que la librería **no puede leer**.
+ *
+ * Una cookie de sesión con bytes rotos no devuelve «no hay sesión»: hace que
+ * `getSession()` y `getUser()` **tiren**. En el portón eso era un 500 en todas
+ * las rutas, `/login` incluida, así que quien la tuviera no podía ni volver a
+ * entrar: la única salida era borrar las cookies del navegador a mano. Medido
+ * el 30/12/2026 probando el portón con una cookie adulterada.
+ *
+ * Se decide con las funciones de `@supabase/ssr` —las mismas con que ella junta
+ * los trozos y decodifica— y no con una copia: lo que acá se pregunta es si
+ * **ella** puede leerla. Una cookie que la librería lee bien no aparece nunca
+ * en esta lista, aunque la sesión de adentro esté vencida o sea inválida: eso
+ * lo resuelve `getUser()`, y ahí no hay nada que borrar.
+ */
+export async function cookiesDeSesionIlegibles(
+  cookies: { name: string; value: string }[]
+): Promise<string[]> {
+  const deSesion = cookies.filter((c) => esCookieDeSesion(c.name));
+  const valores = new Map(deSesion.map((c) => [c.name, c.value]));
+  const raices = [...new Set(deSesion.map((c) => c.name.replace(/\.\d+$/, "")))];
+
+  const ilegibles: string[] = [];
+  for (const raiz of raices) {
+    const entera = await combineChunks(raiz, (nombre) => valores.get(nombre));
+    // Sin el prefijo la librería no decodifica nada, así que no es ésta la que tira.
+    if (!entera?.startsWith("base64-")) continue;
+    try {
+      stringFromBase64URL(entera.slice("base64-".length));
+    } catch {
+      ilegibles.push(...deSesion.filter((c) => c.name === raiz || c.name.startsWith(raiz + ".")).map((c) => c.name));
+    }
+  }
+  return ilegibles;
 }

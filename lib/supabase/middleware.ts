@@ -3,6 +3,7 @@ import type { User } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
 import { normalizarUrlSupabase, claveAnonima } from "./url";
 import {
+  cookiesDeSesionIlegibles,
   encabezadosConRuta,
   respuestaDelPorton,
   rutaNormalizada,
@@ -103,28 +104,46 @@ export async function updateSession(request: NextRequest) {
   // caso lo renueva — que es lo mismo que `getUser()` hacía por dentro.
   let idPrevisto: string | null = null;
   let adelantado: Promise<LecturaDelPermiso | null> | null = null;
-  if (ruta !== null && modulo && !isPublicPath) {
-    const { data } = await supabase.auth.getSession();
-    idPrevisto = sujetoSinVerificar(data.session?.access_token);
-    if (idPrevisto) {
-      // Llamarla ya dispara el pedido; no se la espera acá, sino después de
-      // `getUser()`. El `.then()` está para que nunca rechace: si se cae es
-      // `null`, y una promesa que nadie llega a esperar no deja un rechazo suelto.
-      adelantado = leerElPermiso(supabase, idPrevisto, modulo).then(
-        (r) => r,
-        () => null
-      );
+  let user: User | null = null;
+  try {
+    if (ruta !== null && modulo && !isPublicPath) {
+      const { data } = await supabase.auth.getSession();
+      idPrevisto = sujetoSinVerificar(data.session?.access_token);
+      if (idPrevisto) {
+        // Llamarla ya dispara el pedido; no se la espera acá, sino después de
+        // `getUser()`. El `.then()` está para que nunca rechace: si se cae es
+        // `null`, y una promesa que nadie llega a esperar no deja un rechazo suelto.
+        adelantado = leerElPermiso(supabase, idPrevisto, modulo).then(
+          (r) => r,
+          () => null
+        );
+      }
     }
+    user = (await supabase.auth.getUser()).data.user;
+  } catch (e) {
+    // Una cookie de sesión con bytes rotos no da «sin sesión»: hace tirar a la
+    // librería, y eso era un 500 en todas las rutas —`/login` incluida—, sin
+    // salida para quien la tuviera. Si la que tira es la cookie, se la saca del
+    // pedido (para que lo que sigue no tropiece con ella) y del navegador, y se
+    // sigue como lo que es: alguien sin sesión. Si no es la cookie, el error
+    // sigue de largo: no se le borra la sesión a nadie por un fallo de otra cosa.
+    const ilegibles = await cookiesDeSesionIlegibles(request.cookies.getAll());
+    if (ilegibles.length === 0) throw e;
+    ilegibles.forEach((nombre) => request.cookies.delete(nombre));
+    supabaseResponse = NextResponse.next({ request: { headers: encabezadosConRuta(request) } });
+    ilegibles.forEach((nombre) => supabaseResponse.cookies.set(nombre, "", { maxAge: 0, path: "/" }));
+    user = null;
+    adelantado = null;
   }
-
-  const { data: { user } } = await supabase.auth.getUser();
   // Sin sesión verificada lo adelantado no se usa, así que tampoco se lo espera.
   const loAdelantado = user && adelantado ? await adelantado : null;
 
   if (!user && !isPublicPath) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
-    return NextResponse.redirect(url);
+    // Con las cookies: si se acaba de sacar una sesión ilegible, el borrado
+    // tiene que llegar al navegador, o el próximo pedido la trae de nuevo.
+    return conCookies(NextResponse.redirect(url), supabaseResponse);
   }
 
   if (user && path === "/login") {
