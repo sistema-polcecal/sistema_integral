@@ -138,3 +138,69 @@ export async function cookiesDeSesionIlegibles(
   }
   return ilegibles;
 }
+
+/**
+ * Hace una lectura y, si falla, la hace **una vez más**.
+ *
+ * Existe por el portón: si no puede leer el permiso tiene que cerrar —una
+ * página vuelve al inicio, una API contesta 503—, y eso está bien cuando la
+ * base no anda, pero es demasiado para un fallo suelto. Medido en producción
+ * del 16/12 al 30/12/2026: de 20.262 lecturas de `usuario_modulos` fallaron
+ * **dos**, las dos desde el portón, las dos con un 401 (22/12 y 23/12), y
+ * ninguna con un 5xx; `getUser()` no falló ninguna de 33.014. O sea que el caso
+ * real no es «la base se cayó» sino «un pedido salió mal», y a esas dos
+ * personas se las sacó de la pantalla en la que estaban sin decirles por qué.
+ * **Por qué contesta 401 una lectura que sale milisegundos después de que
+ * `getUser()` verificó la sesión no se sabe**: no quedó registro. Por eso
+ * `alFallar` — para que la próxima vez sí quede.
+ *
+ * Reintentar no afloja nada: el segundo intento es la misma consulta, con la
+ * misma sesión y bajo RLS, y lo que se decide se decide con lo que ella
+ * devuelva. Si también falla se devuelve ese error y quien llama cierra, igual
+ * que antes. Es uno solo y sin espera: el portón corre delante de cada pantalla,
+ * y una base caída de verdad no tiene que costar más que una ida y vuelta extra.
+ *
+ * «Falla» es que la respuesta traiga `error` o que la lectura tire. Que no haya
+ * fila **no** es un fallo y no se reintenta. Si tira en el segundo intento, la
+ * excepción sigue de largo, como hubiera seguido sin esta función.
+ */
+export async function leerConReintento<T extends { error: unknown }>(
+  leer: () => PromiseLike<T>,
+  alFallar?: (error: unknown, intento: number) => void
+): Promise<T> {
+  try {
+    const primera = await leer();
+    if (!primera.error) return primera;
+    alFallar?.(primera.error, 1);
+  } catch (e) {
+    alFallar?.(e, 1);
+  }
+  const segunda = await leer();
+  if (segunda.error) alFallar?.(segunda.error, 2);
+  return segunda;
+}
+
+/**
+ * Un fallo, en un renglón para el registro del servidor: el código y el mensaje.
+ *
+ * Arma el texto **campo por campo** en vez de volcar el objeto: un error de
+ * `fetch` o de la librería puede traer adentro el pedido con sus encabezados, y
+ * ahí viaja el token de la sesión. Lo que no es ni `code` ni `message` no sale.
+ */
+export function resumenDelFallo(error: unknown): string {
+  const cortar = (texto: string) => (texto.length > 300 ? texto.slice(0, 299) + "…" : texto);
+  if (typeof error === "string") return cortar(error);
+  if (typeof error !== "object" || error === null) return "sin detalle";
+
+  const { code, name, message } = error as { code?: unknown; name?: unknown; message?: unknown };
+  const mensaje = typeof message === "string" ? message : "";
+  // El rótulo es el código de PostgREST si lo hay; si no, la clase de la excepción.
+  const rotulo =
+    typeof code === "string" && code !== ""
+      ? code
+      : error instanceof Error && typeof name === "string"
+        ? name
+        : "";
+  const texto = [rotulo, mensaje].filter(Boolean).join(": ");
+  return texto ? cortar(texto) : "sin detalle";
+}

@@ -4,7 +4,9 @@ import {
   cookiesDeSesionIlegibles,
   encabezadosConRuta,
   esCookieDeSesion,
+  leerConReintento,
   respuestaDelPorton,
+  resumenDelFallo,
   rutaNormalizada,
   sirveLoAdelantado,
   sujetoSinVerificar,
@@ -228,5 +230,108 @@ describe("cookiesDeSesionIlegibles", () => {
         { name: NOMBRE + "-code-verifier", value: rota },
       ])
     ).toEqual([NOMBRE]);
+  });
+});
+
+describe("leerConReintento", () => {
+  const bien = { data: { modulo: "compras" }, error: null };
+  const mal = { data: null, error: { code: "PGRST301", message: "JWT expired" } };
+
+  /** Una lectura que contesta, en orden, lo que se le pasa; y cuenta cuántas veces la llamaron. */
+  function lecturaQueDa(...respuestas: ({ data: unknown; error: unknown } | Error)[]) {
+    let llamadas = 0;
+    const leer = async () => {
+      const r = respuestas[Math.min(llamadas, respuestas.length - 1)];
+      llamadas++;
+      if (r instanceof Error) throw r;
+      return r;
+    };
+    return { leer, llamadas: () => llamadas };
+  }
+
+  it("si la primera sale bien no lee dos veces", async () => {
+    const l = lecturaQueDa(bien);
+    expect(await leerConReintento(l.leer)).toBe(bien);
+    expect(l.llamadas()).toBe(1);
+  });
+
+  it("un fallo suelto se reintenta y vale la segunda", async () => {
+    const l = lecturaQueDa(mal, bien);
+    expect(await leerConReintento(l.leer)).toBe(bien);
+    expect(l.llamadas()).toBe(2);
+  });
+
+  it("si la primera tira en vez de devolver el error, también se reintenta", async () => {
+    const l = lecturaQueDa(new Error("fetch failed"), bien);
+    expect(await leerConReintento(l.leer)).toBe(bien);
+    expect(l.llamadas()).toBe(2);
+  });
+
+  it("si falla las dos veces devuelve el error: quien llama tiene que cerrar", async () => {
+    const l = lecturaQueDa(mal, mal);
+    expect((await leerConReintento(l.leer)).error).toBe(mal.error);
+    expect(l.llamadas()).toBe(2);
+  });
+
+  it("no lee una tercera vez", async () => {
+    const l = lecturaQueDa(mal, mal, bien);
+    expect((await leerConReintento(l.leer)).error).toBe(mal.error);
+    expect(l.llamadas()).toBe(2);
+  });
+
+  it("que no haya fila no es un fallo: no se reintenta", async () => {
+    const sinFila = { data: null, error: null };
+    const l = lecturaQueDa(sinFila);
+    expect(await leerConReintento(l.leer)).toBe(sinFila);
+    expect(l.llamadas()).toBe(1);
+  });
+
+  it("avisa de cada fallo con el número de intento, y de nada si sale bien", async () => {
+    const avisos: [unknown, number][] = [];
+    const anotar = (error: unknown, intento: number) => avisos.push([error, intento]);
+
+    await leerConReintento(lecturaQueDa(bien).leer, anotar);
+    expect(avisos).toEqual([]);
+
+    await leerConReintento(lecturaQueDa(mal, bien).leer, anotar);
+    expect(avisos).toEqual([[mal.error, 1]]);
+
+    avisos.length = 0;
+    await leerConReintento(lecturaQueDa(mal, mal).leer, anotar);
+    expect(avisos).toEqual([
+      [mal.error, 1],
+      [mal.error, 2],
+    ]);
+  });
+});
+
+describe("resumenDelFallo", () => {
+  it("de un error de PostgREST deja el código y el mensaje", () => {
+    expect(resumenDelFallo({ code: "PGRST301", message: "JWT expired", details: null, hint: null })).toBe(
+      "PGRST301: JWT expired"
+    );
+  });
+
+  it("de una excepción deja el nombre y el mensaje", () => {
+    expect(resumenDelFallo(new TypeError("fetch failed"))).toBe("TypeError: fetch failed");
+  });
+
+  it("sin código deja sólo el mensaje", () => {
+    expect(resumenDelFallo({ message: "TypeError: fetch failed" })).toBe("TypeError: fetch failed");
+  });
+
+  it("no copia nada más del objeto: un token que viniera adentro no llega al registro", () => {
+    const texto = resumenDelFallo({ code: "X", message: "m", headers: { authorization: "Bearer secreto" } });
+    expect(texto).toBe("X: m");
+  });
+
+  it("algo que no es un error no tira", () => {
+    expect(resumenDelFallo(null)).toBe("sin detalle");
+    expect(resumenDelFallo("se cayó")).toBe("se cayó");
+    expect(resumenDelFallo(42)).toBe("sin detalle");
+  });
+
+  it("un mensaje larguísimo se corta", () => {
+    expect(resumenDelFallo({ message: "x".repeat(1000) }).length).toBeLessThanOrEqual(300);
   });
 });

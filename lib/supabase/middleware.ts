@@ -5,7 +5,9 @@ import { normalizarUrlSupabase, claveAnonima } from "./url";
 import {
   cookiesDeSesionIlegibles,
   encabezadosConRuta,
+  leerConReintento,
   respuestaDelPorton,
+  resumenDelFallo,
   rutaNormalizada,
   sirveLoAdelantado,
   sujetoSinVerificar,
@@ -103,7 +105,7 @@ export async function updateSession(request: NextRequest) {
   // `getSession()` no sale a la red salvo que el token esté vencido, y en ese
   // caso lo renueva — que es lo mismo que `getUser()` hacía por dentro.
   let idPrevisto: string | null = null;
-  let adelantado: Promise<LecturaDelPermiso | null> | null = null;
+  let adelantado: Promise<LecturaDelPermiso> | null = null;
   let user: User | null = null;
   try {
     if (ruta !== null && modulo && !isPublicPath) {
@@ -111,11 +113,12 @@ export async function updateSession(request: NextRequest) {
       idPrevisto = sujetoSinVerificar(data.session?.access_token);
       if (idPrevisto) {
         // Llamarla ya dispara el pedido; no se la espera acá, sino después de
-        // `getUser()`. El `.then()` está para que nunca rechace: si se cae es
-        // `null`, y una promesa que nadie llega a esperar no deja un rechazo suelto.
+        // `getUser()`. El `.then()` está para que nunca rechace: si tira queda
+        // como una lectura con error —que es lo que es, y así se puede decir
+        // cuál—, y una promesa que nadie llega a esperar no deja un rechazo suelto.
         adelantado = leerElPermiso(supabase, idPrevisto, modulo).then(
           (r) => r,
-          () => null
+          (e: unknown) => ({ data: null, error: e ?? "la lectura tiró sin decir por qué" })
         );
       }
     }
@@ -157,6 +160,10 @@ export async function updateSession(request: NextRequest) {
   // guarda propia, así que un error de la base al leer el permiso **no abre**:
   // una página vuelve al inicio y una API contesta 503. Que no haya grant (sin
   // error) sí pasa: ahí deciden las otras guardas.
+  //
+  // Pero cerrar es para cuando la base no anda, no para un pedido que salió
+  // mal: las dos lecturas de abajo se reintentan una vez antes de llegar acá
+  // (`leerConReintento`, que tiene lo medido).
   const fallo = () =>
     conCookies(
       path.startsWith("/api/") || ruta?.startsWith("/api/")
@@ -167,18 +174,36 @@ export async function updateSession(request: NextRequest) {
   if (user && !isPublicPath && ruta === null) return fallo();
 
   if (user && ruta !== null && modulo && !isPublicPath) {
-    const { data: grant, error } = sirveLoAdelantado(idPrevisto, user.id, loAdelantado)
+    const usuarioId = user.id;
+    // Cada fallo queda en el registro con lo que dijo la base: los dos 401 de
+    // diciembre no dejaron nada, y por eso no se sabe qué eran. Va el módulo y
+    // no la persona — alcanza para buscarlo y no hace falta más.
+    const anotar = (lectura: string) => (e: unknown, intento: number) =>
+      console.warn(`[porton] ${modulo}: falló ${lectura} (intento ${intento} de 2): ${resumenDelFallo(e)}`);
+
+    // La lectura adelantada es un intento más, no el único: si falló, la de
+    // respaldo —con el id ya verificado— arranca de cero y tiene su reintento.
+    // (El fallo se mira antes de preguntar si sirve: después TypeScript ya dio
+    // por descartada la lectura y no deja leerle el error.)
+    const falloLoAdelantado = idPrevisto === usuarioId ? loAdelantado?.error : null;
+    if (falloLoAdelantado) {
+      console.warn(`[porton] ${modulo}: falló la lectura adelantada del permiso: ${resumenDelFallo(falloLoAdelantado)}`);
+    }
+    const sirve = sirveLoAdelantado(idPrevisto, usuarioId, loAdelantado);
+    const { data: grant, error } = sirve
       ? loAdelantado
-      : await leerElPermiso(supabase, user.id, modulo);
+      : await leerConReintento(
+          () => leerElPermiso(supabase, usuarioId, modulo),
+          anotar("la lectura del permiso")
+        );
     if (error) return fallo();
 
     let rol: Rol | null = null;
     if (grant?.secciones?.length) {
-      const { data: u, error: errorRol } = await supabase
-        .from("usuarios")
-        .select("rol")
-        .eq("id", user.id)
-        .maybeSingle();
+      const { data: u, error: errorRol } = await leerConReintento(
+        () => supabase.from("usuarios").select("rol").eq("id", usuarioId).maybeSingle(),
+        anotar("la lectura del rol")
+      );
       if (errorRol) return fallo();
       rol = (u?.rol as Rol | undefined) ?? null;
     }
