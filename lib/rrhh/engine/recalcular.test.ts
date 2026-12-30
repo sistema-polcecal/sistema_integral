@@ -192,3 +192,73 @@ describe("dias validados con horas extra que no dan un numero redondo", () => {
     expect(fila).toMatchObject({ extras_validadas: false, validado_por_id: null, fecha_validacion: null });
   });
 });
+
+/**
+ * Un día que todavía no llegó no puede tener una falta sin clasificar.
+ *
+ * El caso medido el 29/12/2026: se cargó un feriado para el 15/01/2030 y se lo
+ * borró. La baja recalcula ese día para todo el padrón, y como de un día
+ * futuro no hay fichadas de nadie, el motor escribía `ausente = true` a los 66
+ * activos. Los feriados del año se cargan por adelantado, así que corregir uno
+ * mal cargado dejaba a toda la planta con una falta sin justificar.
+ *
+ * `hoy` va fijo para que el test no dependa del reloj.
+ */
+describe("un día que todavía no llegó", () => {
+  const hoy = new Date("2026-12-29T00:00:00Z"); // martes
+  const manana = new Date("2026-12-30T00:00:00Z");
+  const elFeriadoBorrado = new Date("2030-01-15T00:00:00Z"); // martes
+
+  const datos = (extra: Record<string, Record<string, unknown>[]> = {}) => ({
+    empleados: [{ id: "e1", sector_id: null, sectores: null }],
+    config_liquidacion: [CONFIG],
+    feriados: [],
+    jornadas: [],
+    fichadas: [],
+    ausencias: [],
+    vacaciones: [],
+    francos: [],
+    calculos_diarios: [],
+    ...extra,
+  });
+
+  const filaDe = async (dia: Date, extra?: Record<string, Record<string, unknown>[]>) => {
+    const { cliente, upserts } = clienteFalso(datos(extra));
+    await recalcularSectorPeriodo(cliente, null, dia, dia, hoy);
+    return upserts.flat().find((f) => f.fecha === dia.toISOString().slice(0, 10));
+  };
+
+  it("el feriado borrado no deja a nadie ausente", async () => {
+    // Ya no es feriado y nadie fichó, porque el día no ocurrió.
+    expect(await filaDe(elFeriadoBorrado)).toMatchObject({
+      tipo_dia: "HABIL", ausente: false, justificada: null, tipo_ausencia: null,
+    });
+  });
+
+  it("mañana tampoco", async () => {
+    expect(await filaDe(manana)).toMatchObject({ ausente: false, tipo_ausencia: null });
+  });
+
+  it("hoy y ayer siguen como estaban: sin fichada, falta sin clasificar", async () => {
+    expect(await filaDe(hoy)).toMatchObject({ ausente: true, justificada: null, tipo_ausencia: null });
+    expect(await filaDe(new Date("2026-12-28T00:00:00Z"))).toMatchObject({ ausente: true, tipo_ausencia: null });
+  });
+
+  it("una ausencia cargada por adelantado sí se escribe", async () => {
+    // Lo que se sabe de un día futuro se sigue diciendo: lo que se calla es
+    // lo que se deducía de que nadie hubiera fichado.
+    const fila = await filaDe(manana, {
+      ausencias: [{
+        empleado_id: "e1", fecha_desde: "2026-12-30", fecha_hasta: "2026-12-30",
+        tipo: "PERMISO_PERSONAL", justificada: true,
+      }],
+    });
+    expect(fila).toMatchObject({ ausente: true, justificada: true, tipo_ausencia: "PERMISO_PERSONAL" });
+  });
+
+  it("y un feriado futuro se escribe como feriado", async () => {
+    const fila = await filaDe(elFeriadoBorrado, { feriados: [{ fecha: "2030-01-15" }] });
+    expect(fila).toMatchObject({ ausente: false });
+    expect(fila?.tipo_dia).not.toBe("HABIL");
+  });
+});

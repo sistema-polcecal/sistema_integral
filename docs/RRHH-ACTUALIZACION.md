@@ -298,6 +298,30 @@ las 10 ausencias futuras ya clasificadas y las 82 filas no ausentes
 Y se arregló la causa: **el importador ya no recalcula más allá de hoy.** Si
 los datos llegan más lejos, lo avisa y corta igual.
 
+**Eso no era la causa: era un llamador.** La misma falla volvió dos veces por
+otros caminos —el 13/10/2026 el recálculo nocturno, que por la hora de Vercel
+calculaba el día siguiente (68 filas, ver `hoyComoDiaArgentina`), y el
+29/12/2026 los feriados— y las dos primeras veces se arregló del lado de quien
+llamaba. La tercera se arregló en el motor: **una falta sin clasificar sólo se
+le pone a un día que ya llegó** (`elDiaYaLlego`, en `recalcular-puro.ts`).
+
+Lo del 29/12 se midió con un feriado de prueba cargado para el 15/01/2030 y
+borrado después: el alta escribió 66 filas `FERIADO` y la baja las dejó en
+`HABIL` con `ausente = true`, o sea todo el padrón activo con una falta sin
+justificar. Los feriados del año se cargan por adelantado, así que corregir
+uno mal cargado alcanzaba. Y no eran sólo los feriados: borrar o acortar una
+ausencia o una vacación que todavía no empezó recalcula los días que libera,
+y hacía lo mismo de a una persona.
+
+Qué escribe ahora el motor en un día futuro: **lo que sabe** —la ausencia o la
+vacación cargada por adelantado, el feriado— y nada de lo que deducía de que
+nadie hubiera fichado. La fila queda `HABIL`, no ausente, y la reescribe la
+corrida programada el día que llega. Hoy cuenta como llegado, a propósito: el
+tablero del día sigue mostrando ausente a quien todavía no fichó.
+
+Ese día no había nada que limpiar: 300 filas futuras en `calculos_diarios`,
+297 no ausentes y 3 ausencias cargadas con su tipo, cero sin clasificar.
+
 Ojo que el backlog real siguen siendo las **8237 faltas sin clasificar desde
 febrero**, que vienen de la app vieja y nadie clasificó nunca. En el mes en
 curso son 130, que es lo manejable. Mientras eso esté sin clasificar, el

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { ajustarFichadasPorTurno, cubiertoPorTurnoDeLaVispera, intervalsParaDia } from "./recalcular-puro";
+import { ajustarFichadasPorTurno, cubiertoPorTurnoDeLaVispera, elDiaYaLlego, intervalsParaDia } from "./recalcular-puro";
 import { toUtcDateOnly } from "../dates";
 
 // Hora de pared en Argentina (UTC-3 fijo), sin depender del huso horario de
@@ -222,5 +222,27 @@ describe("ajustarFichadasPorTurno", () => {
     expect(intervalsParaDia(diaSiguiente, ajustadas)).toEqual([]);
     // Y la madrugada del 2 no es una ausencia: estuvo trabajando.
     expect(cubiertoPorTurnoDeLaVispera(diaSiguiente, ajustadas)).toBe(true);
+  });
+});
+
+describe("elDiaYaLlego", () => {
+  const hoy = toUtcDateOnly(2026, 11, 29);
+
+  it("ayer y hoy ya llegaron", () => {
+    expect(elDiaYaLlego(toUtcDateOnly(2026, 11, 28), hoy)).toBe(true);
+    // Hoy cuenta: quien todavía no fichó figura ausente en el tablero del día.
+    expect(elDiaYaLlego(hoy, hoy)).toBe(true);
+  });
+
+  it("mañana no, ni el año que viene", () => {
+    expect(elDiaYaLlego(toUtcDateOnly(2026, 11, 30), hoy)).toBe(false);
+    expect(elDiaYaLlego(toUtcDateOnly(2030, 0, 15), hoy)).toBe(false);
+  });
+
+  it("mira el día y no la hora", () => {
+    // Un `hoy` que llegue con hora no puede correr el corte.
+    const hoyALaTarde = new Date(Date.UTC(2026, 11, 29, 18, 30));
+    expect(elDiaYaLlego(toUtcDateOnly(2026, 11, 29), hoyALaTarde)).toBe(true);
+    expect(elDiaYaLlego(toUtcDateOnly(2026, 11, 30), hoyALaTarde)).toBe(false);
   });
 });

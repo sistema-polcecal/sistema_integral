@@ -21,8 +21,10 @@ export const DIAS_VENTANA_RECALCULO = 45;
  *
  * Es lo que corre el cron y lo que se dispara cuando cambia algo que afecta a
  * todos (un feriado, un turno, la configuración de liquidación). Nunca pasa de
- * hoy: para un día que no ocurrió no hay fichadas, y el motor lo marcaría como
- * falta sin clasificar.
+ * hoy: de un día que no ocurrió no hay nada que calcular. Hasta el 29/12/2026
+ * era además lo único que evitaba que el motor lo marcara como falta sin
+ * clasificar; hoy eso lo sabe el motor (`elDiaYaLlego`), y esto quedó como lo
+ * que es, no escribir filas de más.
  */
 export async function recalcularVentana(supabase: SupabaseClient): Promise<{
   empleados: number;
@@ -46,6 +48,11 @@ export async function recalcularVentana(supabase: SupabaseClient): Promise<{
  * Recalcula un día puntual para todo el padrón. Se usa al dar de alta o de baja
  * un feriado: cambia el tipo de día de todos, pero de un solo día, así que no
  * hace falta barrer la ventana entera.
+ *
+ * El día puede ser futuro —los feriados del año se cargan por adelantado—, y
+ * por eso no lleva el tope de `recalcularVentana`: al borrar uno hay que
+ * reescribir las filas `FERIADO` que dejó el alta. Lo que evita que queden
+ * diciendo «ausente» es el motor, no esta función.
  */
 export async function recalcularDia(supabase: SupabaseClient, fecha: string): Promise<number> {
   const dia = new Date(`${fecha.slice(0, 10)}T00:00:00Z`);

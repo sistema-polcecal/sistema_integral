@@ -196,3 +196,31 @@ export function cubiertoPorTurnoDeLaVispera(dia: Date, fichadas: FichadaLike[]):
     (f) => f.horaSalida !== null && startOfDay(f.fecha).getTime() === visperaKey && f.horaSalida > inicioDia
   );
 }
+
+/**
+ * Si `dia` ya llegó, mirado desde `hoy`. Los dos son días en UTC a medianoche,
+ * como todo este módulo; `hoy` sale de `hoyComoDiaArgentina()`.
+ *
+ * Decide una sola cosa, y es la que importa: **una falta sin clasificar sólo
+ * se le puede poner a un día que ya llegó.** «No fichó» es prueba de una falta
+ * recién cuando el día ocurrió; de mañana no hay fichadas de nadie, y leer eso
+ * como ausencia marca a todo el que se recalcule.
+ *
+ * Hasta el 29/12/2026 esto no lo sabía el motor sino quien lo llamaba: la
+ * corrida programada se cuida sola de no pasar de hoy, pero los demás caminos
+ * no. Medido ese día con un feriado de prueba cargado para el 15/01/2030 y
+ * borrado después: el alta escribió 66 filas `FERIADO` y la baja las dejó en
+ * `HABIL` con `ausente = true` — todo el padrón activo con una falta sin
+ * justificar en un día de 2030. Lo mismo hace, de a una persona, borrar o
+ * acortar una ausencia o una vacación que todavía no empezó.
+ *
+ * Es la misma falla del 13/10/2026 (ver `hoyComoDiaArgentina`), que entonces
+ * se arregló del lado de quien llamaba. Va acá para que no dependa de que cada
+ * camino nuevo se acuerde.
+ *
+ * Hoy cuenta como llegado, a propósito: el tablero del día muestra como
+ * ausente a quien todavía no fichó, y eso no cambia.
+ */
+export function elDiaYaLlego(dia: Date, hoy: Date): boolean {
+  return startOfDay(dia).getTime() <= startOfDay(hoy).getTime();
+}

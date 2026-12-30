@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { calcularDia, mismasHoras, type PayrollConfigLike } from "./calculo";
-import { ajustarFichadasPorTurno, cubiertoPorTurnoDeLaVispera, intervalsParaDia, type FichadaLike, type TurnoLike } from "./recalcular-puro";
-import { addUtcDays, dayOfWeekUtc, diaIso, utcDateOnlyFrom } from "../dates";
+import { ajustarFichadasPorTurno, cubiertoPorTurnoDeLaVispera, elDiaYaLlego, intervalsParaDia, type FichadaLike, type TurnoLike } from "./recalcular-puro";
+import { addUtcDays, dayOfWeekUtc, diaIso, hoyComoDiaArgentina, utcDateOnlyFrom } from "../dates";
 import { SECTORES_LUNES_A_VIERNES } from "../constants";
 import { traerPaginado } from "../paginado";
 
@@ -98,7 +98,8 @@ async function recalcularLote(
   supabase: SupabaseClient,
   empleadoIds: string[],
   desde: Date,
-  hasta: Date
+  hasta: Date,
+  hoy: Date
 ): Promise<number> {
   if (empleadoIds.length === 0) return 0;
 
@@ -253,7 +254,9 @@ async function recalcularLote(
           } else if (esFeriado) {
             ausente = false;
           } else {
-            ausente = true;
+            // Falta sin clasificar, pero sólo de un día que ya llegó: de uno
+            // que no llegó no hay fichadas de nadie (ver `elDiaYaLlego`).
+            ausente = elDiaYaLlego(dia, hoy);
             justificada = null;
             tipoAusencia = null;
           }
@@ -331,25 +334,31 @@ async function recalcularLote(
 /**
  * Recalcula `calculos_diarios` de un empleado en un rango de fechas. Devuelve
  * la cantidad de filas escritas.
+ *
+ * `hoy` existe para los tests; quien llama no lo pasa.
  */
 export async function recalcularEmpleadoPeriodo(
   supabase: SupabaseClient,
   empleadoId: string,
   desde: Date,
-  hasta: Date
+  hasta: Date,
+  hoy: Date = hoyComoDiaArgentina()
 ): Promise<number> {
-  return recalcularLote(supabase, [empleadoId], desde, hasta);
+  return recalcularLote(supabase, [empleadoId], desde, hasta, hoy);
 }
 
 /**
  * Recalcula todos los empleados activos de un sector (o todos si `sectorId` es
  * null). Devuelve la cantidad de empleados recalculados.
+ *
+ * `hoy` existe para los tests; quien llama no lo pasa.
  */
 export async function recalcularSectorPeriodo(
   supabase: SupabaseClient,
   sectorId: string | null,
   desde: Date,
-  hasta: Date
+  hasta: Date,
+  hoy: Date = hoyComoDiaArgentina()
 ): Promise<number> {
   const empleados = await traerPaginado<{ id: string }>(() => {
     let query = supabase.from("empleados").select("id").eq("activo", true);
@@ -358,6 +367,6 @@ export async function recalcularSectorPeriodo(
   });
 
   const ids = empleados.map((e) => e.id);
-  await recalcularLote(supabase, ids, desde, hasta);
+  await recalcularLote(supabase, ids, desde, hasta, hoy);
   return ids.length;
 }
