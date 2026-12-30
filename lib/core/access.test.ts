@@ -534,6 +534,42 @@ describe("rutas de las secciones", () => {
     for (const r of apis) expect(decidirPorton("operario", limitado, r), r).toEqual({ tipo: "prohibido" });
   });
 
+  it("las secciones de Trituración, en el orden del menú", () => {
+    expect(SECCIONES.trituracion?.map((s) => [s.clave, s.label])).toEqual([
+      ["partes", "Partes"],
+      ["informes", "Informe mensual"],
+    ]);
+  });
+
+  it("cada sección de Trituración abre sólo lo suyo, y el Excel es del informe", () => {
+    const abre: Record<string, string[]> = {
+      partes: ["/trituracion/partes"],
+      informes: ["/trituracion/informes", "/api/trituracion/informes/export"],
+    };
+    const todas = Object.values(abre).flat();
+    expect(SECCIONES.trituracion).toHaveLength(2);
+    for (const s of SECCIONES.trituracion ?? []) {
+      expect(todas.filter((r) => rutaPermitida("trituracion", [s.clave], r)), s.clave).toEqual(abre[s.clave]);
+    }
+  });
+
+  it("ninguna sección de Trituración abre lo que no se ofrece, ni sus otras APIs", () => {
+    const todas = (SECCIONES.trituracion ?? []).map((s) => s.clave);
+    expect(todas).toHaveLength(2);
+    expect(["/trituracion", "/trituracion/plantas"].filter((r) => rutaPermitida("trituracion", todas, r))).toEqual([]);
+
+    // Las APIs salen del disco: una nueva entra sola a la comprobación.
+    const raiz = path.join(process.cwd(), "app", "api", "trituracion");
+    const apis = (readdirSync(raiz, { recursive: true }) as string[])
+      .map((r) => r.split(path.sep).join("/"))
+      .filter((r) => r.endsWith("/route.ts"))
+      .map((r) => `/api/trituracion/${r.slice(0, -"/route.ts".length)}`);
+    expect(apis).toEqual(expect.arrayContaining(["/api/trituracion/partes", "/api/trituracion/plantas"]));
+    const limitado = { ...grant("trituracion"), secciones: todas };
+    expect(apis.filter((r) => decidirPorton("operario", limitado, r).tipo === "pasa"))
+      .toEqual(["/api/trituracion/informes/export"]);
+  });
+
   it("`salvo` corta también lo que cuelga, y sólo por prefijo entero", () => {
     const catalogo: typeof SECCIONES = {
       inventario: [{ clave: "a", label: "A", paginas: ["/inventario/a"], salvo: ["/inventario/a/b"], apis: [] }],

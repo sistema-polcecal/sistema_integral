@@ -2,9 +2,10 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { traerAcarreos, traerFleteros, traerPesadas } from "@/lib/cantera/consultas";
 import { tipoDeAcarreo } from "@/lib/cantera/acarreo";
-import { permisosTrituracionDe } from "@/lib/trituracion/auth";
+import { lecturaDeTrituracion } from "@/lib/trituracion/auth";
 import { traerOperariosDeTrituracion, traerPartes, traerPlantas } from "@/lib/trituracion/consultas";
 import { llegadasPorDiaYPlanta } from "@/lib/trituracion/cruceCantera";
+import { operariosDeLosPartes, parteSinLoDelFormulario } from "@/lib/trituracion/recortes";
 import PartesClient from "./PartesClient";
 import { hoyEnArgentina } from "@/lib/core/fechas";
 
@@ -18,12 +19,17 @@ export default async function PartesTrituracionPage({
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const permisos = await permisosTrituracionDe(supabase, user.id);
-  if (!permisos.tieneAcceso) redirect("/");
+  // `db` es sólo para `trituracion_*`: a un permiso limitado a secciones la base
+  // se las niega. Lo demás sigue con la sesión.
+  const lectura = await lecturaDeTrituracion(supabase, user.id);
+  if (!lectura) redirect("/");
+  const { db, limitado } = lectura;
 
-  const plantas = await traerPlantas(supabase);
+  const plantas = await traerPlantas(db);
   if (plantas.length === 0) {
-    redirect("/trituracion");
+    // Al limitado el portón lo devuelve del tablero a su primera pestaña, que
+    // puede ser ésta: sería un lazo.
+    redirect(limitado ? "/" : "/trituracion");
   }
 
   const planta = plantas.find((p) => p.id === plantaParam) ?? plantas[0];
@@ -37,9 +43,12 @@ export default async function PartesTrituracionPage({
 
   // Cantera es otro módulo: si el usuario no tiene acceso ahí, RLS devuelve
   // cero filas (no un error) y el cruce simplemente no muestra nada, sin
-  // romper la pantalla de Trituración.
+  // romper la pantalla de Trituración. Por eso estas tres lecturas van con la
+  // sesión y nunca con `db`: con el cliente admin, un limitado a «Partes» vería
+  // el acarreo y los fleteros sin tener Cantera. Los operarios son del núcleo y
+  // van igual.
   const [partes, empleados, pesadas, viajesDeBloques, fleteros] = await Promise.all([
-    traerPartes(supabase, { plantaId, desde: primerDia, hasta: ultimoDia }),
+    traerPartes(db, { plantaId, desde: primerDia, hasta: ultimoDia }),
     traerOperariosDeTrituracion(supabase),
     traerPesadas(supabase, { mes }),
     // Planta 2 casi no tiene pesada propia con destino "PT 2" (9 en todo
@@ -88,9 +97,11 @@ export default async function PartesTrituracionPage({
       plantas={plantas}
       plantaId={plantaId}
       mes={mes}
-      partes={partes}
-      empleados={empleados}
-      puedeEditar={permisos.puedeEditar}
+      // A un limitado no le viaja lo que sólo se ve al editar: el resto del
+      // formulario y los operarios del selector que no están en estos partes.
+      partes={limitado ? partes.map(parteSinLoDelFormulario) : partes}
+      empleados={limitado ? operariosDeLosPartes(empleados, partes) : empleados}
+      puedeEditar={lectura.puedeEditar}
       llegadoPorFecha={llegadoPorFecha}
       viajesDeBloquesPorFecha={planta.codigo === "2" ? viajesDeBloquesPorFecha : {}}
     />

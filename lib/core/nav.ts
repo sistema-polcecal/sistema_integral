@@ -499,10 +499,10 @@ export const NAV: NavItem[] = [
     href: "/trituracion",
     modulo: "trituracion",
     children: [
-      { label: "Tablero", href: "/trituracion", modulo: "trituracion" },
-      { label: "Partes", href: "/trituracion/partes", modulo: "trituracion" },
-      { label: "Informe mensual", href: "/trituracion/informes", modulo: "trituracion" },
-      { label: "Plantas", href: "/trituracion/plantas", modulo: "trituracion", soloAdmin: true },
+      { label: "Tablero", href: "/trituracion", modulo: "trituracion", sinSeccion: true },
+      { label: "Partes", href: "/trituracion/partes", modulo: "trituracion", seccion: "partes" },
+      { label: "Informe mensual", href: "/trituracion/informes", modulo: "trituracion", seccion: "informes" },
+      { label: "Plantas", href: "/trituracion/plantas", modulo: "trituracion", soloAdmin: true, sinSeccion: true },
     ],
   },
   {

@@ -4,7 +4,7 @@
 > Lo escrito a mano —para qué sirve cada módulo, cómo está armada una ruta y
 > las trampas— está en [API.md](API.md). Acá sólo hay lo que sale del código.
 
-Al 2026-12-29: **354 rutas** y **550 handlers** en 26 carpetas.
+Al 2026-12-30: **354 rutas** y **550 handlers** en 26 carpetas.
 
 ## Cómo leer la columna «guarda»
 
@@ -511,7 +511,7 @@ de PostgREST en 1000 filas; `zod` es que valida el cuerpo con el helper.
 
 | Ruta | Métodos | Guarda | Tablas | Marcas |
 |---|---|---|---|---|
-| `/api/trituracion/informes/export` | GET | permiso de módulo · `tieneAccesoTrituracion` | — | — |
+| `/api/trituracion/informes/export` | GET | permiso de módulo · `lecturaDeTrituracion` | — | — |
 | `/api/trituracion/partes` | GET, POST, DELETE | permiso de módulo · `tieneAccesoTrituracion` | `trituracion_partes`, `trituracion_plantas` | — |
 | `/api/trituracion/plantas` | GET, PATCH | permiso de módulo · `esAdminTrituracion` | `trituracion_plantas` | — |
 
@@ -742,7 +742,7 @@ tabla puede tocar seis a través de un módulo compartido.
 | `/api/mantenimiento/personal` | `lib/core/auditoria`, `lib/core/fechas`, `lib/mantenimiento/auth`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/mantenimiento/planificacion/[id]/calendario` | `lib/agenda/evento`, `lib/agenda/mandarLaOT`, `lib/agenda/sesion`, `lib/core/fechas`, `lib/core/paginado`, `lib/core/validar`, `lib/mantenimiento/auth`, `lib/mantenimiento/planAlCalendario`, `lib/mantenimiento/programacion`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/mantenimiento/planificacion/[id]/operarios` | `lib/core/cuerpo`, `lib/mantenimiento/auth`, `lib/mantenimiento/operariosDelParte`, `lib/supabase/server` |
-| `/api/mantenimiento/planificacion/[id]` | `lib/core/cuerpo`, `lib/mantenimiento/auth`, `lib/mantenimiento/loQueVeElLimitado`, `lib/supabase/server` |
+| `/api/mantenimiento/planificacion/[id]` | `lib/core/cuerpo`, `lib/mantenimiento/auth`, `lib/mantenimiento/itemDelPlan`, `lib/mantenimiento/loQueVeElLimitado`, `lib/supabase/server` |
 | `/api/mantenimiento/planificacion` | `lib/core/cuerpo`, `lib/mantenimiento/auth`, `lib/mantenimiento/loQueVeElLimitado`, `lib/supabase/server` |
 | `/api/mantenimiento/produccion` | `lib/mantenimiento/auth`, `lib/mantenimiento/produccion`, `lib/supabase/admin`, `lib/supabase/server` |
 | `/api/mantenimiento/programacion/pisadas` | `lib/core/fechas`, `lib/mantenimiento/auth`, `lib/supabase/admin`, `lib/supabase/server` |

@@ -1,6 +1,6 @@
 import ExcelJS from "exceljs";
 import { beforeAll, describe, it, expect } from "vitest";
-import { armarLibroInforme } from "./informeExcel";
+import { armarLibroInforme, dejarSoloLosTotales } from "./informeExcel";
 import type { ParteParaInformeMensual } from "./informeMensual";
 
 function parte(p: Partial<ParteParaInformeMensual>): ParteParaInformeMensual {
@@ -66,5 +66,41 @@ describe("armarLibroInforme", () => {
     expect(r(2)).toBe(2);
     expect(r(3)).toBe(16);
     expect(r(6)).toBe(220);
+  });
+});
+
+/** Para un permiso limitado a «Informe mensual»: los partes son de otra sección. */
+describe("dejarSoloLosTotales", () => {
+  const entero = armarLibroInforme("2026-08", PLANTAS, "ahora");
+  const wb = new ExcelJS.Workbook();
+  beforeAll(async () => {
+    const recortado = armarLibroInforme("2026-08", PLANTAS, "ahora");
+    dejarSoloLosTotales(recortado, "ahora");
+    await wb.xlsx.load((await recortado.xlsx.writeBuffer()) as ArrayBuffer);
+  });
+
+  it("queda sólo la hoja Informe, sin fórmulas ni menciones a los partes", () => {
+    expect(wb.worksheets.map((w) => w.name)).toEqual(["Informe"]);
+    wb.getWorksheet("Informe")!.eachRow((row) => row.eachCell((c) => {
+      expect(c.formula, c.address).toBeUndefined();
+      expect(String(c.value), c.address).not.toContain("Partes");
+    }));
+  });
+
+  it("cada cifra es la misma que en el libro entero, los ceros también", () => {
+    const ws = wb.getWorksheet("Informe")!;
+    let comparadas = 0;
+    let ceros = 0;
+    entero.getWorksheet("Informe")!.eachRow((row) => row.eachCell((c) => {
+      const { formula, result } = c.model as { formula?: string; result?: number | string };
+      if (!formula) return;
+      const valor = ws.getCell(c.address).value;
+      if (result === "") expect(valor, c.address).toBeNull();
+      else expect(valor, c.address).toBe(result);
+      comparadas++;
+      if (result === 0) ceros++;
+    }));
+    expect(comparadas).toBeGreaterThan(60);
+    expect(ceros).toBeGreaterThan(0);
   });
 });

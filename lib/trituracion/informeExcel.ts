@@ -395,3 +395,21 @@ export function armarLibroInforme(mes: string, plantas: PlantaParaInforme[], gen
 
   return wb;
 }
+
+/**
+ * Deja el libro con la hoja "Informe" y cada cifra como valor, para un permiso
+ * limitado a «Informe mensual»: la hoja "Partes" tiene cada turno con sus horas,
+ * que es lo que muestra la otra sección, y la pantalla del informe sólo da
+ * totales. "Cómo se calcula" se va con ella porque explica fórmulas que ya no
+ * están.
+ */
+export function dejarSoloLosTotales(wb: ExcelJS.Workbook, generado: string): void {
+  const ws = wb.getWorksheet("Informe")!;
+  ws.eachRow((fila) => fila.eachCell((c) => {
+    // El resultado se lee de `.model`: `.value` esconde un 0.
+    const { formula, result } = c.model as { formula?: string; result?: number | string };
+    if (formula) c.value = result === "" || result === undefined ? null : result;
+  }));
+  ws.getCell(2, 1).value = `Generado: ${generado}`;
+  for (const hoja of ["Partes", "Cómo se calcula"]) wb.removeWorksheet(wb.getWorksheet(hoja)!.id);
+}

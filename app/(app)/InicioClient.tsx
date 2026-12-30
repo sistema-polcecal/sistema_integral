@@ -310,6 +310,8 @@ export default function InicioClient({
             ritmo={resumen?.ritmo.trituracion}
             hero={resumen?.trituracion ? { label: "Partes sin exportar", valor: resumen.trituracion.sinLlegarALaPlanilla } : null}
             secundarias={resumen?.trituracion ? [{ label: "Partes este mes", valor: resumen.trituracion.partesDelMes }] : null}
+            // Un permiso limitado a secciones no trae números: ver Inventario.
+            sinNumeros={resumen !== null && resumen.trituracion === null}
           />
         )}
       </div>

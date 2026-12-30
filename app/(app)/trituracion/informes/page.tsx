@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { permisosTrituracionDe } from "@/lib/trituracion/auth";
+import { lecturaDeTrituracion } from "@/lib/trituracion/auth";
 import { traerPartes, traerPlantas } from "@/lib/trituracion/consultas";
 import { informeMensualPorPlanta, toneladasPorOrigen, type ParteParaInformeMensual } from "@/lib/trituracion/informeMensual";
 import BuscadorInformeMensual from "./BuscadorInformeMensual";
@@ -67,10 +67,13 @@ export default async function InformesTrituracionPage({
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const permisos = await permisosTrituracionDe(supabase, user.id);
-  if (!permisos.tieneAcceso) redirect("/");
+  // `db` es sólo para `trituracion_*`: a un permiso limitado a secciones la base
+  // se las niega.
+  const lectura = await lecturaDeTrituracion(supabase, user.id);
+  if (!lectura) redirect("/");
+  const { db } = lectura;
 
-  const plantas = await traerPlantas(supabase);
+  const plantas = await traerPlantas(db);
 
   const mesActual = hoyEnArgentina().slice(0, 7);
   const mesInforme = mesParam && /^\d{4}-\d{2}$/.test(mesParam) ? mesParam : mesActual;
@@ -79,7 +82,7 @@ export default async function InformesTrituracionPage({
   const hastaInforme = new Date(Date.UTC(anioInforme, mesInformeNum, 0)).toISOString().slice(0, 10);
 
   const partesDelMesPorPlanta = await Promise.all(
-    plantas.map((p) => traerPartes(supabase, { plantaId: p.id, desde: desdeInforme, hasta: hastaInforme }))
+    plantas.map((p) => traerPartes(db, { plantaId: p.id, desde: desdeInforme, hasta: hastaInforme }))
   );
 
   const partesDelMesInforme = partesDelMesPorPlanta.map((partes) => partes.map(aParteInforme));

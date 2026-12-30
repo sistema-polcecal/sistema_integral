@@ -261,6 +261,21 @@ export const SECCIONES: Partial<Record<Modulo, Seccion[]>> = {
     { clave: "cubicacion", label: "Cubicación", paginas: ["/cantera/cubicacion"], apis: [] },
     { clave: "informes", label: "Informe mensual", paginas: ["/cantera/informes"], apis: [] },
   ],
+  /*
+   * Trituración: como Cantera, la base cierra el módulo entero al limitado
+   * (migración 20261230003445) y para él lee el servidor, con
+   * `lecturaDeTrituracion()`. Del Excel del informe se lleva sólo los totales:
+   * los partes son de la otra sección. No se ofrecen el tablero, que resume las
+   * dos, ni el catálogo de plantas, que es de administradores.
+   */
+  trituracion: [
+    { clave: "partes", label: "Partes", paginas: ["/trituracion/partes"], apis: [] },
+    {
+      clave: "informes", label: "Informe mensual",
+      paginas: ["/trituracion/informes"],
+      apis: ["/api/trituracion/informes/export"],
+    },
+  ],
 };
 
 /** La ruta base de un módulo: `taller_vial` → `/taller-vial`. */
