@@ -48,3 +48,46 @@ export function respuestaDelPorton(request: NextRequest, porton: Porton): NextRe
   if (porton.tipo === "redirigir") return NextResponse.redirect(new URL(porton.a, request.url));
   return NextResponse.json({ error: "Sin acceso a esta sección" }, { status: 403 });
 }
+
+/**
+ * De quién **dice ser** un access token: su `sub`, leído SIN verificar la firma.
+ *
+ * Sirve para una sola cosa: saber a quién pedirle el permiso **mientras** la
+ * sesión se verifica, en vez de después. No es una identidad y no se decide
+ * nada con él: lo que se lee con este id se usa sólo si `getUser()` devuelve el
+ * mismo (`sirveLoAdelantado`). `null` ante cualquier cosa que no sea un token
+ * de tres tramos con un `sub` de texto — ahí simplemente no se adelanta nada.
+ *
+ * Se lee el token y no `session.user.id` porque en el servidor auth-js envuelve
+ * ese objeto en un proxy que avisa por consola cada vez que se lo toca.
+ */
+export function sujetoSinVerificar(accessToken: string | null | undefined): string | null {
+  if (!accessToken) return null;
+  const tramos = accessToken.split(".");
+  if (tramos.length !== 3) return null;
+  try {
+    const base64 = tramos[1].replace(/-/g, "+").replace(/_/g, "/");
+    const bytes = Uint8Array.from(atob(base64), (ch) => ch.charCodeAt(0));
+    const cuerpo: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+    const sub = (cuerpo as { sub?: unknown } | null)?.sub;
+    return typeof sub === "string" && sub !== "" ? sub : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * ¿Se puede usar el permiso que se leyó por adelantado?
+ *
+ * Sólo si la sesión **verificada** es de la misma persona para la que se leyó,
+ * y la lectura no falló. Si falla cualquiera de las dos, quien llama vuelve a
+ * leer con el id verificado, que es exactamente lo que el portón hacía antes de
+ * adelantar nada: el camino viejo queda de respaldo y no se pierde ningún caso.
+ */
+export function sirveLoAdelantado<T extends { error: unknown }>(
+  idPrevisto: string | null,
+  idVerificado: string,
+  lectura: T | null
+): lectura is T {
+  return lectura !== null && !lectura.error && idPrevisto !== null && idPrevisto === idVerificado;
+}
