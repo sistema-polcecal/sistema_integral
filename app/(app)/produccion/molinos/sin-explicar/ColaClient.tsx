@@ -1,5 +1,6 @@
 "use client";
 
+import { useConfirm } from "@/components/ConfirmProvider";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -189,6 +190,7 @@ function ParadaYaExplicada({
   ots: OtParaEnlazar[] | null;
   puedeEditar: boolean;
 }) {
+  const confirmar = useConfirm();
   const router = useRouter();
   const [editando, setEditando] = useState(false);
   const [motivo, setMotivo] = useState(p.motivo);
@@ -212,7 +214,13 @@ function ParadaYaExplicada({
 
   async function quitar() {
     const que = p.turno === null ? "la planta parada de todo el día" : "este motivo";
-    if (!window.confirm(`¿Quitar ${que}? Los turnos vuelven a la cola de sin explicar.`)) return;
+    const ok = await confirmar({
+      title: "Quitar la explicación",
+      message: `¿Quitar ${que}? Los turnos vuelven a la cola de sin explicar.`,
+      confirmText: "Quitar",
+      danger: true,
+    });
+    if (!ok) return;
     setTrabajando(true);
     setError(null);
     const falla = await enviar("DELETE", { id: p.id });

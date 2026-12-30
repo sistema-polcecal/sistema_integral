@@ -1,5 +1,6 @@
 "use client";
 
+import { useConfirm } from "@/components/ConfirmProvider";
 import { useState } from "react";
 import { useCargar } from "@/lib/core/useCargar";
 import Link from "next/link";
@@ -18,6 +19,7 @@ interface Reserva {
 }
 
 export default function ReservasTallerVialClient({ puedeEditar }: { puedeEditar: boolean }) {
+  const preguntar = useConfirm();
   const [reservas, setReservas] = useState<Reserva[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [procesando, setProcesando] = useState<string | null>(null);
@@ -51,7 +53,14 @@ export default function ReservasTallerVialClient({ puedeEditar }: { puedeEditar:
   }
 
   async function cancelar(id: string) {
-    if (!confirm("¿Cancelar esta reserva? No se descuenta nada del pañol.")) return;
+    const ok = await preguntar({
+      title: "Cancelar la reserva",
+      message: "¿Cancelar esta reserva? No se descuenta nada del pañol.",
+      confirmText: "Cancelar la reserva",
+      cancelText: "No, dejarla",
+      danger: true,
+    });
+    if (!ok) return;
     setProcesando(id);
     setError(null);
     try {

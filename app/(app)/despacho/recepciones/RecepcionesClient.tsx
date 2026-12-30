@@ -1,5 +1,6 @@
 "use client";
 
+import { useConfirm } from "@/components/ConfirmProvider";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -76,6 +77,7 @@ export default function RecepcionesClient({
   proveedores: ProveedorParaElAlta[];
   empresas: { id: string; nombre: string }[];
 }) {
+  const confirmar = useConfirm();
   const router = useRouter();
   const [error, setError] = useState("");
   const [avisos, setAvisos] = useState<string[]>([]);
@@ -220,7 +222,17 @@ export default function RecepcionesClient({
    */
   async function cancelar(id: string, proveedor: string, bruto: number | null) {
     const pesaje = bruto === null ? "sin pesar todavía" : `con ${bruto} kg de bruto`;
-    if (!confirm(`¿Cancelar la recepción de ${proveedor}, ${pesaje}? No se puede deshacer.`)) return;
+    // Los dos botones dicen qué hacen: con «Cancelar» de un lado y
+    // «Confirmar» del otro, en una pregunta que ya es sobre cancelar, no
+    // se sabe cuál de los dos cancela la recepción.
+    const ok = await confirmar({
+      title: "Cancelar la recepción",
+      message: `¿Cancelar la recepción de ${proveedor}, ${pesaje}? No se puede deshacer.`,
+      confirmText: "Cancelar la recepción",
+      cancelText: "No, dejarla",
+      danger: true,
+    });
+    if (!ok) return;
 
     setOcupado(id);
     setError("");
@@ -264,15 +276,17 @@ export default function RecepcionesClient({
      * Y el caso es probable, no teórico: el motivo más común lo arregla
      * Calidad, así que entre el fallo y este botón suele pasar más de un día.
      */
-    if (
-      !window.confirm(
-        "Antes de reintentar: ¿alguien cargó este camión a mano en la planilla de carbonilla?\n\n" +
-          "Si ya está cargado allá, esto lo mete por segunda vez y el saldo queda inflado.\n\n" +
-          "Aceptar sólo si NO está cargado a mano."
-      )
-    ) {
-      return;
-    }
+    const ok = await confirmar({
+      title: "Antes de reintentar",
+      message:
+        "¿Alguien cargó este camión a mano en la planilla de carbonilla?\n\n" +
+        "Si ya está cargado allá, esto lo mete por segunda vez y el saldo queda inflado.\n\n" +
+        "Seguí sólo si NO está cargado a mano.",
+      confirmText: "No está cargado: reintentar",
+      cancelText: "Volver",
+      danger: true,
+    });
+    if (!ok) return;
 
     setOcupado(id);
     const json = await llamar(`/api/despacho/recepciones/${id}/stock`, "POST", {});

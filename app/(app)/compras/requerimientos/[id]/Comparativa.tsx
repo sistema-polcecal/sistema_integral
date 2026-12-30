@@ -1,5 +1,6 @@
 "use client";
 
+import { useConfirm } from "@/components/ConfirmProvider";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import InfoTip from "@/components/InfoTip";
@@ -49,6 +50,7 @@ export default function Comparativa({
   /** Con qué convertir los presupuestos que vinieron en dólares. */
   dolar: CotizacionDolar | null;
 }) {
+  const confirmar = useConfirm();
   const router = useRouter();
   const [selector, setSelector] = useState(false);
   const [cargando, setCargando] = useState(false);
@@ -246,9 +248,13 @@ export default function Comparativa({
   }
 
   async function borrar(cotizacion: Cotizacion) {
-    if (!confirm(`¿Borrar el presupuesto de ${cotizacion.proveedores?.nombre ?? "ese proveedor"}?`)) {
-      return;
-    }
+    const ok = await confirmar({
+      title: "Borrar presupuesto",
+      message: `¿Borrar el presupuesto de ${cotizacion.proveedores?.nombre ?? "ese proveedor"}?`,
+      confirmText: "Borrar",
+      danger: true,
+    });
+    if (!ok) return;
     const res = await fetch(`/api/compras/cotizaciones/${cotizacion.id}`, { method: "DELETE" });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) {

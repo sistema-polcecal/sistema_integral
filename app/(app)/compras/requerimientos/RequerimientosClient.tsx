@@ -566,11 +566,13 @@ export default function RequerimientosClient({
     if (paraComparativa.length === 0) return;
 
     const cuantos = paraComparativa.length;
-    const ok = window.confirm(
-      `Pasar ${cuantos} pedido${cuantos === 1 ? "" : "s"} a comparativa.\n\n` +
+    const ok = await confirmar({
+      title: `Pasar ${cuantos} pedido${cuantos === 1 ? "" : "s"} a comparativa`,
+      message:
         "Desde ahora los gestiona el sistema y la planilla deja de pisarles el " +
-        "estado. La planilla se actualiza sola, de a tandas.\n\n¿Seguimos?"
-    );
+        "estado. La planilla se actualiza sola, de a tandas.\n\n¿Seguimos?",
+      confirmText: "Pasar a comparativa",
+    });
     if (!ok) return;
 
     setPasandoTanda(true);

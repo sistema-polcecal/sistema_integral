@@ -1,5 +1,6 @@
 "use client";
 
+import { useConfirm } from "@/components/ConfirmProvider";
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { InformeParaPantalla } from "@/lib/compras/informeDelMes";
@@ -661,6 +662,7 @@ export default function InformeClient({
   inicial: InformeParaPantalla;
   puedeEditar: boolean;
 }) {
+  const confirmar = useConfirm();
   const router = useRouter();
   const i = inicial.informe;
   const contenido = useRef<HTMLDivElement>(null);
@@ -722,15 +724,14 @@ export default function InformeClient({
 
   async function emitir() {
     const siguiente = inicial.revision + 1;
-    if (
-      !confirm(
-        `Emitir la revisión ${String(siguiente).padStart(2, "0")} de ${i.mes_nombre}?\n\n` +
-          "Los números de hoy quedan congelados: a partir de acá el informe muestra " +
-          "esto aunque después se cierren más pedidos. Las revisiones anteriores no se borran."
-      )
-    ) {
-      return;
-    }
+    const ok = await confirmar({
+      title: `¿Emitir la revisión ${String(siguiente).padStart(2, "0")} de ${i.mes_nombre}?`,
+      message:
+        "Los números de hoy quedan congelados: a partir de acá el informe muestra " +
+        "esto aunque después se cierren más pedidos. Las revisiones anteriores no se borran.",
+      confirmText: "Emitir",
+    });
+    if (!ok) return;
     setEmitiendo(true);
     setAviso(null);
     try {

@@ -1,5 +1,6 @@
 "use client";
 
+import { useConfirm } from "@/components/ConfirmProvider";
 import { Fragment, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -56,6 +57,7 @@ export default function ServicesClient({
   historial: ServiceDB[];
   puedeEditar: boolean;
 }) {
+  const confirmar = useConfirm();
   const router = useRouter();
   const hoy = hoyEnArgentina();
 
@@ -182,7 +184,13 @@ export default function ServicesClient({
   }
 
   async function borrar(id: string) {
-    if (!confirm("¿Borrar este service?")) return;
+    const ok = await confirmar({
+      title: "Borrar service",
+      message: "¿Borrar este service?",
+      confirmText: "Borrar",
+      danger: true,
+    });
+    if (!ok) return;
     const res = await fetch(`/api/taller-vial/services?id=${id}`, { method: "DELETE" });
     const json = await res.json();
     if (!res.ok) { setError(json.error ?? "No se pudo borrar"); return; }

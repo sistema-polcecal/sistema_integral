@@ -1,5 +1,6 @@
 "use client";
 
+import { useConfirm } from "@/components/ConfirmProvider";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Select from "@/components/Select";
@@ -38,6 +39,7 @@ export interface CicloDeLaFicha {
 export default function CicloDeOT({
   ciclo, puedeEditar,
 }: { ciclo: CicloDeLaFicha; puedeEditar: boolean }) {
+  const confirmar = useConfirm();
   const router = useRouter();
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -64,11 +66,16 @@ export default function CicloDeOT({
       body: JSON.stringify({ desde, vuelta_desde: Number(vuelta) }),
     });
 
-  const reiniciar = () => {
+  const reiniciar = async () => {
     const queDice = ciclo.viva && ciclo.viva.ciclo_vuelta > 0
       ? `Se va a suspender la OT ${ciclo.viva.ot_number}, que ya no correspondería. `
       : "";
-    if (!confirm(`${queDice}¿Confirmás que ${ciclo.componente.toLowerCase()} se cambiaron hoy?`)) return;
+    const ok = await confirmar({
+      title: `Se cambiaron ${ciclo.componente.toLowerCase()}`,
+      message: `${queDice}¿Confirmás que ${ciclo.componente.toLowerCase()} se cambiaron hoy?`,
+      confirmText: "Sí, se cambiaron hoy",
+    });
+    if (!ok) return;
     pedir(`/api/mantenimiento/ciclos/${ciclo.id}/reiniciar`, { method: "POST" });
   };
 

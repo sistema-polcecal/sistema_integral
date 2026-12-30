@@ -1,5 +1,6 @@
 "use client";
 
+import { useConfirm } from "@/components/ConfirmProvider";
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -199,6 +200,7 @@ export default function PartesClient({
   /** Sólo viene con datos en Planta 2 (`cantera_acarreos`, tipo "viaje_de_bloques") — es su indicador de acarreo, porque casi no tiene pesada propia. "YYYY-MM-DD" → horas cargadas ese día (suma de todos los fleteros). */
   viajesDeBloquesPorFecha: Record<string, { horas: number; fleteros: { nombre: string; horas: number }[] }>;
 }) {
+  const confirmar = useConfirm();
   const router = useRouter();
   const irA = (p: string, m: string) => router.push(`/trituracion/partes?planta=${p}&mes=${m}`);
 
@@ -244,7 +246,13 @@ export default function PartesClient({
 
   async function borrarTurno() {
     if (!form.id) return;
-    if (!window.confirm(`¿Borrar el turno ${form.orden} del ${form.fecha}?`)) return;
+    const ok = await confirmar({
+      title: "Borrar turno",
+      message: `¿Borrar el turno ${form.orden} del ${form.fecha}?`,
+      confirmText: "Borrar",
+      danger: true,
+    });
+    if (!ok) return;
     setBorrando(true);
     setError(null);
     try {

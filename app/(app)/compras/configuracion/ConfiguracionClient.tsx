@@ -1,5 +1,6 @@
 "use client";
 
+import { useConfirm } from "@/components/ConfirmProvider";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -730,6 +731,7 @@ function FilaAprobador({
   /** Si es el último, quitarlo dejaría a nadie aprobando. */
   soloQueda: boolean;
 }) {
+  const confirmar = useConfirm();
   const router = useRouter();
   const [alias, setAlias] = useState(aprobador.alias ?? "");
   const [opciones, setOpciones] = useState<string[]>([]);
@@ -771,7 +773,13 @@ function FilaAprobador({
   }
 
   async function quitar() {
-    if (!confirm(`¿Sacar a ${aprobador.nombre} de la lista? Deja de poder aprobar.`)) return;
+    const ok = await confirmar({
+      title: "Sacar aprobador",
+      message: `¿Sacar a ${aprobador.nombre} de la lista? Deja de poder aprobar.`,
+      confirmText: "Sacar",
+      danger: true,
+    });
+    if (!ok) return;
     setGuardando(true);
     setError("");
     const res = await fetch(`/api/compras/aprobadores?usuario_id=${aprobador.id}`, {
@@ -1016,12 +1024,19 @@ function FilaAprobadorOS({
   /** Si es el último, quitarlo dejaría las OS sin nadie que las apruebe. */
   soloQueda: boolean;
 }) {
+  const confirmar = useConfirm();
   const router = useRouter();
   const [quitando, setQuitando] = useState(false);
   const [error, setError] = useState("");
 
   async function quitar() {
-    if (!confirm(`¿Sacar a ${aprobador.nombre} de la lista? Deja de poder aprobar órdenes de servicio.`)) return;
+    const ok = await confirmar({
+      title: "Sacar aprobador",
+      message: `¿Sacar a ${aprobador.nombre} de la lista? Deja de poder aprobar órdenes de servicio.`,
+      confirmText: "Sacar",
+      danger: true,
+    });
+    if (!ok) return;
     setQuitando(true);
     setError("");
     const res = await fetch(`/api/compras/aprobadores-os?usuario_id=${aprobador.id}`, {
@@ -1131,12 +1146,19 @@ function FilaConsultado({
 }: {
   consultado: { id: string; nombre: string; apellido: string; email: string };
 }) {
+  const confirmar = useConfirm();
   const router = useRouter();
   const [quitando, setQuitando] = useState(false);
   const [error, setError] = useState("");
 
   async function quitar() {
-    if (!confirm(`¿Sacar a ${consultado.nombre} de la lista? Deja de recibir el aviso de las consultas de repuestos.`)) return;
+    const ok = await confirmar({
+      title: "Sacar de la lista",
+      message: `¿Sacar a ${consultado.nombre} de la lista? Deja de recibir el aviso de las consultas de repuestos.`,
+      confirmText: "Sacar",
+      danger: true,
+    });
+    if (!ok) return;
     setQuitando(true);
     setError("");
     const res = await fetch(`/api/compras/consultados?usuario_id=${consultado.id}`, {

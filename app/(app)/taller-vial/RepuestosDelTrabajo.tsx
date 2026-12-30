@@ -1,5 +1,6 @@
 "use client";
 
+import { useConfirm } from "@/components/ConfirmProvider";
 import { useState } from "react";
 import { useCargar } from "@/lib/core/useCargar";
 import BuscadorDeArticulo, { type ArticuloOpcion } from "./BuscadorDeArticulo";
@@ -34,6 +35,7 @@ export default function RepuestosDelTrabajo({
   equipoId?: string;
   puedeEditar: boolean;
 }) {
+  const confirmar = useConfirm();
   const [repuestos, setRepuestos] = useState<RepuestoFila[] | null>(null);
   const [seleccionado, setSeleccionado] = useState<ArticuloOpcion | null>(null);
   const [cantidad, setCantidad] = useState("");
@@ -89,7 +91,14 @@ export default function RepuestosDelTrabajo({
   }
 
   async function cancelar(id: string) {
-    if (!confirm("¿Cancelar esta reserva? No se descontó nada todavía.")) return;
+    const ok = await confirmar({
+      title: "Cancelar la reserva",
+      message: "¿Cancelar esta reserva? No se descontó nada todavía.",
+      confirmText: "Cancelar la reserva",
+      cancelText: "No, dejarla",
+      danger: true,
+    });
+    if (!ok) return;
     const res = await fetch(`/api/taller-vial/repuestos?id=${id}`, { method: "DELETE" });
     const json = await res.json();
     if (!res.ok) { setError(json.error ?? "No se pudo cancelar"); return; }

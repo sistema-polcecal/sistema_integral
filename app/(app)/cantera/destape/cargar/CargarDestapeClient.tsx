@@ -1,5 +1,6 @@
 "use client";
 
+import { useConfirm } from "@/components/ConfirmProvider";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -63,6 +64,7 @@ export default function CargarDestapeClient({
   /** Horas de Acarreo ("horas_destape") sin yacimiento asignado todavía — el pool del que se elige en vez de cargar el fletero a mano. */
   pendientesAcarreo: AcarreoDeDestape[];
 }) {
+  const confirmar = useConfirm();
   const router = useRouter();
   const irA = (m: string) => router.push(`/cantera/destape/cargar?mes=${m}`);
   const [form, setForm] = useState(formVacio());
@@ -209,7 +211,13 @@ export default function CargarDestapeClient({
   }
 
   async function borrar(id: string) {
-    if (!window.confirm("¿Borrar este registro?")) return;
+    const ok = await confirmar({
+      title: "Borrar registro",
+      message: "¿Borrar este registro?",
+      confirmText: "Borrar",
+      danger: true,
+    });
+    if (!ok) return;
     const res = await fetch(`/api/cantera/destape?id=${id}`, { method: "DELETE" });
     if (!res.ok) { setError((await res.json()).error ?? "No se pudo borrar"); return; }
     if (form.id === id) cancelarEdicion();

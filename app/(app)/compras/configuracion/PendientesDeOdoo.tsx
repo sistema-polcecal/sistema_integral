@@ -1,5 +1,6 @@
 "use client";
 
+import { useConfirm } from "@/components/ConfirmProvider";
 import { useState } from "react";
 import { useCargar } from "@/lib/core/useCargar";
 import { useRouter } from "next/navigation";
@@ -50,6 +51,7 @@ interface Avance {
 }
 
 export default function PendientesDeOdoo({ esAdmin }: { esAdmin: boolean }) {
+  const confirmar = useConfirm();
   const router = useRouter();
   const [desde, setDesde] = useState("");
   const [resumen, setResumen] = useState<ResumenDePendientes | null>(null);
@@ -93,10 +95,14 @@ export default function PendientesDeOdoo({ esAdmin }: { esAdmin: boolean }) {
    */
   async function mandar() {
     if (!resumen) return;
-    const seguro = window.confirm(
-      `Se van a crear ${resumen.ordenes} órdenes de compra en Odoo, por ` +
-        `${monedaExacta(resumen.total)}. Es la contabilidad real del grupo. ¿Seguimos?`
-    );
+    const seguro = await confirmar({
+      title: "Crear órdenes de compra en Odoo",
+      message:
+        `Se van a crear ${resumen.ordenes} órdenes de compra en Odoo, por ` +
+        `${monedaExacta(resumen.total)}. Es la contabilidad real del grupo. ¿Seguimos?`,
+      confirmText: "Crear las órdenes",
+      danger: true,
+    });
     if (!seguro) return;
 
     setMandando(true);
