@@ -7,6 +7,7 @@ const archivo = (texto, ruta = "app/(app)/prueba/PruebaClient.tsx") => ({ ruta, 
 const revisar = (texto, ruta) => revisarResponsive([archivo(texto, ruta)]);
 
 const RUTA_RESUMENES = "app/(app)/produccion/resumenes/ResumenesClient.tsx";
+const RUTA_REPORTE = "app/(app)/calidad/ensayos/reporte/ReporteClient.tsx";
 
 /** Quince líneas de comentario: alejan la tabla más de las 12 que mira el script. */
 const relleno = (n) => Array.from({ length: n }, (_, i) => `      {/* relleno ${i} */}`).join("\n");
@@ -221,7 +222,24 @@ describe("revisarResponsive", () => {
     expect(hallazgos.map((h) => h.severidad)).toEqual(["MIRAR"]);
   });
 
-  it("la lista de excepciones de tablas tiene las tres de resúmenes", () => {
-    expect(TABLAS_CON_SCROLL_HEREDADO).toEqual([{ ruta: RUTA_RESUMENES, cantidad: 3 }]);
+  it("la tabla del reporte de ensayos no sale: su scroll está afuera del nodo del PDF", () => {
+    // El `<table>` vive en un componente y el overflow-x-auto en otro, cientos
+    // de líneas más abajo: el contenedor no se puede acercar porque en el medio
+    // está el nodo que rasteriza html2canvas.
+    expect(revisar(pantallaConTablas(1), RUTA_REPORTE)).toEqual([]);
+  });
+
+  it("una segunda tabla en el reporte de ensayos sí sale", () => {
+    const hallazgos = revisar(pantallaConTablas(2), RUTA_REPORTE);
+    expect(hallazgos.map((h) => h.severidad)).toEqual(["MIRAR"]);
+  });
+
+  it("la lista de excepciones de tablas tiene las de resúmenes y la del reporte", () => {
+    // La lista entera y no «contiene»: una entrada de más es una pantalla que
+    // deja de mirarse, y eso tiene que pasar por acá.
+    expect(TABLAS_CON_SCROLL_HEREDADO).toEqual([
+      { ruta: RUTA_RESUMENES, cantidad: 3 },
+      { ruta: RUTA_REPORTE, cantidad: 1 },
+    ]);
   });
 });

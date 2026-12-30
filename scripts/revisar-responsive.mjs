@@ -111,7 +111,9 @@ export const CALENDARIOS = [
 /**
  * Falsos positivos de tablas, y tampoco se tocan.
  *
- * Son las tres tablas de `/produccion/resumenes`. Están dentro de `Envoltorio`,
+ * Nacieron con las tres tablas de `/produccion/resumenes`, y desde el 30/12/2026
+ * son dos archivos: el otro lleva su porqué al lado de su entrada. Las de
+ * resúmenes están dentro de `Envoltorio`,
  * un componente del mismo archivo que pone `<div className="overflow-x-auto">`
  * alrededor de sus `children`: tienen scroll horizontal de verdad. El script no
  * lo ve porque sólo mira 12 líneas hacia arriba y el contenedor está más arriba
@@ -131,6 +133,22 @@ export const CALENDARIOS = [
  */
 export const TABLAS_CON_SCROLL_HEREDADO = [
   { ruta: "app/(app)/produccion/resumenes/ResumenesClient.tsx", cantidad: 3 },
+  // La tabla del reporte de ensayos, que es el mismo caso por otro camino: el
+  // `<table>` vive en el componente `Tabla` y el `overflow-x-auto` en
+  // `ReporteClient`, unas 330 líneas más abajo en el mismo archivo. Tiene scroll
+  // de verdad, y el día que se armó se midió con la ventana en 375 px: nodo de
+  // 338, tabla de 830.
+  //
+  // **Y acá el contenedor no se puede acercar a la tabla**, que es lo primero
+  // que uno haría para callar el aviso. Entre los dos está el nodo que entra al
+  // PDF, y un `overflow` adentro de ese nodo hace que `html2canvas` recorte las
+  // columnas que no entran en la pantalla: el PDF saldría con las que se ven y
+  // sin las demás, mientras la pantalla se sigue viendo bien. El comentario del
+  // propio `ReporteClient` lo dice al lado del `div`.
+  //
+  // `cantidad: 1` porque el archivo tiene un solo `<table>`, que se dibuja una
+  // vez por juego de tamices. Una segunda tabla escrita en ese archivo sale.
+  { ruta: "app/(app)/calidad/ensayos/reporte/ReporteClient.tsx", cantidad: 1 },
 ];
 
 /** Las rutas siempre con `/`, también en Windows. */
