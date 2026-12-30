@@ -3,7 +3,8 @@ import { createClient } from "@/lib/supabase/server";
 import { usuarioActual } from "@/lib/core/sesion";
 import { traerTodo } from "@/lib/core/paginado";
 import { hoyEnArgentina } from "@/lib/core/fechas";
-import { nivelVentasDe } from "@/lib/ventas/auth";
+import { lecturaDeVentas } from "@/lib/ventas/auth";
+import { clientesDeEsasFilas, pendienteParaElLimitado } from "@/lib/ventas/recortes";
 import SeguimientoClient from "./SeguimientoClient";
 
 /**
@@ -31,16 +32,19 @@ export default async function SeguimientoPage() {
   const user = await usuarioActual();
   if (!user) redirect("/login");
 
-  const permiso = await nivelVentasDe(supabase, user.id);
+  // `db` es sólo para `ventas_*`: a un permiso limitado a secciones la base se las
+  // niega. Lo demás sigue con el cliente de siempre.
+  const permiso = await lecturaDeVentas(supabase, user.id);
   if (!permiso.ok) {
     throw new Error(`No se pudieron comprobar tus permisos de Ventas: ${permiso.error}`);
   }
-  const nivel = permiso.nivel;
-  if (!nivel) redirect("/");
+  const { lectura } = permiso;
+  if (!lectura) redirect("/");
+  const { db, limitado } = lectura;
 
   const [pendientes, clientes, usuarios] = await Promise.all([
     traerTodo((desde, hasta) =>
-      supabase
+      db
         .from("ventas_actividades")
         .select(
           "id, cliente_id, oportunidad_id, tipo, fecha, resumen, proximo_paso, proximo_paso_el, cumplido_el, hecha_por"
@@ -51,7 +55,7 @@ export default async function SeguimientoPage() {
         .range(desde, hasta)
     ),
     traerTodo((desde, hasta) =>
-      supabase
+      db
         .from("ventas_clientes")
         .select("id, razon_social, estado")
         .order("razon_social")
@@ -68,8 +72,9 @@ export default async function SeguimientoPage() {
 
   return (
     <SeguimientoClient
-      pendientesIniciales={pendientes as never}
-      clientes={clientes.map((c) => ({
+      // A un limitado no le viaja lo que la pantalla no le dibuja.
+      pendientesIniciales={(limitado ? pendientes.map(pendienteParaElLimitado) : pendientes) as never}
+      clientes={(limitado ? clientesDeEsasFilas(clientes, pendientes) : clientes).map((c) => ({
         id: c.id as string,
         razon_social: c.razon_social as string,
       }))}
@@ -79,7 +84,8 @@ export default async function SeguimientoPage() {
       }))}
       yo={user.id}
       hoy={hoyEnArgentina()}
-      puedeEditar={nivel === "edicion" || nivel === "admin"}
+      puedeEditar={lectura.puedeEditar}
+      veClientes={lectura.veClientes}
     />
   );
 }

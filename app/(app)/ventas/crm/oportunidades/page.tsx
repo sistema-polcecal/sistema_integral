@@ -3,7 +3,8 @@ import { createClient } from "@/lib/supabase/server";
 import { usuarioActual } from "@/lib/core/sesion";
 import { traerTodo } from "@/lib/core/paginado";
 import { hoyEnArgentina } from "@/lib/core/fechas";
-import { nivelVentasDe } from "@/lib/ventas/auth";
+import { lecturaDeVentas } from "@/lib/ventas/auth";
+import { clientesDeEsasFilas, oportunidadDelEmbudo } from "@/lib/ventas/recortes";
 import OportunidadesClient from "./OportunidadesClient";
 
 /**
@@ -24,16 +25,19 @@ export default async function OportunidadesPage() {
   const user = await usuarioActual();
   if (!user) redirect("/login");
 
-  const permiso = await nivelVentasDe(supabase, user.id);
+  // `db` es sólo para `ventas_*`: a un permiso limitado a secciones la base se las
+  // niega. Lo demás sigue con el cliente de siempre.
+  const permiso = await lecturaDeVentas(supabase, user.id);
   if (!permiso.ok) {
     throw new Error(`No se pudieron comprobar tus permisos de Ventas: ${permiso.error}`);
   }
-  const nivel = permiso.nivel;
-  if (!nivel) redirect("/");
+  const { lectura } = permiso;
+  if (!lectura) redirect("/");
+  const { db, limitado } = lectura;
 
   const [oportunidades, clientes, usuarios] = await Promise.all([
     traerTodo((desde, hasta) =>
-      supabase
+      db
         .from("ventas_oportunidades")
         .select(
           "id, numero, cliente_id, titulo, producto_id, toneladas_estimadas, monto_estimado, moneda, etapa, vendedor_id, fecha_estimada_cierre, cerrada_el, motivo_perdida, notas"
@@ -42,7 +46,7 @@ export default async function OportunidadesPage() {
         .range(desde, hasta)
     ),
     traerTodo((desde, hasta) =>
-      supabase
+      db
         .from("ventas_clientes")
         .select("id, razon_social")
         .order("razon_social")
@@ -59,8 +63,9 @@ export default async function OportunidadesPage() {
 
   return (
     <OportunidadesClient
-      oportunidadesIniciales={oportunidades as never}
-      clientes={clientes.map((c) => ({
+      // A un limitado no le viaja lo que la pantalla no le dibuja.
+      oportunidadesIniciales={(limitado ? oportunidades.map(oportunidadDelEmbudo) : oportunidades) as never}
+      clientes={(limitado ? clientesDeEsasFilas(clientes, oportunidades) : clientes).map((c) => ({
         id: c.id as string,
         razon_social: c.razon_social as string,
       }))}
@@ -69,7 +74,8 @@ export default async function OportunidadesPage() {
         nombre: `${u.nombre} ${u.apellido}`.trim(),
       }))}
       hoy={hoyEnArgentina()}
-      puedeEditar={nivel === "edicion" || nivel === "admin"}
+      puedeEditar={lectura.puedeEditar}
+      veClientes={lectura.veClientes}
     />
   );
 }

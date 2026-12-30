@@ -2,10 +2,16 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import {
   esAdminVentas,
+  lecturaDeVentas,
   noSePudoAveriguar,
   puedeEditarVentas,
-  tieneAccesoVentas,
 } from "@/lib/ventas/auth";
+import {
+  actividadDeLaFicha,
+  clienteParaElLimitado,
+  contactoParaElLimitado,
+  oportunidadDeLaFicha,
+} from "@/lib/ventas/recortes";
 import { cuitParaGuardar, esquemaDeClienteParcial } from "@/lib/ventas/crm/cuerpos";
 import { auditar, nombreParaAuditoria } from "@/lib/core/auditoria";
 import { validar, errorDeValidacion } from "@/lib/core/validar";
@@ -43,6 +49,11 @@ import { validar, errorDeValidacion } from "@/lib/core/validar";
 
 const ES_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/**
+ * A un permiso limitado a secciones le llega con `oportunidades` o `actividades`
+ * en `null` si no tiene esa sección —y no `[]`, que diría «no hay»—, y el resto
+ * recortado a lo que la ficha dibuja.
+ */
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   if (!ES_UUID.test(id)) return NextResponse.json({ error: "Id inválido" }, { status: 400 });
@@ -51,41 +62,48 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
 
-  const permiso = await tieneAccesoVentas(supabase, user.id);
+  const permiso = await lecturaDeVentas(supabase, user.id);
   if (!permiso.ok) return noSePudoAveriguar(permiso);
-  if (!permiso.si) return NextResponse.json({ error: "No tenés acceso a Ventas" }, { status: 403 });
+  const { lectura } = permiso;
+  if (!lectura) return NextResponse.json({ error: "No tenés acceso a Ventas" }, { status: 403 });
+  const { db, limitado, veOportunidades, veSeguimiento } = lectura;
 
   // Las cuatro lecturas en paralelo: no dependen entre sí y la ficha las
-  // necesita todas para dibujarse una sola vez.
+  // necesita todas para dibujarse una sola vez. Lo de una sección que no tiene ni
+  // se consulta.
   const [cliente, contactos, oportunidades, actividades] = await Promise.all([
-    supabase
+    db
       .from("ventas_clientes")
       .select(
         "id, numero, razon_social, nombre_fantasia, cuit, estado, vendedor_id, localidad, provincia, rubro, telefono, email, sitio_web, origen, notas, creado_en, creado_por"
       )
       .eq("id", id)
       .maybeSingle(),
-    supabase
+    db
       .from("ventas_contactos")
       .select("id, nombre, cargo, telefono, email, es_principal, activo, notas")
       .eq("cliente_id", id)
       .order("es_principal", { ascending: false })
       .order("nombre"),
-    supabase
-      .from("ventas_oportunidades")
-      .select(
-        "id, numero, titulo, producto_id, toneladas_estimadas, monto_estimado, moneda, etapa, vendedor_id, fecha_estimada_cierre, cerrada_el, motivo_perdida, notas"
-      )
-      .eq("cliente_id", id)
-      .order("numero", { ascending: false }),
-    supabase
-      .from("ventas_actividades")
-      .select(
-        "id, contacto_id, oportunidad_id, tipo, fecha, resumen, proximo_paso, proximo_paso_el, cumplido_el, hecha_por, creada_en"
-      )
-      .eq("cliente_id", id)
-      .order("fecha", { ascending: false })
-      .order("creada_en", { ascending: false }),
+    veOportunidades
+      ? db
+          .from("ventas_oportunidades")
+          .select(
+            "id, numero, titulo, producto_id, toneladas_estimadas, monto_estimado, moneda, etapa, vendedor_id, fecha_estimada_cierre, cerrada_el, motivo_perdida, notas"
+          )
+          .eq("cliente_id", id)
+          .order("numero", { ascending: false })
+      : null,
+    veSeguimiento
+      ? db
+          .from("ventas_actividades")
+          .select(
+            "id, contacto_id, oportunidad_id, tipo, fecha, resumen, proximo_paso, proximo_paso_el, cumplido_el, hecha_por, creada_en"
+          )
+          .eq("cliente_id", id)
+          .order("fecha", { ascending: false })
+          .order("creada_en", { ascending: false })
+      : null,
   ]);
 
   if (cliente.error) {
@@ -96,11 +114,20 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   }
   if (!cliente.data) return NextResponse.json({ error: "No existe ese cliente" }, { status: 404 });
 
+  if (limitado) {
+    return NextResponse.json({
+      cliente: clienteParaElLimitado(cliente.data),
+      contactos: (contactos.data ?? []).map(contactoParaElLimitado),
+      oportunidades: oportunidades && (oportunidades.data ?? []).map(oportunidadDeLaFicha),
+      actividades: actividades && (actividades.data ?? []).map(actividadDeLaFicha),
+    });
+  }
+
   return NextResponse.json({
     cliente: cliente.data,
     contactos: contactos.data ?? [],
-    oportunidades: oportunidades.data ?? [],
-    actividades: actividades.data ?? [],
+    oportunidades: oportunidades?.data ?? [],
+    actividades: actividades?.data ?? [],
   });
 }
 

@@ -3,7 +3,7 @@ import { ConfirmProvider } from "@/components/ConfirmProvider";
 /**
  * Sólo monta el `ConfirmProvider`.
  *
- * El nivel de acceso lo comprueba cada página con `nivelVentasDe`, así que acá
+ * El nivel de acceso lo comprueba cada página (`lib/ventas/auth.ts`), así que acá
  * no hay nada que gatear —mismo caso que `agenda/layout.tsx`—. Sin esto,
  * `useConfirm()` **rompe en el primer clic**, que es exactamente lo que quiere
  * ese componente: antes devolvía `false` y un botón de borrar quedaba sin hacer

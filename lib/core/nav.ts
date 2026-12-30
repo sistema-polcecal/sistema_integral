@@ -530,10 +530,10 @@ export const NAV: NavItem[] = [
     // hoy, y la lista de clientes se busca durante, no al entrar. Un CRM cuya
     // puerta es el padrón de clientes se convierte en una agenda de teléfonos.
     children: [
-      { label: "Tablero", href: "/ventas", modulo: "ventas" },
-      { label: "Seguimiento", href: "/ventas/crm/seguimiento", modulo: "ventas" },
-      { label: "Clientes", href: "/ventas/crm/clientes", modulo: "ventas" },
-      { label: "Oportunidades", href: "/ventas/crm/oportunidades", modulo: "ventas" },
+      { label: "Tablero", href: "/ventas", modulo: "ventas", sinSeccion: true },
+      { label: "Seguimiento", href: "/ventas/crm/seguimiento", modulo: "ventas", seccion: "seguimiento" },
+      { label: "Clientes", href: "/ventas/crm/clientes", modulo: "ventas", seccion: "clientes" },
+      { label: "Oportunidades", href: "/ventas/crm/oportunidades", modulo: "ventas", seccion: "oportunidades" },
     ],
   },
   // Sin `modulo`: cualquier usuario del SdG puede pedir un material y seguir

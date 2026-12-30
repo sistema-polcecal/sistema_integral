@@ -168,6 +168,37 @@ el que atiende el teléfono no sepa con quién está hablando. `vendedor_id` dic
 quién atiende, no quién puede ver. Si algún día hace falta cerrarlo, se cierra en
 la policy de SELECT y en un solo lugar.
 
+### La Lectura se puede limitar a secciones
+
+Desde el 30/12/2026 un permiso de `lectura` puede dar una o más de estas
+pestañas en vez del módulo entero
+([relevamiento y plan](superpowers/plans/2026-12-30-permisos-por-seccion-ventas.md)).
+El tablero no se ofrece, porque resume las tres.
+
+| Sección | Qué ve |
+|---|---|
+| Seguimiento | los próximos pasos sin cumplir, con el resumen de la conversación |
+| Clientes | el padrón con su semáforo, y la ficha con los datos y los contactos |
+| Oportunidades | el embudo, con los importes |
+
+**La ficha se arma según las secciones.** Las oportunidades aparecen sólo si
+tiene además Oportunidades, y «Lo que se habló», sólo si tiene Seguimiento. Lo
+que no corresponde llega en `null`, no se consulta y no se dibuja: una sección
+vacía diría «no hay», que es falso. Sin Clientes, los nombres de las otras dos
+pestañas van sin enlace.
+
+**Lo que la pantalla no dibuja tampoco viaja** (`lib/ventas/recortes.ts`): el
+número, el sitio web y el origen del cliente; las notas de un contacto; el
+producto y las notas de una oportunidad; con quién fue cada conversación. Del
+semáforo va una sola fecha por cliente, y de los usuarios, sólo los que la
+pantalla nombra.
+
+**La base le cierra el módulo entero** (migración `20261230191344`, que va antes
+que el despliegue) y lee el servidor, con `lecturaDeVentas()`. Una consulta de
+`ventas_*` hecha con la sesión le sale vacía sin ningún error: lo vigila
+`lib/ventas/clienteDeLasPaginas.test.ts`. Un limitado no escribe ni importa, y el
+listado de clientes y la plantilla del Excel le contestan 403.
+
 ## Lo que se audita y lo que no
 
 **Borrar un cliente se audita** con el verbo `borrar`. Se lleva en cascada sus

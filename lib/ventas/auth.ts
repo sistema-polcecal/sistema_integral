@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { nivelEnModulo } from "@/lib/core/access";
+import { rutaDelPedido } from "@/lib/core/rutaDelPedido";
 import type { Rol, UsuarioModulo } from "@/lib/core/types";
 
 /**
@@ -15,6 +17,10 @@ import type { Rol, UsuarioModulo } from "@/lib/core/types";
  * `es_admin_ventas()`. Las dos mitades tienen que decir lo mismo: es lo que la
  * 029 tuvo que corregir en Mantenimiento cuando un `admin_sistema` veía los
  * botones y RLS le devolvía listas vacías.
+ *
+ * La excepción es un permiso limitado a secciones: la base le niega el módulo
+ * entero (20261230191344) y acá tiene `lectura` en sus pantallas, que le lee el
+ * servidor (`lecturaDeVentas()`).
  *
  * ── «NO TIENE PERMISO» Y «NO SE PUDO AVERIGUAR» SON DOS COSAS DISTINTAS ─────
  *
@@ -41,10 +47,11 @@ export type NivelVentas =
 /** Lo mismo para las tres preguntas de sí o no. */
 export type PermisoVentas = { ok: true; si: boolean } | { ok: false; error: string };
 
-export async function nivelVentasDe(
+/** El rol y los grants de una persona (`null` si no existe), o por qué no se pudieron leer. */
+async function rolYGrants(
   supabase: SupabaseClient,
   userId: string
-): Promise<NivelVentas> {
+): Promise<{ ok: true; datos: { rol: Rol; grants: UsuarioModulo[] } | null } | { ok: false; error: string }> {
   // `maybeSingle` y no `single`: un usuario que no está es `null` sin error, y
   // eso sí es «no tiene acceso». Lo que no puede confundirse con eso es que la
   // lectura falle.
@@ -54,7 +61,7 @@ export async function nivelVentasDe(
     .eq("id", userId)
     .maybeSingle();
   if (errorDelUsuario) return { ok: false, error: errorDelUsuario.message };
-  if (!usuario) return { ok: true, nivel: null };
+  if (!usuario) return { ok: true, datos: null };
 
   const { data: grants, error: errorDeLosGrants } = await supabase
     .from("usuario_modulos")
@@ -62,13 +69,81 @@ export async function nivelVentasDe(
     .eq("usuario_id", userId);
   if (errorDeLosGrants) return { ok: false, error: errorDeLosGrants.message };
 
+  return { ok: true, datos: { rol: usuario.rol as Rol, grants: (grants ?? []) as UsuarioModulo[] } };
+}
+
+/**
+ * El nivel en el módulo **entero**. A un permiso limitado a secciones le da
+ * `null` también dentro de ellas, y es lo que le cierra las rutas que no son
+ * suyas; lo que sí puede leer pasa por `lecturaDeVentas()`.
+ */
+export async function nivelVentasDe(
+  supabase: SupabaseClient,
+  userId: string
+): Promise<NivelVentas> {
+  const r = await rolYGrants(supabase, userId);
+  if (!r.ok) return r;
+  return { ok: true, nivel: r.datos && nivelEnModulo(r.datos.rol, r.datos.grants, "ventas") };
+}
+
+/** Con qué leer Ventas, y qué se puede ver y hacer. */
+export interface LecturaDeVentas {
+  /** Sólo para leer, y sólo tablas `ventas_*`. */
+  db: SupabaseClient;
+  limitado: boolean;
+  nivel: UsuarioModulo["nivel"];
+  puedeEditar: boolean;
+  esAdmin: boolean;
+  veClientes: boolean;
+  veOportunidades: boolean;
+  /** También decide si la ficha de un cliente trae lo que se habló. */
+  veSeguimiento: boolean;
+}
+
+/**
+ * Los permisos para la ruta en curso y con qué cliente leer las tablas
+ * `ventas_*`; `lectura: null` si no corresponde leer nada.
+ *
+ * Con el módulo entero es el mismo `supabase` recibido y RLS sigue corriendo. A
+ * un limitado la base le niega las tablas —`tiene_acceso_ventas()` pide
+ * `secciones is null`—, así que dentro de su sección va el cliente admin. No se
+ * reabrieron por sección porque las pestañas las comparten: las tres leen
+ * `ventas_clientes`.
+ *
+ * `ruta` pisa a la del pedido.
+ */
+export async function lecturaDeVentas(
+  supabase: SupabaseClient,
+  userId: string,
+  ruta?: string
+): Promise<{ ok: true; lectura: LecturaDeVentas | null } | { ok: false; error: string }> {
+  const [r, enCurso] = await Promise.all([rolYGrants(supabase, userId), ruta ?? rutaDelPedido()]);
+  if (!r.ok) return r;
+  if (!r.datos) return { ok: true, lectura: null };
+
+  const { rol, grants } = r.datos;
+  const nivel = nivelEnModulo(rol, grants, "ventas", enCurso);
+  if (nivel === null) return { ok: true, lectura: null };
+
+  // Sin la ruta, `nivelEnModulo` sólo contesta por el módulo entero.
+  const limitado = nivelEnModulo(rol, grants, "ventas") === null;
+  const ve = (pagina: string) => nivelEnModulo(rol, grants, "ventas", pagina) !== null;
   return {
     ok: true,
-    nivel: nivelEnModulo(usuario.rol as Rol, (grants ?? []) as UsuarioModulo[], "ventas"),
+    lectura: {
+      db: limitado ? createAdminClient() : supabase,
+      limitado,
+      nivel,
+      puedeEditar: nivel === "edicion" || nivel === "admin",
+      esAdmin: nivel === "admin",
+      veClientes: ve("/ventas/crm/clientes"),
+      veOportunidades: ve("/ventas/crm/oportunidades"),
+      veSeguimiento: ve("/ventas/crm/seguimiento"),
+    },
   };
 }
 
-/** Acceso al módulo, con cualquier nivel. Hace falta donde se usa el cliente admin: ahí RLS no corre. */
+/** Acceso al módulo entero, con cualquier nivel. Hace falta donde se usa el cliente admin: ahí RLS no corre. */
 export async function tieneAccesoVentas(
   supabase: SupabaseClient,
   userId: string

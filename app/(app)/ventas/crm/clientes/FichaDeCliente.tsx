@@ -107,6 +107,9 @@ interface Props {
   hoy: string;
   puedeEditar: boolean;
   esAdmin: boolean;
+  /** Sin la sección, el bloque no se dibuja: vacío diría «no hay», y no se sabe. */
+  veOportunidades: boolean;
+  veHistorial: boolean;
   onCerrar: () => void;
   onGuardado: (cliente: Cliente) => void;
   onBorrado: (id: string) => void;
@@ -119,6 +122,8 @@ export default function FichaDeCliente({
   hoy,
   puedeEditar,
   esAdmin,
+  veOportunidades,
+  veHistorial,
   onCerrar,
   onGuardado,
   onBorrado,
@@ -284,111 +289,115 @@ export default function FichaDeCliente({
           )}
         </Seccion>
 
-        <Seccion titulo="Oportunidades" cantidad={oportunidades?.length}>
-          {oportunidades === null ? (
-            <Cargando />
-          ) : (
-            <>
-              {oportunidades.length === 0 ? (
-                <p className="text-sm text-slate-400">Todavía no hay oportunidades abiertas.</p>
-              ) : (
-                <ul className="space-y-2">
-                  {oportunidades.map((o) => {
-                    const etapa = etapaDe(o.etapa);
-                    return (
-                      <li key={o.id} className="rounded-lg border border-slate-200 p-2.5">
-                        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                          <span className="text-xs text-slate-400">N° {o.numero}</span>
-                          <span className="font-medium text-slate-900">{o.titulo}</span>
-                          <span
-                            className="rounded-full px-2 py-0.5 text-xs font-semibold"
+        {veOportunidades && (
+          <Seccion titulo="Oportunidades" cantidad={oportunidades?.length}>
+            {oportunidades === null ? (
+              <Cargando />
+            ) : (
+              <>
+                {oportunidades.length === 0 ? (
+                  <p className="text-sm text-slate-400">Todavía no hay oportunidades abiertas.</p>
+                ) : (
+                  <ul className="space-y-2">
+                    {oportunidades.map((o) => {
+                      const etapa = etapaDe(o.etapa);
+                      return (
+                        <li key={o.id} className="rounded-lg border border-slate-200 p-2.5">
+                          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                            <span className="text-xs text-slate-400">N° {o.numero}</span>
+                            <span className="font-medium text-slate-900">{o.titulo}</span>
+                            <span
+                              className="rounded-full px-2 py-0.5 text-xs font-semibold"
+                              style={{
+                                background: `${etapa?.color ?? "#64748B"}1A`,
+                                color: etapa?.color ?? "#64748B",
+                              }}
+                            >
+                              {etapa?.nombre ?? o.etapa}
+                            </span>
+                          </div>
+                          <div className="mt-0.5 text-xs text-slate-500">
+                            {o.monto_estimado != null
+                              ? comoMonto(o.monto_estimado, o.moneda === "USD" ? "USD" : "ARS")
+                              : "sin monto"}
+                            {" · "}
+                            {comoToneladas(o.toneladas_estimadas)}
+                            {o.fecha_estimada_cierre
+                              ? ` · cierre estimado ${comoFecha(o.fecha_estimada_cierre)}`
+                              : ""}
+                            {o.motivo_perdida ? ` · perdida: ${o.motivo_perdida}` : ""}
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+                {puedeEditar && (
+                  <NuevaOportunidad
+                    clienteId={cliente.id}
+                    productos={productos}
+                    onCreada={recargar}
+                    onError={setError}
+                  />
+                )}
+              </>
+            )}
+          </Seccion>
+        )}
+
+        {veHistorial && (
+          <Seccion titulo="Lo que se habló" cantidad={actividades?.length}>
+            {actividades === null ? (
+              <Cargando />
+            ) : (
+              <>
+                {puedeEditar && (
+                  <NuevaActividad
+                    clienteId={cliente.id}
+                    contactos={contactos ?? []}
+                    oportunidades={oportunidades ?? []}
+                    hoy={hoy}
+                    onCreada={recargar}
+                    onError={setError}
+                  />
+                )}
+                {actividades.length === 0 ? (
+                  <p className="text-sm text-slate-400">
+                    Todavía no se registró ninguna conversación con este cliente.
+                  </p>
+                ) : (
+                  <ul className="space-y-2.5">
+                    {actividades.map((a) => (
+                      <li key={a.id} className="border-l-2 border-slate-200 pl-3">
+                        <div className="text-xs text-slate-500">
+                          {comoFecha(a.fecha)} · {nombreDelTipo(a.tipo)}
+                          {a.hecha_por ? ` · ${nombreDelUsuario(a.hecha_por)}` : ""}
+                        </div>
+                        <p className="text-sm text-slate-800">{a.resumen}</p>
+                        {a.proximo_paso && (
+                          <p
+                            className="mt-0.5 text-xs"
                             style={{
-                              background: `${etapa?.color ?? "#64748B"}1A`,
-                              color: etapa?.color ?? "#64748B",
+                              color: a.cumplido_el
+                                ? "#64748B"
+                                : (a.proximo_paso_el ?? "") < hoy
+                                  ? "#B91C1C"
+                                  : "#B45309",
                             }}
                           >
-                            {etapa?.nombre ?? o.etapa}
-                          </span>
-                        </div>
-                        <div className="mt-0.5 text-xs text-slate-500">
-                          {o.monto_estimado != null
-                            ? comoMonto(o.monto_estimado, o.moneda === "USD" ? "USD" : "ARS")
-                            : "sin monto"}
-                          {" · "}
-                          {comoToneladas(o.toneladas_estimadas)}
-                          {o.fecha_estimada_cierre
-                            ? ` · cierre estimado ${comoFecha(o.fecha_estimada_cierre)}`
-                            : ""}
-                          {o.motivo_perdida ? ` · perdida: ${o.motivo_perdida}` : ""}
-                        </div>
+                            {a.cumplido_el ? "✓ " : "→ "}
+                            {a.proximo_paso} ({comoFecha(a.proximo_paso_el)}
+                            {a.cumplido_el ? `, hecho el ${comoFecha(a.cumplido_el)}` : ""})
+                          </p>
+                        )}
                       </li>
-                    );
-                  })}
-                </ul>
-              )}
-              {puedeEditar && (
-                <NuevaOportunidad
-                  clienteId={cliente.id}
-                  productos={productos}
-                  onCreada={recargar}
-                  onError={setError}
-                />
-              )}
-            </>
-          )}
-        </Seccion>
-
-        <Seccion titulo="Lo que se habló" cantidad={actividades?.length}>
-          {actividades === null ? (
-            <Cargando />
-          ) : (
-            <>
-              {puedeEditar && (
-                <NuevaActividad
-                  clienteId={cliente.id}
-                  contactos={contactos ?? []}
-                  oportunidades={oportunidades ?? []}
-                  hoy={hoy}
-                  onCreada={recargar}
-                  onError={setError}
-                />
-              )}
-              {actividades.length === 0 ? (
-                <p className="text-sm text-slate-400">
-                  Todavía no se registró ninguna conversación con este cliente.
-                </p>
-              ) : (
-                <ul className="space-y-2.5">
-                  {actividades.map((a) => (
-                    <li key={a.id} className="border-l-2 border-slate-200 pl-3">
-                      <div className="text-xs text-slate-500">
-                        {comoFecha(a.fecha)} · {nombreDelTipo(a.tipo)}
-                        {a.hecha_por ? ` · ${nombreDelUsuario(a.hecha_por)}` : ""}
-                      </div>
-                      <p className="text-sm text-slate-800">{a.resumen}</p>
-                      {a.proximo_paso && (
-                        <p
-                          className="mt-0.5 text-xs"
-                          style={{
-                            color: a.cumplido_el
-                              ? "#64748B"
-                              : (a.proximo_paso_el ?? "") < hoy
-                                ? "#B91C1C"
-                                : "#B45309",
-                          }}
-                        >
-                          {a.cumplido_el ? "✓ " : "→ "}
-                          {a.proximo_paso} ({comoFecha(a.proximo_paso_el)}
-                          {a.cumplido_el ? `, hecho el ${comoFecha(a.cumplido_el)}` : ""})
-                        </p>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </>
-          )}
-        </Seccion>
+                    ))}
+                  </ul>
+                )}
+              </>
+            )}
+          </Seccion>
+        )}
 
         {esAdmin && (
           <div className="border-t border-slate-200 pt-3">

@@ -303,6 +303,24 @@ export const SECCIONES: Partial<Record<Modulo, Seccion[]>> = {
       apis: ["/api/taller-vial/informes/export"],
     },
   ],
+  /*
+   * Ventas: como Taller Vial, la base cierra el módulo entero al limitado
+   * (migración 20261230191344) y para él lee el servidor, con
+   * `lecturaDeVentas()`. La única API es la ficha de un cliente, que recorta ella
+   * según las secciones. El prefijo alcanza también al listado, que lo rechaza la
+   * ruta; una nueva de ahí que un limitado no deba ver tiene que hacer lo mismo.
+   * No se ofrece el tablero, que resume las tres.
+   */
+  ventas: [
+    { clave: "seguimiento", label: "Seguimiento", paginas: ["/ventas/crm/seguimiento"], apis: [] },
+    {
+      clave: "clientes", label: "Clientes",
+      paginas: ["/ventas/crm/clientes"],
+      salvo: ["/api/ventas/clientes/importar"],
+      apis: ["/api/ventas/clientes"],
+    },
+    { clave: "oportunidades", label: "Oportunidades", paginas: ["/ventas/crm/oportunidades"], apis: [] },
+  ],
 };
 
 /** La ruta base de un módulo: `taller_vial` → `/taller-vial`. */

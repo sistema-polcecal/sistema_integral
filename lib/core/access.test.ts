@@ -618,6 +618,48 @@ describe("rutas de las secciones", () => {
       .toEqual(["/api/taller-vial/informes/export", "/api/taller-vial/repuestos"]);
   });
 
+  it("las secciones de Ventas, en el orden del menú", () => {
+    expect(SECCIONES.ventas?.map((s) => [s.clave, s.label])).toEqual([
+      ["seguimiento", "Seguimiento"],
+      ["clientes", "Clientes"],
+      ["oportunidades", "Oportunidades"],
+    ]);
+  });
+
+  it("cada sección de Ventas abre sólo lo suyo; la ficha, sólo Clientes", () => {
+    const abre: Record<string, string[]> = {
+      seguimiento: ["/ventas/crm/seguimiento"],
+      clientes: ["/ventas/crm/clientes", "/api/ventas/clientes/c1"],
+      oportunidades: ["/ventas/crm/oportunidades"],
+    };
+    const todas = Object.values(abre).flat();
+    expect(SECCIONES.ventas).toHaveLength(3);
+    for (const s of SECCIONES.ventas ?? []) {
+      expect(todas.filter((r) => rutaPermitida("ventas", [s.clave], r)), s.clave).toEqual(abre[s.clave]);
+    }
+  });
+
+  it("ninguna sección de Ventas abre el tablero ni sus otras APIs", () => {
+    const todas = (SECCIONES.ventas ?? []).map((s) => s.clave);
+    expect(todas).toHaveLength(3);
+    expect(rutaPermitida("ventas", todas, "/ventas")).toBe(false);
+
+    // Las APIs salen del disco: una nueva entra sola a la comprobación.
+    const raiz = path.join(process.cwd(), "app", "api", "ventas");
+    const apis = (readdirSync(raiz, { recursive: true }) as string[])
+      .map((r) => r.split(path.sep).join("/"))
+      .filter((r) => r.endsWith("/route.ts"))
+      .map((r) => `/api/ventas/${r.slice(0, -"/route.ts".length)}`)
+      .sort();
+    expect(apis).toEqual(expect.arrayContaining(
+      ["actividades", "oportunidades", "contactos", "clientes/importar", "clientes/importar/plantilla"].map((r) => `/api/ventas/${r}`)
+    ));
+    const limitado = { ...grant("ventas"), secciones: todas };
+    // El listado pasa por el prefijo: lo cierra la ruta, y lo prueba `rutaDeLaFicha.test.ts`.
+    expect(apis.filter((r) => decidirPorton("operario", limitado, r).tipo === "pasa"))
+      .toEqual(["/api/ventas/clientes", "/api/ventas/clientes/[id]"]);
+  });
+
   it("`salvo` corta también lo que cuelga, y sólo por prefijo entero", () => {
     const catalogo: typeof SECCIONES = {
       inventario: [{ clave: "a", label: "A", paginas: ["/inventario/a"], salvo: ["/inventario/a/b"], apis: [] }],

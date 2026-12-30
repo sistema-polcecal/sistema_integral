@@ -57,6 +57,8 @@ interface Props {
   usuarios: { id: string; nombre: string }[];
   hoy: string;
   puedeEditar: boolean;
+  /** Sin la sección Clientes, el nombre va sin enlace: el portón lo devolvería. */
+  veClientes: boolean;
 }
 
 export default function OportunidadesClient({
@@ -65,6 +67,7 @@ export default function OportunidadesClient({
   usuarios,
   hoy,
   puedeEditar,
+  veClientes,
 }: Props) {
   const [oportunidades, setOportunidades] = useState(oportunidadesIniciales);
   const [vendedor, setVendedor] = useState("");
@@ -182,12 +185,18 @@ export default function OportunidadesClient({
                   <ul className="space-y-2">
                     {dela.map((o) => (
                       <li key={o.id} className="rounded-lg border border-slate-200 p-2">
-                        <Link
-                          href={`/ventas/crm/clientes?cliente=${o.cliente_id}`}
-                          className="text-xs text-slate-500 hover:underline"
-                        >
-                          {nombreDelCliente.get(o.cliente_id) ?? "Cliente que ya no está"}
-                        </Link>
+                        {veClientes ? (
+                          <Link
+                            href={`/ventas/crm/clientes?cliente=${o.cliente_id}`}
+                            className="text-xs text-slate-500 hover:underline"
+                          >
+                            {nombreDelCliente.get(o.cliente_id) ?? "Cliente que ya no está"}
+                          </Link>
+                        ) : (
+                          <span className="text-xs text-slate-500">
+                            {nombreDelCliente.get(o.cliente_id) ?? "Cliente que ya no está"}
+                          </span>
+                        )}
                         <p className="text-sm font-medium text-slate-900">{o.titulo}</p>
                         <p className="text-xs text-slate-500">
                           {o.monto_estimado != null

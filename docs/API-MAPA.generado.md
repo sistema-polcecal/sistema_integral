@@ -521,7 +521,7 @@ de PostgREST en 1000 filas; `zod` es que valida el cuerpo con el helper.
 |---|---|---|---|---|
 | `/api/ventas/actividades/[id]` | PATCH, DELETE | permiso de módulo · `puedeEditarVentas` | `ventas_actividades` | zod |
 | `/api/ventas/actividades` | GET, POST | permiso de módulo · `tieneAccesoVentas` | `ventas_actividades` | paginado · zod |
-| `/api/ventas/clientes/[id]` | GET, PATCH, DELETE | permiso de módulo · `tieneAccesoVentas` | `usuarios`, `ventas_actividades`, `ventas_clientes`, `ventas_contactos`, `ventas_oportunidades` | audita · zod |
+| `/api/ventas/clientes/[id]` | GET, PATCH, DELETE | permiso de módulo · `lecturaDeVentas` | `usuarios`, `ventas_actividades`, `ventas_clientes`, `ventas_contactos`, `ventas_oportunidades` | audita · zod |
 | `/api/ventas/clientes/importar/confirmar` | POST | permiso de módulo · `puedeEditarVentas` | `ventas_clientes` | zod · 120s |
 | `/api/ventas/clientes/importar/plantilla` | GET | permiso de módulo · `tieneAccesoVentas` | — | — |
 | `/api/ventas/clientes/importar` | POST | permiso de módulo · `puedeEditarVentas` | `usuarios`, `ventas_clientes` | paginado · 120s |
@@ -883,7 +883,7 @@ tabla puede tocar seis a través de un módulo compartido.
 | `/api/trituracion/plantas` | `lib/supabase/server`, `lib/trituracion/auth`, `lib/trituracion/consultas` |
 | `/api/ventas/actividades/[id]` | `lib/core/validar`, `lib/supabase/server`, `lib/ventas/auth`, `lib/ventas/crm/cuerpos` |
 | `/api/ventas/actividades` | `lib/core/paginado`, `lib/core/validar`, `lib/supabase/server`, `lib/ventas/auth`, `lib/ventas/crm/cuerpos` |
-| `/api/ventas/clientes/[id]` | `lib/core/auditoria`, `lib/core/validar`, `lib/supabase/server`, `lib/ventas/auth`, `lib/ventas/crm/cuerpos` |
+| `/api/ventas/clientes/[id]` | `lib/core/auditoria`, `lib/core/validar`, `lib/supabase/server`, `lib/ventas/auth`, `lib/ventas/crm/cuerpos`, `lib/ventas/recortes` |
 | `/api/ventas/clientes/importar/confirmar` | `lib/core/validar`, `lib/supabase/server`, `lib/ventas/auth` |
 | `/api/ventas/clientes/importar/plantilla` | `lib/core/xlsxExport`, `lib/supabase/server`, `lib/ventas/auth`, `lib/ventas/crm/importarClientes` |
 | `/api/ventas/clientes/importar` | `lib/core/cuit`, `lib/core/excel`, `lib/core/paginado`, `lib/supabase/server`, `lib/ventas/auth`, `lib/ventas/crm/importarClientes` |

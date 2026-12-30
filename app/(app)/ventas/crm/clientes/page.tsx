@@ -4,7 +4,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { usuarioActual } from "@/lib/core/sesion";
 import { traerTodo } from "@/lib/core/paginado";
 import { hoyEnArgentina } from "@/lib/core/fechas";
-import { nivelVentasDe } from "@/lib/ventas/auth";
+import { lecturaDeVentas } from "@/lib/ventas/auth";
+import { clienteParaElLimitado, ultimaFechaPorCliente, usuariosQueSeNombran } from "@/lib/ventas/recortes";
 import ClientesClient from "./ClientesClient";
 
 /**
@@ -42,16 +43,19 @@ export default async function ClientesPage({
   const user = await usuarioActual();
   if (!user) redirect("/login");
 
-  const permiso = await nivelVentasDe(supabase, user.id);
+  // `db` es sólo para `ventas_*`: a un permiso limitado a secciones la base se las
+  // niega. Lo demás sigue con el cliente de siempre.
+  const permiso = await lecturaDeVentas(supabase, user.id);
   if (!permiso.ok) {
     throw new Error(`No se pudieron comprobar tus permisos de Ventas: ${permiso.error}`);
   }
-  const nivel = permiso.nivel;
-  if (!nivel) redirect("/");
+  const { lectura } = permiso;
+  if (!lectura) redirect("/");
+  const { db, limitado, veSeguimiento } = lectura;
 
   const [clientes, actividades, usuarios, productos] = await Promise.all([
     traerTodo((desde, hasta) =>
-      supabase
+      db
         .from("ventas_clientes")
         .select(
           "id, numero, razon_social, nombre_fantasia, cuit, estado, vendedor_id, localidad, provincia, rubro, telefono, email, sitio_web, origen, notas"
@@ -59,8 +63,12 @@ export default async function ClientesPage({
         .order("razon_social")
         .range(desde, hasta)
     ),
-    traerTodo((desde, hasta) =>
-      supabase.from("ventas_actividades").select("cliente_id, fecha").range(desde, hasta)
+    // Quién la hizo sólo hace falta para saber qué nombres mandarle a un limitado
+    // que ve el historial.
+    traerTodo<{ cliente_id: string; fecha: string; hecha_por?: string | null }>((desde, hasta) =>
+      limitado && veSeguimiento
+        ? db.from("ventas_actividades").select("cliente_id, fecha, hecha_por").range(desde, hasta)
+        : db.from("ventas_actividades").select("cliente_id, fecha").range(desde, hasta)
     ),
     // El padrón para el desplegable de vendedor, **con el cliente admin**. Con
     // la sesión devuelve una sola persona —`usuarios_select_self` sólo deja ver
@@ -80,15 +88,25 @@ export default async function ClientesPage({
     ),
     // El catálogo del núcleo, compartido con Producción y Despacho. Se pide
     // entero porque es chico y porque una oportunidad vieja tiene que poder
-    // mostrar su producto aunque ya no esté activo.
-    traerTodo((desde, hasta) =>
-      supabase
-        .from("productos")
-        .select("id, nombre, odoo_default_code")
-        .order("nombre")
-        .range(desde, hasta)
-    ),
+    // mostrar su producto aunque ya no esté activo. A un limitado no: es para el
+    // desplegable de quien carga.
+    limitado
+      ? []
+      : traerTodo((desde, hasta) =>
+          supabase
+            .from("productos")
+            .select("id, nombre, odoo_default_code")
+            .order("nombre")
+            .range(desde, hasta)
+        ),
   ]);
+
+  const padron = usuarios.map((u) => ({
+    id: u.id as string,
+    nombre: `${u.nombre} ${u.apellido}`.trim(),
+    activo: u.activo as boolean,
+  }));
+  const seNombran = [...clientes.map((c) => c.vendedor_id), ...actividades.map((a) => a.hecha_por)];
 
   return (
     // `key` con los parámetros: tocar la tarjeta del tablero estando ya en esta
@@ -97,13 +115,10 @@ export default async function ClientesPage({
     // pantalla otra. Es la misma razón que en `/seguridad-higiene/condiciones`.
     <ClientesClient
       key={`${unValor(crudos.cliente) ?? ""}|${unValor(crudos.seguimiento) ?? ""}`}
-      clientesIniciales={clientes as never}
-      actividades={actividades as never}
-      usuarios={usuarios.map((u) => ({
-        id: u.id as string,
-        nombre: `${u.nombre} ${u.apellido}`.trim(),
-        activo: u.activo as boolean,
-      }))}
+      // A un limitado no le viaja lo que la pantalla no le dibuja.
+      clientesIniciales={(limitado ? clientes.map(clienteParaElLimitado) : clientes) as never}
+      actividades={limitado ? ultimaFechaPorCliente(actividades) : actividades}
+      usuarios={limitado ? usuariosQueSeNombran(padron, seNombran) : padron}
       productos={productos.map((p) => ({
         id: p.id as string,
         nombre: p.odoo_default_code
@@ -113,8 +128,10 @@ export default async function ClientesPage({
       clienteInicial={unValor(crudos.cliente)}
       seguimientoInicial={unValor(crudos.seguimiento)}
       hoy={hoyEnArgentina()}
-      puedeEditar={nivel === "edicion" || nivel === "admin"}
-      esAdmin={nivel === "admin"}
+      puedeEditar={lectura.puedeEditar}
+      esAdmin={lectura.esAdmin}
+      veOportunidades={lectura.veOportunidades}
+      veHistorial={lectura.veSeguimiento}
     />
   );
 }

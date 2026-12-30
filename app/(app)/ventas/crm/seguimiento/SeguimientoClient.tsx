@@ -50,6 +50,8 @@ interface Props {
   yo: string;
   hoy: string;
   puedeEditar: boolean;
+  /** Sin la sección Clientes, el nombre va sin enlace: el portón lo devolvería. */
+  veClientes: boolean;
 }
 
 const BLOQUES: { estado: EstadoDelPaso; titulo: string; color: string; vacio: string }[] = [
@@ -70,6 +72,7 @@ export default function SeguimientoClient({
   yo,
   hoy,
   puedeEditar,
+  veClientes,
 }: Props) {
   const [pendientes, setPendientes] = useState<Pendiente[]>(pendientesIniciales);
   const [soloMios, setSoloMios] = useState(false);
@@ -184,12 +187,18 @@ export default function SeguimientoClient({
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_auto] sm:items-start">
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                          <Link
-                            href={`/ventas/crm/clientes?cliente=${p.cliente_id}`}
-                            className="truncate font-semibold text-slate-900 hover:underline"
-                          >
-                            {nombreDelCliente.get(p.cliente_id) ?? "Cliente que ya no está"}
-                          </Link>
+                          {veClientes ? (
+                            <Link
+                              href={`/ventas/crm/clientes?cliente=${p.cliente_id}`}
+                              className="truncate font-semibold text-slate-900 hover:underline"
+                            >
+                              {nombreDelCliente.get(p.cliente_id) ?? "Cliente que ya no está"}
+                            </Link>
+                          ) : (
+                            <span className="truncate font-semibold text-slate-900">
+                              {nombreDelCliente.get(p.cliente_id) ?? "Cliente que ya no está"}
+                            </span>
+                          )}
                           <span
                             className="text-xs font-semibold"
                             style={{ color: bloque.color }}

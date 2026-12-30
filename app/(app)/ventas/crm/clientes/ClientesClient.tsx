@@ -44,6 +44,8 @@ interface Props {
   hoy: string;
   puedeEditar: boolean;
   esAdmin: boolean;
+  veOportunidades: boolean;
+  veHistorial: boolean;
 }
 
 /** Sin acentos, sin puntuación y en minúsculas: para comparar lo que tipea alguien. */
@@ -69,6 +71,8 @@ export default function ClientesClient({
   hoy,
   puedeEditar,
   esAdmin,
+  veOportunidades,
+  veHistorial,
 }: Props) {
   const [clientes, setClientes] = useState<Cliente[]>(clientesIniciales);
   const [busqueda, setBusqueda] = useState("");
@@ -265,6 +269,8 @@ export default function ClientesClient({
           hoy={hoy}
           puedeEditar={puedeEditar}
           esAdmin={esAdmin}
+          veOportunidades={veOportunidades}
+          veHistorial={veHistorial}
           onCerrar={() => setAbierto(null)}
           onGuardado={reemplazar}
           onBorrado={sacar}
